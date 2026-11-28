@@ -731,7 +731,10 @@ async function main(): Promise<void> {
 	wakeButton.addEventListener("click", requestWake);
 	function syncSleepScreen(): void {
 		const sleeping = core.sleeping && connection === "open" && !failed;
-		if (sleepOverlay.hidden === !sleeping) return;
+		if (sleepOverlay.hidden === !sleeping) {
+			if (sleeping && locked()) document.exitPointerLock();
+			return;
+		}
 		const resume = wakeRequested;
 		wakeRequested = false;
 		sleepOverlay.hidden = !sleeping;
@@ -1155,6 +1158,7 @@ async function main(): Promise<void> {
 		}
 		if (!sleepOverlay.hidden) {
 			overlay.hidden = true;
+			syncSleepScreen();
 			return;
 		}
 		if (chatOpen) {

@@ -132,6 +132,7 @@ impl Server {
             notify
         };
         if notify {
+            self.sleep_ticks = 0;
             self.outbox
                 .push((id, S2C::Sleeping { sleeping: false }.encode()));
         }
@@ -1006,6 +1007,45 @@ mod tests {
         server.tick();
         assert_eq!(server.day_time(), 24000);
         assert!(server.clients[&1].sleep.is_none());
+    }
+
+    #[test]
+    fn waking_and_sleeping_again_in_the_same_tick_restarts_the_count() {
+        let (mut server, [x, y, z]) = joined(GameMode::Creative);
+        let foot = [x + 2, y, z];
+        let head = [foot[0], y, z + 1];
+        support(&mut server, [foot, head]);
+        place(&mut server, foot, blocks::bed_state(1, false));
+        server.set_time(0, 13000);
+
+        let use_bed = C2S::UseBlock {
+            x: foot[0],
+            y: foot[1],
+            z: foot[2],
+        }
+        .encode();
+        server.handle_packet(1, &use_bed);
+        for _ in 0..99 {
+            server.tick();
+        }
+        assert_eq!(server.sleep_ticks, 99);
+        assert_eq!(sleeping_flags(&mut server), [(1, true)]);
+
+        server.handle_packet(1, &C2S::StopSleeping.encode());
+        server.handle_packet(1, &use_bed);
+        server.tick();
+        assert_eq!(server.day_time(), 13100);
+        assert_eq!(server.sleep_ticks, 1);
+        assert_eq!(sleeping_flags(&mut server), [(1, false), (1, true)]);
+
+        for _ in 0..98 {
+            server.tick();
+        }
+        assert_eq!(server.day_time(), 13198);
+        assert_eq!(server.sleep_ticks, 99);
+        server.tick();
+        assert_eq!(server.day_time(), 24000);
+        assert_eq!(sleeping_flags(&mut server), [(1, false)]);
     }
 
     #[test]

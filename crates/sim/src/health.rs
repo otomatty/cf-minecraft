@@ -167,6 +167,7 @@ impl Health {
             STARVE_INTERVAL,
         ) {
             self.vitals.health -= 1;
+            self.hurt = true;
         }
     }
 
@@ -876,6 +877,37 @@ mod tests {
         assert_eq!(vitals(&s).food, 0);
         assert!(!vitals(&s).dead);
         assert_eq!(s.clients[&1].health.exhaustion, 161);
+    }
+
+    #[test]
+    fn starvation_wakes_a_sleeper_only_when_health_decreases() {
+        let mut s = joined(GameMode::Survival);
+        s.world.set_block(4, 79, 2, blocks::STONE);
+        s.world.set_block(4, 79, 3, blocks::STONE);
+        s.world.set_block(4, 80, 2, blocks::bed_state(1, false));
+        s.world.set_block(4, 80, 3, blocks::bed_state(1, true));
+        s.set_time(0, 13000);
+        let status = &mut s.clients.get_mut(&1).unwrap().health.vitals;
+        status.food = 0;
+        status.health = 2;
+        let use_bed = C2S::UseBlock { x: 4, y: 80, z: 2 }.encode();
+
+        s.handle_packet(1, &use_bed);
+        advance(&mut s, u32::from(STARVE_INTERVAL - 1));
+        assert_eq!(vitals(&s).health, 2);
+        assert!(s.clients[&1].sleep.is_some());
+        s.take_outbox();
+
+        s.tick();
+        assert_eq!(vitals(&s).health, 1);
+        assert!(s.clients[&1].sleep.is_none());
+        assert!(packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
+
+        s.handle_packet(1, &use_bed);
+        advance(&mut s, u32::from(STARVE_INTERVAL));
+        assert_eq!(vitals(&s).health, 1);
+        assert!(s.clients[&1].sleep.is_some());
+        assert!(!packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
     }
 
     fn with_food(mode: GameMode, food: u8, item: u16) -> Server {
