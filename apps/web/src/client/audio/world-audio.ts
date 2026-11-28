@@ -8,6 +8,7 @@ import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, materialFor
 const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
 const DIG_INTERVAL_MS = 220;
+const SPIDER_VOICE_INTERVAL_MS = 3000;
 
 function blockCell(data: Uint8Array): Vec3 | null {
 	if (data[0] !== S2C.BlockUpdate || data.length < 13) return null;
@@ -27,6 +28,7 @@ function itemCounts(inventory: readonly (InventorySlot | null)[]) {
 export class WorldAudio {
 	private predictedBlocks = new Map<string, { state: number; at: number }>();
 	private stuckArrows = new Set<number>();
+	private nextSpiderVoice = new Map<number, number>();
 	private hits: { position: Vec3; at: number }[] = [];
 	private pickups: { item: number; count: number; position: Vec3; at: number }[] = [];
 	private stepDistance = 0;
@@ -45,6 +47,7 @@ export class WorldAudio {
 	reset(): void {
 		this.predictedBlocks.clear();
 		this.stuckArrows.clear();
+		this.nextSpiderVoice.clear();
 		this.hits = [];
 		this.pickups = [];
 		this.resetMovement();
@@ -77,7 +80,8 @@ export class WorldAudio {
 		const type = data[0];
 		const removed = type === S2C.EntityRemove;
 		const itemChanged = removed || type === S2C.EntityCount;
-		const entityPacket = itemChanged || type === S2C.MobHurt || type === S2C.MobFuse || type === S2C.ArrowMove || type === S2C.ArrowSpawn;
+		const entityPacket = itemChanged || type === S2C.MobSpawn || type === S2C.MobMove || type === S2C.MobHurt || type === S2C.MobFuse
+			|| type === S2C.ArrowMove || type === S2C.ArrowSpawn;
 		const entity = entityPacket && data.length >= 5 ? new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1) : -1;
 		const priorMob = removed || type === S2C.MobFuse ? core.mobs.find(mob => mob.id === entity) : undefined;
 		const priorItem = itemChanged && !priorMob ? core.entities.find(item => item.id === entity) : undefined;
@@ -111,6 +115,14 @@ export class WorldAudio {
 				audio.play(sound);
 				if (sound.kind === "playerHurt") this.rememberHit([feet[0], feet[1] + 0.9, feet[2]], now);
 			}
+		} else if (id === S2C.MobSpawn && data[5] === 7) {
+			this.nextSpiderVoice.set(entity, 0);
+		} else if (id === S2C.MobMove && now >= (this.nextSpiderVoice.get(entity) ?? Infinity)) {
+			const mob = core.mobs.find(mob => mob.id === entity);
+			if (mob?.kind === 7 && Math.hypot(mob.position[0] - mob.previous[0], mob.position[2] - mob.previous[2]) >= 0.01) {
+				audio.play({ kind: "mobAmbient", mob: mob.kind }, mob.position);
+				this.nextSpiderVoice.set(entity, now + SPIDER_VOICE_INTERVAL_MS);
+			}
 		} else if (id === S2C.MobHurt) {
 			const mob = core.mobs.find(mob => mob.id === entity);
 			if (mob) {
@@ -136,6 +148,7 @@ export class WorldAudio {
 			}
 		} else if (id === S2C.EntityRemove) {
 			if (priorMob) {
+				this.nextSpiderVoice.delete(entity);
 				const sound = mobRemovalSound(priorMob, now - (mobHurtAt.get(entity) ?? -Infinity));
 				if (sound) audio.play(sound, priorMob.position);
 				// A lethal arrow can remove a mob without a final MobHurt packet.

@@ -286,8 +286,8 @@ function component(vertices: Float32Array, index: number, stride = 9) {
 }
 
 test("mobs stand on the ground at gameplay height and use the skin for their protocol kind", () => {
-	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper"]);
-	for (const kind of [0, 1, 2, 3, 4, 5, 6] as const) {
+	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"]);
+	for (const kind of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
 		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
 		const asset = fixtureMobs[kind];
 		const still = mobVertices([mob], [0, 0, 0], 0);
@@ -295,7 +295,9 @@ test("mobs stand on the ground at gameplay height and use the skin for their pro
 		const cubes = asset.bones.flatMap(bone => bone.cubes ?? []);
 		assert.equal(still.length, cubes.length * boxFloats);
 		assert.equal(Math.min(...component(still, 1)), 0);
-		assert.equal(Math.max(...component(still, 1)), Math.fround(renderedHeights[kind]));
+		const height = Math.max(...component(still, 1));
+		if (kind === 7) assert.ok(height > 0.8 && height <= 0.9);
+		else assert.equal(height, Math.fround(renderedHeights[kind]));
 		for (let i = 0; i < still.length; i += 9) {
 			assert.equal(still[i + 6], models.mobs[kind].layer);
 			assert.equal(still[i + 7], 3.5 / 16);
@@ -305,6 +307,30 @@ test("mobs stand on the ground at gameplay height and use the skin for their pro
 			assert.ok(still[i + 4] >= 0 && still[i + 4] <= Math.fround(asset.texture.height / models.height));
 		}
 	}
+});
+
+test("the spider faces its yaw, sweeps eight legs in alternating directions, and draws its red eyes", () => {
+	const spider: RenderMob = { kind: 7, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
+	const still = mobVertices([spider], [0, 0, 0], 0);
+	const turned = mobVertices([{ ...spider, yaw: 180 }], [0, 0, 0], 0);
+	const head = (vertices: Float32Array) => vertices.subarray(boxFloats, 2 * boxFloats);
+	assert.ok(component(head(still), 2).every(z => z > 0));
+	assert.ok(component(head(turned), 2).every(z => z < 0));
+	const walking = { ...spider, moving: true };
+	const stride = mobVertices([walking], [0, 0, 0], quarterStride);
+	const reverse = mobVertices([walking], [0, 0, 0], -quarterStride);
+	assert.deepEqual(stride.subarray(0, 3 * boxFloats), still.subarray(0, 3 * boxFloats));
+	const sweep = (vertices: Float32Array, leg: number) =>
+		component(vertices.subarray((3 + leg) * boxFloats, (4 + leg) * boxFloats), 2).reduce((sum, z) => sum + z, 0);
+	const directions = Array.from({ length: 8 }, (_, leg) => Math.sign(sweep(stride, leg) - sweep(reverse, leg)));
+	assert.ok(directions[0] !== 0);
+	assert.deepEqual(directions, [1, -1, -1, 1, 1, -1, -1, 1].map(sign => sign * directions[0]));
+	const skin = fixtureMobs[7].texture;
+	const eye = 4 * (14 * skin.width + 40);
+	const drawn = models.skins[models.mobs[7].layer].pixels;
+	assert.deepEqual([...skin.pixels.subarray(eye, eye + 4)], [240, 22, 31, 3]);
+	assert.deepEqual([...drawn.subarray(eye, eye + 4)], [240, 22, 31, 255]);
+	assert.equal(drawn[drawn.length - 1], 0);
 });
 
 test("burning mobs draw two hitbox-sized planes with independently staggered cutout frames", () => {
@@ -318,6 +344,9 @@ test("burning mobs draw two hitbox-sized planes with independently staggered cut
 	assert.equal(vertices[1], 1);
 	assert.equal(vertices[2 * 9 + 1], Math.fround(1 + 1.95));
 	assert.ok(vertices[2] > 0.5 && vertices[12 * 9 + 2] < 0.5);
+	const spider = flameVertices([{ ...burning[0], kind: 7 }], camera, 0, 100, frames.length);
+	assert.equal(spider.length, vertices.length);
+	assert.equal(Math.max(...component(spider, 1)), Math.fround(1 + 0.9));
 	const layers = [0, 90, 180, 270].map(now => {
 		const data = flameVertices(burning, camera, now, 100, frames.length);
 		return [data[6], data[12 * 9 + 6]];

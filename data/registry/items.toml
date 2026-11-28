@@ -490,3 +490,16 @@ name = "chest"
 id = 83
 block = "chest"
 fuel = 320
+
+[[items]]
+name = "bed"
+id = 84
+block = "bed"
+max_stack = 1
+
+
+[[items]]
+name = "string"
+id = 85
+texture = "string"
+max_stack = 64

@@ -11,7 +11,7 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.equal(fixture.entities.size, entityNames.length + 1);
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
-		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32].map(area => area * 4));
+		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32].map(area => area * 4));
 });
 
 for (const name of entityNames) {
@@ -42,10 +42,11 @@ for (const name of entityNames) {
 				}
 			}
 		}
-		const { walkPitch } = entityPoses[name];
-		const peaks = Object.values(walkPitch);
+		const { walkPitch, walkYaw = {} } = entityPoses[name];
+		const channels = [...Object.entries(walkPitch), ...Object.entries(walkYaw)];
+		const peaks = channels.map(([, degrees]) => degrees);
 		assert.ok(peaks.some(p => (p ?? 0) > 0) && peaks.some(p => (p ?? 0) < 0));
-		for (const [bone, degrees] of Object.entries(walkPitch)) {
+		for (const [bone, degrees] of channels) {
 			assert.ok(names.has(bone) && Number.isFinite(degrees), `invalid walk channel for ${bone}`);
 		}
 	});

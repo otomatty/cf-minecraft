@@ -1,4 +1,5 @@
 import type { Material, Sound } from "./events.ts";
+import type { MobKind } from "../client-core.ts";
 
 type Tone = [frequency: number, end: number, level: number, shape: OscillatorType];
 type Noise = [frequency: number, level: number, filter: BiquadFilterType];
@@ -17,8 +18,8 @@ const materials: Record<Material, Timbre> = {
 	lava: { duration: 0.29, tone: [125, 53, 0.23, "triangle"], noise: [330, 0.31, "lowpass"] },
 };
 
-// Cow, pig, chicken, sheep, zombie, skeleton, creeper in mirror kind order.
-const mobs: readonly Timbre[] = [
+// Cow, pig, chicken, sheep, zombie, skeleton, creeper, spider in mirror kind order.
+const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	{ duration: 0.34, tone: [142, 102, 0.28, "triangle"], noise: [430, 0.16, "bandpass"] },
 	{ duration: 0.23, tone: [420, 245, 0.23, "triangle"], noise: [850, 0.15, "bandpass"] },
 	{ duration: 0.14, tone: [1050, 530, 0.25, "sine"], noise: [2350, 0.15, "bandpass"] },
@@ -26,9 +27,10 @@ const mobs: readonly Timbre[] = [
 	{ duration: 0.39, tone: [81, 51, 0.22, "sawtooth"], noise: [330, 0.21, "bandpass"] },
 	{ duration: 0.17, tone: [440, 170, 0.12, "triangle"], noise: [2430, 0.34, "bandpass"] },
 	{ duration: 0.23, noise: [950, 0.35, "highpass"] },
+	{ duration: 0.14, tone: [1480, 740, 0.07, "triangle"], noise: [3200, 0.38, "highpass"] },
 ];
 
-type OtherSound = Exclude<Sound["kind"], "break" | "place" | "dig" | "step" | "mobHurt" | "mobDeath">;
+type OtherSound = Exclude<Sound, { material: Material } | { mob: MobKind }>["kind"];
 const effects: Record<OtherSound, Timbre> = {
 	playerHurt: { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] },
 	eat: { duration: 0.23, tone: [169, 300, 0.18, "sine"], noise: [1430, 0.23, "bandpass"] },
@@ -57,7 +59,8 @@ export function playEffect(context: AudioContext, destination: AudioNode, buffer
 	sound: Sound, gain: number, pan: number, onEnd: (voice: Voice) => void): Voice {
 	const timbre = "material" in sound ? materials[sound.material]
 		: "mob" in sound ? mobs[sound.mob] : effects[sound.kind];
-	const emphasis = sound.kind === "dig" ? 0.44 : sound.kind === "step" ? 0.55 : sound.kind === "place" ? 0.82 : 1;
+	const emphasis = sound.kind === "dig" ? 0.44 : sound.kind === "step" || sound.kind === "mobAmbient" ? 0.55
+		: sound.kind === "place" ? 0.82 : 1;
 	const length = timbre.duration * (0.9 + Math.random() * 0.2) * (sound.kind === "mobDeath" ? 1.7 : 0.7 + emphasis * 0.3);
 	const pitch = (0.91 + Math.random() * 0.18) * (sound.kind === "mobDeath" ? 0.72 : sound.kind === "place" ? 0.82 : 1);
 	const start = context.currentTime;

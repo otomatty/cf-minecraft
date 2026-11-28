@@ -55,6 +55,8 @@ pub(crate) struct Health {
     starve_ticks: u8,
     eating: Option<EatState>,
     pub bow: Option<BowDraw>,
+    /// Set when health falls. Cleared after sleepers are woken.
+    pub(crate) hurt: bool,
 }
 
 impl Health {
@@ -165,11 +167,17 @@ impl Health {
             STARVE_INTERVAL,
         ) {
             self.vitals.health -= 1;
+            self.hurt = true;
         }
     }
 
     pub(crate) fn damage(&mut self, amount: u8, cause: DeathCause) {
+        let before = self.vitals.health;
+        let was_dead = self.vitals.dead;
         self.vitals.health = self.vitals.health.saturating_sub(amount);
+        if amount > 0 && (self.vitals.health < before || (self.vitals.health == 0 && !was_dead)) {
+            self.hurt = true;
+        }
         if self.vitals.health == 0 {
             self.cancel_using_item();
             self.vitals.dead = true;
@@ -409,6 +417,7 @@ impl Server {
     }
 
     pub(crate) fn finish_player_death(&mut self, id: u32) {
+        self.wake(id);
         self.abort_dig(id);
         let client = self.clients.get_mut(&id).unwrap();
         client.inventory_dirty = true;
@@ -868,6 +877,37 @@ mod tests {
         assert_eq!(vitals(&s).food, 0);
         assert!(!vitals(&s).dead);
         assert_eq!(s.clients[&1].health.exhaustion, 161);
+    }
+
+    #[test]
+    fn starvation_wakes_a_sleeper_only_when_health_decreases() {
+        let mut s = joined(GameMode::Survival);
+        s.world.set_block(4, 79, 2, blocks::STONE);
+        s.world.set_block(4, 79, 3, blocks::STONE);
+        s.world.set_block(4, 80, 2, blocks::bed_state(1, false));
+        s.world.set_block(4, 80, 3, blocks::bed_state(1, true));
+        s.set_time(0, 13000);
+        let status = &mut s.clients.get_mut(&1).unwrap().health.vitals;
+        status.food = 0;
+        status.health = 2;
+        let use_bed = C2S::UseBlock { x: 4, y: 80, z: 2 }.encode();
+
+        s.handle_packet(1, &use_bed);
+        advance(&mut s, u32::from(STARVE_INTERVAL - 1));
+        assert_eq!(vitals(&s).health, 2);
+        assert!(s.clients[&1].sleep.is_some());
+        s.take_outbox();
+
+        s.tick();
+        assert_eq!(vitals(&s).health, 1);
+        assert!(s.clients[&1].sleep.is_none());
+        assert!(packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
+
+        s.handle_packet(1, &use_bed);
+        advance(&mut s, u32::from(STARVE_INTERVAL));
+        assert_eq!(vitals(&s).health, 1);
+        assert!(s.clients[&1].sleep.is_some());
+        assert!(!packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
     }
 
     fn with_food(mode: GameMode, food: u8, item: u16) -> Server {
@@ -1384,11 +1424,11 @@ mod tests {
             assert!(statuses(packets(&mut s)).contains(&dead.packet()));
 
             let mut bytes = s.inventory_data(1).unwrap();
-            assert_eq!(bytes[0], 6);
-            assert_eq!(bytes[bytes.len() - 2], 5);
+            assert_eq!(bytes[0], 7);
+            assert_eq!(bytes[256], 5);
+            assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);
-            let cause = bytes.len() - 2;
-            bytes[cause] = 9;
+            bytes[256] = 10;
             assert!(crate::Inventory::from_bytes(&bytes).is_err());
             release_and_reconnect(&mut s);
             assert_eq!(vitals(&s), dead);
