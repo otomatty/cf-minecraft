@@ -156,6 +156,40 @@ const eggSound = (broken: boolean): number[] => {
 	return [...bytes];
 };
 
+function synthesize(sound: Sound) {
+	const starts: string[] = [];
+	const stops: number[] = [];
+	const node = { connect: () => node, disconnect() {} };
+	let pitch = 0;
+	const param = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
+	const source = (kind: string) => ({
+		...node,
+		start: () => starts.push(kind),
+		stop: (time: number) => stops.push(time),
+		onended: null as (() => void) | null,
+	});
+	const oscillator = { ...source("tone"), frequency: { ...param, setValueAtTime(value: number) { pitch = value; } }, type: "" };
+	const noise = { ...source("noise"), buffer: null };
+	const filter = { ...node, type: "", frequency: { value: 0 } };
+	const context = {
+		currentTime: 1,
+		createGain: () => ({ ...node, gain: { ...param, value: 0 } }),
+		createOscillator: () => oscillator,
+		createBufferSource: () => noise,
+		createBiquadFilter: () => filter,
+	};
+	let ended = false;
+	playEffect(context as unknown as AudioContext, node as unknown as AudioNode,
+		{ duration: 2 } as AudioBuffer, sound, 0.8, 0, () => { ended = true; });
+	assert.deepEqual(starts, ["tone", "noise"]);
+	assert.equal(stops.length, 2);
+	assert.equal(stops[0], stops[1]);
+	assert.ok(stops[0] > 1);
+	oscillator.onended?.();
+	assert.ok(ended);
+	return { wave: oscillator.type, pitch, filter: filter.type, duration: stops[0] - 1 };
+}
+
 for (const [packet, kind, filterType, title, position] of [
 	[[S2C.ToolBreak], "toolBreak", "highpass", "an accepted ToolBreak packet plays the synthesized snap", undefined],
 	[[S2C.Shear], "shear", "bandpass", "an accepted Shear packet plays the synthesized cut", undefined],
@@ -173,39 +207,55 @@ for (const [packet, kind, filterType, title, position] of [
 		assert.equal(audio.packet(Uint8Array.of(...packet), feet, ids), packet[0]);
 		assert.deepEqual(played, [{ sound: { kind }, position }]);
 
-		const starts: string[] = [];
-		const stops: number[] = [];
-		const node = { connect: () => node, disconnect() {} };
-		const param = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
-		const source = (kind: string) => ({
-			...node,
-			start: () => starts.push(kind),
-			stop: (time: number) => stops.push(time),
-			onended: null as (() => void) | null,
-		});
-		const oscillator = { ...source("tone"), frequency: param, type: "" };
-		const noise = { ...source("noise"), buffer: null };
-		const filter = { ...node, type: "", frequency: { value: 0 } };
-		const context = {
-			currentTime: 1,
-			createGain: () => ({ ...node, gain: { ...param, value: 0 } }),
-			createOscillator: () => oscillator,
-			createBufferSource: () => noise,
-			createBiquadFilter: () => filter,
-		};
-		let ended = false;
-		playEffect(context as unknown as AudioContext, node as unknown as AudioNode,
-			{ duration: 2 } as AudioBuffer, played[0].sound, 0.8, 0, () => { ended = true; });
-		assert.deepEqual(starts, ["tone", "noise"]);
-		assert.equal(oscillator.type, "triangle");
-		assert.equal(filter.type, filterType);
-		assert.equal(stops.length, 2);
-		assert.equal(stops[0], stops[1]);
-		assert.ok(stops[0] > 1);
-		oscillator.onended?.();
-		assert.ok(ended);
+		const effect = synthesize(played[0].sound);
+		assert.equal(effect.wave, "triangle");
+		assert.equal(effect.filter, filterType);
 	});
 }
+
+test("moving spiders hiss on a cooldown and use the shared hurt and death effects", () => {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
+	const played: { sound: Sound; position?: Vec3 }[] = [];
+	const audio = new WorldAudio(core, [], { play: (sound, position) => played.push({ sound, position }) });
+	const hurtAt = new Map<number, number>();
+	const packet = (data: Uint8Array) => assert.equal(audio.packet(data, [0, 0, 0], hurtAt), data[0]);
+	const spawn = (id: number, kind: number) => {
+		const data = new Uint8Array(34);
+		data.set([S2C.MobSpawn, 0, 0, 0, id, kind]);
+		packet(data);
+	};
+	const move = (id: number, x: number) => {
+		const data = new Uint8Array(33);
+		data.set([S2C.MobMove, 0, 0, 0, id]);
+		new DataView(data.buffer).setFloat64(5, x);
+		packet(data);
+	};
+
+	spawn(1, 7);
+	spawn(2, 4);
+	move(2, 1);
+	move(1, 0);
+	assert.deepEqual(played, []);
+	move(1, 1);
+	move(1, 2);
+	packet(Uint8Array.of(S2C.MobHurt, 0, 0, 0, 1));
+	hurtAt.set(1, performance.now());
+	packet(Uint8Array.of(S2C.EntityRemove, 0, 0, 0, 1));
+	assert.deepEqual(played, [
+		{ sound: { kind: "mobAmbient", mob: 7 }, position: [1, 0, 0] },
+		{ sound: { kind: "mobHurt", mob: 7 }, position: [2, 0, 0] },
+		{ sound: { kind: "mobDeath", mob: 7 }, position: [2, 0, 0] },
+	]);
+	const [ambient, hurt, death] = played.map(({ sound }) => synthesize(sound));
+	const zombie = synthesize({ kind: "mobHurt", mob: 4 });
+	for (const spider of [ambient, hurt, death]) {
+		assert.equal(spider.filter, "highpass");
+		assert.ok(spider.pitch > zombie.pitch * 10);
+		assert.ok(spider.duration < zombie.duration);
+	}
+	assert.ok(death.duration > hurt.duration && death.pitch < hurt.pitch);
+});
 
 test("a user gesture retries a pending resume and only the latest request can complete it", async t => {
 	const requests: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];

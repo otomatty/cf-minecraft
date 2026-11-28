@@ -17,7 +17,7 @@ export function materialFor(block: string): Material {
 }
 
 type BlockSound = { kind: "break" | "place" | "dig" | "step"; material: Material };
-type MobSound = { kind: "mobHurt" | "mobDeath"; mob: MobKind };
+type MobSound = { kind: "mobAmbient" | "mobHurt" | "mobDeath"; mob: MobKind };
 export type Sound = BlockSound | MobSound | {
 	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "click";
 };

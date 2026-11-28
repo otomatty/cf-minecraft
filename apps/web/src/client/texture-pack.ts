@@ -52,6 +52,7 @@ const bindings = new Map<string, Binding>([
 	["brown_wool", ["wool_colored_brown", "wool_colored_brown"]], ["black_wool", ["wool_colored_black", "wool_colored_black"]],
 	["torch", ["torch_on", "torch_on"]], ["torch_item", ["torch", "torch"]],
 	["wheat_seeds", ["seeds_wheat", "seeds_wheat"]], ["bow", ["bow_standby", "bow_standby"]],
+	["string", ["string", "string"]],
 	["bucket", ["bucket", "bucket_empty"]], ["water_bucket", ["bucket", "bucket_water", 2]],
 	["lava_bucket", ["bucket", "bucket_lava", 3]],
 ]);

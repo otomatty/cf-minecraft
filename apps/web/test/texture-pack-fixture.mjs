@@ -55,6 +55,7 @@ const featuredColors = {
 	glass: [192, 233, 250], water: [170, 170, 170], water_flow: [178, 178, 178],
 	red_flower: [242, 29, 36], yellow_flower: [238, 206, 35], short_grass: [168, 184, 84],
 	torch: [245, 171, 65],
+	string: [233, 226, 213],
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
@@ -277,6 +278,17 @@ const fixtureModels = {
 		{name: "leg2", parent: "body", pivot: [-2, 6, -4], cubes: [{origin: [-4, 0, -6], size: [4, 6, 4], uv: [0, 16]}]},
 		{name: "leg3", parent: "body", pivot: [2, 6, -4], cubes: [{origin: [0, 0, -6], size: [4, 6, 4], uv: [0, 16]}]},
 	]],
+	spider: [64, 32, [
+		{name: "body0", pivot: [0, 9, 0], cubes: [{origin: [-3, 6, -3], size: [6, 6, 6], uv: [0, 0]}]},
+		{name: "head", parent: "body0", pivot: [0, 9, -3], cubes: [{origin: [-4, 6, -10], size: [8, 8, 7], uv: [32, 4]}]},
+		{name: "body1", parent: "body0", pivot: [0, 9, 8], cubes: [{origin: [-5, 5, 3], size: [10, 8, 10], uv: [0, 13]}]},
+		...Array.from({ length: 8 }, (_, leg) => {
+			const right = leg % 2 === 1;
+			const z = 3 - 2 * Math.floor(leg / 2);
+			return {name: "leg" + leg, parent: "body0", pivot: [right ? 3 : -3, 9, z],
+				cubes: [{origin: [right ? 3 : -17, 8, z - 1], size: [14, 2, 2], uv: [18, 0], mirror: right}]};
+		}),
+	]],
 	player: [64, 32, [
 		{name: "waist", pivot: [0, 12, 0]},
 		{name: "body", parent: "waist", pivot: [0, 24, 0], cubes: [{origin: [-4, 12, -2], size: [8, 12, 4], uv: [16, 16]}]},
@@ -298,6 +310,7 @@ function faceRects({ uv: [u, v], size, uvSize }) {
 export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
+	spider: [216, 54, 145],
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -317,6 +330,7 @@ function fixtureSkin(name, width, height, bones) {
 			zombie: bone.name === "head" || bone.name.endsWith("Arm") ? fixtureMobColors.zombie : [21, 130, 146],
 			skeleton: fixtureMobColors.skeleton,
 			creeper: fixtureMobColors.creeper,
+			spider: fixtureMobColors.spider,
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
 		}[name];
 		for (const [face, rect] of faceRects(cube).entries()) {
@@ -327,6 +341,9 @@ function fixtureSkin(name, width, height, bones) {
 	}
 	if (["zombie", "skeleton", "player", "creeper"].includes(name)) {
 		for (const x of [9, 13]) paint([x, 12, 2, 1], [25, 24, 29]);
+	}
+	if (name === "spider") {
+		for (const x of [40, 44]) paint([x, 14, 2, 1], [240, 22, 31], 3);
 	}
 	return pixels;
 }
@@ -361,7 +378,7 @@ export function fixtureEntityEntries() {
 			return { ...rest, uv: Object.fromEntries(faceRects(cube).map(([u, v, w, h], i) =>
 				[faces[i], { uv: [u, v], uv_size: [w, h] }])) };
 		}) } : bone);
-		const legacy = ["sheep", "sheared", "zombie", "skeleton", "creeper"].includes(name);
+		const legacy = ["sheep", "sheared", "zombie", "skeleton", "creeper", "spider"].includes(name);
 		const base = name === "sheep" ? "geometry.fixture.sheared" : undefined;
 		const document = legacy
 			? { format_version: "1.8.0", [base ? id + ":" + base : id]: { texturewidth: width, textureheight: height, bones } }
@@ -376,7 +393,7 @@ export function fixtureEntityEntries() {
 		})]);
 		const skinBones = base ? [...fixtureModels.sheared[2], ...originalBones] : originalBones;
 		const pixels = fixtureSkin(name, width, height, skinBones);
-		entries.push(name === "sheep" ? ["resource_pack/" + texture + ".tga", rleSkin(width, height, pixels)]
+		entries.push(name === "sheep" || name === "spider" ? ["resource_pack/" + texture + ".tga", rleSkin(width, height, pixels)]
 			: ["resource_pack/" + texture + ".png", rgbaPng(width, height, (x, y) =>
 				pixels.subarray((y * width + x) * 4, (y * width + x + 1) * 4))]);
 	}

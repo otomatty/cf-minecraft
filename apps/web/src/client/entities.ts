@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, RayHit, WoolColor } from "./client-core.ts";
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { entityPoses, mobNames, sheepPixels, skeletonBow, type EntityName } from "./mobs/catalog.ts";
+import { entityPoses, mobNames, sheepPixels, skeletonBow, spiderPixels, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
 
@@ -317,11 +317,11 @@ function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: nu
 type Transform = (point: Vec3) => Vec3;
 const radians = Math.PI / 180;
 
-function rotate(pivot: Vec3, rotation: Vec3 | undefined, stridePitch: number, parent: Transform): Transform {
+function rotate(pivot: Vec3, rotation: Vec3 | undefined, stridePitch: number, parent: Transform, strideYaw = 0): Transform {
 	const [pitch, yaw, roll] = rotation ?? [0, 0, 0];
-	if (pitch + stridePitch === 0 && yaw === 0 && roll === 0) return parent;
+	if (pitch + stridePitch === 0 && yaw + strideYaw === 0 && roll === 0) return parent;
 	const [px, py, pz] = pivot;
-	const rx = -(pitch + stridePitch) * radians, ry = -yaw * radians, rz = roll * radians;
+	const rx = -(pitch + stridePitch) * radians, ry = -(yaw + strideYaw) * radians, rz = roll * radians;
 	const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry);
 	const cz = Math.cos(rz), sz = Math.sin(rz);
 	return ([x, y, z]) => {
@@ -344,12 +344,13 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const [pitch, yaw, roll] = rest && Object.hasOwn(rest, bone.name) ? rest[bone.name]! : [0, 0, 0];
 		const rotation: Vec3 = [x + pitch, y + yaw, z + roll];
 		const walkPitch = Object.hasOwn(animation.walkPitch, bone.name) ? animation.walkPitch[bone.name]! : 0;
+		const walkYaw = animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
 		const pose = rotate(bone.pivot, rotation, 0, poses[parent] ?? (point => point));
 		poses.push(pose);
 		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone,
 			asset.uvWidth * atlasWidth / asset.texture.width, asset.uvHeight * atlasHeight / asset.texture.height));
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
-		return { bone, parent, rotation, walkPitch, cubes };
+		return { bone, parent, rotation, walkPitch, walkYaw, cubes };
 	});
 	const floats = bones.reduce((sum, { cubes }) => sum +
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
@@ -384,6 +385,8 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 			for (let color = 0; color < count; color++) {
 				skins.push({ ...asset.texture, pixels: sheepPixels(asset.texture.pixels, color) });
 			}
+		} else if (name === "spider") {
+			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
 		return compileMob(asset, name, hitbox, width, height, layer);
 	};
@@ -418,9 +421,9 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
 		const blockLight = (mob.light[1] + 0.5) / 16, skyLight = (mob.light[0] + 0.5) / 16;
 		const poses: Transform[] = [];
-		for (const { bone, parent, rotation, walkPitch, cubes } of bones) {
+		for (const { bone, parent, rotation, walkPitch, walkYaw, cubes } of bones) {
 			const pitch = walkPitch * stride + (bone.name === "head" ? headPitch : 0);
-			const pose = rotate(bone.pivot, rotation, pitch, parent < 0 ? world : poses[parent]);
+			const pose = rotate(bone.pivot, rotation, pitch, parent < 0 ? world : poses[parent], walkYaw * stride);
 			poses.push(pose);
 			if (sprites && hasBow && bone.name === skeletonBow.bone) {
 				const texture = sprites.textures.get(skeletonBow.texture);

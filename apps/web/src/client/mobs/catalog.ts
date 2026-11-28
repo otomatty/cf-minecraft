@@ -1,11 +1,9 @@
 import type { Vec3 } from "./model.ts";
 
 /** MobKind follows protocol order. The player and the sheared variant have their own pack assets. */
-const texturedMobs = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper"] as const;
-export const mobNames = [...texturedMobs, "spider"] as const;
-// The spider uses the existing hitbox marker until its pack asset is added.
-export const entityNames = [...texturedMobs, "player"] as const;
-export type EntityName = typeof mobNames[number] | "player";
+export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"] as const;
+export const entityNames = [...mobNames, "player"] as const;
+export type EntityName = typeof entityNames[number];
 export type EntityAssetKey = typeof entityNames[number] | "sheep/sheared";
 export const entityAssetKeys = [...entityNames, "sheep/sheared"] as const;
 
@@ -15,6 +13,7 @@ const humanoidWalk = (leg: number, arm: number) =>
 
 interface Pose {
 	walkPitch: Readonly<Partial<Record<string, number>>>;
+	walkYaw?: Readonly<Partial<Record<string, number>>>;
 	restRotation?: Readonly<Partial<Record<string, Vec3>>>;
 }
 
@@ -29,7 +28,17 @@ export const entityPoses: Readonly<Record<EntityName, Pose>> = {
 	},
 	skeleton: { walkPitch: humanoidWalk(30, 21), restRotation: { rightArm: [-18, 0, 0] } },
 	creeper: { walkPitch: quadrupedWalk(23) },
-	spider: { walkPitch: {} },
+	spider: {
+		walkPitch: {},
+		// Opposite legs share an angle, so their tips sweep in opposite directions.
+		walkYaw: { leg0: 18, leg1: 18, leg2: -18, leg3: -18, leg4: 18, leg5: 18, leg6: -18, leg7: -18 },
+		restRotation: {
+			leg0: [0, -45, 45], leg1: [0, 45, -45],
+			leg2: [0, -22.5, 33.3], leg3: [0, 22.5, -33.3],
+			leg4: [0, 22.5, 33.3], leg5: [0, -22.5, -33.3],
+			leg6: [0, 45, 45], leg7: [0, -45, -45],
+		},
+	},
 	player: { walkPitch: humanoidWalk(25, 20) },
 };
 
@@ -49,6 +58,15 @@ export function sheepPixels(source: Uint8Array, woolColor: number): Uint8Array {
 			pixels[i + channel] = Math.round(pixels[i + channel] * (1 - (mask / 255) * (1 - color[channel] / 255)));
 		}
 		pixels[i + 3] = 255;
+	}
+	return pixels;
+}
+
+export function spiderPixels(source: Uint8Array): Uint8Array {
+	const pixels = source.slice();
+	// Bedrock's spider TGA gives its red eyes an alpha of 3. Keep them visible in the shared cutout shader.
+	for (let i = 3; i < pixels.length; i += 4) {
+		if (pixels[i] === 3) pixels[i] = 255;
 	}
 	return pixels;
 }

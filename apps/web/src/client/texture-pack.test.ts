@@ -472,6 +472,7 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.equal(core.blockRegistry()[chest.block].name, "chest");
 	assert.equal(chest.texture, null);
 	for (const name of ["chest_top", "chest_side", "chest_front"]) assert.ok(layout.names.slice(0, layout.spriteStart).includes(name));
+	assert.ok(layout.names.slice(layout.spriteStart).includes("string"));
 	const names = new Set(layout.names);
 	const pack = await importTexturePack(new File([await fixturePack()], "fixture.zip"), layout, undefined, async (_, width) => {
 		assert.ok(width === 16 || width === 32);
@@ -481,7 +482,8 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);
-	assert.equal(pack.entities.size, 9);
+	assert.equal(pack.entities.size, 10);
+	assert.ok(pack.entities.has("spider"));
 	assert.deepEqual([...pack.effects].map(([name, frames]) => [name, frames.length]), [["fire", 3], ["explosion", 3], ["smoke", 3]]);
 	assert.deepEqual(missingEntityArt(pack), []);
 	assert.equal(packMissingNotice(pack, layout.names), "");
@@ -540,7 +542,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	assert.equal(packMissingNotice(pack, names), "この版のパックに無い画像が 33 件あります");
+	assert.equal(packMissingNotice(pack, names), "この版のパックに無い画像が 34 件あります");
 });
 
 test("missing or unsupported entity definitions and particle UVs are counted once per target", async () => {
@@ -549,14 +551,15 @@ test("missing or unsupported entity definitions and particle UVs are counted onc
 	const pack = await importTexturePack(new File([await fixturePack({ omit: [
 		"resource_pack/textures/entity/fixture_cow.png",
 		"resource_pack/models/entity/fixture_sheep.geo.json",
+		"resource_pack/entity/spider.entity.json",
 		"resource_pack/particles/basic_smoke.json",
 		"resource_pack/textures/blocks/fire_0.png",
 	] })], "fixture.zip"), layout, undefined, async () => tile, decodeFixtureArt);
 	assert.ok(!pack.entities.has("cow") && !pack.entities.has("sheep"));
 	assert.ok(pack.entities.has("sheep/sheared") && pack.entities.has("player"));
 	assert.ok(pack.effects.has("explosion"));
-	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "fire", "explosion"]);
-	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い画像が 4 件あります");
+	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "spider", "fire", "explosion"]);
+	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い画像が 5 件あります");
 
 	const entries = fixtureEntityEntries().filter(([path]) => /fixture_cow|entity\/cow\.entity/.test(path));
 	const changed = entries.map(([path, data]) => path.endsWith(".geo.json")

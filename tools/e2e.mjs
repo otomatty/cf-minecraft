@@ -3726,6 +3726,85 @@ async function creepers() {
 	} finally { await page.close(); }
 }
 
+async function spiders() {
+	// Flat seed 5 selects a spider on the first surface spawn attempt.
+	const { page, errors } = await open(`server=local&world=e2e-spiders-${run}&mode=survival&gen=flat&seed=5&view=4&time=18000`);
+	try {
+		const stats = await settle(page, "spider", chunksInView(4));
+		check(stats.gameMode === "survival" && stats.generatorName === "Flat" && stats.health === 20
+			&& stats.dayTime >= 13000 && stats.dayTime < 23000, "spider: starts at full health in survival Flat at night");
+		await resumePointerLock(page, "spider: initial pointer lock");
+		await page.mouse.move(640, 360);
+		const spawned = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 7),
+			{ timeout: 100000, polling: 100 });
+		const spider = await spawned.jsonValue();
+		await spawned.dispose();
+		check(spider.kind === 7, "spider: kind 7 appeared in stats().mobs", `id ${spider.id}`);
+
+		const screenshotSession = await page.createCDPSession();
+		const camera = await page.evaluate(id => {
+			const api = window.__mc;
+			const { position: [x, y, z], yaw } = api.stats().mobs.find(mob => mob.id === id);
+			const angle = yaw * Math.PI / 180;
+			const camera = [x - 12 * Math.sin(angle), y + 1.62, z + 12 * Math.cos(angle)];
+			api.setCamera(...camera, yaw + 180, 9);
+			return camera;
+		}, spider.id);
+		const approaching = await page.waitForFunction((id, [x, , z]) => {
+			const spider = window.__mc.stats().mobs.find(mob => mob.id === id);
+			if (!spider) return false;
+			const distance = Math.hypot(x - spider.position[0], z - spider.position[2]);
+			return distance <= 7.5 && { distance };
+		}, { timeout: 30000, polling: 50 }, spider.id, camera);
+		const { distance } = await approaching.jsonValue();
+		await approaching.dispose();
+		check(distance <= 7.5, "spider: the same spider approached the player", `id ${spider.id}, ${distance.toFixed(2)} blocks away`);
+
+		const [capture, hit] = await Promise.all([
+			bounded(() => screenshotSession.send("Page.captureScreenshot", {
+				format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
+			}, { timeout: 8000 }), 8000),
+			page.waitForFunction((id, healthBefore) => {
+				const { health, dayTime, mobs, lastKnockback } = window.__mc.stats();
+				if (health >= healthBefore) return false;
+				const spider = mobs.find(mob => mob.id === id);
+				const [x, , z] = lastKnockback?.position ?? window.__mc.playerPosition();
+				return { health, dayTime, nearby: spider && Math.hypot(x - spider.position[0], z - spider.position[2]) <= 2.8 };
+			}, { timeout: 30000, polling: 50 }, spider.id, stats.health),
+		]);
+		if (!capture || typeof capture === "string") throw new Error(`spider: screenshot failed (${capture})`);
+		writeFileSync(join(shots, "mobs-spider.png"), Buffer.from(capture.data, "base64"));
+		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+			const canvas = new OffscreenCanvas(img.width, img.height);
+			const ctx = canvas.getContext("2d");
+			ctx.drawImage(img, 0, 0);
+			const scale = img.height / 720;
+			const pixels = ctx.getImageData(
+				Math.floor(img.width / 2 - 72 * scale), Math.floor(img.height / 2 - 45 * scale),
+				Math.ceil(144 * scale), Math.ceil(100 * scale),
+			).data;
+			let matching = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+				// Moonlight scales the skin color but preserves the channel ratios.
+				if (r > 18 && Math.abs(g / r - green / red) < 0.1 && Math.abs(b / r - blue / red) < 0.12) matching++;
+			}
+			return matching;
+		}, capture.data, fixtureMobColors.spider);
+		check(matchingPixels > 20, "spider: the fixture skin is visibly rendered", `${matchingPixels} matching pixels`);
+
+		const { health, dayTime, nearby } = await hit.jsonValue();
+		await hit.dispose();
+		check(nearby && health === stats.health - 2 && dayTime >= 13000 && dayTime < 23000,
+			"spider: the nearby spider dealt 2 damage at night", `${health} health remaining`);
+		check(errors.length === 0, "spider: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "spider", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
 try {
 	await testTitleBackground(browser, edge, shots, textureFixture);
 	const title = await browser.newPage();
@@ -3766,6 +3845,7 @@ try {
 	await furnaceSmelting();
 	await chestStorage();
 	await sleeping();
+	await spiders();
 	await dayNight();
 	await torches();
 	await undergroundLighting();
