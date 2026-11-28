@@ -15,6 +15,8 @@ export interface TexturePack {
 	art: Map<string, Uint8Array>;
 	entities: Map<EntityAssetKey, MobAsset>;
 	effects: Map<EffectName, Uint8Array[]>;
+	/** Image keys the game needed when this pack was imported. */
+	requested?: string[];
 }
 
 export const crackPaths = Array.from({ length: 10 }, (_, stage) => "environment/destroy_stage_" + stage);
@@ -270,12 +272,24 @@ type EffectName = "fire" | "explosion" | "smoke";
 export const effectNames = ["fire", "explosion", "smoke"] as const;
 export const MAX_EFFECT_FRAMES = 64;
 
-export function missingEntityArt(pack: TexturePack): string[] {
+const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const : [name] as const);
+const effectArtGroups = [["fire"], ["explosion", "smoke"]] as const;
+
+function missingEntityArtGroups(pack: TexturePack) {
 	return [
-		...entityNames.filter(name => !pack.entities.has(name) || (name === "sheep" && !pack.entities.has("sheep/sheared"))),
-		...(!pack.effects.has("fire") ? ["fire"] : []),
-		...(!pack.effects.has("explosion") || !pack.effects.has("smoke") ? ["explosion"] : []),
-	];
+		...entityArtGroups.map(keys => ({
+			name: keys[0],
+			missing: keys.filter(key => !pack.entities.has(key)).map(key => `entity:${key}`),
+		})),
+		...effectArtGroups.map(keys => ({
+			name: keys[0],
+			missing: keys.filter(key => !pack.effects.has(key)).map(key => `effect:${key}`),
+		})),
+	].filter(group => group.missing.length);
+}
+
+export function missingEntityArt(pack: TexturePack): string[] {
+	return missingEntityArtGroups(pack).map(group => group.name);
 }
 
 function particleArt(document: unknown) {
@@ -312,11 +326,22 @@ export function packLabel(pack: TexturePack): string {
 }
 
 export function packMissingNotice(pack: TexturePack, names: readonly string[]): string {
-	let count = 0;
-	for (const name of new Set(names)) if (!pack.tiles.has(name)) count++;
-	for (const path of packArtDimensions.keys()) if (!pack.art.has(path)) count++;
-	count += missingEntityArt(pack).length;
-	return count ? `この版のパックに無い画像が ${count} 件あります` : "";
+	const missing = [
+		...[...new Set(names)].filter(name => !pack.tiles.has(name)).map(name => [`tile:${name}`]),
+		...[...packArtDimensions.keys()].filter(path => !pack.art.has(path)).map(path => [`art:${path}`]),
+		...missingEntityArtGroups(pack).map(group => group.missing),
+	];
+	if (!missing.length) return "";
+	if (!pack.requested) {
+		return `取り込んだあとに増えた画像が ${missing.length} 件あるかもしれません。同じ ZIP を入れ直すと使えます`;
+	}
+	const requested = new Set(pack.requested);
+	const unavailable = missing.filter(keys => keys.some(key => requested.has(key))).length;
+	const added = missing.length - unavailable;
+	const notices = [];
+	if (unavailable) notices.push(`この版のパックに無い画像が ${unavailable} 件あります`);
+	if (added) notices.push(`ゲームの更新で新しい画像が ${added} 件増えました。同じ ZIP を入れ直すと使えます`);
+	return notices.join("。");
 }
 
 export type PackProgress = (done: number, total: number) => void;
@@ -372,6 +397,12 @@ export async function importTexturePack(
 			throw new Error(unofficialPack);
 		}
 		const wanted = new Set(names);
+		const requested = [
+			...[...wanted].map(name => `tile:${name}`),
+			...[...packArtDimensions.keys()].map(path => `art:${path}`),
+			...entityArtGroups.flatMap(keys => keys.map(key => `entity:${key}`)),
+			...effectArtGroups.flatMap(keys => keys.map(key => `effect:${key}`)),
+		];
 		const sprites = new Set(names.slice(spriteStart));
 		if (wanted.has("torch_item")) wanted.add("torch");
 		if (wanted.has("grass_block_side")) wanted.add("dirt");
@@ -586,6 +617,6 @@ export async function importTexturePack(
 		if (!tiles.size) {
 			throw new Error("ブロックとアイテムの画像が入っていません。手順 1 のページで、名前が -full.zip で終わるファイルをダウンロードして、もう一度開いてください。");
 		}
-		return { version, tiles, waterFrames, art, entities, effects };
+		return { version, tiles, waterFrames, art, entities, effects, requested };
 	} finally { await zip.close(); }
 }
