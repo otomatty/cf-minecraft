@@ -29,6 +29,7 @@ pub(crate) struct ArrowMotion {
 pub(crate) struct Arrow {
     motion: ArrowMotion,
     shooter: Shooter,
+    shooter_name: String,
     power: f64,
     age: u8,
     embedded_ticks: Option<u8>,
@@ -49,6 +50,7 @@ impl Arrow {
         Self {
             motion: ArrowMotion { pos, velocity },
             shooter: Shooter::Skeleton,
+            shooter_name: String::new(),
             power: 0.0,
             age: 0,
             embedded_ticks: None,
@@ -57,6 +59,7 @@ impl Arrow {
 
     pub(crate) fn from_bow(
         id: u32,
+        shooter_name: &str,
         recoverable: bool,
         power: f64,
         mut feet: [f64; 3],
@@ -71,10 +74,15 @@ impl Arrow {
         Self {
             motion: ArrowMotion { pos, velocity },
             shooter: Shooter::Player { id, recoverable },
+            shooter_name: shooter_name.to_owned(),
             power,
             age: 0,
             embedded_ticks: None,
         }
+    }
+
+    fn damage(&self) -> u8 {
+        1 + (self.power * 8.0).floor() as u8
     }
 
     pub(crate) fn chunk(&self) -> (i32, i32) {
@@ -121,7 +129,7 @@ impl Arrow {
         true
     }
 
-    fn tick(&mut self, world: &World, targets: impl Iterator<Item = (u32, Aabb)>) -> ArrowTick {
+    fn tick(&mut self, world: &World, targets: impl Iterator<Item = (Target, Aabb)>) -> ArrowTick {
         self.age += 1;
         if self.age >= FLIGHT_LIFETIME
             || self.motion.pos[1] < VOID_Y
@@ -147,7 +155,7 @@ impl Arrow {
             1.0
         };
         let obstacle = trace_blocks(world, pos, end).filter(|hit| hit.time <= void_exit);
-        // The block wins a tie. Targets at the same distance are ordered by ID.
+        // The block wins a tie. A mob wins a tie with a player. Targets of the same kind are ordered by ID.
         let target = targets
             .filter_map(|(id, bounds)| {
                 let time = segment_entry(pos, delta, bounds)?;
@@ -178,10 +186,16 @@ impl Arrow {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Target {
+    Mob(u32),
+    Player(u32),
+}
+
 enum ArrowTick {
     Keep,
     Remove,
-    Hit(u32),
+    Hit(Target),
 }
 
 pub(crate) fn look_direction(yaw: f32, pitch: f32) -> [f64; 3] {
@@ -284,30 +298,33 @@ impl Server {
         enum Hit {
             PlayerDeath(u32),
             Mob(u32),
+            Pvp {
+                id: u32,
+                shooter_name: String,
+                velocity: [f64; 3],
+                dead: bool,
+            },
         }
         let mut hits = Vec::new();
         let survival = self.game_mode == GameMode::Survival;
         self.arrows.retain(|_, arrow| {
-            let result = match arrow.shooter {
-                Shooter::Skeleton => {
-                    let players = self
-                        .clients
-                        .iter()
-                        .filter(|(_, client)| {
-                            survival && client.joined && !client.health.vitals.dead
-                        })
-                        .map(|(&id, client)| (id, Player::new(client.pos).bounds()));
-                    arrow.tick(&self.world, players)
-                }
-                Shooter::Player { .. } => {
-                    let mobs = self
-                        .mobs
-                        .iter()
-                        .filter(|(_, mob)| mob.health != 0)
-                        .map(|(&id, mob)| (id, mob.bounds()));
-                    arrow.tick(&self.world, mobs)
-                }
+            let shooter = match arrow.shooter {
+                Shooter::Skeleton => None,
+                Shooter::Player { id, .. } => Some(id),
             };
+            let players = self
+                .clients
+                .iter()
+                .filter(|&(&id, client)| {
+                    survival && shooter != Some(id) && client.joined && !client.health.vitals.dead
+                })
+                .map(|(&id, client)| (Target::Player(id), Player::new(client.pos).bounds()));
+            let mobs = shooter
+                .into_iter()
+                .flat_map(|_| &self.mobs)
+                .filter(|(_, mob)| mob.health != 0)
+                .map(|(&id, mob)| (Target::Mob(id), mob.bounds()));
+            let result = arrow.tick(&self.world, mobs.chain(players));
             match result {
                 ArrowTick::Keep => {
                     !(survival
@@ -318,32 +335,37 @@ impl Server {
                             .any(|client| arrow.try_pickup(client)))
                 }
                 ArrowTick::Remove => false,
-                ArrowTick::Hit(id) => {
-                    match arrow.shooter {
-                        Shooter::Skeleton => {
-                            let health = &mut self.clients.get_mut(&id).unwrap().health;
-                            health.damage(SKELETON_DAMAGE, DeathCause::Arrow);
-                            if health.vitals.dead {
-                                hits.push(Hit::PlayerDeath(id));
-                            }
+                ArrowTick::Hit(Target::Player(id)) => {
+                    let health = &mut self.clients.get_mut(&id).unwrap().health;
+                    if shooter.is_none() {
+                        health.damage(SKELETON_DAMAGE, DeathCause::Arrow);
+                        if health.vitals.dead {
+                            hits.push(Hit::PlayerDeath(id));
                         }
-                        Shooter::Player { .. } => {
-                            let mob = self.mobs.get_mut(&id).unwrap();
-                            let before = mob.health;
-                            let damage = 1 + (arrow.power * 8.0).floor() as u8;
-                            let [vx, _, vz] = arrow.motion.velocity;
-                            mob.hurt_with_knockback(
-                                &self.world,
-                                damage,
-                                ([vx, vz], true),
-                                self.seed,
-                                id,
-                                self.game_time,
-                            );
-                            if mob.health != before {
-                                hits.push(Hit::Mob(id));
-                            }
-                        }
+                    } else if health.damage_from_player(arrow.damage(), DeathCause::Arrow) {
+                        hits.push(Hit::Pvp {
+                            id,
+                            shooter_name: std::mem::take(&mut arrow.shooter_name),
+                            velocity: crate::mob::player_knockback([0.0; 3], arrow.motion.velocity),
+                            dead: health.vitals.dead,
+                        });
+                    }
+                    false
+                }
+                ArrowTick::Hit(Target::Mob(id)) => {
+                    let mob = self.mobs.get_mut(&id).unwrap();
+                    let before = mob.health;
+                    let [vx, _, vz] = arrow.motion.velocity;
+                    mob.hurt_with_knockback(
+                        &self.world,
+                        arrow.damage(),
+                        ([vx, vz], true),
+                        self.seed,
+                        id,
+                        self.game_time,
+                    );
+                    if mob.health != before {
+                        hits.push(Hit::Mob(id));
                     }
                     false
                 }
@@ -353,6 +375,14 @@ impl Server {
             match hit {
                 Hit::PlayerDeath(id) => self.finish_player_death(id),
                 Hit::Mob(id) => self.finish_mob_hit(id),
+                Hit::Pvp {
+                    id,
+                    shooter_name,
+                    velocity,
+                    dead,
+                } => {
+                    self.finish_pvp_hit(id, &shooter_name, velocity, dead);
+                }
             }
         }
     }
@@ -404,6 +434,8 @@ impl Server {
                         h.u8(1);
                         h.bytes(&id.to_be_bytes());
                         h.u8(u8::from(recoverable));
+                        h.u8(arrow.shooter_name.len() as u8);
+                        h.bytes(arrow.shooter_name.as_bytes());
                     }
                 }
                 h.bytes(&arrow.power.to_bits().to_be_bytes());
@@ -435,6 +467,7 @@ mod tests {
         Arrow {
             motion: ArrowMotion { pos, velocity },
             shooter: Shooter::Skeleton,
+            shooter_name: String::new(),
             power: 0.0,
             age: 0,
             embedded_ticks: None,
@@ -483,7 +516,7 @@ mod tests {
                 &world,
                 player
                     .into_iter()
-                    .map(|(id, p)| (id, Player::new(p).bounds()))
+                    .map(|(id, p)| (Target::Player(id), Player::new(p).bounds()))
             ),
             ArrowTick::Keep
         ));
@@ -496,7 +529,7 @@ mod tests {
                     &world,
                     player
                         .into_iter()
-                        .map(|(id, p)| (id, Player::new(p).bounds()))
+                        .map(|(id, p)| (Target::Player(id), Player::new(p).bounds()))
                 ),
                 ArrowTick::Keep
             ));
@@ -508,7 +541,7 @@ mod tests {
                 &world,
                 player
                     .into_iter()
-                    .map(|(id, p)| (id, Player::new(p).bounds()))
+                    .map(|(id, p)| (Target::Player(id), Player::new(p).bounds()))
             ),
             ArrowTick::Remove
         ));
@@ -524,9 +557,9 @@ mod tests {
                 &world,
                 players
                     .into_iter()
-                    .map(|(id, p)| (id, Player::new(p).bounds()))
+                    .map(|(id, p)| (Target::Player(id), Player::new(p).bounds()))
             ),
-            ArrowTick::Hit(1)
+            ArrowTick::Hit(Target::Player(1))
         ));
     }
 
@@ -685,7 +718,7 @@ mod tests {
         server.world.set_block(8, 1, 9, blocks::STONE);
         server.arrows.insert(
             embedded,
-            Arrow::from_bow(1, false, 0.15, [8.5, 0.0, 8.5], 0.0, 0.0),
+            Arrow::from_bow(1, "射手", false, 0.15, [8.5, 0.0, 8.5], 0.0, 0.0),
         );
         let shot = server.next_entity_id;
         server.handle_packet(1, &C2S::StopUsingItem.encode());
@@ -785,10 +818,70 @@ mod tests {
     }
 
     #[test]
-    fn player_arrows_sweep_mobs_ignore_players_and_use_damage_immunity_and_loot() {
+    fn player_arrow_hits_other_players_only_in_survival_and_keeps_shooter_attribution() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let feet = [2.0, 1.0, 3.5];
+            let mut server = with_players(mode, &[(1, feet), (2, [4.0, 1.0, 3.5])]);
+            server.set_display_name(2, "的");
+            let projectile = Arrow::from_bow(1, "射手", true, 0.49, feet, 270.0, 0.0);
+            let shoot = |server: &mut Server, mut shot: Arrow| {
+                // Start inside the shooter's box to exercise exclusion along the whole ray.
+                shot.motion.pos[0] = feet[0];
+                let id = server.allocate_entity_id().unwrap();
+                server.arrows.insert(id, shot);
+                server.tick_arrows();
+                id
+            };
+            let id = shoot(&mut server, projectile.clone());
+            assert_eq!(server.clients[&1].health.vitals.health, 20);
+            if mode == GameMode::Creative {
+                assert_eq!(server.clients[&2].health.vitals.health, 20);
+                assert!(server.arrows.contains_key(&id));
+                continue;
+            }
+            assert_eq!(server.clients[&2].health.vitals.health, 16);
+            assert!(!server.arrows.contains_key(&id));
+            let expected = S2C::PlayerKnockback {
+                velocity: crate::mob::player_knockback([0.0; 3], projectile.motion.velocity),
+            };
+            assert!(server.take_outbox().contains(&(2, expected.encode())));
+
+            server.apply(1, C2S::AttackPlayer { id: 2 });
+            let id = shoot(&mut server, projectile.clone());
+            assert_eq!(server.clients[&2].health.vitals.health, 16);
+            assert!(!server.arrows.contains_key(&id));
+            assert!(server.take_outbox().is_empty());
+
+            let victim = server.clients.get_mut(&2).unwrap();
+            victim.health.pvp_hurt_ticks = 0;
+            server.apply(1, C2S::AttackPlayer { id: 2 });
+            shoot(&mut server, projectile.clone());
+            assert_eq!(server.clients[&2].health.vitals.health, 15);
+            let victim = server.clients.get_mut(&2).unwrap();
+            victim.health.pvp_hurt_ticks = 0;
+            victim.health.vitals.health = 4;
+
+            server.disconnect(1);
+            server.take_outbox();
+            shoot(&mut server, projectile);
+            assert_eq!(server.clients[&2].health.vitals.cause, DeathCause::Arrow);
+            assert!(server.take_outbox().contains(&(
+                2,
+                S2C::Chat {
+                    kind: protocol::ChatKind::System,
+                    sender: String::new(),
+                    text: "的 は 射手 に倒された".to_owned(),
+                }
+                .encode()
+            )));
+        }
+    }
+
+    #[test]
+    fn player_arrows_hit_a_mob_before_a_player_and_use_damage_immunity_and_loot() {
         let mut server = with_players(
             GameMode::Survival,
-            &[(1, [2.7, 1.0, 3.5]), (2, [3.3, 1.0, 3.5])],
+            &[(1, [2.7, 1.0, 3.5]), (2, [4.9, 1.0, 3.5])],
         );
         let id = server.allocate_entity_id().unwrap();
         server
@@ -800,7 +893,7 @@ mod tests {
             .unwrap()
             .visible_mobs
             .insert(id, ([4.3, 1.0, 3.5], 0.0));
-        let shot = Arrow::from_bow(1, true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0);
+        let shot = Arrow::from_bow(1, "射手", true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0);
         for expected_health in [5, 5, 0] {
             if expected_health == 0 {
                 server.mobs.get_mut(&id).unwrap().hurt_ticks = 0;
@@ -838,7 +931,7 @@ mod tests {
             .insert(id, Mob::new(MobKind::Cow, [4.3, 1.0, 3.5]));
         let arrow_id = server.allocate_entity_id().unwrap();
         server.world.set_block(3, 1, 3, blocks::STONE);
-        let shot = Arrow::from_bow(1, true, 1.0, [2.0, 0.0, 3.5], 270.0, 0.0);
+        let shot = Arrow::from_bow(1, "射手", true, 1.0, [2.0, 0.0, 3.5], 270.0, 0.0);
         server.arrows.insert(arrow_id, shot);
         server.tick_arrows();
         assert_eq!(server.mobs[&id].health, 10);
@@ -888,7 +981,7 @@ mod tests {
         let arrow_id = server.allocate_entity_id().unwrap();
         server.arrows.insert(
             arrow_id,
-            Arrow::from_bow(99, true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0),
+            Arrow::from_bow(99, "射手", true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0),
         );
         server.tick_arrows();
         for _ in 0..9 {
@@ -949,7 +1042,7 @@ mod tests {
                 }),
             )
             .unwrap();
-        let mut shot = Arrow::from_bow(99, true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0);
+        let mut shot = Arrow::from_bow(99, "射手", true, 0.5, [2.0, 0.0, 3.5], 270.0, 0.0);
         shot.motion.pos = [3.0, 1.62, 3.5];
         shot.embedded_ticks = Some(9);
         server.arrows.insert(arrow_id, shot);
@@ -962,7 +1055,7 @@ mod tests {
         let mut server = with_players(GameMode::Survival, &[(1, [2.0, 1.0, 3.5])]);
         let mut skeleton = arrow([2.0, 1.62, 3.5], [1.2, 0.0, 0.0]);
         skeleton.embedded_ticks = Some(0);
-        let mut creative = Arrow::from_bow(1, false, 1.0, [2.0, 0.0, 3.5], 270.0, 0.0);
+        let mut creative = Arrow::from_bow(1, "射手", false, 1.0, [2.0, 0.0, 3.5], 270.0, 0.0);
         creative.embedded_ticks = Some(0);
         let mut survival = creative.clone();
         survival.shooter = Shooter::Player {
@@ -1084,7 +1177,7 @@ mod tests {
             server.arrows.insert(1, changed);
             assert_ne!(server.state_hash(), hash);
         }
-        let player_shot = Arrow::from_bow(1, true, 0.5, [2.0, 0.0, 3.5], 0.0, 0.0);
+        let player_shot = Arrow::from_bow(1, "射手", true, 0.5, [2.0, 0.0, 3.5], 0.0, 0.0);
         server.arrows.insert(1, player_shot.clone());
         let player_hash = server.state_hash();
         for shooter in [

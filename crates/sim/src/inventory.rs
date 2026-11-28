@@ -706,6 +706,16 @@ mod tests {
             Inventory::from_bytes(&explosion_save),
             Ok((inv.clone(), explosion, None))
         );
+        for cause in [DeathCause::Starvation, DeathCause::Player] {
+            let vitals = PlayerVitals { cause, ..vitals };
+            let bytes = inv.to_bytes(vitals, None);
+            assert_eq!(bytes[0], 7);
+            assert_eq!(bytes[256], cause as u8);
+            assert_eq!(
+                Inventory::from_bytes(&bytes),
+                Ok((inv.clone(), vitals, None))
+            );
+        }
         let v5 = v5_save(&inv, vitals);
         assert_eq!(Inventory::from_bytes(&v5), Ok((inv.clone(), vitals, None)));
         let mut v4 = v5[..157].to_vec();
@@ -721,7 +731,7 @@ mod tests {
             (155, 0),
             (155, 2),
             (156, 0),
-            (156, 10),
+            (156, 12),
             (157, 21),
         ] {
             for (data, offset) in [(&v5, offset), (&save, offset + 100)] {

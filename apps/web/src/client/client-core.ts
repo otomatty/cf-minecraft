@@ -21,6 +21,7 @@ export interface PlayerEntity { id: number; name: string; position: [number, num
 export interface ClientExports {
 	client_enc_use_entity(id: number): number;
 	client_enc_attack(id: number): number;
+	client_enc_attack_player(id: number): number;
 	client_enc_dig_start(x: number, y: number, z: number): number;
 	client_enc_dig_abort(): number;
 	client_mining_ticks(block: number, held: number): number;
@@ -527,6 +528,7 @@ export class ClientCore {
 
 	encodeUseEntity(id: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_use_entity(id)); }
 	encodeAttack(id: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_attack(id)); }
+	encodeAttackPlayer(id: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_attack_player(id)); }
 	encodeDigStart(x: number, y: number, z: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_dig_start(x,y,z)); }
 	miningDrops(block: number, held: number): boolean { return Boolean(this.x.client_mining_drops(block, held)); }
 	miningTicks(block: number, held: number): number | null { const ticks = this.x.client_mining_ticks(block, held); return ticks < 0 ? null : ticks; }

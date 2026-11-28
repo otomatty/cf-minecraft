@@ -41,7 +41,7 @@ pub enum GameMode {
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protocol::{ChatKind, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C};
+use protocol::{ChatKind, DeathCause, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C};
 use world::io::Reader;
 use world::{blocks, items, Chunk, Fnv64, World, HEIGHT, MIN_Y};
 use worldgen::Generator;
@@ -64,6 +64,13 @@ const FURNACE_DAMAGE_FLAG: u32 = 1 << 31;
 const MAX_DROPPED_ITEMS: usize = 1024;
 /// Generous interaction range; real reach rules arrive with survival mode.
 const MAX_REACH: f64 = 8.0;
+
+fn within_attack_reach(mut eye: [f64; 3], bounds: physics::Aabb) -> bool {
+    eye[1] += physics::EYE_HEIGHT;
+    let [dx, dy, dz] =
+        std::array::from_fn(|axis| eye[axis] - eye[axis].clamp(bounds.min[axis], bounds.max[axis]));
+    dx * dx + dy * dy + dz * dz <= MAX_REACH * MAX_REACH
+}
 
 // Creative sprint flight tends to 0.98 * 0.1 / (1 - 0.91) = 1.089;
 // gravity tends to 0.08 * 0.98 / (1 - 0.98) = 3.92 blocks/tick.
@@ -244,6 +251,23 @@ fn limit_chat_text(text: &str) -> String {
     limited.push_str(&text[..end]);
     limited.push_str(ELLIPSIS);
     limited
+}
+
+impl Client {
+    fn attack_damage(&self) -> u8 {
+        let tool = self
+            .inventory
+            .selected_stack()
+            .and_then(|stack| items::info(stack.item)?.tool);
+        tool.map_or(1, |tool| {
+            tool.tier
+                + match tool.kind {
+                    items::ToolKind::Axe => 2,
+                    items::ToolKind::Pickaxe => 1,
+                    items::ToolKind::Shovel | items::ToolKind::Hoe => 0,
+                }
+        })
+    }
 }
 
 fn message_names(args: &str, name: &str) -> bool {
@@ -1201,6 +1225,9 @@ impl Server {
         for mob in self.mobs.values_mut() {
             mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
         }
+        for client in self.clients.values_mut() {
+            client.health.pvp_hurt_ticks = client.health.pvp_hurt_ticks.saturating_sub(1);
+        }
         let pending = std::mem::take(&mut self.pending);
         for (id, packet) in pending {
             self.apply(id, packet);
@@ -1324,6 +1351,7 @@ impl Server {
                 .health
                 .cancel_using_item(),
             C2S::Attack { id: target } => self.attack(id, target),
+            C2S::AttackPlayer { id: target } => self.attack_player(id, target),
             C2S::UseEntity { id: target } => self.use_entity(id, target),
             C2S::DigAbort => {
                 if self.game_mode != GameMode::Survival || !self.clients[&id].joined {
@@ -1860,18 +1888,7 @@ impl Server {
         let client = self.clients.get_mut(&attacker).unwrap();
         let mob = self.mobs.get_mut(&id).unwrap();
 
-        let tool = client
-            .inventory
-            .selected_stack()
-            .and_then(|stack| items::info(stack.item)?.tool);
-        let damage = tool.map_or(1, |tool| {
-            tool.tier
-                + match tool.kind {
-                    items::ToolKind::Axe => 2,
-                    items::ToolKind::Pickaxe => 1,
-                    items::ToolKind::Shovel | items::ToolKind::Hoe => 0,
-                }
-        });
+        let damage = client.attack_damage();
         let health_before = mob.health;
         mob.hurt(
             &self.world,
@@ -1889,6 +1906,52 @@ impl Server {
             self.wear_held_item(attacker);
         }
         self.finish_mob_hit(id);
+    }
+
+    fn attack_player(&mut self, attacker: u32, target: u32) {
+        let source = &self.clients[&attacker];
+        if self.game_mode != GameMode::Survival
+            || !source.joined
+            || attacker == target
+            || !self.clients.get(&target).is_some_and(|victim| {
+                victim.joined
+                    && !victim.health.vitals.dead
+                    && within_attack_reach(source.pos, physics::Player::new(victim.pos).bounds())
+            })
+        {
+            self.stats.packets_rejected += 1;
+            return;
+        }
+        let damage = source.attack_damage();
+        let velocity = mob::player_knockback(source.pos, self.clients[&target].pos);
+        let health = &mut self.clients.get_mut(&target).unwrap().health;
+        if health.damage_from_player(damage, DeathCause::Player) {
+            let attacker_name = self.clients[&attacker].display_name.clone();
+            let dead = self.clients[&target].health.vitals.dead;
+            self.finish_pvp_hit(target, &attacker_name, velocity, dead);
+            self.clients
+                .get_mut(&attacker)
+                .unwrap()
+                .health
+                .add_exhaustion(40);
+            self.wear_held_item(attacker);
+        }
+    }
+
+    fn finish_pvp_hit(&mut self, id: u32, attacker_name: &str, velocity: [f64; 3], dead: bool) {
+        if dead {
+            let victim_name = &self.clients[&id].display_name;
+            self.broadcast_chat(
+                ChatKind::System,
+                String::new(),
+                format!("{victim_name} は {attacker_name} に倒された"),
+                None,
+            );
+            self.finish_player_death(id);
+        } else if !self.clients[&id].health.vitals.dead {
+            self.outbox
+                .push((id, S2C::PlayerKnockback { velocity }.encode()));
+        }
     }
 
     fn finish_mob_hit(&mut self, id: u32) {

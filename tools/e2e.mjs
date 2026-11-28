@@ -3805,6 +3805,96 @@ async function spiders() {
 	} finally { await page.close(); }
 }
 
+async function pvp() {
+	const world = `e2e-pvp-${run}`;
+	const query = `server=ws&world=${world}&view=2`;
+	const a = await open(query);
+	let b;
+	try {
+		const { spawn } = await settle(a.page, "pvp first page", chunksInView(2));
+		// Make a level lane near the spawn so the line of sight and knockback path are clear.
+		const lane = await a.page.evaluate(([spawnX, spawnY, spawnZ]) => {
+			const api = window.__mc;
+			const x = Math.floor(spawnX), y = Math.floor(spawnY) + 24, z = Math.floor(spawnZ);
+			const stone = api.stateId("stone");
+			api.setCamera(x + 0.5, y + 1 + 1.62, z + 0.5, 0, 0);
+			for (let dz = -1; dz <= 6; dz++) {
+				if (!api.setBlock(x, y, z + dz, stone)) throw new Error("pvp: could not place lane");
+			}
+			return { x, y, z, stone };
+		}, spawn);
+		b = await open(query);
+		await settle(b.page, "pvp second page", chunksInView(2));
+		await b.page.waitForFunction(({ x, y, z, stone }) => {
+			for (let dz = -1; dz <= 6; dz++) {
+				if (window.__mc.getBlock(x, y, z + dz) !== stone) return false;
+			}
+			return true;
+		}, { timeout: 10000, polling: 50 }, lane);
+
+		for (const mode of ["survival", "creative"]) {
+			const pages = [a.page, b.page];
+			const reconnects = await Promise.all(pages.map(page => page.evaluate(() => window.__mc.stats().reconnects)));
+			const response = await fetch(`${edge}/api/debug/gamemode?world=${encodeURIComponent(world)}&mode=${mode}`, { method: "POST" });
+			if (!response.ok) throw new Error(`pvp: could not set game mode to ${mode} (${response.status})`);
+			await Promise.all(pages.map((page, i) => page.waitForFunction((mode, before) => {
+				const stats = window.__mc.stats();
+				return stats.connection === "open" && stats.reconnects > before && stats.gameMode === mode;
+			}, { timeout: 15000, polling: 50 }, mode, reconnects[i])));
+
+			await b.page.bringToFront();
+			await b.page.waitForFunction(({ x, y, z, stone }) => window.__mc.getBlock(x, y, z + 2) === stone,
+				{ timeout: 15000, polling: 50 }, lane);
+			const before = await b.page.evaluate(({ x, y, z }) => {
+				const api = window.__mc;
+				api.setCamera(x + 0.5, y + 1 + 1.62, z + 2.5, 180, 0);
+				return api.stats();
+			}, lane);
+			await a.page.bringToFront();
+			await a.page.waitForFunction(({ x, y, z }) => window.__mc.stats().players.some(
+				({ position: [px, py, pz] }) => Math.abs(px - x - 0.5) < 0.05
+					&& Math.abs(py - y - 1) < 0.05 && Math.abs(pz - z - 2.5) < 0.05
+			), { timeout: 15000, polling: 50 }, lane);
+			await resumePointerLock(a.page, `pvp: ${mode} pointer lock`);
+			await a.page.mouse.move(640, 360);
+			await a.page.evaluate(({ x, y, z }) => window.__mc.setCamera(x + 0.5, y + 1 + 1.62, z + 0.5, 0, 0), lane);
+			await a.page.waitForFunction(() => window.__mc.stats().aimedPlayer !== null, { timeout: 10000, polling: 50 });
+			await a.page.mouse.click(640, 360);
+			await b.page.bringToFront();
+
+			if (mode === "survival") {
+				const damaged = await b.page.waitForFunction(health => window.__mc.stats().health < health,
+					{ timeout: 10000, polling: 50 }, before.health);
+				await damaged.dispose();
+				check(true, "pvp: a survival left click damages the other player");
+				const pushed = await b.page.waitForFunction(count => {
+					const api = window.__mc;
+					const { knockbacksReceived, lastKnockback: hit } = api.stats();
+					if (knockbacksReceived <= count || !hit || hit.velocity[2] <= 0) return false;
+					const distance = api.playerPosition()[2] - hit.position[2];
+					return distance >= 0.3 && distance;
+				}, { timeout: 10000, polling: 50 }, before.knockbacksReceived);
+				check(true, "pvp: knockback moves the victim away from the attacker", `${(await pushed.jsonValue()).toFixed(3)} blocks`);
+				await pushed.dispose();
+			} else {
+				const tick = await b.page.evaluate(() => window.__mc.stats().server.gameTime);
+				await b.page.waitForFunction(tick => window.__mc.stats().server?.gameTime >= tick + 20,
+					{ timeout: 10000, polling: 50 }, tick);
+				const after = await b.page.evaluate(() => window.__mc.stats());
+				check(after.health === before.health, "pvp: a creative left click leaves the other player's health unchanged");
+			}
+		}
+		const errors = [...a.errors, ...b.errors];
+		check(errors.length === 0, "pvp: no page errors", errors.join(" | "));
+	} catch (error) {
+		await diagnoseFailure(a.page, "pvp", error);
+		throw error;
+	} finally {
+		await b?.page.close();
+		await a.page.close();
+	}
+}
+
 try {
 	await testTitleBackground(browser, edge, shots, textureFixture);
 	const title = await browser.newPage();
@@ -3846,6 +3936,7 @@ try {
 	await chestStorage();
 	await sleeping();
 	await spiders();
+	await pvp();
 	await dayNight();
 	await torches();
 	await undergroundLighting();

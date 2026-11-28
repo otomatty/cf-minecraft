@@ -33,7 +33,7 @@ import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./h
 import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
-import { dropBlockFaces, interpolateEntity, MAX_EXPLOSION_PARTICLES, mobBeforeBlock, spawnExplosionParticles, type ExplosionParticle, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { dropBlockFaces, interpolateEntity, MAX_EXPLOSION_PARTICLES, mobBeforeBlock, playerBeforeTargets, spawnExplosionParticles, type ExplosionParticle, type RenderMob, type RenderPlayer } from "./entities.ts";
 import { PlayerNames } from "./player-names.ts";
 import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
@@ -243,6 +243,7 @@ async function main(): Promise<void> {
 	const playerReceivedAt = new Map<number, number>();
 	const mobHurtAt = new Map<number, number>();
 	let renderMobs: Array<RenderMob & { id: number }> = [];
+	let renderPlayers: RenderPlayer[] = [];
 
 	const chatPanel = $("chat");
 	const chatLog = $("chat-log");
@@ -306,6 +307,7 @@ async function main(): Promise<void> {
 				playerReceivedAt.clear();
 				mobHurtAt.clear();
 				renderMobs = [];
+				renderPlayers = [];
 				remoteDigs.clear();
 				dig = newDigState();
 				removeUnloaded();
@@ -1356,12 +1358,21 @@ async function main(): Promise<void> {
 	function aimedMobId(block: RayHit | null): number | null {
 		return mobBeforeBlock([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), renderMobs, REACH, block);
 	}
-	function interactLeft(block: RayHit | null, mob: number | null): void {
-		if (mob !== null) {
-			// Knockback can move the mob off the ray before the next repeat.
+	function aimedPlayerId(block: RayHit | null): number | null {
+		return playerBeforeTargets([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), renderPlayers, renderMobs, REACH, block);
+	}
+	function interactLeft(block: RayHit | null, mob: number | null, player: number | null): void {
+		if (player !== null || mob !== null) {
+			// Knockback can move the target off the ray before the next repeat.
 			miningStartsAt = performance.now() + LEFT_REPEAT_MS;
 			sendPosition();
-			transport.send(core.encodeAttack(mob));
+			if (player !== null) {
+				transport.send(core.encodeAttackPlayer(player));
+				const victim = renderPlayers.find(({ id }) => id === player);
+				if (victim) audio.play({ kind: "playerHurt" }, victim.position);
+			} else if (mob !== null) {
+				transport.send(core.encodeAttack(mob));
+			}
 		} else if (block && core.gameMode === "creative") {
 			setBlock(block.x, block.y, block.z, 0);
 		}
@@ -1445,8 +1456,9 @@ async function main(): Promise<void> {
 			heldButtons.set(0, repeatAt);
 			const hit = aimedBlock();
 			const mob = aimedMobId(hit);
-			if (mob === null) miningStartsAt = 0;
-			interactLeft(hit, mob);
+			const player = core.gameMode === "survival" ? aimedPlayerId(hit) : null;
+			if (player === null && mob === null) miningStartsAt = 0;
+			interactLeft(hit, mob, player);
 		} else {
 			if (e.button === 2) heldButtons.set(2, performance.now() + 200);
 			interact(e.button, false, e.shiftKey);
@@ -1706,6 +1718,7 @@ async function main(): Promise<void> {
 		const mining = interactive && core.gameMode === "survival" && heldButtons.has(0) && now >= miningStartsAt;
 		let block: RayHit | null = null;
 		let mob: number | null = null;
+		let player: number | null = null;
 		if (joined) {
 			move(dt, now);
 
@@ -1746,16 +1759,28 @@ async function main(): Promise<void> {
 					light: core.entityLight(position),
 				};
 			});
+			renderPlayers = core.players.map(({ id, name, previous, position, yaw, pitch }) => {
+				const elapsed = now - (playerReceivedAt.get(id) ?? now);
+				const dx = position[0] - previous[0], dz = position[2] - previous[2];
+				const interpolated = interpolateEntity(previous, position, elapsed);
+				return {
+					id, name, yaw, pitch,
+					position: interpolated,
+					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
+					light: core.entityLight(interpolated),
+				};
+			});
 			block = aimedBlock();
 			mob = aimedMobId(block);
-			target = mob !== null ? null : includeSources && !mining ? aimedBlock(true) : block;
+			player = core.gameMode === "survival" ? aimedPlayerId(block) : null;
+			target = player !== null || mob !== null ? null : includeSources && !mining ? aimedBlock(true) : block;
 		}
 
 		// Include worker replies/uploads between frames as well as this frame's dispatch.
 		mainThreadMeshMs = fallbackMeshMs + meshPool.takeMainThreadMs();
 		if (usingItem?.kind === "food") eatProgress.value = Math.min(eatProgress.max, now - usingItem.startedAt);
 		if (core.gameMode === "survival" && !core.dead) {
-			const hit = mob === null ? block : null;
+			const hit = player === null && mob === null ? block : null;
 			const blockState = hit ? core.getBlock(hit.x, hit.y, hit.z) : 0;
 			const selection = digSelection(selectedSlot, held);
 			const ticks = core.miningTicks(blockState, held?.item ?? 0);
@@ -1773,7 +1798,7 @@ async function main(): Promise<void> {
 		if (interactive) {
 			for (const [button, next] of heldButtons) {
 				if (now < next) continue;
-				if (button === 0) interactLeft(block, mob);
+				if (button === 0) interactLeft(block, mob, player);
 				else interact(button, true);
 				heldButtons.set(button, now + (button === 0 ? LEFT_REPEAT_MS : 200));
 			}
@@ -1812,17 +1837,6 @@ async function main(): Promise<void> {
 				cellTint: blockFaces ? tintMap.tint(dropPosition[0], dropPosition[2]) : null,
 				flat: item?.texture != null || item?.block == null,
 				light: core.entityLight(entity.position),
-			};
-		});
-		const renderPlayers: RenderPlayer[] = core.players.map(({ id, name, previous, position, yaw, pitch }) => {
-			const elapsed = now - (playerReceivedAt.get(id) ?? now);
-			const dx = position[0] - previous[0], dz = position[2] - previous[2];
-			const interpolated = interpolateEntity(previous, position, elapsed);
-			return {
-				id, name, yaw, pitch,
-				position: interpolated,
-				moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
-				light: core.entityLight(interpolated),
 			};
 		});
 		const renderDigs = [...remoteDigs.values(), ...(dig.active ? [dig.active] : [])].flatMap(d => {
@@ -1868,6 +1882,7 @@ async function main(): Promise<void> {
 			entities: core.entities,
 			mobs: core.mobs,
 			aimedMob: aimedMobId(aimedBlock()),
+			aimedPlayer: aimedPlayerId(aimedBlock()),
 			players: core.players.map(({ id, name, position }) => ({ id, name, position })),
 			bowDraw: bowDraw(performance.now()),
 			eggs: core.eggs,

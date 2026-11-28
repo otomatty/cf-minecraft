@@ -22,6 +22,7 @@ const REGEN_INTERVAL: u8 = 80;
 const REGEN_HEALTH: u8 = 1;
 const REGEN_FOOD: u8 = 18;
 const STARVE_INTERVAL: u8 = 80;
+const PVP_IMMUNITY_TICKS: u8 = 10;
 const EXHAUSTION_PER_FOOD: u16 = 1200;
 const EAT_TICKS: u8 = 32;
 const BOW_MAX_DRAW: u8 = 20;
@@ -53,6 +54,7 @@ pub(crate) struct Health {
     exhaustion: u16,
     walked: f64,
     starve_ticks: u8,
+    pub(crate) pvp_hurt_ticks: u8,
     eating: Option<EatState>,
     pub bow: Option<BowDraw>,
     /// Set when health falls. Cleared after sleepers are woken.
@@ -163,12 +165,20 @@ impl Health {
         }
         if interval(
             &mut self.starve_ticks,
-            self.vitals.food == 0 && self.vitals.health >= 2,
+            self.vitals.food == 0,
             STARVE_INTERVAL,
         ) {
-            self.vitals.health -= 1;
-            self.hurt = true;
+            self.damage(1, DeathCause::Starvation);
         }
+    }
+
+    pub(crate) fn damage_from_player(&mut self, amount: u8, cause: DeathCause) -> bool {
+        if self.pvp_hurt_ticks != 0 {
+            return false;
+        }
+        self.damage(amount, cause);
+        self.pvp_hurt_ticks = PVP_IMMUNITY_TICKS;
+        true
     }
 
     pub(crate) fn damage(&mut self, amount: u8, cause: DeathCause) {
@@ -206,6 +216,7 @@ impl Health {
         h.bytes(&self.exhaustion.to_be_bytes());
         h.bytes(&self.walked.to_bits().to_be_bytes());
         h.u8(self.starve_ticks);
+        h.u8(self.pvp_hurt_ticks);
         h.u8(u8::from(self.eating.is_some()));
         if let Some(eating) = self.eating {
             h.u8(eating.slot);
@@ -387,7 +398,15 @@ impl Server {
             client.health.add_exhaustion(50);
         }
         let power = f64::from(bow.ticks) / f64::from(BOW_MAX_DRAW);
-        let arrow = Arrow::from_bow(id, survival, power, client.pos, client.yaw, client.pitch);
+        let arrow = Arrow::from_bow(
+            id,
+            &client.display_name,
+            survival,
+            power,
+            client.pos,
+            client.yaw,
+            client.pitch,
+        );
         let arrow_id = self.allocate_entity_id().unwrap();
         self.arrows.insert(arrow_id, arrow);
         self.wear_held_item(id);
@@ -459,6 +478,155 @@ mod tests {
         assert!(matches!(packets[0], S2C::Welcome { .. }));
         assert_eq!(statuses(packets), [PlayerVitals::default().packet()]);
         s
+    }
+
+    fn pvp_players(mode: GameMode) -> Server {
+        let mut s = joined(mode);
+        s.set_display_name(1, "アリス");
+        for (id, name, feet) in [
+            (2, "ボブ", [4.5, 80.0, 2.5]),
+            (3, "観戦者", [4.5, 80.0, 4.5]),
+        ] {
+            s.world
+                .set_block(feet[0] as i32, 79, feet[2] as i32, blocks::STONE);
+            s.connect_at(id, true, Some(feet), None);
+            s.set_display_name(id, name);
+            s.handle_packet(
+                id,
+                &C2S::Hello {
+                    protocol: PROTOCOL_VERSION,
+                    view_distance: 2,
+                }
+                .encode(),
+            );
+        }
+        s.connect(4);
+        s.tick();
+        s.take_outbox();
+        s
+    }
+
+    #[test]
+    fn melee_pvp_validates_players_reach_and_game_mode() {
+        let mut s = pvp_players(GameMode::Survival);
+        for (attacker, target) in [(1, 1), (1, 4), (1, 99), (4, 2)] {
+            s.handle_packet(attacker, &C2S::AttackPlayer { id: target }.encode());
+        }
+        s.tick();
+        assert_eq!(s.stats.packets_rejected, 4);
+
+        let victim = s.clients.get_mut(&2).unwrap();
+        let start = victim.pos;
+        victim.pos[0] = FEET[0] + crate::MAX_REACH + 0.31;
+        send(&mut s, C2S::AttackPlayer { id: 2 });
+        s.tick();
+        assert_eq!(s.stats.packets_rejected, 5);
+
+        let victim = s.clients.get_mut(&2).unwrap();
+        victim.pos = start;
+        victim.health.damage(MAX_HEALTH, DeathCause::Fall);
+        send(&mut s, C2S::AttackPlayer { id: 2 });
+        s.handle_packet(2, &C2S::AttackPlayer { id: 1 }.encode());
+        s.tick();
+        assert_eq!(s.stats.packets_rejected, 7);
+        assert_eq!(vitals(&s).health, MAX_HEALTH);
+
+        let mut s = pvp_players(GameMode::Creative);
+        send(&mut s, C2S::AttackPlayer { id: 2 });
+        s.tick();
+        assert_eq!(s.stats.packets_rejected, 1);
+        assert_eq!(s.clients[&2].health.vitals.health, MAX_HEALTH);
+    }
+
+    #[test]
+    fn melee_pvp_shares_tool_damage_wear_and_knockback_and_reports_death() {
+        let mut s = pvp_players(GameMode::Survival);
+        let attack = C2S::AttackPlayer { id: 2 };
+        send(&mut s, attack.clone());
+        s.tick();
+        assert_eq!(s.clients[&2].health.vitals.health, 19);
+        let knockbacks = s
+            .take_outbox()
+            .into_iter()
+            .filter_map(|(id, bytes)| match S2C::decode(&bytes).unwrap() {
+                S2C::PlayerKnockback { velocity } => Some((id, velocity)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(knockbacks, [(2, [0.4, 0.36, 0.0])]);
+
+        let item = items::by_name("stone_axe").unwrap();
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(
+                0,
+                Some(Stack {
+                    item,
+                    count: 1,
+                    damage: 0,
+                }),
+            )
+            .unwrap();
+        advance(&mut s, 8);
+        send(&mut s, attack.clone());
+        s.tick();
+        assert_eq!(s.clients[&2].health.vitals.health, 19);
+        assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().damage, 0);
+        assert_eq!(s.stats.packets_rejected, 0);
+
+        send(&mut s, attack.clone());
+        s.tick();
+        assert_eq!(s.clients[&2].health.vitals.health, 15);
+        assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().damage, 1);
+        let victim = s.clients.get_mut(&2).unwrap();
+        victim.health.damage(12, DeathCause::Fall);
+        assert_eq!(victim.health.vitals.health, 3);
+
+        advance(&mut s, 9);
+        s.take_outbox();
+        send(&mut s, attack);
+        s.tick();
+        let vitals = s.clients[&2].health.vitals;
+        assert!(vitals.dead);
+        assert_eq!(vitals.cause, DeathCause::Player);
+        assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().damage, 2);
+        let mut recipients = Vec::new();
+        for (id, bytes) in s.take_outbox() {
+            if let S2C::Chat {
+                kind: protocol::ChatKind::System,
+                sender,
+                text,
+            } = S2C::decode(&bytes).unwrap()
+            {
+                assert!(sender.is_empty());
+                assert_eq!(text, "ボブ は アリス に倒された");
+                recipients.push(id);
+            }
+        }
+        assert_eq!(recipients, [1, 2, 3]);
+    }
+
+    #[test]
+    fn melee_pvp_wakes_the_victim() {
+        let mut s = pvp_players(GameMode::Survival);
+        s.world.set_block(4, 79, 3, blocks::STONE);
+        s.world.set_block(4, 80, 2, blocks::bed_state(1, false));
+        s.world.set_block(4, 80, 3, blocks::bed_state(1, true));
+        s.set_time(0, 13000);
+        s.handle_packet(2, &C2S::UseBlock { x: 4, y: 80, z: 2 }.encode());
+        s.tick();
+        assert!(s.clients[&2].sleep.is_some());
+        s.take_outbox();
+
+        send(&mut s, C2S::AttackPlayer { id: 2 });
+        s.tick();
+        assert!(s.clients[&2].sleep.is_none());
+        assert_eq!(s.clients[&2].health.vitals.health, 19);
+        assert!(s
+            .take_outbox()
+            .contains(&(2, S2C::Sleeping { sleeping: false }.encode())));
     }
 
     fn send(s: &mut Server, packet: C2S) {
@@ -861,7 +1029,7 @@ mod tests {
     }
 
     #[test]
-    fn starvation_damages_every_eighty_ticks_and_stops_at_one_health() {
+    fn starvation_damages_every_eighty_ticks_and_can_kill() {
         let mut s = joined(GameMode::Survival);
         let status = &mut s.clients.get_mut(&1).unwrap().health.vitals;
         status.food = 0;
@@ -872,11 +1040,13 @@ mod tests {
         assert_eq!(vitals(&s).health, 2);
         advance(&mut s, 80);
         assert_eq!(vitals(&s).health, 1);
-        advance(&mut s, 1200);
+        advance(&mut s, 79);
         assert_eq!(vitals(&s).health, 1);
+        s.tick();
+        assert_eq!(vitals(&s).health, 0);
         assert_eq!(vitals(&s).food, 0);
-        assert!(!vitals(&s).dead);
-        assert_eq!(s.clients[&1].health.exhaustion, 161);
+        assert!(vitals(&s).dead);
+        assert_eq!(vitals(&s).cause, DeathCause::Starvation);
     }
 
     #[test]
@@ -905,9 +1075,10 @@ mod tests {
 
         s.handle_packet(1, &use_bed);
         advance(&mut s, u32::from(STARVE_INTERVAL));
-        assert_eq!(vitals(&s).health, 1);
-        assert!(s.clients[&1].sleep.is_some());
-        assert!(!packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
+        assert!(vitals(&s).dead);
+        assert_eq!(vitals(&s).cause, DeathCause::Starvation);
+        assert!(s.clients[&1].sleep.is_none());
+        assert!(packets(&mut s).contains(&S2C::Sleeping { sleeping: false }));
     }
 
     fn with_food(mode: GameMode, food: u8, item: u16) -> Server {
@@ -1428,7 +1599,7 @@ mod tests {
             assert_eq!(bytes[256], 5);
             assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);
-            bytes[256] = 10;
+            bytes[256] = 12;
             assert!(crate::Inventory::from_bytes(&bytes).is_err());
             release_and_reconnect(&mut s);
             assert_eq!(vitals(&s), dead);

@@ -120,7 +120,8 @@ mod tests {
         // Sand placed by the script can now fall, changing the world and block updates.
         // Hashing the empty chest count changes the fingerprint from c24992e95973fe13.
         // Respawn, sleep, and the morning counter are zero here, but they are hashed.
-        assert_eq!(run(2026, 600), 0x22f20ce1258b182d);
+        // The PvP immunity counter is also zero here and now participates in the hash.
+        assert_eq!(run(2026, 600), 0xa2de88d6934f3ea0);
     }
 
     #[test]
