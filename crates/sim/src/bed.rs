@@ -246,6 +246,19 @@ impl Server {
 
     pub(crate) fn tick_sleep(&mut self) {
         self.wake_hurt();
+        if !self.night() {
+            self.sleep_ticks = 0;
+            let sleepers: Vec<u32> = self
+                .clients
+                .iter()
+                .filter(|(_, client)| client.sleep.is_some())
+                .map(|(&id, _)| id)
+                .collect();
+            for id in sleepers {
+                self.wake(id);
+            }
+            return;
+        }
         let living: Vec<u32> = self
             .clients
             .iter()
@@ -993,6 +1006,42 @@ mod tests {
         server.tick();
         assert_eq!(server.day_time(), 24000);
         assert!(server.clients[&1].sleep.is_none());
+    }
+
+    #[test]
+    fn natural_end_of_night_wakes_a_sleeper_while_another_player_is_awake() {
+        let (mut server, [x, y, z]) = joined(GameMode::Creative);
+        let foot = [x + 2, y, z];
+        let head = [foot[0], y, z + 1];
+        support(&mut server, [foot, head]);
+        place(&mut server, foot, blocks::bed_state(1, false));
+
+        server.connect(2);
+        server.handle_packet(
+            2,
+            &C2S::Hello {
+                protocol: PROTOCOL_VERSION,
+                view_distance: 2,
+            }
+            .encode(),
+        );
+        server.tick();
+        assert!(server.clients[&2].joined);
+        server.take_outbox();
+
+        server.set_time(0, 22998);
+        use_at(&mut server, 1, foot);
+        assert_eq!(server.day_time(), 22999);
+        assert!(server.clients[&1].sleep.is_some());
+        assert!(server.clients[&2].sleep.is_none());
+        assert_eq!(sleeping_flags(&mut server), [(1, true)]);
+
+        server.tick();
+        assert_eq!(server.day_time(), 23000);
+        assert_eq!(server.game_time(), 2);
+        assert!(server.clients[&1].sleep.is_none());
+        assert!(server.clients[&2].sleep.is_none());
+        assert_eq!(sleeping_flags(&mut server), [(1, false)]);
     }
 
     #[test]
