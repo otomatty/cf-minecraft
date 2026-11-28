@@ -94,9 +94,10 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 94);
+	assert.equal(registry.length, 95);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
+	assert.equal(id("diamond_ore"), 94);
 	assert.equal(registry[id("bed")].count, 8);
 	assert.equal(registry[id("bed")].model, "boxes");
 	assert.equal(registry[id("bed")].occludes, false);
@@ -355,7 +356,7 @@ test("wheat seeds require air above either farmland state and plant at age zero"
 });
 
 test("right-click tills uncovered grass or dirt with any hoe", () => {
-	for (const tier of ["wooden", "stone", "copper", "iron"]) {
+	for (const tier of ["wooden", "stone", "copper", "iron", "golden", "diamond"]) {
 		for (const ground of ["grass_block", "dirt"]) {
 			assert.equal(canTill(`${tier}_hoe`, ground, "air"), true);
 			for (const cover of ["stone", "glass", "water", undefined]) {

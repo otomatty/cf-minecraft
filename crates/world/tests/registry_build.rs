@@ -288,7 +288,8 @@ fn crop_states_resolve_their_overrides_and_hoes_build_as_tools() {
             item.tool,
             Some(items::Tool {
                 kind: items::ToolKind::Hoe,
-                tier: tier as u8 + 1
+                tier: tier as u8 + 1,
+                speed_override: None,
             })
         );
     }
@@ -519,8 +520,11 @@ fn tools_and_harvest_requirements_are_validated() {
     for (from, to, message) in [
         ("max_stack = 1", "max_stack = 2", "tool max_stack must be 1"),
         ("block = \"stone\"", "", "block or texture required"),
-        ("tier = 1", "tier = 0", "tool tier must be 1..=4"),
-        ("tier = 1", "tier = 5", "tool tier must be 1..=4"),
+        ("tier = 1", "tier = 0", "tool tier must be 1..=5"),
+        ("tier = 1", "tier = 6", "tool tier must be 1..=5"),
+        ("speed = 9", "speed = 0", "tool speed must be 1..=255"),
+        ("speed = 9", "speed = 256", "invalid value"),
+        ("speed = 9", "speed = -1", "invalid value"),
         (
             "kind = \"pickaxe\"",
             "kind = \"hammer\"",
@@ -535,7 +539,7 @@ fn tools_and_harvest_requirements_are_validated() {
     }
     for (from, to) in [
         ("tool = \"pickaxe\"\n", ""),
-        ("min_tier = 1", "min_tier = 5"),
+        ("min_tier = 1", "min_tier = 6"),
         ("tool = \"pickaxe\"", "tool = \"hammer\""),
     ] {
         assert!(generate_fixture(&BLOCKS.replacen(from, to, 1), BIOMES).is_err());

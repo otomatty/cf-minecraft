@@ -58,9 +58,12 @@ const bindings = new Map<string, Binding>([
 	["bucket", ["bucket", "bucket_empty"]], ["water_bucket", ["bucket", "bucket_water", 2]],
 	["lava_bucket", ["bucket", "bucket_lava", 3]],
 ]);
-for (const [material, index] of [["wood", 0], ["stone", 1], ["iron", 2], ["copper", 6]] as const) {
+for (const [prefix, material, index] of [
+	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
+	["golden", "gold", 3], ["diamond", "diamond", 4],
+] as const) {
 	for (const tool of ["pickaxe", "axe", "shovel", "hoe"]) {
-		bindings.set(`${material === "wood" ? "wooden" : material}_${tool}`, [tool, `${material}_${tool}`, index]);
+		bindings.set(`${prefix}_${tool}`, [tool, `${material}_${tool}`, index]);
 	}
 }
 for (const [stage, index] of [["sprout", 0], ["shoot", 2], ["green", 5], ["ripe", 7]] as const) {

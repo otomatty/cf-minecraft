@@ -1168,6 +1168,47 @@ mod crafting_tests {
         }
     }
     #[test]
+    fn table_crafts_gold_and_diamond_tools() {
+        let stick = stack(items::by_name("stick").unwrap(), 1);
+        for (material, prefix) in [("gold_ingot", "golden"), ("diamond", "diamond")] {
+            let head = stack(items::by_name(material).unwrap(), 1);
+            for (kind, table) in [
+                (
+                    "pickaxe",
+                    [head, head, head, None, stick, None, None, stick, None],
+                ),
+                (
+                    "axe",
+                    [head, head, None, head, stick, None, None, stick, None],
+                ),
+                (
+                    "shovel",
+                    [head, None, None, stick, None, None, stick, None, None],
+                ),
+                (
+                    "hoe",
+                    [head, head, None, None, stick, None, None, stick, None],
+                ),
+            ] {
+                let item = items::by_name(&format!("{prefix}_{kind}")).unwrap();
+                let mut inventory = Inventory {
+                    screen: Screen::CraftingTable { pos: [0; 3] },
+                    table,
+                    ..Inventory::default()
+                };
+                assert!(
+                    matching_recipe(&table, 3, 3, world::recipes::RECIPES)
+                        .unwrap()
+                        .table_only
+                );
+                inventory.click(50, 0, false).unwrap();
+                assert_eq!(inventory.cursor, stack(item, 1));
+                assert_eq!(inventory.table, [None; 9]);
+            }
+        }
+    }
+
+    #[test]
     fn coal_above_a_stick_crafts_four_torches_in_the_personal_grid() {
         let coal = stack(items::by_name("coal").unwrap(), 2);
         let stick = stack(items::by_name("stick").unwrap(), 1);

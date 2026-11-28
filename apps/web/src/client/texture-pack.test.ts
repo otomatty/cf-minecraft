@@ -478,13 +478,24 @@ test("generated browser fixture covers every registry name through the importer"
 	for (const name of ["chest_top", "chest_side", "chest_front"]) assert.ok(layout.names.slice(0, layout.spriteStart).includes(name));
 	assert.ok(layout.names.slice(layout.spriteStart).includes("string"));
 	const names = new Set(layout.names);
-	const zip = new File([await fixturePack()], "fixture.zip");
+	const mineralNames = ["diamond_ore", "gold_ingot", "diamond",
+		...["pickaxe", "axe", "shovel", "hoe"].flatMap(tool => [`golden_${tool}`, `diamond_${tool}`])];
+	assert.ok(layout.names.slice(0, layout.spriteStart).includes("diamond_ore"));
+	for (const name of mineralNames.slice(1)) assert.ok(layout.names.slice(layout.spriteStart).includes(name), name);
+	const colors = Object.fromEntries(mineralNames.map((name, index) => [name, [20 + index * 10, 80, 120]]));
+	const zip = new File([await fixturePack({ colors })], "fixture.zip");
 	const decode = async (_: Uint8Array, width: number) => {
 		assert.ok(width === 16 || width === 32);
 		return tile;
 	};
 	const pack = await importTexturePack(zip, layout, undefined, decode, decodeFixtureArt);
 	assert.deepEqual(new Set(pack.tiles.keys()), names);
+	const minerals = await importTexturePack(zip, { names: mineralNames, spriteStart: 1 }, undefined,
+		(bytes, width) => decodeFixtureArt(bytes, width, width), decodeFixtureArt);
+	for (const name of mineralNames) {
+		const center = (7 * 16 + 7) * 4;
+		assert.deepEqual(minerals.tiles.get(name)?.slice(center, center + 4), Uint8Array.of(...colors[name], 255), name);
+	}
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);

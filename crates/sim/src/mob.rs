@@ -2472,19 +2472,19 @@ mod tests {
 
     #[test]
     fn attack_damage_uses_the_selected_item_in_packet_order_in_both_modes() {
-        let tiers = ["wooden", "stone", "copper", "iron"];
+        let materials = ["wooden", "stone", "copper", "iron", "golden", "diamond"];
         for mode in [GameMode::Survival, GameMode::Creative] {
             let (mut server, id) = combat(mode);
             for (kind, damages) in [
-                ("axe", [3, 4, 5, 6]),
-                ("pickaxe", [2, 3, 4, 5]),
-                ("shovel", [1, 2, 3, 4]),
-                ("hoe", [1, 2, 3, 4]),
+                ("axe", [3, 4, 5, 6, 5, 7]),
+                ("pickaxe", [2, 3, 4, 5, 4, 6]),
+                ("shovel", [1, 2, 3, 4, 3, 5]),
+                ("hoe", [1, 2, 3, 4, 3, 5]),
             ] {
-                for (tier, damage) in tiers.into_iter().zip(damages) {
+                for (material, damage) in materials.into_iter().zip(damages) {
                     let pos = [7.5, 1.0, 5.5];
                     server.mobs.insert(id, Mob::cow(pos));
-                    let item = items::by_name(&format!("{tier}_{kind}")).unwrap();
+                    let item = items::by_name(&format!("{material}_{kind}")).unwrap();
                     server
                         .clients
                         .get_mut(&1)
@@ -2503,7 +2503,7 @@ mod tests {
                     attack(&mut server, id);
                     server.handle_packet(1, &C2S::SelectSlot { slot: 0 }.encode());
                     server.tick();
-                    assert_eq!(server.mobs[&id].health, 10 - damage, "{tier}_{kind}");
+                    assert_eq!(server.mobs[&id].health, 10 - damage, "{material}_{kind}");
                 }
             }
             hold(&mut server, "raw_beef");

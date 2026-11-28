@@ -59,6 +59,7 @@ const featuredColors = {
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
+const toolMaterials = ["wood", "stone", "iron", "gold", "diamond", "netherite", "copper"];
 
 function rgbaPng(width, height, pixel) {
 	const header = Buffer.alloc(13);
@@ -448,13 +449,17 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const item = itemNames.has(name);
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
-		const path = folder + ({ grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name);
+		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
+		const path = folder + ({ grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
 		if (name === "oak_leaves_dense") continue; // The opaque tile is the second oak_leaves variant.
 		if (name === "oak_leaves") {
 			atlas.oak_leaves = { textures: [path, folder + "leaves_oak_opaque"] };
 			images.push(["resource_pack/" + folder + "leaves_oak_opaque.png", fixturePng("oak_leaves_dense", false, colors.oak_leaves_dense)]);
 		} else if (chestFaces.includes(name)) {
 			terrain.chest_inventory ??= { textures: chestFaces.map(face => folder + face) };
+		} else if (newTool) {
+			const tool = newTool[2];
+			items[tool] ??= { textures: toolMaterials.map(material => `${folder}${material}_${tool}`) };
 		} else atlas[name === "grass_block_side" ? "grass_side" : name] = { textures: path };
 		const tga = name === "grass_block_side" || name === "oak_leaves";
 		images.push(["resource_pack/" + path + (tga ? ".tga" : ".png"),

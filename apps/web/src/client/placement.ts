@@ -78,7 +78,7 @@ export function blockInteraction(blockName: string | undefined, shift: boolean):
 
 export function canTill(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {
 	return (blockName === "grass_block" || blockName === "dirt") && aboveName === "air"
-		&& heldName !== undefined && /^(wooden|stone|copper|iron)_hoe$/.test(heldName);
+		&& heldName !== undefined && /^(wooden|stone|copper|iron|golden|diamond)_hoe$/.test(heldName);
 }
 
 export function usesFluidSourceRay(heldName: string | undefined): boolean {

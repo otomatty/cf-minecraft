@@ -148,3 +148,51 @@ result = { item = "bed", count = 1 }
 pattern = ["SS", "SS"]
 key = { S = "string" }
 result = { item = "white_wool", count = 1 }
+
+[[recipes]]
+pattern = ["###", " | ", " | "]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_pickaxe", count = 1 }
+
+[[recipes]]
+pattern = ["##", "#|", " |"]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_axe", count = 1 }
+
+[[recipes]]
+pattern = ["#", "|", "|"]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_shovel", count = 1 }
+
+[[recipes]]
+pattern = ["##", " |", " |"]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_hoe", count = 1 }
+
+[[recipes]]
+pattern = ["###", " | ", " | "]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_pickaxe", count = 1 }
+
+[[recipes]]
+pattern = ["##", "#|", " |"]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_axe", count = 1 }
+
+[[recipes]]
+pattern = ["#", "|", "|"]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_shovel", count = 1 }
+
+[[recipes]]
+pattern = ["##", " |", " |"]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_hoe", count = 1 }

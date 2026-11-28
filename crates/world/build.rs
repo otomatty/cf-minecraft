@@ -25,6 +25,7 @@ struct Item {
 struct Tool {
     kind: String,
     tier: u8,
+    speed: Option<u8>,
 }
 fn tool_kind(s: &str) -> &'static str {
     match s {
@@ -307,7 +308,7 @@ fn generate(root: &Path, dest: &Path) {
             "blocks.toml: {}: specify dig_ticks or unbreakable",
             b.name
         );
-        assert!(b.min_tier <= 4, "blocks.toml: min_tier must be 0..=4");
+        assert!(b.min_tier <= 5, "blocks.toml: min_tier must be 0..=5");
         assert!(
             b.min_tier == 0 || b.tool.is_some(),
             "blocks.toml: min_tier requires tool"
@@ -550,13 +551,18 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         let tool = item.tool.as_ref().map_or("None".into(), |tool| {
             assert!(item.max_stack == 1, "items.toml: tool max_stack must be 1");
             assert!(
-                (1..=4).contains(&tool.tier),
-                "items.toml: tool tier must be 1..=4"
+                (1..=5).contains(&tool.tier),
+                "items.toml: tool tier must be 1..=5"
+            );
+            assert!(
+                tool.speed != Some(0),
+                "items.toml: tool speed must be 1..=255"
             );
             format!(
-                "Some(Tool {{ kind: ToolKind::{}, tier: {} }})",
+                "Some(Tool {{ kind: ToolKind::{}, tier: {}, speed_override: {:?} }})",
                 tool_kind(&tool.kind),
-                tool.tier
+                tool.tier,
+                tool.speed
             )
         });
         if let Some(durability) = item.durability {

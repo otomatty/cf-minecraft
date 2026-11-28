@@ -16,7 +16,7 @@ struct Ore {
     attempts: u64,
     size: [usize; 2],
 }
-const ORES: [Ore; 4] = [
+const ORES: [Ore; 5] = [
     Ore {
         state: blocks::COAL_ORE,
         low: 0,
@@ -45,6 +45,13 @@ const ORES: [Ore; 4] = [
         attempts: 2,
         size: [3, 6],
     },
+    Ore {
+        state: blocks::DIAMOND_ORE,
+        low: -60,
+        high: -20,
+        attempts: 1,
+        size: [2, 5],
+    },
 ];
 
 fn next(rng: &mut u64) -> u64 {
@@ -52,12 +59,11 @@ fn next(rng: &mut u64) -> u64 {
     mix_stafford13(*rng)
 }
 
-#[derive(Debug)]
 struct Vein {
     center: [i32; 3],
     rng: u64,
     size: usize,
-    state: BlockState,
+    ore: Ore,
 }
 
 impl Vein {
@@ -79,6 +85,11 @@ impl Vein {
             if candidate[axis].abs() > MAX_VEIN_REACH {
                 continue;
             }
+            let y = self.center[1] + candidate[1];
+            if self.ore.state == blocks::DIAMOND_ORE && !(self.ore.low..=self.ore.high).contains(&y)
+            {
+                continue;
+            }
             position = candidate;
             if !points[..count].contains(&position) {
                 points[count] = position;
@@ -91,7 +102,7 @@ impl Vein {
                 self.center[0] + dx,
                 self.center[1] + dy,
                 self.center[2] + dz,
-                self.state,
+                self.ore.state,
             );
         }
     }
@@ -129,7 +140,7 @@ fn veins(seed: i64, ore: Ore, qx: i32, qy: i32, qz: i32, mut emit: impl FnMut(Ve
             center,
             rng: shape,
             size: ore.size[0] + (shape % (ore.size[1] - ore.size[0] + 1) as u64) as usize,
-            state: ore.state,
+            ore,
         });
     }
 }
@@ -212,6 +223,7 @@ mod tests {
         let mut crossed = 0;
         let mut overlaps = 0;
         let mut changed = 0;
+        let mut diamonds = 0;
         for seed in [2026, 0, -71] {
             let t = TerrainGenerator::new(seed);
             let mut proposals = BTreeMap::new();
@@ -254,6 +266,10 @@ mod tests {
                                     expected,
                                     "seed={seed} at {cx},{cz}/{x},{y},{z}"
                                 );
+                                if expected == blocks::DIAMOND_ORE {
+                                    assert!((-60..=-20).contains(&y));
+                                    diamonds += 1;
+                                }
                                 changed += usize::from(expected != original);
                             }
                         }
@@ -266,6 +282,7 @@ mod tests {
             }
         }
         assert!(crossed > 100 && overlaps > 0 && changed > 1000);
+        assert!(diamonds > 0);
     }
 
     #[test]
@@ -291,6 +308,7 @@ mod tests {
             blocks::GRAVEL,
             blocks::COAL_ORE,
             blocks::GOLD_ORE,
+            blocks::DIAMOND_ORE,
         ];
         let mut positions = Vec::new();
         visit(2026, 0, 0, |x, y, z, _| {
@@ -311,9 +329,9 @@ mod tests {
 
     #[test]
     fn vein_centers_heights_sizes_and_triangular_density() {
-        let mut low = [0usize; 4];
-        let mut middle = [0usize; 4];
-        let mut high = [0usize; 4];
+        let mut low = [0usize; ORES.len()];
+        let mut middle = [0usize; ORES.len()];
+        let mut high = [0usize; ORES.len()];
         for seed in [2026, 0, -71] {
             for (i, ore) in ORES.into_iter().enumerate() {
                 for qz in -8..=8 {
@@ -333,6 +351,9 @@ mod tests {
                                     if s == blocks::COAL_ORE {
                                         assert!(y >= -3);
                                     }
+                                    if s == blocks::DIAMOND_ORE {
+                                        assert!((-60..=-20).contains(&y));
+                                    }
                                     points.push((x, y, z));
                                 });
                                 points.sort_unstable();
@@ -350,17 +371,21 @@ mod tests {
                 }
             }
         }
-        for i in 0..4 {
+        for i in 0..ORES.len() {
             assert!(middle[i] > low[i] && middle[i] > high[i]);
         }
     }
 
     #[test]
     fn measured_ore_ratios() {
-        for seed in [2026, 0, -71] {
+        for (seed, existing_counts) in [
+            (2026, [21645, 10003, 7902, 1543]),
+            (0, [19192, 9838, 7518, 1497]),
+            (-71, [12121, 7961, 7237, 1556]),
+        ] {
             let t = TerrainGenerator::new(seed);
             let mut stone = 0u64;
-            let mut counts = [0u64; 4];
+            let mut counts = [0u64; ORES.len()];
             // Same broad sampling grid as caves: 81 chunks over roughly 1 km².
             for cz in -4..=4 {
                 for cx in -4..=4 {
@@ -385,6 +410,8 @@ mod tests {
                 }
             }
             let ratios = counts.map(|n| n as f64 / stone as f64);
+            assert_eq!(counts[..4], existing_counts, "seed={seed}");
+            assert!(counts[4] > 0, "seed={seed}");
             eprintln!(
                 "ores seed={seed}: stone={stone}, counts={counts:?}, percent={:?}",
                 ratios.map(|r| r * 100.0)

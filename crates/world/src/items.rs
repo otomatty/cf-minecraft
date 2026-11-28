@@ -11,10 +11,12 @@ pub enum ToolKind {
 pub struct Tool {
     pub kind: ToolKind,
     pub tier: u8,
+    pub speed_override: Option<u8>,
 }
 impl Tool {
     pub fn speed(self) -> u32 {
-        [2, 4, 5, 6][usize::from(self.tier - 1)]
+        self.speed_override
+            .map_or_else(|| [2, 4, 5, 6, 8][usize::from(self.tier - 1)], u32::from)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +184,25 @@ pub fn mining(state: BlockState, held: Option<u16>) -> Option<(u32, bool)> {
 #[cfg(test)]
 mod mining_tests {
     use super::*;
+
+    #[test]
+    fn tool_speed_defaults_and_gold_overrides() {
+        for (material, tier, speed, durability) in [
+            ("copper", 3, 5, 160),
+            ("golden", 3, 9, 32),
+            ("diamond", 5, 8, 1024),
+        ] {
+            for kind in ["pickaxe", "axe", "shovel", "hoe"] {
+                let item = info(by_name(&format!("{material}_{kind}")).unwrap()).unwrap();
+                let tool = item.tool.unwrap();
+                assert_eq!(
+                    (tool.tier, tool.speed(), item.durability),
+                    (tier, speed, Some(durability))
+                );
+            }
+        }
+    }
+
     #[test]
     fn integer_mining_rules() {
         for (block, held, expected) in [
