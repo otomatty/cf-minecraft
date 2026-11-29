@@ -17,7 +17,13 @@ export type WoolColor = 0 | 1 | 2 | 3;
 export interface EggEntity { id: number; position: [number, number, number]; previous: [number, number, number] }
 export interface ArrowEntity { id: number; position: [number, number, number]; previous: [number, number, number]; velocity: [number, number, number]; fresh: boolean }
 export interface MobEntity { id: number; kind: MobKind; position: [number, number, number]; previous: [number, number, number]; yaw: number; hurt: number; fuse: number; burning: boolean; woolColor: WoolColor; sheared: boolean }
-export interface PlayerEntity { id: number; name: string; position: [number, number, number]; previous: [number, number, number]; yaw: number; pitch: number }
+export interface PlayerSkin {
+	kind: "steve" | "alex" | "custom";
+	model: "classic" | "slim";
+	/** Lowercase SHA-256 hex. Present only for a custom skin. */
+	hash: string | null;
+}
+export interface PlayerEntity { id: number; name: string; position: [number, number, number]; previous: [number, number, number]; yaw: number; pitch: number; skin: PlayerSkin }
 export interface ClientExports {
 	client_enc_use_entity(id: number): number;
 	client_enc_attack(id: number): number;
@@ -210,7 +216,8 @@ export class ClientCore {
 		const bytes = this.out(this.x.client_players());
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		const result: PlayerEntity[] = [];
-		// ID u32, name length u8, name UTF-8, yaw f32, pitch f32, current xyz f64, previous xyz f64.
+		// ID u32, name length u8, name UTF-8, yaw f32, pitch f32, current xyz f64, previous xyz f64,
+		// skin kind u8, skin model u8, and 32 hash bytes when kind is custom.
 		let offset = 0;
 		while (offset < bytes.length) {
 			const id = view.getUint32(offset);
@@ -218,6 +225,16 @@ export class ClientCore {
 			const nameStart = offset + 5;
 			const name = this.chatDecoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
 			const base = nameStart + nameLen;
+			const kindByte = view.getUint8(base + 56);
+			const modelByte = view.getUint8(base + 57);
+			const kind = kindByte === 1 ? "alex" : kindByte === 2 ? "custom" : "steve";
+			const model = modelByte === 1 ? "slim" : "classic";
+			let hash: string | null = null;
+			let next = base + 58;
+			if (kind === "custom") {
+				hash = [...bytes.subarray(next, next + 32)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+				next += 32;
+			}
 			result.push({
 				id,
 				name,
@@ -225,8 +242,9 @@ export class ClientCore {
 				pitch: view.getFloat32(base + 4),
 				position: [view.getFloat64(base + 8), view.getFloat64(base + 16), view.getFloat64(base + 24)],
 				previous: [view.getFloat64(base + 32), view.getFloat64(base + 40), view.getFloat64(base + 48)],
+				skin: { kind, model, hash },
 			});
-			offset = base + 56;
+			offset = next;
 		}
 		return result;
 	}

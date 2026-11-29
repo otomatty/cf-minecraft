@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    9
+    10
 }
 
 #[no_mangle]
@@ -101,9 +101,10 @@ pub extern "C" fn server_set_time(game_time: i64, day_time: i64) {
     server().set_time(game_time, day_time);
 }
 
-#[no_mangle]
 /// # Safety
-/// `ptr..ptr+len` must be readable.
+/// `ptr..ptr+len` and `skin_ptr..skin_ptr+skin_len` must be readable.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn server_connect(
     client: u32,
     allow_teleport: u32,
@@ -113,13 +114,38 @@ pub unsafe extern "C" fn server_connect(
     z: f64,
     ptr: *const u8,
     len: usize,
+    skin_kind: u32,
+    skin_model: u32,
+    skin_ptr: *const u8,
+    skin_len: usize,
 ) {
     server().connect_at(
         client,
         allow_teleport != 0,
         (has_position != 0).then_some([x, y, z]),
         (len != 0).then(|| input(ptr, len)),
+        player_skin(skin_kind, skin_model, input(skin_ptr, skin_len)),
     );
+}
+
+fn player_skin(kind: u32, model: u32, hash: &[u8]) -> protocol::PlayerSkin {
+    match (kind, model) {
+        (0, 0) => protocol::PlayerSkin::Steve,
+        (1, 1) => protocol::PlayerSkin::Alex,
+        (2, 0 | 1) if hash.len() == 32 => {
+            let mut bytes = [0; 32];
+            bytes.copy_from_slice(hash);
+            protocol::PlayerSkin::Custom {
+                model: if model == 0 {
+                    protocol::SkinModel::Classic
+                } else {
+                    protocol::SkinModel::Slim
+                },
+                hash: bytes,
+            }
+        }
+        _ => protocol::PlayerSkin::Steve,
+    }
 }
 
 /// # Safety

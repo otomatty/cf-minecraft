@@ -41,6 +41,7 @@ export default {
 				getSession: request => getAuth().api.getSession({ headers: request.headers }),
 			},
 			turnstile: (token, ip) => verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip),
+			skins: env.SKINS,
 		});
 	},
 } satisfies ExportedHandler<Env>;

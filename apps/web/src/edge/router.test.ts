@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handle } from "./router.ts";
+import { sha256Hex, skinObjectKey } from "./skin.ts";
 import type { RouterDeps, User } from "./router.ts";
 import { createDB } from "./db.ts";
 import type { GameMode } from "./db.ts";
@@ -1096,4 +1097,210 @@ test("sign-out without a session preserves the auth response without querying D1
 	assert.equal(response.headers.get("Set-Cookie"), "session=; Max-Age=0");
 	assert.deepEqual(await response.json(), { signedOut: true });
 	assert.deepEqual(f.revocations, []);
+});
+
+function skinPng(width = 64, height = 64, color = 6, depth = 8, size?: number) {
+	const bytes = new Uint8Array(size ?? 33);
+	bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	const view = new DataView(bytes.buffer);
+	view.setUint32(8, 13);
+	bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+	view.setUint32(16, width);
+	view.setUint32(20, height);
+	bytes[24] = depth;
+	bytes[25] = color;
+	return bytes;
+}
+
+function memorySkins() {
+	const objects = new Map<string, Uint8Array>();
+	return {
+		objects,
+		async put(key: string, value: Uint8Array) {
+			objects.set(key, Uint8Array.from(value));
+		},
+		async get(key: string) {
+			const bytes = objects.get(key);
+			return bytes ? { arrayBuffer: async () => bytes.slice().buffer } : null;
+		},
+		async delete(key: string) {
+			objects.delete(key);
+		},
+	};
+}
+
+function skinRequest(path: string, method: string, body?: BodyInit, headers: Record<string, string> = {}) {
+	return new Request(`https://game.example${path}`, {
+		method,
+		headers: { Origin: "https://game.example", ...headers },
+		body,
+	});
+}
+
+test("skin settings require a verified login outside development", async t => {
+	const f = await setup(t);
+	assert.equal((await f.request("/api/skin")).status, 401);
+	assert.equal((await f.request("/api/skin", "PUT", { kind: "alex" })).status, 401);
+	assert.equal((await f.request("/api/skin", "PUT", { kind: "alex" }, { Origin: "https://other.example" })).status, 403);
+	f.login({ ...player, emailVerified: false });
+	assert.equal((await f.request("/api/skin")).status, 403);
+	f.deps.env = { ...f.deps.env, DEBUG: "1" };
+	assert.equal((await f.request("/api/skin")).status, 403);
+	assert.deepEqual(await f.db.skin(player.id), { kind: "steve", model: "classic", hash: null });
+});
+
+test("steve and alex can be chosen without R2, and a custom PNG cannot", async t => {
+	const f = await setup(t);
+	f.login(player);
+	assert.deepEqual(await (await f.request("/api/skin")).json(), { kind: "steve", model: "classic", hash: null });
+	assert.equal((await f.request("/api/skin")).headers.get("Cache-Control"), "no-store");
+	const alex = await f.request("/api/skin", "PUT", { kind: "alex" });
+	assert.equal(alex.status, 200);
+	assert.deepEqual(await alex.json(), { kind: "alex", model: "slim", hash: null });
+	assert.deepEqual(await f.db.skin(player.id), { kind: "alex", model: "slim", hash: null });
+	assert.equal((await f.request("/api/skin", "PUT", { kind: "custom" })).status, 400);
+	assert.deepEqual(await (await f.request("/api/skin", "PUT", { kind: "steve" })).json(), { kind: "steve", model: "classic", hash: null });
+	const png = skinPng();
+	const custom = await handle(skinRequest("/api/skin?model=slim", "PUT", png, { "Content-Type": "image/png" }), f.deps);
+	assert.equal(custom.status, 503);
+	assert.deepEqual(await custom.json(), { error: "unavailable" });
+	assert.deepEqual(await f.db.skin(player.id), { kind: "steve", model: "classic", hash: null });
+	const image = await f.request(`/api/skins/${"ab".repeat(32)}.png`);
+	assert.equal(image.status, 503);
+	assert.deepEqual(await image.json(), { error: "unavailable" });
+});
+
+test("custom PNG is validated before it is stored", async t => {
+	const f = await setup(t);
+	f.login(player);
+	const skins = memorySkins();
+	f.deps.skins = skins;
+	const put = (bytes: Uint8Array, query = "?model=classic", headers: Record<string, string> = {}) =>
+		handle(skinRequest(`/api/skin${query}`, "PUT", bytes, { "Content-Type": "image/png", ...headers }), f.deps);
+	assert.deepEqual(await (await put(skinPng(), "")).json(), { error: "腕の型は classic または slim を指定してください" });
+	assert.deepEqual(await (await put(skinPng(), "?model=wide")).json(), { error: "腕の型は classic または slim を指定してください" });
+	const signature = skinPng();
+	signature[0] = 0;
+	assert.deepEqual(await (await put(signature)).json(), { error: "PNG の署名が不正です" });
+	const idat = skinPng();
+	idat.set([0x49, 0x44, 0x41, 0x54], 12);
+	assert.deepEqual(await (await put(idat)).json(), { error: "最初のチャンクが IHDR ではありません" });
+	assert.deepEqual(await (await put(skinPng(32, 64))).json(), { error: "幅は 64、高さは 64 または 32 である必要があります" });
+	assert.deepEqual(await (await put(skinPng(64, 16))).json(), { error: "幅は 64、高さは 64 または 32 である必要があります" });
+	assert.deepEqual(await (await put(skinPng(64, 64, 6, 4))).json(), { error: "ビット深度は 8 である必要があります" });
+	assert.deepEqual(await (await put(skinPng(64, 64, 0))).json(), { error: "色の種類は RGBA、RGB、パレットのいずれかである必要があります" });
+	assert.deepEqual(await (await put(skinPng(64, 64, 4))).json(), { error: "色の種類は RGBA、RGB、パレットのいずれかである必要があります" });
+	assert.deepEqual(await (await put(new Uint8Array(16 * 1024 + 1))).json(), { error: "画像は 16 KiB 以下である必要があります" });
+	assert.equal(skins.objects.size, 0);
+	for (const bytes of [skinPng(64, 32, 2), skinPng(64, 64, 3), skinPng(64, 64, 6, 8, 16 * 1024)]) {
+		assert.equal((await put(bytes, "?model=slim", { "Content-Type": "image/png; charset=binary" })).status, 200);
+	}
+});
+
+test("a custom skin is stored in R2 and D1 and served only to a logged-in user", async t => {
+	const f = await setup(t);
+	f.login(player);
+	const skins = memorySkins();
+	f.deps.skins = skins;
+	const png = skinPng(64, 32, 2);
+	const hash = await sha256Hex(png);
+	const saved = await handle(skinRequest("/api/skin?model=classic", "PUT", png, { "Content-Type": "image/png" }), f.deps);
+	assert.equal(saved.status, 200);
+	assert.deepEqual(await saved.json(), { kind: "custom", model: "classic", hash });
+	assert.deepEqual(skins.objects.get(skinObjectKey(hash)), png);
+	assert.deepEqual(await f.db.skin(player.id), { kind: "custom", model: "classic", hash });
+
+	f.login(null);
+	assert.equal((await f.request(`/api/skins/${hash}.png`)).status, 401);
+	assert.equal((await f.request("/api/skins/not-a-hash.png")).status, 401);
+	f.login(other);
+	assert.equal((await f.request("/api/skins/NOT-A-HASH.png")).status, 400);
+	assert.deepEqual(await (await f.request(`/api/skins/${"ab".repeat(32)}.png`)).json(), { error: "not found" });
+	const image = await f.request(`/api/skins/${hash}.png`);
+	assert.equal(image.status, 200);
+	assert.equal(image.headers.get("Content-Type"), "image/png");
+	assert.equal(image.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+	assert.equal(image.headers.get("X-Content-Type-Options"), "nosniff");
+	assert.deepEqual(new Uint8Array(await image.arrayBuffer()), png);
+
+	const replacement = skinPng(64, 64, 6);
+	const next = await sha256Hex(replacement);
+	f.login(player);
+	assert.equal((await handle(skinRequest("/api/skin?model=slim", "PUT", replacement, { "Content-Type": "image/png" }), f.deps)).status, 200);
+	assert.equal(skins.objects.has(skinObjectKey(hash)), false);
+	assert.deepEqual(skins.objects.get(skinObjectKey(next)), replacement);
+
+	f.login(other);
+	assert.equal((await handle(skinRequest("/api/skin?model=classic", "PUT", replacement, { "Content-Type": "image/png" }), f.deps)).status, 200);
+	f.login(player);
+	assert.deepEqual(await (await f.request("/api/skin", "DELETE")).json(), { kind: "steve", model: "classic", hash: null });
+	assert.equal(skins.objects.has(skinObjectKey(next)), true);
+	f.login(other);
+	assert.deepEqual(await (await f.request("/api/skin", "DELETE")).json(), { kind: "steve", model: "classic", hash: null });
+	assert.equal(skins.objects.has(skinObjectKey(next)), false);
+});
+
+test("skin changes are rate limited and a failed upload does not change D1", async t => {
+	const errors = t.mock.method(console, "error", () => {});
+	const f = await setup(t);
+	f.login(player);
+	f.block("USER_LIMIT");
+	assert.equal((await f.request("/api/skin", "PUT", { kind: "alex" })).status, 429);
+	assert.deepEqual(await f.db.skin(player.id), { kind: "steve", model: "classic", hash: null });
+	f.block("");
+	f.deps.skins = {
+		async put() { throw new Error("r2 down"); },
+		async get() { return null; },
+		async delete() {},
+	};
+	const failed = await handle(skinRequest("/api/skin?model=classic", "PUT", skinPng(), { "Content-Type": "image/png" }), f.deps);
+	assert.equal(failed.status, 500);
+	assert.deepEqual(await failed.json(), { error: "skin upload failed" });
+	assert.deepEqual(await f.db.skin(player.id), { kind: "steve", model: "classic", hash: null });
+	assert.equal(errors.mock.callCount(), 1);
+});
+
+test("development mode can set a skin without a session, and the socket stays steve", async t => {
+	const f = await setup(t);
+	f.deps.env = { ...f.deps.env, DEBUG: "1" };
+	const saved = await f.request("/api/skin", "PUT", { kind: "alex" });
+	assert.equal(saved.status, 200);
+	assert.deepEqual(await saved.json(), { kind: "alex", model: "slim", hash: null });
+	assert.deepEqual(await f.db.skin("dev"), { kind: "alex", model: "slim", hash: null });
+	assert.equal((await f.request("/ws/lobby", "GET", undefined, {
+		"X-MC-Skin": "custom",
+		"X-MC-Skin-Model": "slim",
+		"X-MC-Skin-Hash": "ab".repeat(32),
+	})).status, 200);
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin"), "steve");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Model"), "classic");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Hash"), null);
+	assert.match(f.forwarded[0].headers.get("X-MC-User") ?? "", /^dev:/);
+});
+
+test("the Worker replaces client skin headers with the account skin", async t => {
+	const f = await setup(t);
+	f.login(player);
+	const hash = "ab".repeat(32);
+	await f.db.setSkin(player.id, "custom", "slim", hash);
+	assert.equal((await f.request("/ws/lobby", "GET", undefined, {
+		"X-MC-Skin": "steve",
+		"X-MC-Skin-Model": "classic",
+		"X-MC-Skin-Hash": "cd".repeat(32),
+	})).status, 200);
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin"), "custom");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Model"), "slim");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Hash"), hash);
+	assert.equal(f.forwarded[0].headers.get("X-MC-User"), player.id);
+
+	assert.equal((await f.request("/ws/lobby", "GET", undefined, {
+		Authorization: "Bearer operator-secret",
+		"X-MC-Skin": "custom",
+		"X-MC-Skin-Model": "slim",
+		"X-MC-Skin-Hash": hash,
+	})).status, 200);
+	assert.equal(f.forwarded[1].headers.get("X-MC-Skin"), "steve");
+	assert.equal(f.forwarded[1].headers.get("X-MC-Skin-Model"), "classic");
+	assert.equal(f.forwarded[1].headers.get("X-MC-Skin-Hash"), null);
+	assert.match(f.forwarded[1].headers.get("X-MC-User") ?? "", /^ops:/);
 });

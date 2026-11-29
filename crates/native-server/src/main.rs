@@ -70,6 +70,7 @@ fn bench(players: u32, view: u8, ticks: u32, generator: Generator) {
             true,
             Some([id as f64 * 400.0, flight_y, id as f64 * -250.0]),
             None,
+            protocol::PlayerSkin::Steve,
         );
         server.handle_packet(
             id,

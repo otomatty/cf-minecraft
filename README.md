@@ -103,6 +103,12 @@ cf d1 create cf-minecraft
 cf d1 migrations apply <ID> --dir apps/web/migrations
 ```
 
+スキン画像用の R2 バケットも、Worker を公開する前に作ります。`0003_skin.sql` は上のマイグレーション適用に含まれます。バケットの作成はデプロイのワークフローでは行いません。
+
+```sh
+cf r2 buckets create --name cf-minecraft-skins
+```
+
 Google Cloud で OAuth クライアント（ウェブアプリケーション）を作ります。承認済みリダイレクト URI に `https://<デプロイ先>/api/auth/callback/google` を登録します。
 
 Cloudflare ダッシュボードで Turnstile のウィジェットを作ります。ホスト名にデプロイ先を登録します。

@@ -471,7 +471,7 @@ mod tests {
         s.set_game_mode(mode);
         s.world.insert_chunk_unlit(Chunk::empty(0, 0));
         s.world.set_block(2, 79, 2, blocks::STONE);
-        s.connect_at(1, true, Some(FEET), None);
+        s.connect_at(1, true, Some(FEET), None, protocol::PlayerSkin::Steve);
         hello(&mut s);
         s.tick();
         let packets = packets(&mut s);
@@ -489,7 +489,7 @@ mod tests {
         ] {
             s.world
                 .set_block(feet[0] as i32, 79, feet[2] as i32, blocks::STONE);
-            s.connect_at(id, true, Some(feet), None);
+            s.connect_at(id, true, Some(feet), None, protocol::PlayerSkin::Steve);
             s.set_display_name(id, name);
             s.handle_packet(
                 id,
@@ -1653,7 +1653,7 @@ mod tests {
         let position = s.client_position(1);
         let bytes = s.inventory_data(1).unwrap();
         s.disconnect(1);
-        s.connect_at(1, true, position, Some(&bytes));
+        s.connect_at(1, true, position, Some(&bytes), protocol::PlayerSkin::Steve);
     }
 
     #[test]

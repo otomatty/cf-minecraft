@@ -89,3 +89,28 @@ test("member cap permits updates, and deletion releases a slot", async t => {
 	await db.deleteMember("lobby", "p1@example.com");
 	assert.equal(await db.putMember("lobby", "extra@example.com", "player"), true);
 });
+
+test("skin defaults to steve and stores one row per user", async t => {
+	const f = testDB();
+	t.after(f.close);
+	f.user("owner", "owner@example.com");
+	f.user("other", "other@example.com");
+	const db = createDB(f.db);
+	assert.deepEqual(await db.skin("owner"), { kind: "steve", model: "classic", hash: null });
+	const hash = "ab".repeat(32);
+	assert.equal(await db.setSkin("owner", "custom", "slim", hash), null);
+	assert.deepEqual(await db.skin("owner"), { kind: "custom", model: "slim", hash });
+	assert.equal(await db.skinUsers(hash), 1);
+	assert.equal(await db.setSkin("other", "custom", "classic", hash), null);
+	assert.equal(await db.skinUsers(hash), 2);
+	assert.equal(await db.setSkin("owner", "alex", "slim", null), hash);
+	assert.equal(await db.skinUsers(hash), 1);
+	assert.deepEqual(await db.skin("owner"), { kind: "alex", model: "slim", hash: null });
+	assert.equal(await db.clearSkin("other"), hash);
+	assert.equal(await db.skinUsers(hash), 0);
+	assert.deepEqual(await db.skin("other"), { kind: "steve", model: "classic", hash: null });
+	f.sqlite.prepare('DELETE FROM "user" WHERE id = ?').run("owner");
+	assert.deepEqual(await db.skin("owner"), { kind: "steve", model: "classic", hash: null });
+	assert.throws(() => f.sqlite.exec("INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES ('other', 'steve', 'slim', NULL, 0)"));
+	assert.throws(() => f.sqlite.exec(`INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES ('other', 'custom', 'classic', '${"zz".repeat(32)}', 0)`));
+});
