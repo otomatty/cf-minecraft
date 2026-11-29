@@ -73,7 +73,7 @@ function isEphemeralUser(user: string): boolean {
 }
 
 function skinFromHeaders(user: string, headers: Headers): PlayerSkin {
-	if (isEphemeralUser(user)) return { kind: "steve", model: "classic" };
+	if (user.startsWith("ops:")) return { kind: "steve", model: "classic" };
 	const kind = headers.get("X-MC-Skin");
 	const model = headers.get("X-MC-Skin-Model");
 	if (kind === "alex" && model === "slim") return { kind: "alex", model: "slim" };

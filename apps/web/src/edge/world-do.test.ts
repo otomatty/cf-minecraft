@@ -1571,7 +1571,7 @@ test("DO ignores a stale or equal game mode revision and applies a newer join", 
 	assert.equal(welcome(5), "creative");
 });
 
-test("DO gives the core the header skin and forces steve for dev and ops", async t => {
+test("DO gives the core the header skin for account and dev connections and forces steve for ops", async t => {
 	const f = fixture(t);
 	const hash = "cd".repeat(32);
 	const custom = { kind: "custom", model: "slim", hash };
@@ -1580,6 +1580,7 @@ test("DO gives the core the header skin and forces steve for dev and ops", async
 	assert.equal((await f.join("painter", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
 	assert.equal((await f.join("bad", String(Date.now()), undefined, undefined, undefined, undefined, undefined, { kind: "steve", model: "slim" })).status, 101);
 	assert.equal((await f.join("dev:anonymous", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
+	assert.equal((await f.join("dev:unconfigured")).status, 101);
 	assert.equal((await f.join("ops:operator", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
 	const bytes = new Uint8Array(32);
 	for (let i = 0; i < 32; i++) bytes[i] = Number.parseInt(hash.slice(i * 2, i * 2 + 2), 16);
@@ -1588,6 +1589,7 @@ test("DO gives the core the header skin and forces steve for dev and ops", async
 		{ kind: "alex", model: "slim" },
 		{ kind: "custom", model: "slim", hash: bytes },
 		{ kind: "steve", model: "classic" },
+		{ kind: "custom", model: "slim", hash: bytes },
 		{ kind: "steve", model: "classic" },
 		{ kind: "steve", model: "classic" },
 	]);

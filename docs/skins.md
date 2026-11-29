@@ -47,7 +47,7 @@ R2 が結び付いていない環境では、custom の PUT と画像の GET は
 
 ## ワールドへの伝え方
 
-ルーターは WebSocket を Durable Object に渡すとき、クライアントが付けた `X-MC-Skin`、`X-MC-Skin-Model`、`X-MC-Skin-Hash` を消してから、アカウントまたは開発モードの `dev` の設定を付け直します。ハッシュは custom のときだけです。Durable Object はそのヘッダーをコアの接続（`connect_at`）に渡します。不正な組み合わせと運用接続はスティーブになります。
+ルーターは WebSocket を Durable Object に渡すとき、クライアントが付けた `X-MC-Skin`、`X-MC-Skin-Model`、`X-MC-Skin-Hash` を消してから、アカウントまたは開発モードの `dev` の設定を付け直します。ハッシュは custom のときだけです。Durable Object はログイン済みの接続と `dev:` の接続で同じようにヘッダーを検証し、スキンをコアの接続（`connect_at`）に渡します。ヘッダーが無効か未指定のときはスティーブになります。運用接続（`ops:`）はヘッダーの値にかかわらずスティーブです。
 
 コアは接続ごとにスキンを持ち、`PlayerSpawn` に載せます。状態ハッシュには入れません。ワールドの保存にも入れません。接続のたびにルーターから届きます。
 
