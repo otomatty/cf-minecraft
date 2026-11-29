@@ -224,6 +224,11 @@ export class WorldDO extends DurableObject<Env> {
 		) {
 			return new Response("Forbidden", { status: 403 });
 		}
+		// Reject authorizations from before the world was reset, allowing for clock skew.
+		const resetAt = this.parseInteger(this.meta("reset_at"));
+		if (resetAt !== null && authorizedAt <= resetAt + CLOCK_SKEW_MS) {
+			return new Response("Forbidden", { status: 403 });
+		}
 		const revocations = this.ctx.storage.sql.exec<{ at: number }>(
 			"SELECT at FROM revocations WHERE user_id = ?",
 			user,
@@ -243,7 +248,7 @@ export class WorldDO extends DurableObject<Env> {
 			: request.headers.get("X-MC-Role");
 		// Apply before this socket is tracked, so a mode change disconnects current players only.
 		const gameMode = request.headers.get("X-MC-Game-Mode");
-		const revision = this.parseRevision(request.headers.get("X-MC-Game-Mode-Revision"));
+		const revision = this.parseInteger(request.headers.get("X-MC-Game-Mode-Revision"));
 		if ((gameMode === "creative" || gameMode === "survival") && revision !== null) this.applyGameMode(gameMode, revision);
 		const previous = [...this.users].find(([, identity]) => identity === user)?.[0];
 		if (this.sockets.size - (previous === undefined ? 0 : 1) >= MAX_PLAYERS) {
@@ -461,15 +466,15 @@ export class WorldDO extends DurableObject<Env> {
 		return this.gameModeRevision();
 	}
 
-	private parseRevision(value: string | null): number | null {
+	private parseInteger(value: string | null): number | null {
 		if (value === null || !/^-?\d+$/.test(value)) return null;
-		const revision = Number(value);
-		return Number.isSafeInteger(revision) ? revision : null;
+		const integer = Number(value);
+		return Number.isSafeInteger(integer) ? integer : null;
 	}
 
 	/** Stored revision, or 0 when the meta row is missing or not an integer. */
 	private gameModeRevision(): number {
-		const revision = this.parseRevision(this.meta("gamemode_revision"));
+		const revision = this.parseInteger(this.meta("gamemode_revision"));
 		return revision !== null && revision >= 0 ? revision : 0;
 	}
 
@@ -567,6 +572,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.generationFailed = false;
 		await this.ctx.storage.deleteAll();
 		this.initializeTables();
+		this.setMeta("reset_at", String(Date.now()));
 	}
 
 	private resetCore(): void {
