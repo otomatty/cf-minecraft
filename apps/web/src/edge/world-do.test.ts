@@ -41,7 +41,7 @@ registerHooks({
 
 const { WorldDO } = await import("./world-do.ts");
 
-function fixture(t, synchronousClose = false, legacy = false) {
+function fixture(t, synchronousClose = false, legacy = false, metrics?: AnalyticsEngineDataset) {
 	const closed: [number, string][] = [];
 	const disconnected: number[] = [];
 	const releaseCalls: Array<[string, number]> = [];
@@ -121,7 +121,7 @@ function fixture(t, synchronousClose = false, legacy = false) {
 	};
 	const authDB = testDB();
 	t.after(authDB.close);
-	const world = new WorldDO(context, { DB: authDB.db });
+	const world = new WorldDO(context, { DB: authDB.db, ...(metrics && { METRICS: metrics }) });
 	const core = {
 		returnCrafting(id) { releaseCalls.push(["returnCrafting", id]); },
 		inventoryData(id) { releaseCalls.push(["inventoryData", id]); return undefined; },
@@ -1178,6 +1178,105 @@ test("DO sends per-player biome names through stats text metadata", async t => {
 	assert.equal(stats.persistence,"sqlite");
 	assert.equal(stats.msptMean, null);
 	assert.equal(stats.msptMax, null);
+});
+
+async function analyticsFixture(t, metrics: AnalyticsEngineDataset) {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world, join } = fixture(t, false, false, metrics);
+	delete world.ensureCore;
+	world.env.GEN_OFFLOAD = "0";
+	world.setMeta("seed", "2026");
+	world.setMeta("generator", String(Generator.Flat));
+	assert.equal((await join("dev:player")).status, 101);
+	return {
+		world,
+		tick(elapsed = 0) {
+			now += elapsed;
+			world.step();
+		},
+	};
+}
+
+test("DO writes one metrics point per minute with players connected", async t => {
+	const writeDataPoint = t.mock.fn((_point: AnalyticsEngineDataPoint) => {});
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	tick(59_999);
+	assert.equal(writeDataPoint.mock.callCount(), 0);
+	tick(1);
+	tick();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	const [point] = writeDataPoint.mock.calls[0].arguments;
+	assert.deepEqual(point.indexes, ["lobby"]);
+	assert.deepEqual(point.blobs, ["lobby"]);
+	assert.equal(point.doubles?.[0], 1);
+	tick(59_999);
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	tick(1);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+
+	world.sockets.get(1).dispatchEvent(new Event("close"));
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+});
+
+test("DO waits a full minute to write metrics after restarting the tick loop", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const writeDataPoint = t.mock.fn();
+	const { world, join } = fixture(t, false, false, { writeDataPoint });
+	delete world.startTicking;
+	delete world.ensureCore;
+	world.env.GEN_OFFLOAD = "0";
+	world.setMeta("seed", "2026");
+	world.setMeta("generator", String(Generator.Flat));
+	t.after(() => world.stopTicking());
+
+	assert.equal((await join("dev:player")).status, 101);
+	now += 60_000;
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	world.sockets.get(1).dispatchEvent(new Event("close"));
+	world.stopTicking();
+
+	now += 60_001;
+	assert.equal((await join("dev:player")).status, 101);
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+
+	now += 59_999;
+	assert.equal((await join("dev:second")).status, 101);
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	now += 1;
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+});
+
+test("DO skips writing metrics without a world name", async t => {
+	const writeDataPoint = t.mock.fn();
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	world.worldName = null;
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 0);
+});
+
+test("DO continues ticking when writing metrics throws", async t => {
+	const error = new Error("Analytics Engine unavailable");
+	const writeDataPoint = t.mock.fn(() => { throw error; });
+	const warnings = t.mock.method(console, "warn", () => {});
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	const gameTime = world.core.gameTime;
+	world.packetCounts.set(1, 1);
+	tick(60_000);
+	assert.equal(world.packetCounts.size, 0);
+	tick();
+	assert.equal(world.core.gameTime, gameTime + 2n);
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	assert.equal(warnings.mock.callCount(), 1);
+	assert.deepEqual(warnings.mock.calls[0].arguments, ["Failed to write world metrics", "lobby", error]);
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
 });
 
 for (const mode of ["external", "disabled", "missing", "rejected"]) {

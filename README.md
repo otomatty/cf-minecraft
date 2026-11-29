@@ -112,6 +112,8 @@ cf r2 buckets create --name cf-minecraft-skins
 cf r2 buckets create --name cf-minecraft-backups
 ```
 
+Cloudflare アカウントで Workers Analytics Engine を有効にしておきます。[ワールドの計測用データセット](docs/metrics.md)は最初の書き込みで作られます。
+
 Google Cloud で OAuth クライアント（ウェブアプリケーション）を作ります。承認済みリダイレクト URI に `https://<デプロイ先>/api/auth/callback/google` を登録します。
 
 Cloudflare ダッシュボードで Turnstile のウィジェットを作ります。ホスト名にデプロイ先を登録します。

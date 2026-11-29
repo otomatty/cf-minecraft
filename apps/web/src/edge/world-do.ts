@@ -7,6 +7,7 @@ import { RegionCodec } from "../shared/region-codec.ts";
 import { type DirtyChunk, Generator, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
+import { worldDataPoint } from "./analytics.ts";
 import {
 	archiveKey, BACKUP_MIN_INTERVAL_MS, backupId, backupPrefix, BackupTooLargeError, encodePlayers,
 	PartWriter, playersKey, pruneBackups, writeWorldArchive, type BackupOutcome,
@@ -44,6 +45,7 @@ const AUTHORIZATION_MAX_AGE_MS = 30_000;
 const CLOCK_SKEW_MS = 2_000;
 /** Recheck connected Better Auth sessions and membership every minute. */
 const ACCESS_RECHECK_MS = 60_000;
+const METRICS_WRITE_MS = 60_000;
 
 export interface WorldMetrics {
 	ticking: boolean;
@@ -113,6 +115,7 @@ export class WorldDO extends DurableObject<Env> {
 	private readonly roleRefreshes = new Map<string, RoleRefreshes>();
 	private worldName: string | null = null;
 	private lastAccessCheck = Date.now();
+	private lastMetricsWrite = Date.now();
 	private accessCheckRunning = false;
 	private readonly packetCounts = new Map<number, number>();
 	private nextClient = 1;
@@ -656,6 +659,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.idleTicks = 0;
 		if (this.timer !== null) return;
 		this.lastAccessCheck = Date.now();
+		this.lastMetricsWrite = Date.now();
 		this.pacer = new TickPacer(Date.now());
 		this.timer = setInterval(() => this.onTimer(), TICK_MS);
 	}
@@ -699,6 +703,14 @@ export class WorldDO extends DurableObject<Env> {
 			this.lastAccessCheck = now;
 			this.accessCheckRunning = true;
 			void this.recheckAccess().finally(() => { this.accessCheckRunning = false; });
+		}
+		if (this.worldName !== null && this.sockets.size > 0 && now - this.lastMetricsWrite >= METRICS_WRITE_MS) {
+			this.lastMetricsWrite = now;
+			try {
+				this.env.METRICS?.writeDataPoint(worldDataPoint(this.worldName, this.metrics()));
+			} catch (error) {
+				console.warn("Failed to write world metrics", this.worldName, error);
+			}
 		}
 		if (core.gameTime % 20n === 0n) {
 			for (const [client, socket] of this.sockets) {
