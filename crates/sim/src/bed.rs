@@ -278,6 +278,7 @@ impl Server {
         }
         self.sleep_ticks = 0;
         self.day_time = (self.day_time.div_euclid(24000) + 1) * 24000;
+        self.clear_weather_after_sleep();
         for id in living {
             self.wake(id);
         }
@@ -906,6 +907,8 @@ mod tests {
         support(&mut server, [foot, head]);
         place(&mut server, foot, blocks::bed_state(1, false));
         server.set_time(0, 13000);
+        assert!(server.set_weather_data(2001));
+        server.take_outbox();
         server.handle_packet(
             1,
             &C2S::UseBlock {
@@ -921,10 +924,18 @@ mod tests {
         assert_eq!(server.sleep_ticks, 99);
         assert_eq!(server.day_time(), 13099);
         assert_eq!(server.game_time(), 99);
+        assert!(server.raining());
+        server.take_outbox();
         server.tick();
         assert_eq!(server.day_time(), 24000);
         assert_eq!(server.game_time(), 100);
         assert_eq!(server.sleep_ticks, 0);
+        assert!(!server.raining());
+        assert!((12_000..=180_000).contains(&(server.weather_data() >> 1)));
+        assert!(server
+            .take_outbox()
+            .contains(&(1, S2C::Weather { raining: false }.encode())));
+        let clear = server.weather_data();
         assert!(server.clients[&1].sleep.is_none());
 
         server.set_time(0, -11000);
@@ -941,6 +952,11 @@ mod tests {
             server.tick();
         }
         assert_eq!(server.day_time(), 0);
+        assert_eq!(server.weather_data(), clear - 200);
+        let outbox = server.take_outbox();
+        assert!(!outbox
+            .iter()
+            .any(|(_, bytes)| matches!(S2C::decode(bytes), Ok(S2C::Weather { .. }))));
         assert_eq!(server.game_time(), 100);
 
         server.connect(2);

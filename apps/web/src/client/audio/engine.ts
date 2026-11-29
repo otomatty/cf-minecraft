@@ -17,6 +17,12 @@ interface Track {
 	start: number;
 	nextNote: number;
 }
+interface RainLoop {
+	source: AudioBufferSourceNode;
+	filter: BiquadFilterNode;
+	gain: GainNode;
+	level: number;
+}
 
 export class GameAudio {
 	private graph: Graph | null = null;
@@ -29,6 +35,8 @@ export class GameAudio {
 	private counts: Partial<Record<Sound["kind"], number>> = {};
 	private track: Track | null = null;
 	private nextTrack = 0;
+	private rain: RainLoop | null = null;
+	private rainLevel = 0;
 	private camera: { x: number; y: number; z: number; yaw: number };
 
 	constructor(camera: GameAudio["camera"]) {
@@ -57,6 +65,7 @@ export class GameAudio {
 				}
 			}
 			if (this.graph.context.state === "running") {
+				this.syncRain();
 				if (click) this.play({ kind: "click" });
 			} else {
 				this.pendingClick ||= click;
@@ -72,7 +81,9 @@ export class GameAudio {
 		if (!graph || this.unavailable) return;
 		try {
 			const request = graph.context.resume().then(() => {
-				if (this.resuming === request && this.pendingClick) {
+				if (this.resuming !== request) return;
+				this.syncRain();
+				if (this.pendingClick) {
 					this.pendingClick = false;
 					this.play({ kind: "click" });
 				}
@@ -114,12 +125,48 @@ export class GameAudio {
 		try {
 			this.graph.effects.gain.value = soundGain(volumes, "effects");
 			this.graph.music.gain.value = soundGain(volumes, "music");
+			this.syncRain();
 			if (this.graph.music.gain.value === 0) {
 				this.stopTrack();
 				this.nextTrack = 0;
 			}
 		} catch (error) {
 			this.disable(error);
+		}
+	}
+
+	updateRain(level: number): void {
+		this.rainLevel = Math.max(0, Math.min(1, level));
+		try {
+			this.syncRain();
+		} catch (error) {
+			this.disable(error);
+		}
+	}
+
+	private syncRain(): void {
+		const graph = this.graph;
+		if (!graph || this.state() !== "running") return;
+		const { context, effects, noise } = graph;
+		if (!this.rain) {
+			if (this.rainLevel === 0 || effects.gain.value === 0) return;
+			const source = context.createBufferSource();
+			source.buffer = noise;
+			source.loop = true;
+			const filter = context.createBiquadFilter();
+			filter.type = "bandpass";
+			filter.frequency.value = 2400;
+			const gain = context.createGain();
+			gain.gain.value = 0;
+			this.rain = { source, filter, gain, level: 0 };
+			source.connect(filter);
+			filter.connect(gain);
+			gain.connect(effects);
+			source.start();
+		}
+		if (this.rain.level !== this.rainLevel) {
+			this.rain.gain.gain.setTargetAtTime(0.22 * this.rainLevel, context.currentTime, 0.12);
+			this.rain.level = this.rainLevel;
 		}
 	}
 
@@ -171,7 +218,7 @@ export class GameAudio {
 
 	stats() {
 		const state = this.state();
-		return { state, counts: { ...this.counts }, bgm: state === "running" && this.track !== null };
+		return { state, counts: { ...this.counts }, bgm: state === "running" && this.track !== null, rain: this.rainLevel };
 	}
 
 	private state(): "running" | "suspended" | "unavailable" {
@@ -196,6 +243,16 @@ export class GameAudio {
 		try { graph.output.disconnect(); } catch { /* Output is already unavailable. */ }
 		try { this.stopTrack(); } catch { /* Closing the context also stops its sources. */ }
 		this.track = null;
+		const rain = this.rain;
+		this.rain = null;
+		if (rain) {
+			try { rain.source.stop(); } catch { /* The source may not have started. */ }
+			try {
+				rain.source.disconnect();
+				rain.filter.disconnect();
+				rain.gain.disconnect();
+			} catch { /* Closing the context also releases the rain graph. */ }
+		}
 		this.voices.clear();
 		try { void graph.context.close().catch(() => {}); } catch { /* Audio is already disabled. */ }
 	}

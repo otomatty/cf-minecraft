@@ -69,15 +69,17 @@ impl Server {
         let above = self.world.get_block(x, y + 1, z);
         let next = if above.is_some_and(blocks::is_full_opaque_cube) {
             blocks::DIRT
-        } else if (-4..=4).any(|dx| {
-            (-4..=4).any(|dz| {
-                (0..=1).any(|dy| {
-                    self.world
-                        .get_block(x + dx, y + dy, z + dz)
-                        .is_some_and(blocks::is_water)
+        } else if self.rain_reaches(x, y + 1, z)
+            || (-4..=4).any(|dx| {
+                (-4..=4).any(|dz| {
+                    (0..=1).any(|dy| {
+                        self.world
+                            .get_block(x + dx, y + dy, z + dz)
+                            .is_some_and(blocks::is_water)
+                    })
                 })
             })
-        }) {
+        {
             blocks::MOIST_FARMLAND
         } else if state == blocks::MOIST_FARMLAND {
             blocks::FARMLAND
@@ -214,6 +216,28 @@ mod tests {
 
     fn put(server: &mut Server, [x, y, z]: [i32; 3], state: u16) {
         server.world.set_block(x, y, z, state).unwrap();
+    }
+
+    #[test]
+    fn rain_hydrates_uncovered_farmland_without_nearby_water() {
+        let mut server = empty_world(1);
+        assert!(server.set_weather_data(101));
+        let uncovered = [8, 70, 8];
+        let covered = [10, 70, 8];
+        put(&mut server, uncovered, blocks::FARMLAND);
+        put(&mut server, covered, blocks::FARMLAND);
+        put(&mut server, [10, 71, 8], blocks::WHEAT);
+        put(&mut server, [10, 72, 8], blocks::GLASS);
+        server.tick_farmland(uncovered, blocks::FARMLAND);
+        server.tick_farmland(covered, blocks::FARMLAND);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::MOIST_FARMLAND));
+        assert_eq!(server.get_block(10, 70, 8), Some(blocks::FARMLAND));
+        server.tick_farmland(uncovered, blocks::MOIST_FARMLAND);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::MOIST_FARMLAND));
+
+        put(&mut server, [8, 71, 8], blocks::STONE);
+        server.tick_farmland(uncovered, blocks::MOIST_FARMLAND);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::DIRT));
     }
 
     #[test]

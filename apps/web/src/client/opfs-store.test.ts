@@ -178,6 +178,14 @@ test("OPFS retries contended access handles for chunks and metadata", async () =
 
 const meta = { gameMode: "creative" as const, seed: "1", generator: Generator.DebugHills, gameTime: "2", dayTime: "3" };
 
+test("OPFS round trips metadata with weather and accepts metadata from older worlds", async () => {
+	const store = await open(new MemoryDirectory());
+	for (const metadata of [meta, { ...meta, weather: "24001" }]) {
+		await store.writeMeta(metadata);
+		assert.deepEqual(await store.readMeta(), metadata);
+	}
+});
+
 test("failed saves retain drained chunks, read the latest snapshot, and recover on the next save", async (t) => {
 	const dir = new MemoryDirectory();
 	const store = await open(dir);
@@ -445,15 +453,16 @@ function importRoot() {
 
 test("archive import preserves chunks and metadata, refuses overwrite, writes metadata last", async () => {
 	const store = await open(new MemoryDirectory());
+	const metadata = { ...meta, weather: "24001" };
 	await store.writeChunk(-1, 33, newer);
-	await store.writeMeta(meta);
+	await store.writeMeta(metadata);
 	const bytes = await store.exportArchive();
 	const dirs = importRoot();
 	await store.importArchive("copied", bytes);
 	const dir = dirs.get("world-copied")!;
 	assert.equal(dir.operations.at(-1), "flush meta.json");
 	assert.deepEqual(await (await open(dir)).readChunk(-1, 33), newer);
-	assert.deepEqual(await (await open(dir)).readMeta(), meta);
+	assert.deepEqual(await (await open(dir)).readMeta(), metadata);
 	// Restore the root after the read helpers installed their mock.
 	Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => ({ async *keys() { yield "world-copied"; } }) } });
 	await assert.rejects(store.importArchive("copied", bytes), /既に存在/);
@@ -617,6 +626,19 @@ test("invalid times fall back to zero for existing worlds but are refused on imp
 			await assert.rejects(store.importArchive("invalid-time", bytes), /meta.json の時刻が不正です/);
 			assert.equal(dirs.size, 0);
 		}
+	}
+});
+
+test("invalid weather is ignored for existing worlds but refused before archive import writes", async () => {
+	for (const weather of ["rain", 24001, null, "", "-1", "0", "1", "40000002", "9999999999999999999", "12345678901234567890"]) {
+		const dir = new MemoryDirectory();
+		dir.seed("meta.json", new TextEncoder().encode(JSON.stringify({ ...meta, weather })));
+		const store = await open(dir);
+		assert.deepEqual(await store.readMeta(), meta);
+		const bytes = await store.exportArchive();
+		const dirs = importRoot();
+		await assert.rejects(store.importArchive("invalid-weather", bytes), /meta.json の天候が不正です/);
+		assert.equal(dirs.size, 0);
 	}
 });
 

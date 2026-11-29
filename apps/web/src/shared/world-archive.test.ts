@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseMeta } from "../client/opfs-store.ts";
 import { type ArchiveEntry, archiveHeader, crc32, decodeArchive, encodeArchive, entryHeader, MAX_ARCHIVE_BYTES } from "./world-archive.ts";
 const meta = { name: "meta.json", data: new TextEncoder().encode('{"seed":"2026"}') };
 
@@ -26,6 +27,19 @@ test("archive round trips metadata and positive/negative region names, including
 	assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
 });
 test("archive supports metadata only", () => assert.deepEqual(decodeArchive(encodeArchive([meta])), [meta]));
+test("archive metadata accepts missing or valid weather and rejects invalid weather on import", () => {
+	const importMeta = (weather: unknown) => {
+		const bytes = encodeArchive([{ ...meta, data: new TextEncoder().encode(JSON.stringify({ seed: "2026", weather })) }]);
+		return parseMeta(decodeArchive(bytes)[0].data, true);
+	};
+	assert.equal(Object.hasOwn(importMeta(undefined), "weather"), false);
+	for (const weather of ["24001", "40000001"]) {
+		assert.equal(importMeta(weather).weather, weather);
+	}
+	for (const weather of ["rain", "0", "1", "40000002", "9999999999999999999"]) {
+		assert.throws(() => importMeta(weather), /meta.json の天候が不正です/, weather);
+	}
+});
 test("encoder and decoder accept canonical region names with safe integer coordinates", () => {
 	for (const name of ["r.0.0", "r.-1.2", "r.12.-34", "r.9007199254740991.-9007199254740991"]) {
 		const entries = [meta, { name, data: new Uint8Array() }];

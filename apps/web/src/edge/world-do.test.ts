@@ -155,6 +155,7 @@ function fixture(t, synchronousClose = false, legacy = false, metrics?: Analytic
 		takeDirty() { return null; },
 		gameTime: 1n,
 		dayTime: 1n,
+		weather: 24_001n,
 	};
 	world.ensureCore = function () { return this.core ??= core; };
 	world.startTicking = () => {};
@@ -336,7 +337,7 @@ test("world deletion disconnects players, clears all world data, and recreates u
 		INSERT INTO role_changes VALUES ('old', 'operator', 0);
 	`);
 	f.world.pendingChunks.set("1,2", { cx: 1, cz: 2, data: new Uint8Array([3, 4]) });
-	f.world.pendingClock = { gameTime: 12n, dayTime: 34n };
+	f.world.pendingClock = { gameTime: 12n, dayTime: 34n, weather: 24_001n };
 	f.world.loadPlayer("old");
 	const save = t.mock.method(f.world, "save");
 	const deleteAll = f.context.storage.deleteAll;
@@ -715,7 +716,7 @@ function storageCore(world, requests: Array<[number, number]>, dirty = []) {
 		takeProtocolMismatches() { return []; },
 		loadChunk(cx, cz, data) { loaded.push([cx, cz, data]); },
 		chunkMissing(cx, cz) { missing.push([cx, cz]); },
-		flushEntityChanges() {}, takeDirty() { return dirty.shift() ?? null; }, gameTime: 1n, dayTime: 1n,
+		flushEntityChanges() {}, takeDirty() { return dirty.shift() ?? null; }, gameTime: 1n, dayTime: 1n, weather: 24_001n,
 	};
 	return { loaded, missing };
 }
@@ -1353,6 +1354,28 @@ test("DO autosaves connected players and skips identical rows across saves and i
 	assert.deepEqual(updated.inventory, restarted.core.inventoryData(1));
 });
 
+test("DO restores weather from SQLite and uses the default for missing or invalid values", t => {
+	const f = fixture(t);
+	delete f.world.ensureCore;
+	f.world.env.GEN_OFFLOAD = "0";
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	const core = f.world.ensureCore();
+	const initial = core.weather;
+	assert.equal(core.setWeather(24_001n), true);
+	assert.equal(f.world.save(), 0);
+	assert.equal(f.world.meta("weather"), "24001");
+
+	const restart = () => new WorldDO(f.context, f.world.env).ensureCore();
+	assert.equal(restart().weather, 24_001n);
+	for (const invalid of ["rain", "", "0", "-1", "40000002"]) {
+		f.world.setMeta("weather", invalid);
+		assert.equal(restart().weather, initial);
+	}
+	f.sqlite.exec("DELETE FROM meta WHERE key = 'weather'");
+	assert.equal(restart().weather, initial);
+});
+
 test("DO falls back to spawn and mode defaults for malformed player rows", async t => {
 	const f = playerStorageFixture(t);
 	assert.equal((await f.join("new-player")).status, 101);
@@ -1388,7 +1411,7 @@ test("DO retries player rows together with chunks and clock after a rollback", a
 	assert.equal(f.world.save(), null);
 	assert.deepEqual(query("SELECT * FROM players"), []);
 	assert.deepEqual(query("SELECT * FROM chunks"), []);
-	assert.deepEqual(query("SELECT * FROM meta WHERE key IN ('gameTime', 'dayTime')"), []);
+	assert.deepEqual(query("SELECT * FROM meta WHERE key IN ('gameTime', 'dayTime', 'weather')"), []);
 	assert.equal(warnings.mock.callCount(), 1);
 
 	assert.equal(f.world.save(), 1);
@@ -1396,7 +1419,7 @@ test("DO retries player rows together with chunks and clock after a rollback", a
 	assert.deepEqual([row.x, row.y, row.z], position);
 	assert.deepEqual(row.inventory, inventory);
 	assert.equal(query("SELECT * FROM chunks").length, 1);
-	assert.equal(query("SELECT * FROM meta WHERE key IN ('gameTime', 'dayTime')").length, 2);
+	assert.equal(query("SELECT * FROM meta WHERE key IN ('gameTime', 'dayTime', 'weather')").length, 3);
 });
 
 test("DO skips oversized inventory blobs and still saves the position", async t => {
@@ -1858,6 +1881,7 @@ test("DO reads pending animals and drops ahead of SQLite after a transaction rol
 	assert.ok(before.client.entities.some(drop => inChunk(drop) && drop.item === item && drop.count === 1));
 	const gameTime = before.core.gameTime;
 	const dayTime = before.core.dayTime;
+	assert.ok(before.core.setWeather(24_001n));
 
 	const warn = t.mock.method(console, "warn", () => {});
 	const sql = f.context.storage.sql;
@@ -1876,6 +1900,7 @@ test("DO reads pending animals and drops ahead of SQLite after a transaction rol
 	const after = await join();
 	assert.equal(after.core.gameTime, gameTime);
 	assert.equal(after.core.dayTime, dayTime);
+	assert.equal(after.core.weather, 24_001n);
 	for (let i = 0; i < 20; i++) after.step();
 	assert.ok(after.client.mobs.some(mob => inChunk(mob) && mob.kind === animal.kind));
 	assert.ok(after.client.entities.some(drop => inChunk(drop) && drop.item === item && drop.count === 1));
@@ -2147,9 +2172,11 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 		dirty.push(newest);
 		world.core.gameTime = 2n;
 		world.core.dayTime = 3n;
+		world.core.weather = 24_003n;
 		assert.equal(world.save(), null);
 		assert.deepEqual(dirty, []);
 		assert.equal(world.meta("gameTime"), "1");
+		assert.equal(world.meta("weather"), "24001");
 		const row = sqlite.prepare("SELECT data FROM chunks").get();
 		assert.deepEqual(world.codec.call(3, row.data), first.data);
 	} finally {
@@ -2172,7 +2199,7 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	assert.deepEqual(entries.map(({ name }) => name), ["meta.json", "r.-1.1"]);
 	const decoder = new TextDecoder();
 	assert.deepEqual(JSON.parse(decoder.decode(entries[0].data)), {
-		seed: "42", generator: Generator.Terrain, gameMode: "survival", gameTime: "1", dayTime: "1",
+		seed: "42", generator: Generator.Terrain, gameMode: "survival", gameTime: "1", dayTime: "1", weather: "24001",
 	});
 	const region = entries[1].data;
 	const input = new Uint8Array(8 + 49152);
@@ -2189,11 +2216,34 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	assert.equal(world.save(), 1);
 	assert.equal(world.meta("gameTime"), "2");
 	assert.equal(world.meta("dayTime"), "3");
+	assert.equal(world.meta("weather"), "24003");
 	assert.deepEqual(world.codec.call(3, sqlite.prepare("SELECT data FROM chunks").get().data), newest.data);
 	now += BACKUP_MIN_INTERVAL_MS - 1;
 	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "too-soon" });
 	now++;
 	assert.equal((await world.backup("lobby")).ok, true);
+});
+
+test("DO backups include only valid saved weather without changing its text", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world } = fixture(t);
+	const { bucket, objects } = backupBucket();
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	for (const [weather, expected] of [["rain", {}], ["0", {}], ["00024001", { weather: "00024001" }]] as const) {
+		world.setMeta("weather", weather);
+		const result = await world.backup("lobby");
+		assert.equal(result.ok, true);
+		const prefix = world.backupPrefix("lobby");
+		assert.ok(prefix);
+		const [{ data: metadata }] = decodeArchive(objects.get(archiveKey(prefix, result.backup.id)).data);
+		assert.deepEqual(JSON.parse(new TextDecoder().decode(metadata)), {
+			seed: "42", generator: Generator.DebugHills, gameMode: "creative", gameTime: "0", dayTime: "0", ...expected,
+		});
+		now += BACKUP_MIN_INTERVAL_MS;
+	}
 });
 
 test("DO refuses unavailable, empty, mismatched and unsaved worlds", async t => {
@@ -2221,9 +2271,12 @@ test("DO checks the authorized generation before creating or listing backups", a
 
 	assert.deepEqual(await world.backup("lobby", 99_000), { ok: false, reason: "gone" });
 	assert.equal(objects.size, 0);
-	assert.equal((await world.backup("lobby", 100_000)).ok, true);
+	const result = await world.backup("lobby", 100_000);
+	assert.equal(result.ok, true);
 	const prefix = world.backupPrefix("lobby");
 	assert.ok(prefix);
+	const [{ data: metadata }] = decodeArchive(objects.get(archiveKey(prefix, result.backup.id)).data);
+	assert.equal(Object.hasOwn(JSON.parse(new TextDecoder().decode(metadata)), "weather"), false);
 	assert.equal(world.backupPrefix("lobby", 99_000), null);
 	assert.equal(world.backupPrefix("lobby", 100_000), prefix);
 

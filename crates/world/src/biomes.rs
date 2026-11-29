@@ -20,8 +20,16 @@ pub enum TreeShape {
     Broad,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Precipitation {
+    None,
+    Rain,
+    Snow,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Biome {
+    pub precipitation: Precipitation,
     pub tree_density: f64,
     pub tree_shape: TreeShape,
     pub tree_height: [u8; 2],

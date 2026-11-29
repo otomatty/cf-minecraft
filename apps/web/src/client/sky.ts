@@ -20,7 +20,12 @@ export function parseStartTime(value: string | null): number | null {
 	return Number.isSafeInteger(tick) ? tick : null;
 }
 
-export function skyState(dayTime: number, viewDistance = 8) {
+function overcast(color: SkyColor, mix: number): SkyColor {
+	const gray = (0.3 * color[0] + 0.59 * color[1] + 0.11 * color[2]) * 0.6;
+	return color.map(c => c + (gray - c) * mix) as [number, number, number];
+}
+
+export function skyState(dayTime: number, viewDistance = 8, rain = 0) {
 	const angle = celestialAngle(dayTime);
 	const sunHeight = Math.cos(angle * Math.PI * 2);
 	const brightness = clamp(sunHeight * 2 + 0.5);
@@ -32,12 +37,16 @@ export function skyState(dayTime: number, viewDistance = 8) {
 	const band = Math.abs(sunHeight) <= 0.4 ? (1 - (1 - Math.sin(twilight * Math.PI)) * 0.99) ** 2 : 0;
 	const sunsetColor: SkyColor = [0.7 + twilight * 0.3, 0.2 + twilight * twilight * 0.7, 0.2];
 	return {
-		angle, sunHeight, skyColor, fogColor, sunsetColor, sunsetStrength: band,
-		skyBrightness: brightness,
-		starBrightness: clamp(1 - (sunHeight * 2 + 0.25)) ** 2 * 0.5,
+		angle, sunHeight,
+		skyColor: rain === 0 ? skyColor : overcast(skyColor, 0.75 * rain),
+		fogColor: rain === 0 ? fogColor : overcast(fogColor, 0.5 * rain),
+		sunsetColor, sunsetStrength: band * (1 - rain),
+		skyBrightness: brightness * (1 - 0.4 * rain),
+		starBrightness: clamp(1 - (sunHeight * 2 + 0.25)) ** 2 * 0.5 * (1 - rain),
+		celestial: 1 - rain,
 		moonPhase: mod(Math.floor(dayTime / 24000), 8),
 		// Sky contribution to the terrain lightmap, including moonlit nights.
-		skylight: 0.18 + 0.82 * clamp(sunHeight * 2 + 0.2),
+		skylight: (0.18 + 0.82 * clamp(sunHeight * 2 + 0.2)) * (1 - rain * 5 / 16),
 	};
 }
 
