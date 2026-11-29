@@ -48,6 +48,22 @@ export function encodeArchive(entries: readonly ArchiveEntry[]): Uint8Array<Arra
 	});
 	return bytes;
 }
+/** The first bytes of an archive, for a writer that streams entries instead of holding them all. */
+export function archiveHeader(count: number): Uint8Array<ArrayBuffer> {
+	if (!Number.isInteger(count) || count < 1 || count > MAX_ENTRIES) throw new Error("アーカイブの項目数が上限を超えています");
+	const bytes = new Uint8Array(12);
+	bytes.set(magic); bytes[7] = 1; new DataView(bytes.buffer).setUint32(8, count, true);
+	return bytes;
+}
+/** Everything of one entry that precedes its data. The streaming writer keeps names unique and adds meta.json. */
+export function entryHeader(name: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
+	if (!validName(name)) throw new Error("アーカイブのファイル名が不正または重複しています");
+	const encoded = new TextEncoder().encode(name);
+	const bytes = new Uint8Array(10 + encoded.length), view = new DataView(bytes.buffer);
+	view.setUint16(0, encoded.length, true); bytes.set(encoded, 2);
+	view.setUint32(2 + encoded.length, data.length, true); view.setUint32(6 + encoded.length, crc32(data), true);
+	return bytes;
+}
 export function decodeArchive(bytes: Uint8Array): ArchiveEntry[] {
 	if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error("アーカイブは 1 GiB 以下にしてください");
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

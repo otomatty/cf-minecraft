@@ -6,7 +6,7 @@ import { ClientCore, gameTextureLayout } from "../apps/web/src/client/client-cor
 import { importTexturePack, missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { entityNames } from "../apps/web/src/client/mobs/catalog.ts";
 import { TEX_SIZE } from "../apps/web/src/client/textures.ts";
-import { crc32 } from "../apps/web/src/client/world-archive.ts";
+import { crc32 } from "../apps/web/src/shared/world-archive.ts";
 
 // Validate PNG payloads without the browser's image decoder.
 function checkPng(bytes, width, height) {

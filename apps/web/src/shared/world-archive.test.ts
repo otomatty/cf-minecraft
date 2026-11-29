@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ArchiveEntry, crc32, decodeArchive, encodeArchive, MAX_ARCHIVE_BYTES } from "./world-archive.ts";
+import { type ArchiveEntry, archiveHeader, crc32, decodeArchive, encodeArchive, entryHeader, MAX_ARCHIVE_BYTES } from "./world-archive.ts";
 const meta = { name: "meta.json", data: new TextEncoder().encode('{"seed":"2026"}') };
 
 // Build unchecked archives independently, including inputs the encoder rejects.
@@ -75,4 +75,15 @@ test("player.dat is optional and round trips as opaque player bytes", () => {
 		assert.deepEqual(decodeArchive(encodeArchive(entries)), entries);
 	}
 	assert.throws(() => encodeArchive([meta, { name: "player.dat", data: new Uint8Array() }, { name: "player.dat", data: new Uint8Array() }]));
+});
+test("the streaming pieces add up to the same bytes as the encoder", () => {
+	const entries = [meta, { name: "r.-1.2", data: new Uint8Array([0, 255, 3]) }, { name: "r.0.-2", data: new Uint8Array() }];
+	const pieces = [archiveHeader(entries.length), ...entries.flatMap(entry => [entryHeader(entry.name, entry.data), entry.data])];
+	const streamed = new Uint8Array(pieces.reduce((n, piece) => n + piece.length, 0));
+	let at = 0;
+	for (const piece of pieces) { streamed.set(piece, at); at += piece.length; }
+	assert.deepEqual(streamed, encodeArchive(entries));
+	assert.throws(() => archiveHeader(0), /項目数/);
+	assert.throws(() => archiveHeader(100_001), /項目数/);
+	assert.throws(() => entryHeader("../meta.json", new Uint8Array()), /ファイル名/);
 });

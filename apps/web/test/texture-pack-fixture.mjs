@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
-import { crc32 } from "../src/client/world-archive.ts";
+import { crc32 } from "../src/shared/world-archive.ts";
 import { importTexturePack, packArtDimensions } from "../src/client/texture-pack.ts";
 
 function chunk(type, data) {

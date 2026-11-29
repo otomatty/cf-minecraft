@@ -14,7 +14,7 @@ import { installedPack } from "./texture-pack-settings.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
 import { missingTile, textureIconPixels } from "./textures.ts";
 import { preparePackTextures } from "./renderer.ts";
-import { crc32 } from "./world-archive.ts";
+import { crc32 } from "../shared/world-archive.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 
 const file = async (entries = testEntries, name = "local.zip") => new File([await zipBytes(entries)], name);
