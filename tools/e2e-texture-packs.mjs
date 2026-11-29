@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CLOUD_FACE_SHADE } from "../apps/web/src/client/cloud-mesh.ts";
 import { appleRGB, fixtureArtRGB, fixtureFilename, fixturePack, packEntries, stoneRGB, testEntries, zipBytes } from "../apps/web/test/texture-pack-fixture.mjs";
 import { LOAD_TIMEOUT } from "./e2e-title.mjs";
 
@@ -119,7 +120,9 @@ async function assertWorldFrame(page, variant, spawn) {
 	closeTo(moon, fixtureArtRGB("environment/moon_phases", variant, 6), "first quarter, lit side");
 	assert.ok(dark.every(value => value < 30), "first quarter, dark side");
 	const [cloud] = await show({ ...up, x: -88, y: 191, z: 2 }, 6000);
-	closeTo(cloud, fixtureArtRGB("environment/clouds", variant), "opaque cloud texel");
+	// The camera looks up at the cloud's bottom face, which uses a shade of 0.7.
+	closeTo(cloud, fixtureArtRGB("environment/clouds", variant)
+		.map(value => Math.round(value * CLOUD_FACE_SHADE.bottom)), "opaque cloud texel");
 	const [gap] = await show({ ...up, x: -28, y: 191, z: 2 }, 6000);
 	closeTo(gap, sun, "clear cloud texel");
 	const [x, y, z] = spawn.map(Math.floor);
@@ -194,10 +197,11 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 			client.on("Network.webSocketFrameSent", ({ requestId, response }) => {
 				if (sockets.has(requestId)) frames.push(response);
 			});
-			// Observe atlas pixels and the animated layer indices selected by the renderer.
+			// Observe atlas pixels, cloud faces and the animated layer indices selected by the renderer.
 			await page.evaluateOnNewDocument(() => {
 				const write = GPUQueue.prototype.writeTexture, writeBuffer = GPUQueue.prototype.writeBuffer;
-				let atlas;
+				const destroyBuffer = GPUBuffer.prototype.destroy;
+				let atlas, cloudBuffer;
 				const art = window.testWorldArt = { sky: [] };
 				GPUQueue.prototype.writeTexture = function(dst, data, layout, size) {
 					const pixel = (x, y, layer = 0) => {
@@ -214,9 +218,6 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 					if (dst.texture.depthOrArrayLayers === 9 && size[0] === 32 && size[1] === 32) {
 						art.sky[dst.origin?.[2] ?? 0] = [pixel(0, 0), pixel(12, 16), pixel(19, 16)];
 					}
-					if (dst.texture.width === 256 && size[0] === 256 && size[1] === 256 && dst.texture.depthOrArrayLayers === 1) {
-						art.clouds = [pixel(0, 0), pixel(15, 0)];
-					}
 					return write.call(this, dst, data, layout, size);
 				};
 				GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
@@ -224,7 +225,46 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 						const indices = new Uint32Array(data, 128, 2);
 						indices.forEach((layer, i) => window.testWaterSamples[i].set(layer, atlas[layer]));
 					}
+					if (buffer.label === "clouds" && data instanceof Float32Array) {
+						const [start = 0, count = data.length - start] = rest;
+						const mesh = data.subarray(start, start + count);
+						const samples = [0, 15];
+						const colors = samples.map(() => [0, 0, 0, 0]);
+						const vertexStride = 8, faceStride = 6 * vertexStride;
+						for (let face = 0; face + faceStride <= mesh.length; face += faceStride) {
+							if (mesh[face + 1] !== 1) continue;
+							let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+							let top = true;
+							for (let vertex = face; vertex < face + faceStride; vertex += vertexStride) {
+								if (mesh[vertex + 1] !== 1) {
+									top = false;
+									break;
+								}
+								minX = Math.min(minX, mesh[vertex]);
+								maxX = Math.max(maxX, mesh[vertex]);
+								minZ = Math.min(minZ, mesh[vertex + 2]);
+								maxZ = Math.max(maxZ, mesh[vertex + 2]);
+							}
+							if (!top || minZ !== 0 || maxZ !== 1) continue;
+							// One top face can span several texels in X.
+							for (const [i, x] of samples.entries()) {
+								if (minX <= x && maxX >= x + 1) {
+									colors[i] = Array.from(mesh.subarray(face + 4, face + 8), value => Math.round(value * 255));
+								}
+							}
+						}
+						cloudBuffer = buffer;
+						art.clouds = colors;
+					}
 					return writeBuffer.call(this, buffer, offset, data, ...rest);
+				};
+				GPUBuffer.prototype.destroy = function() {
+					// Replacement uploads the new buffer before destroying the previous one.
+					if (this === cloudBuffer) {
+						cloudBuffer = undefined;
+						delete art.clouds;
+					}
+					return destroyBuffer.call(this);
 				};
 			});
 			if (checkInstall) {

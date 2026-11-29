@@ -18,6 +18,7 @@ import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skin
 import type { TintRect } from "./tint-map.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { skyState, lightmap } from "./sky.ts";
+import { cloudMesh, CLOUD_TEXTURE_SIZE, CLOUD_VERTEX_FLOATS, visibleCloudTiles } from "./cloud-mesh.ts";
 import { MAX_PRECIPITATION_VERTICES, PRECIPITATION_VERTEX_FLOATS, PRECIPITATION_VERTICES_PER_DROP, precipitationVertices, type PrecipitationField } from "./precipitation.ts";
 import { type RayHit, MIN_Y, WORDS_PER_QUAD } from "./client-core.ts";
 import { boxInFrustum, forward, right, frustumPlanes, viewProjection, type Vec3 } from "./math.ts";
@@ -34,8 +35,9 @@ const MIP_LEVELS = 5;
 export const FOV_Y = 70;
 const NEAR = 0.05;
 export const CLOUD_HEIGHT = 192;
+export const CLOUD_THICKNESS = 4;
 
-/** Below the cloud plane, water must blend over clouds already drawn behind it. */
+/** Below the cloud base, water must blend over clouds already drawn behind it. */
 export function cloudsBeforeTranslucent(cameraY: number, cloudHeight = CLOUD_HEIGHT): boolean {
 	return cameraY < cloudHeight;
 }
@@ -296,11 +298,10 @@ fn fs() -> @location(0) vec4<f32> {
 }
 `;
 
-// Fullscreen sky rays and a depth-tested cloud plane share the camera and fog uniforms.
+// Fullscreen sky rays and the cloud mesh share the camera and fog uniforms.
 const SKY_WGSL = TERRAIN_WGSL.slice(0, TERRAIN_WGSL.indexOf("@group(0) @binding(1)")) + /* wgsl */ `
 @group(0) @binding(1) var art: texture_2d_array<f32>;
 @group(0) @binding(2) var artSampler: sampler;
-@group(0) @binding(3) var clouds: texture_2d<f32>;
 struct SkyOut {
 	@builtin(position) pos: vec4<f32>,
 	@location(0) ray: vec3<f32>,
@@ -355,25 +356,32 @@ fn body(ray: vec3<f32>, direction: vec3<f32>, tangent: vec3<f32>, size: f32, lay
 	return vec4<f32>(color, 1.0);
 }
 struct CloudOut {
-	@builtin(position) pos: vec4<f32>,
+	@builtin(position) @invariant pos: vec4<f32>,
 	@location(0) rel: vec3<f32>,
+	@location(1) @interpolate(flat) shade: f32,
+	@location(2) @interpolate(flat) pixel: vec4<f32>,
 };
-@vertex fn vsCloud(@builtin(vertex_index) id: u32) -> CloudOut {
-	let corners = array<vec2<f32>, 6>(vec2<f32>(-1.0,-1.0), vec2<f32>(1.0,-1.0), vec2<f32>(1.0,1.0), vec2<f32>(-1.0,-1.0), vec2<f32>(1.0,1.0), vec2<f32>(-1.0,1.0));
+@vertex fn vsCloud(@builtin(instance_index) id: u32, @location(0) localPosition: vec3<f32>,
+	@location(1) shade: f32, @location(2) pixel: vec4<f32>) -> CloudOut {
+	let period = g.right.w;
+	let origin = g.cloudOrigin.xy + vec2<f32>(g.skyCamera.w, 0.0);
+	// The tile containing the camera and its eight neighbors cover the entire fog radius.
+	let tile = floor(origin / period) + vec2<f32>(f32(id % 3u), f32(id / 3u)) - vec2<f32>(1.0);
+	let p = localPosition.xz * (period / ${CLOUD_TEXTURE_SIZE.toFixed(1)}) + tile * period - origin;
 	var out: CloudOut;
-	let p = corners[id] * g.cloudOrigin.w;
-	out.rel = vec3<f32>(p.x, ${CLOUD_HEIGHT.toFixed(1)} - g.skyCamera.z, p.y);
+	out.rel = vec3<f32>(p.x, ${CLOUD_HEIGHT.toFixed(1)} + localPosition.y * ${CLOUD_THICKNESS.toFixed(1)} - g.skyCamera.z, p.y);
 	out.pos = g.viewProj * vec4<f32>(out.rel, 1.0);
+	out.shade = shade;
+	out.pixel = pixel;
 	return out;
 }
 @fragment fn fsCloud(in: CloudOut) -> @location(0) vec4<f32> {
-	let uv = (in.rel.xz + g.cloudOrigin.xy + vec2<f32>(g.skyCamera.w, 0.0)) / g.right.w;
-	let pixel = textureSampleLevel(clouds, artSampler, fract(uv), 0.0);
-	if (pixel.a < 0.1) { discard; }
 	// Clouds extend beyond terrain: preserve nearby opacity, then fade into the sky.
 	let fog = smoothstep(g.cloudOrigin.z, g.cloudOrigin.w, max(length(in.rel.xz), abs(in.rel.y)));
+	let alpha = in.pixel.a * (1.0 - fog);
+	if (alpha < 0.1) { discard; }
 	let color = vec3<f32>(0.16 + g.skyColor.a * 0.84);
-	return vec4<f32>(color * pixel.rgb, pixel.a * (1.0 - fog));
+	return vec4<f32>(color * in.pixel.rgb * in.shade, alpha);
 }
 `;
 
@@ -446,7 +454,8 @@ export class Renderer {
 	private readonly canvas: HTMLCanvasElement;
 	private readonly format: GPUTextureFormat;
 	private readonly sky: GPURenderPipeline;
-	private readonly clouds: GPURenderPipeline;
+	private readonly cloudDepth: GPURenderPipeline;
+	private readonly cloudColor: GPURenderPipeline;
 	private readonly skyBind: GPUBindGroup;
 	private readonly precipitationPipeline: GPURenderPipeline;
 	private readonly precipitationBind: GPUBindGroup;
@@ -494,6 +503,7 @@ export class Renderer {
 	private sunSize = 0;
 	private moonSize = 0;
 	private hasClouds = false;
+	private cloudBuffer?: GPUBuffer;
 	private crackStages: readonly (Uint8Array | undefined)[] = [];
 	private readonly cloudPeriod = 1024;
 	readonly applyTexturePack: (pack?: TexturePack) => void;
@@ -553,7 +563,6 @@ export class Renderer {
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 		});
 		const skyArt = device.createTexture({ size: [32, 32, 9], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-		const cloudArt = device.createTexture({ size: [256, 256], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		const transparent = new Uint8Array(TEX_SIZE ** 2 * 4);
 		const solidEffect = new Uint8Array(TEX_SIZE ** 2 * 4);
 		for (let i = 0; i < solidEffect.length; i += 4) solidEffect.set([150, 150, 150, 255], i);
@@ -627,7 +636,13 @@ export class Renderer {
 						{ offset, bytesPerRow: 512 }, [32, 32, 1]);
 				}
 			}
-			if (clouds) device.queue.writeTexture({ texture: cloudArt }, clouds, { bytesPerRow: 1024 }, [256, 256, 1]);
+			const cloudVertices = clouds && cloudMesh(clouds);
+			const nextCloudBuffer = cloudVertices?.length ? device.createBuffer({
+				label: "clouds", size: cloudVertices.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+			}) : undefined;
+			if (nextCloudBuffer && cloudVertices) device.queue.writeBuffer(nextCloudBuffer, 0, cloudVertices);
+			this.cloudBuffer?.destroy();
+			this.cloudBuffer = nextCloudBuffer;
 		};
 		const sampler = device.createSampler({
 			magFilter: "nearest",
@@ -641,7 +656,6 @@ export class Renderer {
 			{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
 			{ binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
 			{ binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-			{ binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} },
 		] });
 		const skyPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [skyLayout] });
 		this.sky = device.createRenderPipeline({
@@ -650,21 +664,32 @@ export class Renderer {
 			fragment: { module: skyModule, entryPoint: "fsSky", targets: [{ format: this.format }] },
 			depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "always" },
 		});
-		this.clouds = device.createRenderPipeline({
+		const cloudPipeline = (depthOnly: boolean) => device.createRenderPipeline({
 			layout: skyPipelineLayout,
-			vertex: { module: skyModule, entryPoint: "vsCloud" },
-			fragment: { module: skyModule, entryPoint: "fsCloud", targets: [{ format: this.format, blend: {
-				color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
-				alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
-			} }] },
+			vertex: {
+				module: skyModule, entryPoint: "vsCloud",
+				buffers: [{ arrayStride: CLOUD_VERTEX_FLOATS * 4, attributes: [
+					{ shaderLocation: 0, offset: 0, format: "float32x3" },
+					{ shaderLocation: 1, offset: 12, format: "float32" },
+					{ shaderLocation: 2, offset: 16, format: "float32x4" },
+				] }],
+			},
+			fragment: {
+				module: skyModule, entryPoint: "fsCloud",
+				targets: [depthOnly ? { format: this.format, writeMask: 0 } : { format: this.format, blend: {
+					color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+					alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+				} }],
+			},
 			primitive: { cullMode: "none" },
-			depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less-equal" },
+			depthStencil: { format: "depth24plus", depthWriteEnabled: depthOnly, depthCompare: depthOnly ? "less-equal" : "equal" },
 		});
+		this.cloudDepth = cloudPipeline(true);
+		this.cloudColor = cloudPipeline(false);
 		this.skyBind = device.createBindGroup({ layout: skyLayout, entries: [
 			{ binding: 0, resource: { buffer: this.globals } },
 			{ binding: 1, resource: skyArt.createView({ dimension: "2d-array" }) },
 			{ binding: 2, resource: sampler },
-			{ binding: 3, resource: cloudArt.createView() },
 		] });
 
 		const terrainModule = device.createShaderModule({ code: terrainShader(layout) });
@@ -946,7 +971,7 @@ export class Renderer {
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight), { bytesPerRow: 64 }, [16, 16]);
 		const cloudFogEnd = Math.max(256, viewDistance * 16 * 2);
-		// Keep the cloud plane visible through its entire fade, including diagonal views.
+		// Twice the fog radius covers the cloud volume through its entire fade, including diagonal views.
 		const far = Math.max((viewDistance + 2) * 16 * 2, cloudFogEnd * 2);
 		const viewProj = viewProjection(camera.yaw, camera.pitch, fovY, this.canvas.width / this.canvas.height, NEAR, far);
 		const planes = frustumPlanes(viewProj);
@@ -973,9 +998,13 @@ export class Renderer {
 		f.set([...look, this.moonSize], 48);
 		f.set([...side, this.cloudPeriod], 52);
 		f.set([...up, sky.celestial], 56);
-		f.set([Math.tan(fovY * Math.PI / 360), this.canvas.width / this.canvas.height, camera.y, (dayTime * 0.015) % this.cloudPeriod], 60);
+		// Match the f32 uniforms and the shader's addition when selecting cloud tiles.
+		const cloudDrift = Math.fround((dayTime * 0.015) % this.cloudPeriod);
+		const cloudOriginX = Math.fround(camera.x % this.cloudPeriod);
+		const cloudOriginZ = Math.fround(camera.z % this.cloudPeriod);
+		f.set([Math.tan(fovY * Math.PI / 360), this.canvas.width / this.canvas.height, camera.y, cloudDrift], 60);
 		// xy: repeating cloud texture origin; zw: cloud-only cylindrical fog range.
-		f.set([camera.x % this.cloudPeriod, camera.z % this.cloudPeriod, cloudFogEnd * 0.65, cloudFogEnd], 64);
+		f.set([cloudOriginX, cloudOriginZ, cloudFogEnd * 0.65, cloudFogEnd], 64);
 		this.device.queue.writeBuffer(this.globals, 0, this.globalsData);
 
 		if (target) {
@@ -1060,12 +1089,17 @@ export class Renderer {
 			this.device.queue.writeBuffer(mesh.translucentIndices!, 0, sortedQuadIndices(mesh.centers, local));
 		});
 		const cloudsFirst = cloudsBeforeTranslucent(camera.y);
-		// Clouds test opaque/cutout depth without writing it, on either side of the plane.
+		// Resolve the nearest visible cloud face before blending its color.
 		const drawClouds = () => {
-			if (!this.hasClouds) return;
-			pass.setPipeline(this.clouds);
+			if (!this.hasClouds || !this.cloudBuffer) return;
+			const vertexCount = this.cloudBuffer.size / (CLOUD_VERTEX_FLOATS * 4);
+			const tiles = visibleCloudTiles(Math.fround(cloudOriginX + cloudDrift), cloudOriginZ, this.cloudPeriod, cloudFogEnd);
+			pass.setPipeline(this.cloudDepth);
 			pass.setBindGroup(0, this.skyBind);
-			pass.draw(6);
+			pass.setVertexBuffer(0, this.cloudBuffer);
+			for (const id of tiles) pass.draw(vertexCount, 1, 0, id);
+			pass.setPipeline(this.cloudColor);
+			for (const id of tiles) pass.draw(vertexCount, 1, 0, id);
 		};
 		for (const [layer, pipeline] of [this.terrain, this.cutout, this.translucent].entries()) {
 			if (layer === 2) {
