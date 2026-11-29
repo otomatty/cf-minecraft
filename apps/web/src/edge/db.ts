@@ -153,9 +153,8 @@ export function createDB(db: D1Database) {
 			).first<Skin>();
 			return row ?? STEVE;
 		},
-		async setSkin(userId: string, kind: SkinKind, model: SkinModel, hash: string | null): Promise<string | null> {
+		async setSkin(userId: string, kind: SkinKind, model: SkinModel, hash: string | null): Promise<void> {
 			if (!isSkin(kind, model, hash)) throw new Error("invalid skin");
-			const previous = await this.skin(userId);
 			await query(
 				`INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES (?, ?, ?, ?, ?)
 				ON CONFLICT(user_id) DO UPDATE SET
@@ -169,16 +168,9 @@ export function createDB(db: D1Database) {
 				hash,
 				Date.now(),
 			).run();
-			return previous.hash;
 		},
-		async clearSkin(userId: string): Promise<string | null> {
-			const previous = await this.skin(userId);
+		async clearSkin(userId: string): Promise<void> {
 			await query("DELETE FROM skin WHERE user_id = ?", userId).run();
-			return previous.hash;
-		},
-		async skinUsers(hash: string): Promise<number> {
-			const row = await query("SELECT count(*) AS n FROM skin WHERE image_hash = ?", hash).first<{ n: number }>();
-			return Number(row?.n ?? 0);
 		},
 		async ensureDevUser() {
 			await query(

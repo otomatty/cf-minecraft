@@ -1197,7 +1197,7 @@ test("custom PNG is validated before it is stored", async t => {
 	}
 });
 
-test("a custom skin is stored in R2 and D1 and served only to a logged-in user", async t => {
+test("custom skins remain in R2 after changes and resets and are served only to logged-in users", async t => {
 	const f = await setup(t);
 	f.login(player);
 	const skins = memorySkins();
@@ -1227,7 +1227,8 @@ test("a custom skin is stored in R2 and D1 and served only to a logged-in user",
 	const next = await sha256Hex(replacement);
 	f.login(player);
 	assert.equal((await handle(skinRequest("/api/skin?model=slim", "PUT", replacement, { "Content-Type": "image/png" }), f.deps)).status, 200);
-	assert.equal(skins.objects.has(skinObjectKey(hash)), false);
+	assert.deepEqual(skins.objects.get(skinObjectKey(hash)), png);
+	assert.equal((await f.request(`/api/skins/${hash}.png`)).status, 200);
 	assert.deepEqual(skins.objects.get(skinObjectKey(next)), replacement);
 
 	f.login(other);
@@ -1237,7 +1238,8 @@ test("a custom skin is stored in R2 and D1 and served only to a logged-in user",
 	assert.equal(skins.objects.has(skinObjectKey(next)), true);
 	f.login(other);
 	assert.deepEqual(await (await f.request("/api/skin", "DELETE")).json(), { kind: "steve", model: "classic", hash: null });
-	assert.equal(skins.objects.has(skinObjectKey(next)), false);
+	assert.deepEqual(skins.objects.get(skinObjectKey(next)), replacement);
+	assert.equal((await f.request(`/api/skins/${next}.png`)).status, 200);
 });
 
 test("skin changes are rate limited and a failed upload does not change D1", async t => {
@@ -1251,7 +1253,6 @@ test("skin changes are rate limited and a failed upload does not change D1", asy
 	f.deps.skins = {
 		async put() { throw new Error("r2 down"); },
 		async get() { return null; },
-		async delete() {},
 	};
 	const failed = await handle(skinRequest("/api/skin?model=classic", "PUT", skinPng(), { "Content-Type": "image/png" }), f.deps);
 	assert.equal(failed.status, 500);

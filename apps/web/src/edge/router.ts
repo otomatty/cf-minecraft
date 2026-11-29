@@ -48,7 +48,6 @@ export interface RouterDeps {
 export interface SkinBucket {
 	put(key: string, value: Uint8Array): Promise<unknown>;
 	get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
-	delete(key: string): Promise<unknown>;
 }
 
 export function json(body: unknown, status = 200): Response {
@@ -562,16 +561,6 @@ async function readBytes(request: Request, max: number): Promise<Uint8Array | "t
 	return bytes;
 }
 
-async function releaseSkin(deps: RouterDeps, hash: string | null) {
-	if (!hash || !deps.skins) return;
-	if ((await deps.db.skinUsers(hash)) > 0) return;
-	try {
-		await deps.skins.delete(skinObjectKey(hash));
-	} catch (cause) {
-		console.error("skin delete failed", cause);
-	}
-}
-
 async function handleSkin(
 	request: Request,
 	url: URL,
@@ -607,8 +596,7 @@ async function handleSkin(
 	if (request.method !== "GET" && !(await limit("USER_LIMIT", userId))) return limited();
 	if (request.method === "GET") return json(await deps.db.skin(userId));
 	if (request.method === "DELETE") {
-		const previous = await deps.db.clearSkin(userId);
-		await releaseSkin(deps, previous);
+		await deps.db.clearSkin(userId);
 		return json(await deps.db.skin(userId));
 	}
 	const contentType = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
@@ -630,8 +618,7 @@ async function handleSkin(
 			return error("skin upload failed", 500);
 		}
 		if (!user) await deps.db.ensureDevUser();
-		const previous = await deps.db.setSkin(userId, "custom", model, hash);
-		await releaseSkin(deps, previous);
+		await deps.db.setSkin(userId, "custom", model, hash);
 		return json(await deps.db.skin(userId));
 	}
 	const input = await body(request);
@@ -641,7 +628,6 @@ async function handleSkin(
 	}
 	const model: SkinModel = kind === "alex" ? "slim" : "classic";
 	if (!user) await deps.db.ensureDevUser();
-	const previous = await deps.db.setSkin(userId, kind, model, null);
-	await releaseSkin(deps, previous);
+	await deps.db.setSkin(userId, kind, model, null);
 	return json({ kind, model, hash: null });
 }
