@@ -127,7 +127,8 @@ test("legacy skin flips each right limb face onto the corresponding left limb", 
 
 test("skin normalization forces alpha on base faces while preserving overlay and unused pixels", () => {
 	const source = new Uint8Array(64 * 64 * 4);
-	for (let i = 0; i < source.length; i += 4) source.set([3, 17, 59, i % 8 ? 127 : 0], i);
+	const alphas = [0, 127, 128, 255];
+	for (let i = 0; i < source.length; i += 4) source.set([3, 17, 59, alphas[i / 4 % alphas.length]], i);
 	const skin = normalizeSkin(source, 64);
 	const base = [[8, 0, 24, 8], [0, 8, 32, 16], [4, 16, 12, 20], [20, 16, 36, 20], [44, 16, 52, 20],
 		[0, 20, 16, 32], [16, 20, 40, 32], [40, 20, 56, 32],
@@ -136,7 +137,7 @@ test("skin normalization forces alpha on base faces while preserving overlay and
 		const i = (y * 64 + x) * 4;
 		const opaque = base.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
 		assert.deepEqual([...skin.subarray(i, i + 4)], [3, 17, 59, opaque ? 255 : source[i + 3]], `${x},${y}`);
-		assert.equal(source[i + 3], i % 8 ? 127 : 0);
+		assert.equal(source[i + 3], alphas[x % alphas.length]);
 	}
 });
 

@@ -22,7 +22,7 @@ const packTile = (name: string): Uint8Array => {
 	return tile;
 };
 
-test("fire and explosion cutouts write depth before translucent terrain can blend", async (t) => {
+test("fire, explosion, and custom player cutouts write depth before translucent terrain can blend", async (t) => {
 	const pipelines: GPURenderPipelineDescriptor[] = [];
 	const uploads = new Map<object, Map<number, Uint8Array>>();
 	const noop = () => {};
@@ -63,6 +63,13 @@ test("fire and explosion cutouts write depth before translucent terrain can blen
 	assert.equal([...effects.fragment!.targets][0]!.blend, undefined);
 	assert.equal(effects.depthStencil?.depthWriteEnabled, true);
 	assert.match(String(effects.fragment!.module), /renderLayer == 1u.*pixel\.a < 0\.5.*discard/);
+	const customPlayers = pipelines.find(pipeline => pipeline.fragment?.constants?.entityPass === 4)!;
+	assert.equal(customPlayers.fragment!.constants!.renderLayer, 1);
+	assert.equal([...customPlayers.fragment!.targets][0]!.blend, undefined);
+	assert.equal(customPlayers.depthStencil?.depthWriteEnabled, true);
+	const shader = String(customPlayers.fragment!.module);
+	assert.match(shader, /if \(renderLayer == 1u.*select\(pixel\.a < 0\.5, .*entityPass == 1u\)\) \{ discard; \}/);
+	assert.match(shader, /return vec4<f32>\(mix\(color, g\.fogColor\.rgb, fog\), select\(1\.0, pixel\.a, renderLayer == 2u\)\);/);
 	const water = pipelines.find(pipeline => pipeline.fragment?.constants?.renderLayer === 2 && pipeline.vertex.entryPoint === "vs")!;
 	assert.equal(water.depthStencil?.depthCompare, "less");
 	assert.equal([...water.fragment!.targets][0]!.blend?.color.srcFactor, "src-alpha");

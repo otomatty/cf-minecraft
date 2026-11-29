@@ -206,12 +206,10 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 	if (entityPass != 3u) {
 		color = color * abs(shade) * textureSample(lightTex, lightSampler, in.light).rgb;
 	}
-	if (entityPass == 4u) {
-		if (pixel.a == 0.0) { discard; }
-	} else if (renderLayer == 1u && !(entityPass == 1u && grassSide) && select(pixel.a < 0.5, __DROP_ALPHA_TEST__, entityPass == 1u)) { discard; }
+	if (renderLayer == 1u && !(entityPass == 1u && grassSide) && select(pixel.a < 0.5, __DROP_ALPHA_TEST__, entityPass == 1u)) { discard; }
 	let dist = max(length(in.rel.xz), abs(in.rel.y));
 	let fog = smoothstep(g.fogRange.x, g.fogRange.y, dist);
-	return vec4<f32>(mix(color, g.fogColor.rgb, fog), select(1.0, pixel.a, renderLayer == 2u || entityPass == 4u));
+	return vec4<f32>(mix(color, g.fogColor.rgb, fog), select(1.0, pixel.a, renderLayer == 2u));
 }
 `;
 
@@ -697,7 +695,7 @@ export class Renderer {
 					entityPass: { drops: 1, cracks: 1, mobs: 2, flames: 3, customPlayers: 4 }[kind] },
 				targets: [{
 					format: this.format,
-					...(kind === "cracks" || kind === "customPlayers" ? { blend: {
+					...(kind === "cracks" ? { blend: {
 						color: { srcFactor: "src-alpha" as const, dstFactor: "one-minus-src-alpha" as const },
 						alpha: { srcFactor: "one" as const, dstFactor: "one-minus-src-alpha" as const },
 					} } : {}),
