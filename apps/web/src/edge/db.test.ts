@@ -62,6 +62,24 @@ test("game mode migration defaults legacy worlds and stores mode changes", async
 	assert.throws(() => f.sqlite.exec("UPDATE world SET game_mode = 'invalid'"), /CHECK constraint failed/);
 });
 
+test("deleteWorld explicitly removes the world and its members", async t => {
+	const f = testDB();
+	t.after(f.close);
+	f.user("o", "o@example.com");
+	const db = createDB(f.db);
+	assert.equal(await db.createWorld("lobby", "o", "o@example.com"), "created");
+	assert.equal(await db.createWorld("other", "o", "o@example.com"), "created");
+	assert.equal(await db.putMember("lobby", "p@example.com", "player"), true);
+	f.sqlite.exec("PRAGMA foreign_keys = OFF");
+
+	await db.deleteWorld("lobby");
+
+	assert.equal(await db.world("lobby"), null);
+	assert.deepEqual(await db.members("lobby"), []);
+	assert.ok(await db.world("other"));
+	assert.deepEqual(await db.members("other"), [{ email: "o@example.com", role: "operator" }]);
+});
+
 test("game mode changes increment past the stored revision and the optional floor", async t => {
 	const f = testDB();
 	t.after(f.close);

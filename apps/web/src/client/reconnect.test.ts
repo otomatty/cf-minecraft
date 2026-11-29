@@ -22,7 +22,7 @@ test("jitter stays between half and all of each capped delay", () => {
 });
 
 test("only permanent application failures prevent reconnection", () => {
-	for (const code of [4000, 4001, 4002, 4003, 4004]) assert.equal(shouldReconnect(code), false);
+	for (const code of [4000, 4001, 4002, 4003, 4004, 4005]) assert.equal(shouldReconnect(code), false);
 	for (const code of [1000, 1003, 1006, 1008, 1011, 1012, 1013, 4999]) assert.equal(shouldReconnect(code), true);
 });
 
@@ -36,6 +36,7 @@ test("connection messages describe the close code or missing Welcome in Japanese
 
 	for (const [code, expected] of [
 		[4000, "サーバーとの接続が切れました: 別の場所で同じアカウントが接続しました"],
+		[4005, "サーバーとの接続が切れました: このワールドは削除されました"],
 		[4001, "サーバーとの接続が切れました: このワールドへの参加が取り消されました"],
 		[4002, "操作が多すぎたため、サーバーから切断されました"],
 		[4003, "通信の内容が正しくないため、サーバーから切断されました"],

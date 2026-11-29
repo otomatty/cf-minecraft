@@ -87,6 +87,12 @@ export function createDB(db: D1Database) {
 				throw error;
 			}
 		},
+		async deleteWorld(name: string): Promise<void> {
+			await db.batch([
+				query("DELETE FROM world_member WHERE world = ?", name),
+				query("DELETE FROM world WHERE name = ?", name),
+			]);
+		},
 		async setWorldGameMode(name: string, gameMode: GameMode, revisionFloor = 0): Promise<number> {
 			const row = await query(
 				"UPDATE world SET game_mode = ?, game_mode_revision = max(game_mode_revision, ?) + 1 " +

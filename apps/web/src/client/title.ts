@@ -91,7 +91,16 @@ function apiErrorMessage(status: number, code?: unknown): string {
 			if (code === "game mode update failed") {
 				return "ゲームモードは保存されました。次の接続時にワールドへ反映されます";
 			}
-			return "メンバーは削除しましたが、接続中の切断に失敗しました。もう一度削除してください";
+			if (code === "world data deletion failed") {
+				return "ワールドは一覧から削除しましたが、保存データの消去に失敗しました。同じ名前で作り直すと消去されます";
+			}
+			if (code === "world reset failed") {
+				return "ワールドを作成できませんでした。もう一度お試しください";
+			}
+			if (code === "revoke failed") {
+				return "メンバーは削除しましたが、接続中の切断に失敗しました。もう一度削除してください";
+			}
+			return `操作に失敗しました (${status})`;
 		case 503:
 			return "本番の認証設定が未完了です";
 		case 401:
@@ -113,10 +122,12 @@ function apiErrorMessage(status: number, code?: unknown): string {
 
 class APIError extends Error {
 	status: number;
+	readonly code: unknown;
 
 	constructor(status: number, code?: unknown) {
 		super(apiErrorMessage(status, code));
 		this.status = status;
+		this.code = code;
 	}
 }
 
@@ -175,6 +186,9 @@ function start(): void {
 	let worlds: World[] | undefined;
 	let selected: string | undefined;
 	let worldError = "";
+	let worldNotice: { text: string; success: boolean } | undefined;
+	let deletingWorld = false;
+	let worldDeleteError: { name: string; text: string } | undefined;
 	let startupError = "";
 	let packStorageError = "";
 	let generation = 0;
@@ -229,6 +243,8 @@ function start(): void {
 		worlds = undefined;
 		selected = undefined;
 		worldError = "";
+		worldNotice = undefined;
+		worldDeleteError = undefined;
 		void initialize();
 		void startBackground();
 	});
@@ -327,11 +343,11 @@ function start(): void {
 		}
 	}
 
-	async function refreshWorlds(preferred?: string): Promise<boolean> {
+	async function refreshWorlds(preferred?: string | null): Promise<boolean> {
 		try {
 			const data = await api<{ worlds: World[] }>("/api/worlds");
 			worlds = data.worlds;
-			const candidate = preferred ?? selected;
+			const candidate = preferred === undefined ? selected : preferred;
 			selected = worlds.find(world => world.name === candidate)?.name ?? worlds[0]?.name;
 			worldError = "";
 			return true;
@@ -544,6 +560,12 @@ function start(): void {
 			panel.append(form);
 			return;
 		}
+		if (worldNotice) {
+			const feedback = notice(panel);
+			feedback.textContent = worldNotice.text;
+			if (worldNotice.success) feedback.classList.remove("error");
+			worldNotice = undefined;
+		}
 		if (!worlds) {
 			if (worldError) {
 				notice(panel).textContent = worldError;
@@ -571,8 +593,38 @@ function start(): void {
 			const actions = element("div");
 			actions.className = "actions";
 			if (world.role === "operator") actions.append(button("メンバー", "outline", () => go("members")));
+			if (world.owner) {
+				const remove = button("削除", "outline");
+				remove.disabled = deletingWorld;
+				remove.onclick = async () => {
+					const { name } = world;
+					if (deletingWorld || !window.confirm(`ワールド「${name}」を削除します。保存されたデータはすべて消え、元に戻せません。よろしいですか？`)) return;
+					remove.disabled = deletingWorld = true;
+					worldDeleteError = undefined;
+					feedback.textContent = "";
+					try {
+						await api(`/api/worlds/${encodeURIComponent(name)}`, "DELETE");
+						await refreshWorlds(null);
+						worldNotice = { text: `ワールド「${name}」を削除しました`, success: true };
+					} catch (error) {
+						if (error instanceof APIError && error.status === 502 && error.code === "world data deletion failed") {
+							await refreshWorlds(null);
+							worldNotice = { text: error.message, success: false };
+						} else {
+							worldDeleteError = { name, text: message(error) };
+						}
+					} finally {
+						deletingWorld = false;
+						if (screen === "worlds") render();
+						else if (screen === "menu") updateMultiplayerBadge();
+					}
+				};
+				actions.append(remove);
+			}
 			actions.append(actionLink("参加する", worldURL(world.name)));
 			detail.replaceChildren(text, actions);
+			const feedback = notice(detail);
+			if (worldDeleteError?.name === world.name) feedback.textContent = worldDeleteError.text;
 			if (clicked) {
 				const bounds = detail.getBoundingClientRect();
 				if (bounds.top < 0 || bounds.bottom > window.innerHeight) {

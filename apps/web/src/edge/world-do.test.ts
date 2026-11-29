@@ -87,7 +87,12 @@ function fixture(t, synchronousClose = false, legacy = false) {
 		sqlite.prepare("INSERT INTO chunks VALUES (?, ?, ?)").run(-2, 3, new Uint8Array([1, 2, 3]));
 	}
 	const context = {
+		blockConcurrencyWhile: fn => fn(),
 		storage: {
+			async deleteAll() {
+				const tables = sqlite.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
+				for (const { name } of tables) sqlite.exec(`DROP TABLE "${name}"`);
+			},
 			transactionSync(fn) {
 				sqlite.exec("BEGIN");
 				try {
@@ -300,6 +305,66 @@ for (const synchronousClose of [false, true]) {
 		assert.equal(f.world.disconnectAll(1012, "debug disconnect"), 0);
 	});
 }
+
+test("wipe disconnects players, clears all world data, and recreates usable tables", async t => {
+	const f = fixture(t);
+	await f.join("one");
+	await f.join("two");
+	const oldSocket = f.world.sockets.get(1);
+	f.acceptedPositions.set(1, [1, 2, 3]);
+	f.sqlite.exec(`
+		INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102');
+		INSERT INTO meta VALUES ('seed', '123');
+		INSERT INTO players VALUES ('old', 1, 2, 3, NULL, 0);
+		INSERT INTO revocations VALUES ('old', 0);
+		INSERT INTO role_changes VALUES ('old', 'operator', 0);
+	`);
+	f.world.pendingChunks.set("1,2", { cx: 1, cz: 2, data: new Uint8Array([3, 4]) });
+	f.world.pendingClock = { gameTime: 12n, dayTime: 34n };
+	f.world.loadPlayer("old");
+	const save = t.mock.method(f.world, "save");
+
+	await f.world.wipe();
+	await f.world.wipe();
+
+	assert.deepEqual(f.closed, [[4005, "world deleted"], [4005, "world deleted"]]);
+	assert.deepEqual(f.disconnected, [1, 2]);
+	assert.equal(f.world.sockets.size, 0);
+	assert.equal(f.world.worldName, null);
+	assert.equal(f.world.pendingChunks.size, 0);
+	assert.equal(f.world.pendingClock, null);
+	assert.equal(f.world.pendingPlayers.size, 0);
+	assert.equal(f.world.savedPlayers.size, 0);
+	assert.equal(save.mock.callCount(), 0);
+	for (const table of ["chunks", "meta", "players", "revocations", "role_changes"]) {
+		assert.deepEqual(f.sqlite.prepare(`SELECT * FROM ${table}`).all(), []);
+	}
+
+	assert.equal((await f.join("one")).status, 101);
+	oldSocket.dispatchEvent(new Event("close"));
+	assert.equal(f.world.sockets.size, 1);
+	assert.equal(f.initialPositions.at(-1), undefined);
+	f.world.setMeta("seed", "456");
+	assert.equal(f.world.meta("seed"), "456");
+});
+
+test("wipe discards an in-flight role refresh before it can write to the recreated tables", async t => {
+	const f = fixture(t);
+	const pending = Promise.withResolvers<{ success: boolean; results: { role: string }[] }>();
+	t.mock.method(f.authDB.db, "prepare").mock.mockImplementationOnce(() => ({
+		bind() { return this; },
+		all() { return pending.promise; },
+	}));
+	const refresh = f.world.refreshRole("one", "lobby");
+
+	await f.world.wipe();
+	pending.resolve({ success: true, results: [{ role: "operator" }] });
+
+	assert.equal(await refresh, 0);
+	assert.equal(f.world.roleVersions.size, 0);
+	assert.equal(f.world.roleRefreshes.size, 0);
+	assert.deepEqual(f.sqlite.prepare("SELECT * FROM role_changes").all(), []);
+});
 
 for (const [data, code, reason] of [
 	["text", 4003, "binary packets only"],
