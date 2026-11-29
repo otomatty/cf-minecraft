@@ -83,7 +83,20 @@ function message(error: unknown): string {
 	return error instanceof Error ? error.message : "通信できません。再度お試しください";
 }
 
+function formatBackupSize(bytes: number): string {
+	const mib = 1024 ** 2;
+	return bytes < mib ? `${Math.round(bytes / 1024)} KiB` : `${(bytes / mib).toFixed(1)} MiB`;
+}
+
 function apiErrorMessage(status: number, code?: unknown): string {
+	switch (code) {
+		case "backups unavailable": return "バックアップを利用できません";
+		case "backup in progress": return "バックアップを作成中です";
+		case "backup too soon": return "前回の開始から60秒待って、もう一度お試しください";
+		case "world has no data": return "バックアップできるワールドデータがありません";
+		case "world too large": return "ワールドが大きすぎるため、バックアップできません";
+		case "backup failed": return "バックアップに失敗しました。もう一度お試しください";
+	}
 	if (status === 503 && code === "sign-out incomplete") {
 		return "ログアウトを完了できませんでした。もう一度お試しください";
 	}
@@ -834,10 +847,76 @@ function start(): void {
 			} catch (error) { feedback.textContent = message(error); }
 			finally { add.disabled = false; }
 		};
+		void worldBackups(`${worldPath}/backups`, current);
 		try { await refresh(); }
 		catch (error) {
 			list.replaceChildren();
 			feedback.textContent = message(error);
+		}
+	}
+
+	async function worldBackups(path: string, current: number) {
+		const section = element("section");
+		section.className = "backup-section";
+		const create = button("今すぐバックアップ");
+		const list = element("ul");
+		list.className = "member-list";
+		list.append(element("li", "読み込み中…"));
+		section.append(element("h3", "バックアップ"), create, list);
+		const feedback = notice(section);
+		panel.append(section);
+
+		type Backup = { id: string; createdAt: number; size: number; chunks: number };
+		let backups: Backup[] = [];
+		function renderBackups() {
+			list.replaceChildren();
+			if (!backups.length) list.append(element("li", "バックアップはありません"));
+			for (const { id, createdAt, size, chunks } of backups) {
+				const date = new Date(createdAt);
+				const time = element("time", date.toLocaleString("ja-JP"));
+				time.dateTime = date.toISOString();
+				const label = element("span");
+				label.append(time, element("small", `${formatBackupSize(size)} · ${chunks.toLocaleString("ja-JP")} チャンク`));
+				const download = actionLink("ダウンロード", `${path}/${encodeURIComponent(id)}`, "outline");
+				download.download = "";
+				const row = element("li");
+				row.append(label, download);
+				list.append(row);
+			}
+		}
+
+		async function refresh() {
+			const result = await api<{ backups: Backup[] }>(path);
+			if (current !== generation) return;
+			backups = result.backups;
+			renderBackups();
+		}
+
+		create.onclick = async () => {
+			create.disabled = true;
+			feedback.textContent = "";
+			try {
+				const { backup } = await api<{ backup: Backup }>(path, "POST");
+				if (current !== generation) return;
+				backups = [backup, ...backups.filter(({ id }) => id !== backup.id)];
+				renderBackups();
+				await refresh();
+			} catch (error) {
+				if (current === generation) feedback.textContent = message(error);
+			} finally {
+				if (current === generation) create.disabled = false;
+			}
+		};
+		create.disabled = true;
+		try {
+			await refresh();
+		} catch (error) {
+			if (current === generation) {
+				list.replaceChildren();
+				feedback.textContent = message(error);
+			}
+		} finally {
+			if (current === generation) create.disabled = false;
 		}
 	}
 

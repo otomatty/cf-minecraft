@@ -115,13 +115,6 @@ impl Region {
             return Err(Error);
         }
         payload.resize(count * SECTOR, 0);
-        let mut location = Vec::with_capacity(24);
-        location.extend_from_slice(&generation.to_le_bytes());
-        location.extend_from_slice(&u32::try_from(sector).map_err(|_| Error)?.to_le_bytes());
-        location.extend_from_slice(&(count as u32).to_le_bytes());
-        let checksum = crc(&location);
-        location.extend_from_slice(&checksum.to_le_bytes());
-        location.extend_from_slice(&(!checksum).to_le_bytes());
         Ok(vec![
             Write {
                 at: sector * SECTOR,
@@ -129,10 +122,55 @@ impl Region {
             },
             Write {
                 at: index * 48 + target * 24,
-                bytes: location,
+                bytes: location(generation, sector, count),
             },
         ])
     }
+}
+
+/// One 24-byte location slot. The caller has checked that the range fits in u32 bytes.
+fn location(generation: u64, sector: usize, count: usize) -> Vec<u8> {
+    let mut location = Vec::with_capacity(24);
+    location.extend_from_slice(&generation.to_le_bytes());
+    location.extend_from_slice(&(sector as u32).to_le_bytes());
+    location.extend_from_slice(&(count as u32).to_le_bytes());
+    let checksum = crc(&location);
+    location.extend_from_slice(&checksum.to_le_bytes());
+    location.extend_from_slice(&(!checksum).to_le_bytes());
+    location
+}
+
+/// Builds a whole region file from payloads that `encode` produced earlier.
+///
+/// Nothing is decompressed, so this is cheap enough to export a stored world.
+/// The result is what saving the same chunks, in this order, into an empty
+/// file gives: generation 1 in the first slot, data packed after the table.
+/// Only the payload framing is checked; `decode` still verifies the contents.
+pub fn pack(chunks: &[(usize, &[u8])]) -> Result<Vec<u8>> {
+    let mut file = vec![0; HEADER];
+    let mut seen = [false; ENTRIES];
+    for &(index, payload) in chunks {
+        if index >= ENTRIES || seen[index] || payload.len() < 9 || payload[4] != 1 {
+            return Err(Error);
+        }
+        // Sector padding after the compressed bytes is allowed, as in `decode`.
+        let end = 9usize
+            .checked_add(u32_at(payload, 0) as usize)
+            .ok_or(Error)?;
+        if end > payload.len() {
+            return Err(Error);
+        }
+        seen[index] = true;
+        let sector = file.len() / SECTOR;
+        let count = payload.len().div_ceil(SECTOR);
+        if (sector as u64 + count as u64) * SECTOR as u64 > u32::MAX as u64 {
+            return Err(Error);
+        }
+        file[index * 48..index * 48 + 24].copy_from_slice(&location(1, sector, count));
+        file.extend_from_slice(payload);
+        file.resize((sector + count) * SECTOR, 0);
+    }
+    Ok(file)
 }
 
 /// Every operation must be fully written and flushed before the next operation.
@@ -175,7 +213,20 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<u8>> {
 /// Output: 0=list of u32 indices, 1=offset/length u32 pair (or empty),
 /// 2=repeated offset/length u32 pairs followed by write bytes; 3=decoded chunk;
 /// 4=encoded chunk (input is the uncompressed chunk).
+/// 5=whole region file. Input: repeated index u32, length u32, encoded chunk.
 pub fn call(op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
+    if op == 5 {
+        let mut chunks = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let head = bytes.get(at..at + 8).ok_or(Error)?;
+            let len = u32_at(head, 4) as usize;
+            let payload = bytes.get(at + 8..at + 8 + len).ok_or(Error)?;
+            chunks.push((u32_at(head, 0) as usize, payload));
+            at += 8 + len;
+        }
+        return pack(&chunks);
+    }
     if op == 4 {
         return encode(bytes);
     }
@@ -273,6 +324,60 @@ mod tests {
                 240, 79, 202, 74, 77, 46, 81, 72, 206, 40, 205, 203, 6, 0, 76, 246, 7, 112,
             ]
         );
+    }
+    #[test]
+    fn pack_matches_saving_into_an_empty_file() {
+        let chunks: Vec<(usize, Vec<u8>)> = [(1023, 9000), (0, 1), (5, 70_000), (512, 0)]
+            .into_iter()
+            .map(|(index, len)| (index, (0..len).map(|i| (i * 7 + index) as u8).collect()))
+            .collect();
+        let mut saved = Vec::new();
+        for (index, data) in &chunks {
+            save(&mut saved, *index, data);
+        }
+        let encoded: Vec<(usize, Vec<u8>)> = chunks
+            .iter()
+            .map(|(index, data)| (*index, encode(data).unwrap()))
+            .collect();
+        let borrowed: Vec<(usize, &[u8])> = encoded.iter().map(|(i, p)| (*i, &p[..])).collect();
+        let packed = pack(&borrowed).unwrap();
+        assert_eq!(packed, saved);
+        assert_eq!(open(&packed).list(), vec![0, 5, 512, 1023]);
+        for (index, data) in &chunks {
+            assert_eq!(read(&packed, *index).as_ref(), Some(data));
+        }
+        // The wire form gives the same file.
+        let mut wire = Vec::new();
+        for (index, payload) in &encoded {
+            wire.extend_from_slice(&(*index as u32).to_le_bytes());
+            wire.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            wire.extend_from_slice(payload);
+        }
+        assert_eq!(call(5, &wire).unwrap(), saved);
+        // No chunks: a table with every slot unused.
+        assert_eq!(call(5, &[]).unwrap(), vec![0; HEADER]);
+    }
+    #[test]
+    fn pack_accepts_sector_padding_and_rejects_bad_input() {
+        let payload = encode(b"abc").unwrap();
+        let mut padded = payload.clone();
+        padded.resize(SECTOR, 0);
+        let packed = pack(&[(7, &padded)]).unwrap();
+        assert_eq!(read(&packed, 7).unwrap(), b"abc");
+
+        assert_eq!(pack(&[(ENTRIES, &payload)]), Err(Error));
+        assert_eq!(pack(&[(1, &payload), (1, &payload)]), Err(Error));
+        assert_eq!(pack(&[(1, &payload[..8])]), Err(Error));
+        assert_eq!(pack(&[(1, &payload[..payload.len() - 1])]), Err(Error));
+        let mut method = payload.clone();
+        method[4] = 2;
+        assert_eq!(pack(&[(1, &method)]), Err(Error));
+        // A length that runs past the input, and a header cut short.
+        let mut wire = 1u32.to_le_bytes().to_vec();
+        wire.extend_from_slice(&(payload.len() as u32 + 1).to_le_bytes());
+        wire.extend_from_slice(&payload);
+        assert_eq!(call(5, &wire), Err(Error));
+        assert_eq!(call(5, &wire[..7]), Err(Error));
     }
     #[test]
     fn roundtrip_overwrite_reuse() {

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import { ClientCore } from "./client-core.ts";
 import { OpfsStore, PendingChunkReads, PendingChunkSaves } from "./opfs-store.ts";
-import { decodeArchive, encodeArchive } from "./world-archive.ts";
+import { decodeArchive, encodeArchive } from "../shared/world-archive.ts";
 import { CorruptRegionError, RegionCodec } from "../shared/region-codec.ts";
 
 // These integration tests use the real WASM format implementation.

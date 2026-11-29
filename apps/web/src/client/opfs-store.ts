@@ -1,4 +1,4 @@
-import { decodeArchive, encodeArchive, isRegionName, type ArchiveEntry, MAX_ARCHIVE_BYTES } from "./world-archive.ts";
+import { decodeArchive, encodeArchive, isRegionName, type ArchiveEntry, MAX_ARCHIVE_BYTES } from "../shared/world-archive.ts";
 import { CorruptRegionError, RegionCodec } from "../shared/region-codec.ts";
 
 export interface Meta {

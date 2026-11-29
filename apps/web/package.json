@@ -17,6 +17,7 @@
 	},
 	"dependencies": {
 		"@zip.js/zip.js": "^2.25.0",
-		"better-auth": "^1.7.21"
+		"better-auth": "^1.7.21",
+		"hono": "^4.13.23"
 	}
 }

@@ -9,6 +9,8 @@ import { ClientCore, S2C } from "../client/client-core.ts";
 import { SERVICE_RESTART } from "../shared/close-codes.ts";
 import { ChunkGenCore, Generator, ServerCore } from "../shared/server-core.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
+import { decodeArchive } from "../shared/world-archive.ts";
+import { archiveKey, BACKUP_MIN_INTERVAL_MS, BACKUP_REGION_MAX_BYTES, playersKey } from "./backup.ts";
 
 // Resolve only the runtime-owned modules; exercise WorldDO's real fetch logic.
 registerHooks({
@@ -39,7 +41,7 @@ registerHooks({
 
 const { WorldDO } = await import("./world-do.ts");
 
-function fixture(t, synchronousClose = false, legacy = false) {
+function fixture(t, synchronousClose = false, legacy = false, metrics?: AnalyticsEngineDataset) {
 	const closed: [number, string][] = [];
 	const disconnected: number[] = [];
 	const releaseCalls: Array<[string, number]> = [];
@@ -129,7 +131,7 @@ function fixture(t, synchronousClose = false, legacy = false) {
 	};
 	const authDB = testDB();
 	t.after(authDB.close);
-	const world = new WorldDO(context, { DB: authDB.db });
+	const world = new WorldDO(context, { DB: authDB.db, ...(metrics && { METRICS: metrics }) });
 	const core = {
 		returnCrafting(id) { releaseCalls.push(["returnCrafting", id]); },
 		inventoryData(id) { releaseCalls.push(["inventoryData", id]); return undefined; },
@@ -1521,6 +1523,105 @@ test("DO sends per-player biome names through stats text metadata", async t => {
 	assert.equal(stats.msptMax, null);
 });
 
+async function analyticsFixture(t, metrics: AnalyticsEngineDataset) {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world, join } = fixture(t, false, false, metrics);
+	delete world.ensureCore;
+	world.env.GEN_OFFLOAD = "0";
+	world.setMeta("seed", "2026");
+	world.setMeta("generator", String(Generator.Flat));
+	assert.equal((await join("dev:player")).status, 101);
+	return {
+		world,
+		tick(elapsed = 0) {
+			now += elapsed;
+			world.step();
+		},
+	};
+}
+
+test("DO writes one metrics point per minute with players connected", async t => {
+	const writeDataPoint = t.mock.fn((_point: AnalyticsEngineDataPoint) => {});
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	tick(59_999);
+	assert.equal(writeDataPoint.mock.callCount(), 0);
+	tick(1);
+	tick();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	const [point] = writeDataPoint.mock.calls[0].arguments;
+	assert.deepEqual(point.indexes, ["lobby"]);
+	assert.deepEqual(point.blobs, ["lobby"]);
+	assert.equal(point.doubles?.[0], 1);
+	tick(59_999);
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	tick(1);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+
+	world.sockets.get(1).dispatchEvent(new Event("close"));
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+});
+
+test("DO waits a full minute to write metrics after restarting the tick loop", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const writeDataPoint = t.mock.fn();
+	const { world, join } = fixture(t, false, false, { writeDataPoint });
+	delete world.startTicking;
+	delete world.ensureCore;
+	world.env.GEN_OFFLOAD = "0";
+	world.setMeta("seed", "2026");
+	world.setMeta("generator", String(Generator.Flat));
+	t.after(() => world.stopTicking());
+
+	assert.equal((await join("dev:player")).status, 101);
+	now += 60_000;
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	world.sockets.get(1).dispatchEvent(new Event("close"));
+	world.stopTicking();
+
+	now += 60_001;
+	assert.equal((await join("dev:player")).status, 101);
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+
+	now += 59_999;
+	assert.equal((await join("dev:second")).status, 101);
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	now += 1;
+	world.step();
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+});
+
+test("DO skips writing metrics without a world name", async t => {
+	const writeDataPoint = t.mock.fn();
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	world.worldName = null;
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 0);
+});
+
+test("DO continues ticking when writing metrics throws", async t => {
+	const error = new Error("Analytics Engine unavailable");
+	const writeDataPoint = t.mock.fn(() => { throw error; });
+	const warnings = t.mock.method(console, "warn", () => {});
+	const { world, tick } = await analyticsFixture(t, { writeDataPoint });
+	const gameTime = world.core.gameTime;
+	world.packetCounts.set(1, 1);
+	tick(60_000);
+	assert.equal(world.packetCounts.size, 0);
+	tick();
+	assert.equal(world.core.gameTime, gameTime + 2n);
+	assert.equal(writeDataPoint.mock.callCount(), 1);
+	assert.equal(warnings.mock.callCount(), 1);
+	assert.deepEqual(warnings.mock.calls[0].arguments, ["Failed to write world metrics", "lobby", error]);
+	tick(60_000);
+	assert.equal(writeDataPoint.mock.callCount(), 2);
+});
+
 for (const mode of ["external", "disabled", "missing", "rejected"]) {
 	test(`DO delivers real WASM chunks with generation ${mode}`, async t => {
 		const warnings = t.mock.method(console, "warn", () => {});
@@ -1979,4 +2080,329 @@ test("DO gives the core the header skin for account and dev connections and forc
 		{ kind: "steve", model: "classic" },
 		{ kind: "steve", model: "classic" },
 	]);
+});
+
+function backupBucket() {
+	const objects = new Map<string, { data: Uint8Array; customMetadata?: Record<string, string> }>();
+	let aborted = 0;
+	const bucket = {
+		async put(key: string, data: Uint8Array) {
+			objects.set(key, { data: data.slice() });
+		},
+		async createMultipartUpload(key: string, options: R2MultipartOptions) {
+			const parts: Uint8Array[] = [];
+			return {
+				async uploadPart(partNumber: number, data: Uint8Array) {
+					parts.push(data.slice());
+					return { partNumber, etag: String(partNumber) };
+				},
+				async complete(uploaded: R2UploadedPart[]) {
+					assert.deepEqual(uploaded.map(({ partNumber }) => partNumber), parts.map((_, i) => i + 1));
+					objects.set(key, { data: Buffer.concat(parts), customMetadata: options.customMetadata });
+				},
+				async abort() { aborted++; },
+			};
+		},
+		async list({ prefix }: R2ListOptions) {
+			return {
+				objects: Array.from(objects, ([key, { data, customMetadata }]) => ({ key, size: data.length, customMetadata }))
+					.filter(({ key }) => key.startsWith(prefix)),
+				truncated: false,
+			};
+		},
+		async delete(keys: string | string[]) {
+			for (const key of [keys].flat()) objects.delete(key);
+		},
+	};
+	return { bucket, objects, aborted: () => aborted };
+}
+
+test("DO backs up a stable SQLite snapshot and saves changes made during the upload afterwards", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world, sqlite, context } = fixture(t);
+	const { bucket, objects } = backupBucket();
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+	world.setMeta("generator", String(Generator.Terrain));
+	world.setMeta("gamemode", "survival");
+	sqlite.prepare("INSERT INTO players VALUES (?, ?, ?, ?, ?, ?)").run("player", 1, 2, 3, Uint8Array.of(4, 5), 90_000);
+	assert.equal(world.backupPrefix("lobby"), null);
+	assert.equal(world.meta("instance"), null);
+
+	const first = { cx: -1, cz: 32, data: Uint8Array.of(1, 2, 3) };
+	const newest = { ...first, data: Uint8Array.of(4, 5, 6) };
+	const dirty = [first];
+	storageCore(world, [], dirty);
+	const gameCodec = t.mock.method(world.codec, "call");
+	const gate = Promise.withResolvers<void>();
+	const put = bucket.put.bind(bucket);
+	t.mock.method(bucket, "put", async (key, data) => {
+		await gate.promise;
+		await put(key, data);
+	});
+	const pending = world.backup("lobby");
+	try {
+		assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "busy" });
+		dirty.push(newest);
+		world.core.gameTime = 2n;
+		world.core.dayTime = 3n;
+		assert.equal(world.save(), null);
+		assert.deepEqual(dirty, []);
+		assert.equal(world.meta("gameTime"), "1");
+		const row = sqlite.prepare("SELECT data FROM chunks").get();
+		assert.deepEqual(world.codec.call(3, row.data), first.data);
+	} finally {
+		gate.resolve();
+	}
+
+	const result = await pending;
+	assert.equal(result.ok, true);
+	assert.ok(gameCodec.mock.calls.every(({ arguments: [operation] }) => operation !== 5));
+	const { id, size, chunks, createdAt } = result.backup;
+	assert.equal(createdAt, now);
+	assert.equal(chunks, 1);
+	const prefix = world.backupPrefix("lobby");
+	assert.match(prefix, /^worlds\/lobby\/[0-9a-f-]{36}\/$/);
+	assert.equal(new WorldDO(context, world.env).backupPrefix("lobby"), prefix);
+	const archive = objects.get(archiveKey(prefix, id));
+	assert.equal(archive.data.length, size);
+	assert.deepEqual(archive.customMetadata, { chunks: "1" });
+	const entries = decodeArchive(archive.data);
+	assert.deepEqual(entries.map(({ name }) => name), ["meta.json", "r.-1.1"]);
+	const decoder = new TextDecoder();
+	assert.deepEqual(JSON.parse(decoder.decode(entries[0].data)), {
+		seed: "42", generator: Generator.Terrain, gameMode: "survival", gameTime: "1", dayTime: "1",
+	});
+	const region = entries[1].data;
+	const input = new Uint8Array(8 + 49152);
+	const view = new DataView(input.buffer);
+	view.setUint32(0, region.length, true);
+	view.setUint32(4, 31, true);
+	input.set(region.subarray(0, 49152), 8);
+	const [at, len] = new Uint32Array(world.codec.call(1, input).buffer);
+	assert.deepEqual(world.codec.call(3, region.subarray(at, at + len)), first.data);
+	assert.deepEqual(JSON.parse(decoder.decode(objects.get(playersKey(prefix, id)).data)), {
+		version: 1, players: [{ user: "player", x: 1, y: 2, z: 3, savedAt: 90_000, inventory: "BAU=" }],
+	});
+
+	assert.equal(world.save(), 1);
+	assert.equal(world.meta("gameTime"), "2");
+	assert.equal(world.meta("dayTime"), "3");
+	assert.deepEqual(world.codec.call(3, sqlite.prepare("SELECT data FROM chunks").get().data), newest.data);
+	now += BACKUP_MIN_INTERVAL_MS - 1;
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "too-soon" });
+	now++;
+	assert.equal((await world.backup("lobby")).ok, true);
+});
+
+test("DO refuses unavailable, empty, mismatched and unsaved worlds", async t => {
+	const { world } = fixture(t);
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "unavailable" });
+	world.env.BACKUPS = backupBucket().bucket;
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "empty" });
+	world.worldName = "lobby";
+	await assert.rejects(world.backup("different"), /World name mismatch/);
+	assert.throws(() => world.backupPrefix("different"), /World name mismatch/);
+	world.setMeta("seed", "42");
+	t.mock.method(world, "save", () => null);
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "save-failed" });
+	assert.equal(world.backupPrefix("lobby"), null);
+});
+
+test("DO checks the authorized generation before creating or listing backups", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world, sqlite } = fixture(t);
+	const { bucket, objects } = backupBucket();
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+	world.setMeta("world_created_at", "100000");
+
+	assert.deepEqual(await world.backup("lobby", 99_000), { ok: false, reason: "gone" });
+	assert.equal(objects.size, 0);
+	assert.equal((await world.backup("lobby", 100_000)).ok, true);
+	const prefix = world.backupPrefix("lobby");
+	assert.ok(prefix);
+	assert.equal(world.backupPrefix("lobby", 99_000), null);
+	assert.equal(world.backupPrefix("lobby", 100_000), prefix);
+
+	sqlite.exec("DELETE FROM meta WHERE key = 'world_created_at'");
+	now += BACKUP_MIN_INTERVAL_MS;
+	assert.equal(world.backupPrefix("lobby", 100_000), prefix);
+	assert.equal((await world.backup("lobby", 100_000)).ok, true);
+});
+
+test("DO persists the backup cooldown across instances and ignores invalid timestamps", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world, context } = fixture(t);
+	world.env.BACKUPS = backupBucket().bucket;
+	world.setMeta("seed", "42");
+	world.setMeta("backup_started_at", "99999.5");
+
+	assert.equal((await world.backup("lobby")).ok, true);
+	const restarted = new WorldDO(context, world.env);
+	now += BACKUP_MIN_INTERVAL_MS - 1;
+	assert.deepEqual(await restarted.backup("lobby"), { ok: false, reason: "too-soon" });
+	now++;
+	assert.equal((await restarted.backup("lobby")).ok, true);
+});
+
+test("DO aborts a backup when a region exceeds the stored byte limit", async t => {
+	const { world, sqlite, context } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	t.mock.method(console, "error", () => {});
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+	const insert = sqlite.prepare("INSERT INTO chunks (cx, cz, data, format) VALUES (?, ?, zeroblob(?), 1)");
+	insert.run(-32, -32, BACKUP_REGION_MAX_BYTES / 2);
+	insert.run(-1, -1, BACKUP_REGION_MAX_BYTES / 2 + 1);
+	const exec = t.mock.method(context.storage.sql, "exec");
+
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "too-large" });
+	assert.equal(aborted(), 1);
+	assert.equal(objects.size, 0);
+	assert.ok(exec.mock.calls.every(({ arguments: [query] }) => !query.includes("SELECT cx, cz, data")));
+});
+
+test("DO aborts a failed multipart upload and removes its player snapshot", async t => {
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	t.mock.method(console, "error", () => {});
+	const create = bucket.createMultipartUpload.bind(bucket);
+	t.mock.method(bucket, "createMultipartUpload", async (key, options) => ({
+		...await create(key, options),
+		async uploadPart() { throw new Error("upload failed"); },
+	}));
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "failed" });
+	assert.equal(aborted(), 1);
+	assert.equal(objects.size, 0);
+	assert.equal(world.backingUp, false);
+});
+
+test("DO aborts an in-flight backup and clears its cooldown when storage is reset", async t => {
+	t.mock.method(Date, "now", () => 100_000);
+	t.mock.method(console, "error", () => {});
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	const uploading = Promise.withResolvers<void>();
+	const finishUpload = Promise.withResolvers<void>();
+	const create = bucket.createMultipartUpload.bind(bucket);
+	t.mock.method(bucket, "createMultipartUpload", async (key, options) => {
+		const upload = await create(key, options);
+		return {
+			...upload,
+			async uploadPart(partNumber, data) {
+				uploading.resolve();
+				await finishUpload.promise;
+				return upload.uploadPart(partNumber, data);
+			},
+		};
+	});
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	const pending = world.backup("lobby");
+	await uploading.promise;
+	try {
+		assert.equal(objects.size, 1);
+		await world.resetStorage();
+	} finally {
+		finishUpload.resolve();
+	}
+
+	assert.deepEqual(await pending, { ok: false, reason: "failed" });
+	assert.equal(aborted(), 1);
+	assert.equal(objects.size, 0);
+	assert.equal(world.backupPrefix("lobby"), null);
+	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "empty" });
+});
+
+test("DO removes both backup objects when storage is reset during multipart completion", async t => {
+	t.mock.method(console, "error", () => {});
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	const completing = Promise.withResolvers<void>();
+	const finishComplete = Promise.withResolvers<void>();
+	const create = bucket.createMultipartUpload.bind(bucket);
+	t.mock.method(bucket, "createMultipartUpload", async (key, options) => {
+		const upload = await create(key, options);
+		return {
+			...upload,
+			async complete(parts) {
+				await upload.complete(parts);
+				completing.resolve();
+				await finishComplete.promise;
+			},
+		};
+	});
+	const list = t.mock.method(bucket, "list");
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	const pending = world.backup("lobby");
+	await completing.promise;
+	try {
+		assert.equal(objects.size, 2);
+		await world.resetStorage();
+	} finally {
+		finishComplete.resolve();
+	}
+
+	assert.deepEqual(await pending, { ok: false, reason: "failed" });
+	assert.equal(aborted(), 0);
+	assert.equal(objects.size, 0);
+	assert.equal(list.mock.callCount(), 0);
+});
+
+test("DO removes both backup objects when storage is reset during pruning", async t => {
+	t.mock.method(console, "error", () => {});
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	const listing = Promise.withResolvers<void>();
+	const finishList = Promise.withResolvers<void>();
+	const list = bucket.list.bind(bucket);
+	t.mock.method(bucket, "list", async options => {
+		listing.resolve();
+		await finishList.promise;
+		return list(options);
+	});
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	const pending = world.backup("lobby");
+	await listing.promise;
+	try {
+		assert.equal(objects.size, 2);
+		await world.resetStorage();
+	} finally {
+		finishList.resolve();
+	}
+
+	assert.deepEqual(await pending, { ok: false, reason: "failed" });
+	assert.equal(aborted(), 0);
+	assert.equal(objects.size, 0);
+});
+
+test("DO keeps both completed backup objects when pruning fails", async t => {
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	const error = new Error("list failed");
+	t.mock.method(bucket, "list", async () => { throw error; });
+	const warnings = t.mock.method(console, "warn", () => {});
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	const result = await world.backup("lobby");
+	assert.equal(result.ok, true);
+	const prefix = world.backupPrefix("lobby");
+	assert.deepEqual([...objects.keys()].sort(), [
+		archiveKey(prefix, result.backup.id),
+		playersKey(prefix, result.backup.id),
+	]);
+	assert.equal(aborted(), 0);
+	assert.deepEqual(warnings.mock.calls.map(call => call.arguments), [["Failed to prune old world backups", "lobby", error]]);
 });

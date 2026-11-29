@@ -30,7 +30,7 @@ crates/
   native-server/  ネイティブ版。決定論の基準値とベンチマーク
 apps/web/
   src/client/     WebGPUレンダラー、入力、HUD、統合サーバーのWorker
-  src/edge/       入口のWorkerと WorldDO
+  src/edge/       入口のWorker（Hono のルーター）と WorldDO
   src/shared/     両ホスト共通のWASMラッパーとtickペーサー
 tools/            ビルド、決定論チェック、tick計測、E2E、JDKオラクル
 docs/             M0レポート、ADR
@@ -105,11 +105,14 @@ cf d1 create cf-minecraft
 cf d1 migrations apply <ID> --dir apps/web/migrations
 ```
 
-スキン画像用の R2 バケットも、Worker を公開する前に作ります。`0003_skin.sql` は上のマイグレーション適用に含まれます。バケットの作成はデプロイのワークフローでは行いません。
+スキン画像用とワールドのバックアップ用の R2 バケットも、Worker を公開する前に作ります。`0003_skin.sql` は上のマイグレーション適用に含まれます。バケットの作成はデプロイのワークフローでは行いません。
 
 ```sh
 cf r2 buckets create --name cf-minecraft-skins
+cf r2 buckets create --name cf-minecraft-backups
 ```
+
+Cloudflare アカウントで Workers Analytics Engine を有効にしておきます。[ワールドの計測用データセット](docs/metrics.md)は最初の書き込みで作られます。
 
 Google Cloud で OAuth クライアント（ウェブアプリケーション）を作ります。承認済みリダイレクト URI に `https://<デプロイ先>/api/auth/callback/google` を登録します。
 
