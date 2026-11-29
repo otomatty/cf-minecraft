@@ -1,10 +1,11 @@
 import { blockItemTint, type BlockItemTint } from "./block-tints.ts";
-import type { ItemInfo, MobKind, RayHit, WoolColor } from "./client-core.ts";
+import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-core.ts";
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
 import { entityPoses, mobNames, sheepPixels, skeletonBow, spiderPixels, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
+import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
 
 /** Interpolate in double precision before converting camera-relative vertices to f32. */
@@ -209,6 +210,7 @@ export interface RenderPlayer extends RenderPose {
 	id: number;
 	name: string;
 	pitch: number;
+	skin: PlayerSkin;
 }
 
 export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
@@ -308,7 +310,7 @@ const skinFaceCorners = [
 ];
 const skinFaceShades = [0.6, 0.8, 0.6, 0.8, 1, 0.5];
 
-function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: number) {
+function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: number, legacyArm = false) {
 	const inflate = cube.inflate ?? bone.inflate ?? 0;
 	const points: Vec3[] = corners.map(([x, y, z]) =>
 		[cube.origin[0] + x * (cube.size[0] + 2 * inflate) - inflate,
@@ -317,7 +319,8 @@ function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: nu
 	const bindPose = rotate(bone.pivot, bone.bind_pose_rotation, 0, point => point);
 	const [x, y, z] = cube.origin, [w, h, d] = cube.size;
 	const pose = rotate(cube.pivot ?? [x + w / 2, y + h / 2, z + d / 2], cube.rotation, 0, bindPose);
-	const rects = cubeFaces(cube, bone.mirror);
+	// Legacy skins pack four-pixel arm faces, even when drawn on a three-pixel arm.
+	const rects = cubeFaces(legacyArm ? { ...cube, size: [4, h, d] } : cube, bone.mirror);
 	const vertices = skinFaceCorners.flatMap((indices, face) => {
 		const rect = rects[face];
 		if (!rect) return [];
@@ -350,8 +353,10 @@ function rotate(pivot: Vec3, rotation: Vec3 | undefined, stridePitch: number, pa
 	};
 }
 
+const playerOverlays = new Set(["hat", "jacket", "rightSleeve", "leftSleeve", "rightPants", "leftPants"]);
+
 function compileMob(asset: MobAsset, name: EntityName, { height, width }: { height: number; width: number },
-	atlasWidth: number, atlasHeight: number, layer: number, marker = false) {
+	atlasWidth: number, atlasHeight: number, layer: number, marker = false, custom?: "standard" | "legacySlim") {
 	const animation = entityPoses[name];
 	const poses: Transform[] = [];
 	const restPoints: Vec3[] = [];
@@ -365,8 +370,10 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const walkYaw = animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
 		const pose = rotate(bone.pivot, rotation, 0, poses[parent] ?? (point => point));
 		poses.push(pose);
-		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone,
-			asset.uvWidth * atlasWidth / asset.texture.width, asset.uvHeight * atlasHeight / asset.texture.height));
+		const uvWidth = custom ? SKIN_SIZE : asset.uvWidth * atlasWidth / asset.texture.width;
+		const uvHeight = custom ? SKIN_SIZE : asset.uvHeight * atlasHeight / asset.texture.height;
+		const legacyArm = custom === "legacySlim" && (bone.name === "rightArm" || bone.name === "leftArm");
+		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone, uvWidth, uvHeight, legacyArm));
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
 		return { bone, parent, rotation, walkPitch, walkYaw, cubes };
 	});
@@ -378,19 +385,34 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 	const front = Math.min(...zs), back = Math.max(...zs);
 	// Centre long models over the interaction box so a side view can target the head.
 	const centerZ = Math.max(-front, back) * scale > width / 2 ? (front + back) / 2 : 0;
-	return { bones, floats, scale, floor, centerZ, layer, marker, hasBow: name === "skeleton" && !marker };
+	// Blend the outer layer over the opaque body, while keeping the bone hierarchy in pose order.
+	const drawOrder = bones.map((_, index) => index);
+	if (custom) drawOrder.sort((a, b) => Number(playerOverlays.has(bones[a].bone.name)) - Number(playerOverlays.has(bones[b].bone.name)));
+	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, hasBow: name === "skeleton" && !marker };
 }
 
 const markerSkin = { width: TEX_SIZE, height: TEX_SIZE, pixels: missingTile };
 const fullUv = { uv: [0, 0] as const, uv_size: [TEX_SIZE, TEX_SIZE] as const };
 const markerUv = { west: fullUv, north: fullUv, east: fullUv, south: fullUv, up: fullUv, down: fullUv };
 
+function classicPlayerAsset(asset: MobAsset): MobAsset {
+	// Previously imported packs also contain the merged legacy humanoid cubes and flags.
+	const inheritedHat = asset.bones.some(bone => bone.name === "hat" && bone.neverRender && bone.cubes?.length === 2);
+	if (!inheritedHat || !asset.bones.some(bone => bone.name === "jacket")) return asset;
+	const replaced = new Set(["body", "head", "hat", "rightArm", "leftArm", "rightLeg", "leftLeg"]);
+	return { ...asset, bones: asset.bones.map(bone => replaced.has(bone.name) && bone.cubes?.length === 2
+		? { ...bone, cubes: bone.cubes.slice(1), mirror: false, neverRender: false }
+		: bone) };
+}
+
 export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new Map()) {
 	const width = Math.max(TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.width));
 	const height = Math.max(TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.height));
 	const skins: NativeImage[] = [markerSkin];
-	const compile = (name: EntityName, hitbox: { width: number; height: number }, key: string = name) => {
-		const asset = assets.get(key);
+	const classic = assets.get("player");
+	const classicAsset = classic && classicPlayerAsset(classic);
+	const slimAsset = assets.get("player/slim");
+	const compile = (name: EntityName, hitbox: { width: number; height: number }, key: string = name, asset = assets.get(key)) => {
 		if (!asset) {
 			const { width: w, height: h } = hitbox;
 			return compileMob({ texture: markerSkin, uvWidth: TEX_SIZE, uvHeight: TEX_SIZE, bones: [
@@ -409,23 +431,44 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		return compileMob(asset, name, hitbox, width, height, layer);
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
-	const player = compile("player", playerHitbox);
+	const player = compile("player", playerHitbox, "player", classicAsset);
+	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
-	return { width, height, skins, mobs, player, shearedSheep };
+	const customModel = (asset: MobAsset, layout: "standard" | "legacySlim" = "standard") =>
+		compileMob(asset, "player", playerHitbox, SKIN_SIZE, SKIN_SIZE, 0, false, layout);
+	const customClassic = classicAsset && customModel(classicAsset);
+	// The Bedrock slim template mirrors its left leg. Java skins use the UV as authored in the PNG.
+	const slimCustomAsset = slimAsset && { ...slimAsset,
+		bones: slimAsset.bones.map(bone => bone.name === "leftLeg" ? { ...bone, mirror: false } : bone),
+	};
+	const customSlim = slimCustomAsset && customModel(slimCustomAsset);
+	const customSlimLegacy = slimCustomAsset && customModel(slimCustomAsset, "legacySlim");
+	return { width, height, skins, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep };
+}
+
+export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
+	const slim = skin.kind === "alex" || (skin.kind === "custom" && skin.model === "slim");
+	const custom = slim ? (customLayer?.legacy ? models.customSlimLegacy : models.customSlim) : models.customClassic;
+	if (skin.kind === "custom" && skin.hash && custom && customLayer) {
+		return { model: custom, layer: customLayer.layer, custom: true };
+	}
+	const model = slim ? models.slimPlayer : models.player;
+	return { model, layer: model.layer, custom: false };
 }
 
 export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	mobs: readonly (RenderMob | RenderPlayer)[], camera: readonly number[], timeMs: number,
-	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> }): Float32Array {
-	const meshFor = (entity: RenderMob | RenderPlayer) => {
-		if (!("kind" in entity)) return models.player;
-		return entity.kind === 3 && entity.sheared ? models.shearedSheep : models.mobs[entity.kind];
-	};
-	const out = new Float32Array(mobs.reduce((sum, mob) => sum + meshFor(mob).floats, 0));
+	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
+	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>): Float32Array {
+	const draws = mobs.map(mob => {
+		if (!("kind" in mob)) return playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin);
+		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
+		return { model, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
+	});
+	const out = new Float32Array(draws.reduce((sum, { model }) => sum + model.floats, 0));
 	let i = 0;
-	for (const mob of mobs) {
-		const { bones, scale, floor, centerZ, layer, marker, hasBow } = meshFor(mob);
-		const skinLayer = layer + (layer && "kind" in mob && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0);
+	for (const [index, mob] of mobs.entries()) {
+		const { model: { bones, drawOrder, scale, floor, centerZ, marker, hasBow }, layer: skinLayer } = draws[index];
 		const headPitch = "pitch" in mob ? mob.pitch : 0;
 		const fuse = Math.min(("fuse" in mob ? mob.fuse : undefined) ?? 0, 30);
 		const swell = marker ? 1 : 1 + 0.2 * fuse / 30;
@@ -439,7 +482,7 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
 		const blockLight = (mob.light[1] + 0.5) / 16, skyLight = (mob.light[0] + 0.5) / 16;
 		const poses: Transform[] = [];
-		for (const { bone, parent, rotation, walkPitch, walkYaw, cubes } of bones) {
+		for (const { bone, parent, rotation, walkPitch, walkYaw } of bones) {
 			const pitch = walkPitch * stride + (bone.name === "head" ? headPitch : 0);
 			const pose = rotate(bone.pivot, rotation, pitch, parent < 0 ? world : poses[parent], walkYaw * stride);
 			poses.push(pose);
@@ -456,6 +499,10 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 					});
 				}
 			}
+		}
+		for (const boneIndex of drawOrder) {
+			const { cubes } = bones[boneIndex];
+			const pose = poses[boneIndex];
 			for (const cube of cubes) {
 				const points = cube.points.map(pose);
 				for (const vertex of cube.vertices) {

@@ -1759,12 +1759,12 @@ async function main(): Promise<void> {
 					light: core.entityLight(position),
 				};
 			});
-			renderPlayers = core.players.map(({ id, name, previous, position, yaw, pitch }) => {
+			renderPlayers = core.players.map(({ id, name, previous, position, yaw, pitch, skin }) => {
 				const elapsed = now - (playerReceivedAt.get(id) ?? now);
 				const dx = position[0] - previous[0], dz = position[2] - previous[2];
 				const interpolated = interpolateEntity(previous, position, elapsed);
 				return {
-					id, name, yaw, pitch,
+					id, name, yaw, pitch, skin,
 					position: interpolated,
 					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
 					light: core.entityLight(interpolated),

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_LEAVES_TINT, CARRIED_SHORT_GRASS_TINT, type BlockItemTint } from "./block-tints.ts";
-import { aimedMob, dropBlockFaces, EXPLOSION_SMOKE_SHADE, explosionVertices, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { aimedMob, dropBlockFaces, EXPLOSION_SMOKE_SHADE, explosionVertices, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, selectPlayerSkin, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { MAX_CUSTOM_SKINS, normalizeSkin, PlayerSkinCache } from "./mobs/player-skins.ts";
 import { entityPoses, mobNames } from "./mobs/catalog.ts";
 import { resolveGeometry } from "./mobs/model.ts";
 import { missingTile } from "./textures.ts";
@@ -13,6 +14,7 @@ import { ACTIONS, defaultSettings, loadSettings, SETTINGS_KEY } from "./input-se
 const fixture = await decodedFixturePack();
 const models = prepareEntityModels(fixture.entities);
 const fixtureMobs = mobNames.map(name => fixture.entities.get(name)!);
+const steve = { kind: "steve", model: "classic", hash: null } as const;
 const mobVertices = (...args: Parameters<typeof renderMobVertices> extends [unknown, ...infer Rest] ? Rest : never) =>
 	renderMobVertices(models, ...args);
 
@@ -44,17 +46,20 @@ test("player skin keeps native dimensions and paints every fixture humanoid face
 	const player = fixture.entities.get("player")!;
 	const { texture } = player;
 	assert.equal(texture.width, 64);
-	assert.equal(texture.height, 32);
+	assert.equal(texture.height, 64);
 	assert.equal(models.skins[models.player.layer], texture);
 	const { pixels } = texture;
 	for (const bone of player.bones) {
 		for (const { uv, size: [w, h, d] } of bone.cubes ?? []) {
 			assert.ok(Array.isArray(uv));
 			const [u, v] = uv;
-			for (const [x, y, width, height] of [[u + d, v, 2 * w, d], [u, v + d, 2 * (w + d), h]]) {
+			const overlay = ["hat", "jacket", "leftSleeve", "rightSleeve", "leftPants", "rightPants"].includes(bone.name);
+			for (const [x, y, width, height] of [[u + d, v, w, d], [u + d + w, v, w, d],
+				...[[0, d], [d, w], [d + w, d], [2 * d + w, w]].map(([dx, width]) => [u + dx, v + d, width, h])]) {
 				for (let row = y; row < y + height; row++) {
 					for (let col = x; col < x + width; col++) {
-						assert.equal(pixels[(row * texture.width + col) * 4 + 3], 255, `${bone.name} at ${col},${row}`);
+					assert.equal(pixels[(row * texture.width + col) * 4 + 3], overlay ? (row === y && col === x ? 128 : 0) : 255,
+						`${bone.name} at ${col},${row}`);
 					}
 				}
 			}
@@ -67,19 +72,21 @@ test("player skin keeps native dimensions and paints every fixture humanoid face
 });
 
 test("player head pitches independently and arms swing opposite their legs", () => {
-	const pose: RenderPlayer = { id: 1, name: "Test", position: [0, 0, 0], yaw: 0, pitch: 0, moving: false, light: [15, 4] };
+	const pose: RenderPlayer = { id: 1, name: "Test", position: [0, 0, 0], yaw: 0, pitch: 0, moving: false, light: [15, 4], skin: steve };
 	const strideTime = 50 * Math.PI;
 	const rest = mobVertices([pose], [0, 0, 0], strideTime);
 	const pitched = mobVertices([{ ...pose, pitch: 35 }], [0, 0, 0], strideTime);
 	const walking = mobVertices([{ ...pose, moving: true }], [0, 0, 0], strideTime);
 	const cube = 36 * 9;
-	assert.equal(rest.length, 6 * cube);
+	assert.equal(rest.length, 12 * cube);
 	assert.equal(rest[6], models.player.layer);
 	assert.equal(Math.max(...component(rest, 1)), Math.fround(1.8));
 	assert.equal(rest[7], 4.5 / 16);
 	assert.equal(rest[8], 15.5 / 16);
 	assert.deepEqual(rest.slice(0, cube), pitched.slice(0, cube));
-	assert.deepEqual(rest.slice(2 * cube), pitched.slice(2 * cube));
+	assert.deepEqual(rest.slice(2 * cube, 6 * cube), pitched.slice(2 * cube, 6 * cube));
+	assert.notDeepEqual(rest.slice(6 * cube, 7 * cube), pitched.slice(6 * cube, 7 * cube), "hat follows the head");
+	assert.deepEqual(rest.slice(7 * cube), pitched.slice(7 * cube));
 	const mean = (vertices: Float32Array, start: number, count: number, axis: number) => {
 		let sum = 0;
 		for (let i = start; i < start + count; i++) sum += vertices[i * 9 + axis];
@@ -89,6 +96,153 @@ test("player head pitches independently and arms swing opposite their legs", () 
 	assert.deepEqual(rest.slice(0, 2 * cube), walking.slice(0, 2 * cube));
 	const swing = (bone: number) => mean(walking, bone * 36, 36, 2) - mean(rest, bone * 36, 36, 2);
 	assert.ok(swing(2) * swing(4) < 0 && swing(3) * swing(5) < 0 && swing(2) * swing(3) < 0);
+	assert.ok(swing(2) * swing(8) > 0 && swing(3) * swing(9) > 0 &&
+		swing(4) * swing(10) > 0 && swing(5) * swing(11) > 0, "sleeves and pants follow their limbs");
+});
+
+test("legacy skin flips each right limb face onto the corresponding left limb", () => {
+	const source = new Uint8Array(64 * 32 * 4);
+	for (let y = 0; y < 32; y++) for (let x = 0; x < 64; x++) {
+		source.set([x, y, x ^ y, 255], (y * 64 + x) * 4);
+	}
+	const skin = normalizeSkin(source, 32);
+	const pixel = (x: number, y: number) => [...skin.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+	assert.equal(skin.length, 64 * 64 * 4);
+	assert.deepEqual(skin.slice(0, source.length), source);
+	for (const [right, left] of [[0, 16], [40, 32]]) {
+		for (const [dx, dy, sx, sy, height] of [[0, 4, 8, 4, 12], [4, 4, 4, 4, 12], [8, 4, 0, 4, 12],
+			[12, 4, 12, 4, 12], [4, 0, 4, 0, 4], [8, 0, 8, 0, 4]]) {
+			for (let row = 0; row < height; row++) for (let col = 0; col < 4; col++) {
+				const x = right + sx + 3 - col, y = 16 + sy + row;
+				assert.deepEqual(pixel(left + dx + col, 48 + dy + row), [x, y, x ^ y, 255]);
+			}
+		}
+	}
+	for (let y = 32; y < 64; y++) for (let x = 0; x < 64; x++) {
+		const onLeftLimb = (y >= 52 && x >= 16 && x < 48) || (y >= 48 && y < 52 &&
+			((x >= 20 && x < 28) || (x >= 36 && x < 44)));
+		if (!onLeftLimb) assert.deepEqual(pixel(x, y), [0, 0, 0, 0]);
+	}
+});
+
+test("skin normalization forces alpha on base faces while preserving overlay and unused pixels", () => {
+	const source = new Uint8Array(64 * 64 * 4);
+	for (let i = 0; i < source.length; i += 4) source.set([3, 17, 59, i % 8 ? 127 : 0], i);
+	const skin = normalizeSkin(source, 64);
+	const base = [[8, 0, 24, 8], [0, 8, 32, 16], [4, 16, 12, 20], [20, 16, 36, 20], [44, 16, 52, 20],
+		[0, 20, 16, 32], [16, 20, 40, 32], [40, 20, 56, 32],
+		[20, 48, 28, 52], [36, 48, 44, 52], [16, 52, 48, 64]];
+	for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+		const i = (y * 64 + x) * 4;
+		const opaque = base.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
+		assert.deepEqual([...skin.subarray(i, i + 4)], [3, 17, 59, opaque ? 255 : source[i + 3]], `${x},${y}`);
+		assert.equal(source[i + 3], i % 8 ? 127 : 0);
+	}
+});
+
+test("player skin selection uses the pack arm model and falls back until the custom layer is ready", () => {
+	const alex = { kind: "alex", model: "slim", hash: null } as const;
+	const layer = { layer: 0, legacy: false };
+	assert.deepEqual(selectPlayerSkin(models, steve, layer), { model: models.player, layer: models.player.layer, custom: false });
+	assert.deepEqual(selectPlayerSkin(models, alex, layer), { model: models.slimPlayer, layer: models.slimPlayer.layer, custom: false });
+	for (const [model, fallback, customModel] of [["classic", models.player, models.customClassic],
+		["slim", models.slimPlayer, models.customSlim]] as const) {
+		const skin = { kind: "custom", model, hash: "a".repeat(64) } as const;
+		assert.deepEqual(selectPlayerSkin(models, skin), { model: fallback, layer: fallback.layer, custom: false });
+		const selected = selectPlayerSkin(models, skin, layer);
+		assert.deepEqual(selected, { model: customModel, layer: 0, custom: true });
+		const pose: RenderPlayer = { id: 1, name: "Test", position: [0, 0, 0], yaw: 0, pitch: 0, moving: false, light: [15, 0], skin };
+		const data = mobVertices([pose], [0, 0, 0], 0, undefined, new Map([[pose.id, selected]]));
+		assert.equal(data.length, 12 * 36 * 9);
+		assert.ok(component(data, 6).every(layer => layer === 0));
+		assert.equal(Math.max(...component(data, 4)), 1, "custom UVs use the 64-pixel image height");
+	}
+	const incomplete = new Map(fixture.entities);
+	incomplete.delete("player/slim");
+	assert.equal(selectPlayerSkin(prepareEntityModels(incomplete), alex).model.layer, models.player.layer);
+});
+
+test("a slim player using a legacy skin samples the classic UV widths on the slim arm geometry", () => {
+	const skin = { kind: "custom", model: "slim", hash: "a".repeat(64) } as const;
+	const modern = selectPlayerSkin(models, skin, { layer: 0, legacy: false });
+	const legacy = selectPlayerSkin(models, skin, { layer: 0, legacy: true });
+	for (const name of ["rightArm", "leftArm"]) {
+		const arm = (draw: typeof modern) => draw.model.bones.find(({ bone }) => bone.name === name)!.cubes[0];
+		assert.deepEqual(arm(legacy).points, arm(modern).points);
+		const frontWidth = (draw: typeof modern) => {
+			const u = arm(draw).vertices.slice(6, 12).map(vertex => vertex.u);
+			return (Math.max(...u) - Math.min(...u)) * 64;
+		};
+		assert.equal(frontWidth(legacy), 4);
+		assert.equal(frontWidth(modern), 3);
+	}
+});
+
+test("classic player draws the inherited hat once and uses the dedicated left limb UVs", () => {
+	const asset = fixture.entities.get("player")!;
+	const bones = asset.bones.map(bone => {
+		if (bone.name === "hat") return { ...bone, neverRender: true, cubes: [bone.cubes![0], bone.cubes![0]] };
+		if (bone.name !== "leftArm" && bone.name !== "leftLeg") return bone;
+		const [cube] = bone.cubes!;
+		const uv = bone.name === "leftArm" ? [40, 16] as const : [0, 16] as const;
+		return { ...bone, mirror: true, cubes: [{ ...cube, uv }, cube] };
+	});
+	const assets = new Map(fixture.entities);
+	assets.set("player", { ...asset, bones });
+	const prepared = prepareEntityModels(assets);
+	assert.deepEqual(prepared.player.bones.map(bone => bone.cubes), models.player.bones.map(bone => bone.cubes));
+});
+
+const skinHash = (index: number) => index.toString(16).padStart(64, "0");
+const skinRequestsSettled = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("skin cache shares pending and ready hashes, caps uploads, and reuses the least recently used unpinned layer", async () => {
+	const requests: string[] = [];
+	const uploads: number[] = [];
+	const cache = new PlayerSkinCache(layer => uploads.push(layer), async url => {
+		requests.push(String(url));
+		return new Response();
+	}, async () => ({ pixels: new Uint8Array(64 * 64 * 4), legacy: false }));
+	const hashes = Array.from({ length: MAX_CUSTOM_SKINS + 1 }, (_, i) => skinHash(i));
+	const visible = new Set(hashes);
+	assert.equal(cache.layersFor(visible).size, 0);
+	assert.equal(cache.layersFor(visible).size, 0);
+	await skinRequestsSettled();
+	assert.deepEqual(requests, hashes.slice(0, MAX_CUSTOM_SKINS).map(hash => `/api/skins/${hash}.png`));
+	assert.equal(new Set(uploads).size, MAX_CUSTOM_SKINS);
+	const ready = cache.layersFor(visible);
+	assert.equal(ready.size, MAX_CUSTOM_SKINS);
+	assert.equal(requests.length, MAX_CUSTOM_SKINS);
+	const oldest = ready.get(hashes[1])?.layer;
+	assert.ok(cache.layersFor(new Set([hashes[0]])).has(hashes[0]));
+	const last = hashes.at(-1)!;
+	assert.equal(cache.layersFor(new Set([last, hashes[0]])).size, 1);
+	await skinRequestsSettled();
+	assert.equal(cache.layersFor(new Set([last])).get(last)?.layer, oldest);
+	assert.equal(requests.at(-1), `/api/skins/${last}.png`);
+	assert.equal(requests.length, MAX_CUSTOM_SKINS + 1);
+	cache.dispose();
+});
+
+test("failed skin requests use the pack fallback and retry after 60 seconds", async () => {
+	const hash = skinHash(1), hashes = new Set([hash]);
+	const skin = { kind: "custom", model: "slim", hash } as const;
+	let now = 0, requests = 0;
+	const cache = new PlayerSkinCache(() => {}, async () =>
+		++requests === 1 ? new Response(null, { status: 404 }) : new Response(),
+	async () => ({ pixels: new Uint8Array(64 * 64 * 4), legacy: false }), () => now);
+	const selected = () => selectPlayerSkin(models, skin, cache.layersFor(hashes).get(hash));
+	assert.equal(selected().model, models.slimPlayer);
+	await skinRequestsSettled();
+	now = 59_999;
+	assert.equal(selected().model, models.slimPlayer);
+	assert.equal(requests, 1);
+	now = 60_000;
+	assert.equal(selected().model, models.slimPlayer);
+	assert.equal(requests, 2);
+	await skinRequestsSettled();
+	assert.equal(selected().model, models.customSlim);
+	cache.dispose();
 });
 
 test("player name projects above the feet and clips to the visible 32-block range", () => {
@@ -741,7 +895,7 @@ test("missing entity variants draw the shared checker at their hitbox dimensions
 	const common = { position: [0, 0, 0] as const, yaw: 45, moving: false, light: [15, 0] as const };
 	for (const [entity, width, height] of [
 		[{ ...common, kind: 3, sheared: true, woolColor: 2, hurt: false }, 0.9, 1.3],
-		[{ ...common, id: 1, name: "Test", pitch: 10 }, 0.6, 1.8],
+		[{ ...common, id: 1, name: "Test", pitch: 10, skin: steve }, 0.6, 1.8],
 	] as const) {
 		const data = renderMobVertices(prepared, [entity], [0, 0, 0], 0);
 		assert.equal(data.length, boxFloats);
