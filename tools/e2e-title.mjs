@@ -125,7 +125,7 @@ export async function testTitleBackground(browser, edge, shots, initialFixture) 
 
 		await page.evaluate(() => { window.titleDocumentMarker = true; });
 		await (await page.$("#texture-file")).uploadFile(file);
-		await page.waitForSelector('a[href="/play.html"]', { timeout: LOAD_TIMEOUT });
+		await page.waitForSelector('button[data-role="single"]', { timeout: LOAD_TIMEOUT });
 		await waitForTitleFrame(page, true);
 		assert.equal(await page.evaluate(() => window.titleDocumentMarker), true, "install swaps the background in place");
 		assert.equal(await page.$eval(".shade", node => getComputedStyle(node).display), "block");
@@ -149,7 +149,7 @@ export async function testTitleBackground(browser, edge, shots, initialFixture) 
 		await page.evaluate(() => { window.titleDocumentMarker = true; });
 		await page.$eval("#panel", panel => [...panel.querySelectorAll("button")].find(button => button.textContent === "入れ直す").click());
 		await (await page.$("#texture-file")).uploadFile(replacement);
-		await page.waitForSelector('a[href="/play.html"]', { timeout: LOAD_TIMEOUT });
+		await page.waitForSelector('button[data-role="single"]', { timeout: LOAD_TIMEOUT });
 		await waitForStillFrame(page);
 		assert.equal(await page.evaluate(() => window.titleDocumentMarker), true, "replacement keeps the same document");
 		assert.notEqual(await screenshot(page), still, "reinstalling redraws the same viewpoint with the new pack");

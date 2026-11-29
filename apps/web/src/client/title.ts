@@ -1,4 +1,5 @@
 import { installPack, loadInstalledPack } from "./texture-pack-settings.ts";
+import { deleteLocalWorld, listLocalWorlds, type LocalWorld } from "./local-worlds.ts";
 import { packLabel, packMissingNotice, type TexturePack } from "./texture-pack.ts";
 import { gameRedirect, hasPlaySession, safeNext, thumbColor, titleScreen, waitForTitlePaint } from "./title-route.ts";
 import type { TextureLayout } from "./textures.ts";
@@ -167,7 +168,7 @@ function loadTurnstile(): Promise<Turnstile> {
 	}));
 }
 
-type Screen = "loading" | "error" | "login" | "textures" | "menu" | "worlds" | "members" | "create";
+type Screen = "loading" | "error" | "login" | "textures" | "menu" | "single" | "worlds" | "members" | "create";
 
 function start(): void {
 	const panel = document.getElementById("panel")!;
@@ -189,6 +190,8 @@ function start(): void {
 	let worldNotice: { text: string; success: boolean } | undefined;
 	let deletingWorld = false;
 	let worldDeleteError: { name: string; text: string } | undefined;
+	let localWorldNotice: string | undefined;
+	let pendingLocalDeletion: Promise<void> | undefined;
 	let startupError = "";
 	let packStorageError = "";
 	let generation = 0;
@@ -508,7 +511,9 @@ function start(): void {
 			applied = false;
 		}
 		if (returnPath) panel.append(actionLink("ゲームに戻る", returnPath));
-		panel.append(actionLink("シングルプレイ", "/play.html"));
+		const single = button("シングルプレイ", "green", () => go("single"));
+		single.dataset.role = "single";
+		panel.append(single);
 		const multiplayer = button("マルチプレイ", "blue", () => go("worlds"));
 		multiplayer.dataset.role = "multiplayer";
 		panel.append(multiplayer);
@@ -546,6 +551,96 @@ function start(): void {
 		}
 		summary.append(label, button("入れ直す", "outline", () => go("textures")));
 		panel.append(element("hr"), summary);
+	}
+
+	async function localWorldList(current: number) {
+		if (localWorldNotice) {
+			const feedback = notice(panel);
+			feedback.textContent = localWorldNotice;
+			feedback.classList.remove("error");
+			localWorldNotice = undefined;
+		}
+		const loading = element("p", "読み込み中…");
+		panel.append(loading);
+		await pendingLocalDeletion?.catch(() => {});
+		if (current !== generation) return;
+		const localWorlds = await listLocalWorlds();
+		if (current !== generation) return;
+		loading.remove();
+		if (!localWorlds) {
+			panel.append(element("p", "このブラウザーではワールドを保存できません。保存せずに遊べます"), actionLink("遊ぶ", "/play.html"));
+			return;
+		}
+		if (!localWorlds.length) {
+			panel.append(element("p", "保存されたワールドはありません"), actionLink("新しく始める", "/play.html"));
+			return;
+		}
+
+		const grid = element("div");
+		grid.className = "world-grid";
+		const detail = element("div");
+		detail.className = "world-detail";
+		const cards: HTMLButtonElement[] = [];
+		let selectedWorld = localWorlds[0];
+		let deleteError: { name: string; text: string } | undefined;
+		const selectWorld = (world: LocalWorld, clicked = false) => {
+			selectedWorld = world;
+			cards.forEach((card, index) => card.setAttribute("aria-pressed", String(localWorlds[index] === world)));
+			const text = element("div");
+			text.className = "world-info";
+			text.append(element("small", "シングルプレイ"), element("h3", world.name),
+				element("p", `ゲームモード ${world.gameMode ? gameModeText[world.gameMode] : "不明"}`));
+			const actions = element("div");
+			actions.className = "actions";
+			const remove = button("削除", "outline");
+			remove.disabled = Boolean(pendingLocalDeletion);
+			remove.onclick = async () => {
+				const { name } = world;
+				if (pendingLocalDeletion || !window.confirm(`ワールド「${name}」を削除します。この端末に保存されたデータはすべて消え、元に戻せません。よろしいですか？`)) return;
+				remove.disabled = true;
+				deleteError = undefined;
+				feedback.textContent = "";
+				try {
+					pendingLocalDeletion = deleteLocalWorld(name);
+					await pendingLocalDeletion;
+				} catch (error) {
+					deleteError = { name, text: message(error) };
+				} finally {
+					pendingLocalDeletion = undefined;
+				}
+				if (current !== generation) return;
+				if (deleteError) selectWorld(selectedWorld);
+				else {
+					localWorldNotice = `ワールド「${name}」を削除しました`;
+					render();
+				}
+			};
+			actions.append(remove, actionLink("遊ぶ", `/play.html?world=${encodeURIComponent(world.name)}`));
+			detail.replaceChildren(text, actions);
+			const feedback = notice(detail);
+			if (deleteError?.name === world.name) feedback.textContent = deleteError.text;
+			if (clicked) {
+				const bounds = detail.getBoundingClientRect();
+				if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+					const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+					detail.scrollIntoView({ block: "nearest", behavior });
+				}
+			}
+		};
+		for (const world of localWorlds) {
+			const card = button("", "world-card", () => selectWorld(world, true));
+			const thumb = element("span");
+			thumb.className = "thumbnail";
+			thumb.style.backgroundColor = thumbColor(world.name);
+			thumb.setAttribute("aria-hidden", "true");
+			const name = element("span", world.name);
+			name.className = "world-name";
+			card.append(thumb, name, element("small", world.gameMode ? gameModeText[world.gameMode] : "不明"));
+			cards.push(card);
+			grid.append(card);
+		}
+		panel.append(grid, detail);
+		selectWorld(selectedWorld);
 	}
 
 	function worldList() {
@@ -794,7 +889,7 @@ function start(): void {
 		disposeCaptcha?.();
 		disposeCaptcha = undefined;
 		panel.replaceChildren();
-		panel.className = screen === "worlds" ? "panel wide" : screen === "textures" ? "panel textures" : "panel";
+		panel.className = screen === "worlds" || screen === "single" ? "panel wide" : screen === "textures" ? "panel textures" : "panel";
 		// Restart only the panel animation; the background element stays mounted.
 		panel.classList.remove("swap");
 		void panel.offsetWidth;
@@ -802,9 +897,9 @@ function start(): void {
 
 		const titles: Record<Screen, string> = {
 			loading: "読み込み中…", error: "読み込みエラー", login: "ログイン", textures: "テクスチャをインストール", menu: "メニュー",
-			worlds: "マルチプレイ", members: `${selected ?? ""} のメンバー`, create: "ワールドを作成",
+			single: "シングルプレイ", worlds: "マルチプレイ", members: `${selected ?? ""} のメンバー`, create: "ワールドを作成",
 		};
-		const title = heading(titles[screen], screen === "worlds" ? "menu" : screen === "members" || screen === "create" ? "worlds" : undefined);
+		const title = heading(titles[screen], screen === "worlds" || screen === "single" ? "menu" : screen === "members" || screen === "create" ? "worlds" : undefined);
 		status.textContent = titles[screen];
 		switch (screen) {
 			case "error":
@@ -814,6 +909,7 @@ function start(): void {
 			case "login": void login(panel, generation); break;
 			case "textures": textures(); break;
 			case "menu": menu(); break;
+			case "single": void localWorldList(generation); break;
 			case "worlds": worldList(); break;
 			case "members": {
 				const world = worlds?.find(world => world.name === selected && world.role === "operator");
