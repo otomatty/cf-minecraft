@@ -584,11 +584,19 @@ impl Mob {
         damage
     }
 
-    fn sun_exposed(&self, world: &World, daytime: bool) -> bool {
+    fn sun_exposed(
+        &self,
+        world: &World,
+        daytime: bool,
+        rain_reaches: impl FnOnce(i32, i32, i32) -> bool,
+    ) -> bool {
         if !spec(self.kind).burns_in_sunlight || self.hostile.is_none() {
             return false;
         }
-        daytime && self.exposed_to_sky(world)
+        daytime && self.exposed_to_sky(world) && {
+            let [x, y, z] = self.eye().map(|v| v.floor() as i32);
+            !rain_reaches(x, y, z)
+        }
     }
 
     fn exposed_to_sky(&self, world: &World) -> bool {
@@ -613,12 +621,11 @@ impl Mob {
     }
 
     /// Same sunlight exposure as `sunlight_hit`, or the lava contact used for damage.
-    fn burning_now(&self, world: &World, daytime: bool) -> bool {
-        self.sun_exposed(world, daytime) || self.touches_lava(world)
+    fn burning_now(&self, world: &World, sun_exposed: bool) -> bool {
+        sun_exposed || self.touches_lava(world)
     }
 
-    fn sunlight_hit(&mut self, world: &World, daytime: bool) -> bool {
-        let exposed = self.sun_exposed(world, daytime);
+    fn sunlight_hit(&mut self, exposed: bool) -> bool {
         let Some(hostile) = &mut self.hostile else {
             return false;
         };
@@ -1772,12 +1779,16 @@ impl Server {
                 explosions.push(id);
                 continue;
             }
-            let sunlight = mob.sunlight_hit(&self.world, daytime);
+            let sun_exposed = mob.sun_exposed(&self.world, daytime, |x, y, z| {
+                self.weather
+                    .rain_reaches(&self.world, self.terrain.as_ref(), x, y, z)
+            });
+            let sunlight = mob.sunlight_hit(sun_exposed);
             if damage.is_some() || sunlight {
                 hits.push((id, damage == Some(DeathCause::Lava)));
             }
             if mob.health != 0 && mob.pos()[1] >= VOID_Y {
-                let burning = mob.burning_now(&self.world, daytime);
+                let burning = mob.burning_now(&self.world, sun_exposed);
                 if burning != mob.burning {
                     mob.burning = burning;
                     burning_updates.push((id, burning));
@@ -4250,7 +4261,7 @@ mod tests {
             world.set_block(5, y, 5, state);
             let mut zombie = Mob::new(MobKind::Zombie, pos);
             for _ in 0..40 {
-                assert!(!zombie.sunlight_hit(&world, true));
+                assert!(!zombie.sunlight_hit(zombie.sun_exposed(&world, true, |_, _, _| false)));
             }
             assert_eq!(zombie.health, 20);
             world.set_block(5, y, 5, blocks::AIR);
@@ -4269,7 +4280,7 @@ mod tests {
             world.set_block(5, 3, 5, state);
             let mut zombie = Mob::new(MobKind::Zombie, pos);
             for _ in 0..SUNLIGHT_INTERVAL {
-                zombie.sunlight_hit(&world, true);
+                zombie.sunlight_hit(zombie.sun_exposed(&world, true, |_, _, _| false));
             }
             assert_eq!(zombie.health, health, "state {state}");
         }
@@ -4660,6 +4671,35 @@ mod tests {
         assert!(packets
             .iter()
             .all(|(_, packet)| !matches!(packet, S2C::PlayerKnockback { .. })));
+    }
+
+    #[test]
+    fn rain_stops_zombie_sunlight_damage_and_burning_in_the_open() {
+        let (mut server, id) = combat(GameMode::Creative);
+        let pos = server.mobs[&id].pos();
+        server.mobs.insert(id, Mob::new(MobKind::Zombie, pos));
+        server.set_time(0, 6000);
+        server.tick();
+        assert!(server.mobs[&id].burning);
+        server.take_outbox();
+
+        assert!(server.set_weather_data(201));
+        server.tick();
+        assert!(!server.mobs[&id].burning);
+        assert!(decoded(&mut server).contains(&(1, S2C::MobBurning { id, burning: false })));
+        for _ in 0..SUNLIGHT_INTERVAL {
+            server.tick();
+        }
+        assert_eq!(server.mobs[&id].health, 20);
+        assert!(!server.mobs[&id].burning);
+
+        assert!(server.set_weather_data(200));
+        for _ in 0..SUNLIGHT_INTERVAL {
+            server.tick();
+        }
+        assert_eq!(server.mobs[&id].health, 18);
+        assert!(server.mobs[&id].burning);
+        assert!(decoded(&mut server).contains(&(1, S2C::MobBurning { id, burning: true })));
     }
 
     #[test]

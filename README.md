@@ -71,7 +71,7 @@ pnpm dev          # WASMをビルドして http://localhost:5173 で起動
 ## テスト
 
 ```sh
-pnpm test                 # Rust 40件 + ホスト側 94件（10ファイル）
+pnpm test                 # Rust 681件（ignored 2件を除く）+ ホスト側36ファイル
 pnpm typecheck
 pnpm check:determinism:browsers # 準備は docs/browsers.md を参照
 pnpm dev                  # 以下は開発サーバーを起動した状態で実行

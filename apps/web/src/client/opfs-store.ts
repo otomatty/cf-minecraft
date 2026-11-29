@@ -7,6 +7,7 @@ export interface Meta {
 	seed: string;
 	gameTime: string;
 	dayTime: string;
+	weather?: string;
 }
 
 /** Persistence requires cross-tab exclusion, including for imports. */
@@ -330,12 +331,15 @@ export function parseMeta(bytes: Uint8Array, strictTimes: boolean): Meta {
 	};
 	if (meta.generator !== undefined && (!Number.isInteger(meta.generator) || meta.generator < 0 || meta.generator > 0xffffffff)) throw new Error("meta.json のジェネレーターが不正です");
 	if (meta.gameMode !== undefined && meta.gameMode !== "creative" && meta.gameMode !== "survival") throw new Error("meta.json のゲームモードが不正です");
+	const weather = typeof meta.weather === "string" && /^\d{1,19}$/.test(meta.weather) ? meta.weather : undefined;
+	if (strictTimes && meta.weather !== undefined && weather === undefined) throw new Error("meta.json の天候が不正です");
 	return {
 		gameMode: meta.gameMode ?? "creative",
 		generator: meta.generator ?? 1,
 		seed: BigInt.asIntN(64, BigInt(meta.seed)).toString(),
 		gameTime: time(meta.gameTime),
 		dayTime: time(meta.dayTime),
+		...(weather === undefined ? {} : { weather }),
 	};
 }
 

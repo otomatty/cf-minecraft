@@ -7,6 +7,22 @@ import { ChunkGenCore, Generator, ServerCore } from "./server-core.ts";
 const module = new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url)));
 const clientModule = new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url)));
 
+test("weather data round trips through the WASM core and rejects out-of-range values", () => {
+	const server = ServerCore.fromModule(module);
+	server.start(2026n, Generator.Flat);
+	assert.equal(server.setWeather(24_001n), true);
+	const saved = server.weather;
+	assert.equal(saved, 24_001n);
+
+	const restored = ServerCore.fromModule(module);
+	restored.start(2026n, Generator.Flat);
+	assert.equal(restored.setWeather(saved), true);
+	for (const value of [0n, 1n, -1n, 40_000_002n, (1n << 64n) + 2n]) {
+		assert.equal(restored.setWeather(value), false);
+		assert.equal(restored.weather, saved);
+	}
+});
+
 test("external generation delivers the same chunks through Node WASM wrappers", () => {
 	const gen = ChunkGenCore.fromModule(module);
 	for (const generator of [Generator.Terrain, Generator.Flat, Generator.DebugHills]) {

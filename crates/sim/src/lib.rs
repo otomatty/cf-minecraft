@@ -29,6 +29,7 @@ pub mod mob;
 mod random_ticks;
 pub mod scenario;
 mod water;
+mod weather;
 use inventory::{Inventory, Stack};
 pub use random_ticks::RANDOM_TICKS_PER_SECTION;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +177,7 @@ const PLAYER_HELP: &[&str] = &[
 const OPERATOR_HELP: &[&str] = &[
     "/time set <day|noon|night|midnight|0〜23999>: 時刻を設定します",
     "/time add <1〜24000>: 時刻を進めます",
+    "/weather <clear|rain> [秒数]: 天候を変えます",
     "/seed: シードを表示します",
 ];
 
@@ -351,6 +353,7 @@ pub struct Server {
     spawn: [f64; 3],
     game_time: i64,
     day_time: i64,
+    weather: weather::Weather,
     /// Consecutive ticks in which every joined living player is asleep.
     sleep_ticks: u32,
     world: World,
@@ -396,6 +399,7 @@ impl Server {
             spawn: [x as f64 + 0.5, y as f64, z as f64 + 0.5],
             game_time: 0,
             day_time: 0,
+            weather: weather::Weather::new(seed, 0, false),
             sleep_ticks: 0,
             // The simulation does not use lighting.
             world: World::with_lighting(false),
@@ -964,6 +968,12 @@ impl Server {
                 return;
             }
             self.command_time(id, args);
+        } else if name.eq_ignore_ascii_case("weather") {
+            if !operator {
+                self.reply(id, "このコマンドを使う権限がありません");
+                return;
+            }
+            self.command_weather(id, args);
         } else if name.eq_ignore_ascii_case("seed") {
             if !operator {
                 self.reply(id, "このコマンドを使う権限がありません");
@@ -1252,6 +1262,7 @@ impl Server {
         self.tick_entities();
 
         self.game_time += 1;
+        self.tick_weather();
         self.day_time += 1;
         self.tick_arrows();
         self.tick_mobs();
@@ -1556,6 +1567,7 @@ impl Server {
                 let sender = client.display_name.clone();
                 self.outbox.push((id, welcome.encode()));
                 self.send_inventory(id);
+                self.outbox.push((id, self.weather.packet().encode()));
                 self.broadcast_chat(ChatKind::Join, sender, String::new(), Some(id));
             }
             C2S::SelectSlot { slot } => {
@@ -2732,12 +2744,14 @@ impl Server {
         self.world.get_block(x, y, z)
     }
 
-    /// Fingerprint of the clock, mode, connected inventories, and every loaded block.
+    /// Fingerprint of the clock, weather, mode, connected inventories, and every loaded block.
     pub fn state_hash(&self) -> u64 {
         let mut h = Fnv64::new();
         h.i64(self.seed);
         h.i64(self.game_time);
         h.i64(self.day_time);
+        h.u8(u8::from(self.weather.raining));
+        h.i64(self.weather.ticks);
         h.u8(self.game_mode as u8);
         h.i64(self.clients.len() as i64);
         for (&id, client) in &self.clients {

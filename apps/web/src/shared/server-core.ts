@@ -9,6 +9,7 @@ interface ServerExports {
 	server_abi_version(): number;
 	server_new(seed: bigint, generator: number): void;
 	server_set_time(gameTime: bigint, dayTime: bigint): void;
+	server_set_weather(data: bigint): number;
 	server_connect(client: number, allowTeleport: number, hasPosition: number, x: number, y: number, z: number, ptr: number, len: number, skinKind: number, skinModel: number, skinPtr: number, skinLen: number): void;
 	server_set_game_mode(mode: number): void;
 	server_inventory_data(client: number): number;
@@ -40,6 +41,7 @@ interface ServerExports {
 	server_state_hash(): bigint;
 	server_game_time(): bigint;
 	server_day_time(): bigint;
+	server_weather(): bigint;
 	server_loaded_chunks(): number;
 	server_client_count(): number;
 	server_noise_fingerprint(seed: bigint): bigint;
@@ -47,7 +49,7 @@ interface ServerExports {
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
-export const SERVER_ABI_VERSION = 10;
+export const SERVER_ABI_VERSION = 11;
 
 export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2 } as const;
 
@@ -131,6 +133,11 @@ export class ServerCore {
 
 	setTime(gameTime: bigint, dayTime: bigint): void {
 		this.x.server_set_time(gameTime, dayTime);
+	}
+
+	setWeather(data: bigint): boolean {
+		// The WASM call would wrap larger bigints to i64 before the core validates them.
+		return BigInt.asIntN(64, data) === data && this.x.server_set_weather(data) !== 0;
 	}
 
 	connect(client: number, allowTeleport = false, position?: readonly [number, number, number], inventory?: Uint8Array, displayName?: string, skin?: PlayerSkin): void {
@@ -281,6 +288,10 @@ export class ServerCore {
 
 	get dayTime(): bigint {
 		return this.x.server_day_time();
+	}
+
+	get weather(): bigint {
+		return this.x.server_weather();
 	}
 
 	get loadedChunks(): number {

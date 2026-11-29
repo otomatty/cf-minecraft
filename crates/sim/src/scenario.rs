@@ -121,7 +121,8 @@ mod tests {
         // Hashing the empty chest count changes the fingerprint from c24992e95973fe13.
         // Respawn, sleep, and the morning counter are zero here, but they are hashed.
         // The PvP immunity counter is also zero here and now participates in the hash.
-        assert_eq!(run(2026, 600), 0xa2de88d6934f3ea0);
+        // The weather countdown is hashed and the join now sends weather.
+        assert_eq!(run(2026, 600), 0x478f465935476fe6);
     }
 
     #[test]

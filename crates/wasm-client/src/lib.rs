@@ -12,7 +12,7 @@ use mesher::{padded_index, PADDED_LEN};
 use protocol::{
     ItemStack, MobKind, WoolColor, C2S, MAX_AIR, MAX_FOOD, MAX_HEALTH, PROTOCOL_VERSION, S2C,
 };
-use world::biomes::BIOMES;
+use world::biomes::{Precipitation, BIOMES};
 use world::io::Reader;
 use world::{blocks, Chunk, World, HEIGHT, MIN_Y, SECTIONS};
 use worldgen::{Generator, TerrainGenerator};
@@ -100,6 +100,7 @@ struct State {
     view_distance: u32,
     game_time: i64,
     day_time: i64,
+    raining: bool,
     sleeping: bool,
     out: Vec<u8>,
     padded: Vec<u16>,
@@ -139,6 +140,19 @@ pub extern "C" fn client_biome_colors() -> usize {
         out.extend_from_slice(&biome.leaves_color);
         out.extend_from_slice(&biome.water_color);
     }
+    out.len()
+}
+
+/// Writes one precipitation byte per biome ID to client_out_ptr.
+#[no_mangle]
+pub extern "C" fn client_biome_precipitation() -> usize {
+    let out = &mut state().out;
+    out.clear();
+    out.extend(BIOMES.iter().map(|biome| match biome.precipitation {
+        Precipitation::None => 0,
+        Precipitation::Rain => 1,
+        Precipitation::Snow => 2,
+    }));
     out.len()
 }
 
@@ -260,6 +274,7 @@ pub extern "C" fn client_new() {
         view_distance: 0,
         game_time: 0,
         day_time: 0,
+        raining: false,
         sleeping: false,
         out: Vec::new(),
         padded: vec![blocks::AIR; PADDED_LEN],
@@ -534,6 +549,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.selected = selected;
             st.slots = slots;
         }
+        S2C::Weather { raining } => st.raining = raining,
         S2C::Sleeping { sleeping } => {
             st.sleeping = sleeping;
         }
@@ -553,6 +569,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.spawn = spawn;
             st.view_distance = view_distance as u32;
             st.sleeping = false;
+            st.raining = false;
         }
         S2C::PlayerStatus {
             health,
@@ -728,6 +745,26 @@ pub extern "C" fn client_game_time() -> i64 {
 #[no_mangle]
 pub extern "C" fn client_day_time() -> i64 {
     state().day_time
+}
+
+#[no_mangle]
+pub extern "C" fn client_raining() -> u32 {
+    u32::from(state().raining)
+}
+
+/// Lowest y above all rain blockers, or i32::MIN if the chunk is absent.
+#[no_mangle]
+pub extern "C" fn client_rain_height(x: i32, z: i32) -> i32 {
+    let Some(chunk) = state().world.chunks.get(&(x >> 4, z >> 4)) else {
+        return i32::MIN;
+    };
+    (MIN_Y..MIN_Y + HEIGHT)
+        .rev()
+        .find(|&y| {
+            let state = chunk.get((x & 15) as usize, y, (z & 15) as usize);
+            blocks::is_solid(state) || blocks::is_fluid(state)
+        })
+        .map_or(MIN_Y, |y| y + 1)
 }
 
 #[no_mangle]
@@ -2520,6 +2557,56 @@ mod tests {
             assert_eq!(&bytes[id * 9 + 3..id * 9 + 6], biome.leaves_color);
             assert_eq!(&bytes[id * 9 + 6..id * 9 + 9], biome.water_color);
         }
+    }
+
+    #[test]
+    fn weather_packets_update_the_client_mirror() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        assert_eq!(client_raining(), 0);
+        for bytes in [[0x20, 1], [0x20, 2], [0x20, 0]] {
+            let (tag, raining) = match bytes[1] {
+                2 => (u32::MAX, 1),
+                raining => (0x20, u32::from(raining)),
+            };
+            assert_eq!(unsafe { client_packet(bytes.as_ptr(), bytes.len()) }, tag);
+            assert_eq!(client_raining(), raining);
+        }
+    }
+
+    #[test]
+    fn biome_precipitation_is_one_byte_per_biome_in_registry_order() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        let len = client_biome_precipitation();
+        let bytes = unsafe { std::slice::from_raw_parts(client_out_ptr(), len) };
+        assert_eq!(bytes, [1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
+    }
+
+    #[test]
+    fn rain_height_uses_the_highest_solid_or_fluid_in_loaded_columns() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        assert_eq!(client_rain_height(-1, -16), i32::MIN);
+        let mut chunk = Chunk::empty(-1, -1);
+        chunk.set(15, MIN_Y + 1, 0, blocks::GLASS);
+        chunk.set(15, 14, 0, blocks::OAK_SLAB);
+        chunk.set(15, 20, 0, blocks::FALLING_WATER);
+        chunk.set(15, 23, 0, blocks::SHORT_GRASS);
+        chunk.set(14, MIN_Y + HEIGHT - 1, 0, blocks::FLOWING_LAVA);
+        let bytes = S2C::ChunkData {
+            cx: -1,
+            cz: -1,
+            data: chunk.to_bytes(),
+        }
+        .encode();
+        assert_eq!(unsafe { client_packet(bytes.as_ptr(), bytes.len()) }, 1);
+        assert_eq!(client_rain_height(-1, -16), 21);
+        assert_eq!(client_rain_height(-2, -16), MIN_Y + HEIGHT);
+        assert_eq!(client_rain_height(-1, -15), MIN_Y);
+        assert_eq!(client_rain_height(0, -16), i32::MIN);
+        assert_eq!(client_predict_block(-1, 20, -16, u32::from(blocks::AIR)), 1);
+        assert_eq!(client_rain_height(-1, -16), 15);
     }
 
     #[test]

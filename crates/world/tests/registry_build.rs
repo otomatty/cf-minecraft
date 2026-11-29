@@ -184,6 +184,31 @@ fn biome_recipes_validate_all_block_references_and_terrain_kinds() {
 }
 
 #[test]
+fn biome_precipitation_is_required_and_validated() {
+    assert!(generate_fixture(
+        BLOCKS,
+        &BIOMES.replacen("precipitation = \"rain\"\n", "", 1)
+    )
+    .unwrap_err()
+    .contains("missing field `precipitation`"));
+    assert!(generate_fixture(
+        BLOCKS,
+        &BIOMES.replacen("precipitation = \"rain\"", "precipitation = \"hail\"", 1)
+    )
+    .unwrap_err()
+    .contains("unknown precipitation"));
+    for biome in world::biomes::BIOMES {
+        use world::biomes::Precipitation;
+        let expected = match biome.name {
+            "dry_sands" => Precipitation::None,
+            "quiet_snow" | "silent_floe" | "shingle_edge" | "white_crest" => Precipitation::Snow,
+            _ => Precipitation::Rain,
+        };
+        assert_eq!(biome.precipitation, expected, "{}", biome.name);
+    }
+}
+
+#[test]
 fn one_new_entry_adds_a_block_and_texture() {
     // Append to the atlas rather than inserting, keeping previous layer indices stable.
     let data = BLOCKS.replacen("\n]", "\n  \"test_clay\",\n]", 1);

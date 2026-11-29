@@ -100,7 +100,7 @@ export class WorldDO extends DurableObject<Env> {
 	private generationFailed = false;
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
-	private pendingClock: { gameTime: bigint; dayTime: bigint } | null = null;
+	private pendingClock: { gameTime: bigint; dayTime: bigint; weather: bigint } | null = null;
 	private backingUp = false;
 	private storageEpoch = 0;
 	private seed: bigint | null = null;
@@ -207,6 +207,10 @@ export class WorldDO extends DurableObject<Env> {
 			this.pendingClock?.gameTime ?? BigInt(this.meta("gameTime") ?? "0"),
 			this.pendingClock?.dayTime ?? BigInt(this.meta("dayTime") ?? "0"),
 		);
+		const weather = this.pendingClock?.weather ?? this.meta("weather");
+		if (typeof weather === "bigint" || (weather !== null && /^\d{1,19}$/.test(weather))) {
+			core.setWeather(BigInt(weather));
+		}
 		const stored = this.ctx.storage.sql.exec<{ cx: number; cz: number }>("SELECT cx, cz FROM chunks").toArray();
 		core.setStored([...stored, ...this.pendingChunks.values()].map(({ cx, cz }) => [cx, cz] as const));
 		this.core = core;
@@ -453,6 +457,7 @@ export class WorldDO extends DurableObject<Env> {
 				gameMode: this.getGameMode(),
 				gameTime: this.meta("gameTime") ?? "0",
 				dayTime: this.meta("dayTime") ?? "0",
+				weather: this.meta("weather") ?? undefined,
 			}));
 			const sql = this.ctx.storage.sql;
 			const players = sql.exec<{
@@ -911,7 +916,7 @@ export class WorldDO extends DurableObject<Env> {
 			for (let chunk = core.takeDirty(); chunk !== null; chunk = core.takeDirty()) {
 				this.pendingChunks.set(`${chunk.cx},${chunk.cz}`, chunk);
 			}
-			const clock = { gameTime: core.gameTime, dayTime: core.dayTime };
+			const clock = { gameTime: core.gameTime, dayTime: core.dayTime, weather: core.weather };
 			this.pendingClock = clock;
 			// The backup reads SQLite between awaits. Keep any newer changes for the next save.
 			if (this.backingUp) return null;
@@ -937,6 +942,7 @@ export class WorldDO extends DurableObject<Env> {
 				}
 				this.setMeta("gameTime", clock.gameTime.toString());
 				this.setMeta("dayTime", clock.dayTime.toString());
+				this.setMeta("weather", clock.weather.toString());
 				for (const [user, { position, inventory: snapshot }] of players) {
 					if (!position) continue;
 					let inventory = snapshot;

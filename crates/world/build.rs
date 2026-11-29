@@ -124,6 +124,7 @@ struct Biomes {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Biome {
+    precipitation: String,
     tree_density: f64,
     tree_shape: String,
     tree_height: [u8; 2],
@@ -629,6 +630,12 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             (0.0..=1.0).contains(&b.tree_density),
             "biomes.toml: tree_density must be in 0..=1"
         );
+        let precipitation = match b.precipitation.as_str() {
+            "none" => "None",
+            "rain" => "Rain",
+            "snow" => "Snow",
+            _ => panic!("biomes.toml: {}: unknown precipitation", b.name),
+        };
         let tree_shape = match b.tree_shape.as_str() {
             "none" => "None",
             "round" => "Round",
@@ -674,7 +681,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
                 b.name
             );
         }
-        writeln!(out, "Biome {{ tree_density: {:?}, tree_shape: TreeShape::{}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?} }},", b.tree_density, tree_shape, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
+        writeln!(out, "Biome {{ precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?} }},", b.tree_density, tree_shape, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
     }
     out.push_str("];\n");
     fs::write(dest.join("biomes.rs"), out).unwrap();

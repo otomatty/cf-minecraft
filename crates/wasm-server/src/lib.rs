@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    10
+    11
 }
 
 #[no_mangle]
@@ -318,6 +318,16 @@ pub extern "C" fn server_game_time() -> i64 {
 #[no_mangle]
 pub extern "C" fn server_day_time() -> i64 {
     server().day_time()
+}
+
+#[no_mangle]
+pub extern "C" fn server_weather() -> i64 {
+    server().weather_data()
+}
+
+#[no_mangle]
+pub extern "C" fn server_set_weather(data: i64) -> u32 {
+    u32::from(server().set_weather_data(data))
 }
 
 #[no_mangle]
