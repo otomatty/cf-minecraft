@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_LEAVES_TINT, CARRIED_SHORT_GRASS_TINT, type BlockItemTint } from "./block-tints.ts";
-import { aimedMob, dropBlockFaces, EXPLOSION_SMOKE_SHADE, explosionVertices, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { aimedMob, dropBlockFaces, EXPLOSION_SMOKE_SHADE, explosionVertices, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { entityPoses, mobNames } from "./mobs/catalog.ts";
 import { resolveGeometry } from "./mobs/model.ts";
 import { missingTile } from "./textures.ts";
@@ -131,6 +131,19 @@ test("cow targeting gives the block priority at or before its hitbox", () => {
 	const tiedCow = { id: 2, kind: 0, position: [0.5, 0, 1.55] } as const;
 	assert.equal(mobBeforeBlock(origin, dir, [tiedCow], 5, { ...block, z: 1 }), null);
 });
+test("left-click targeting requires the player to be in reach and before both a mob and a block", () => {
+	const origin = [0.5, 1.6, 0], dir = [0, 0, 1];
+	const player = { id: 4, position: [0.5, 0, 3.5] } as const;
+	const zombie = { id: 4, kind: 4, position: [0.5, 0, 4.5] } as const;
+	const block = { x: 0, y: 1, z: 4, face: 2, hitY: 0.6, min: [0, 0, 0], max: [1, 1, 1] } as const;
+	assert.equal(playerBeforeTargets(origin, dir, [player], [zombie], 5, block), player.id);
+	assert.equal(playerBeforeTargets(origin, dir, [player], [zombie], 5, { ...block, z: 3 }), null);
+	assert.equal(playerBeforeTargets(origin, dir, [player], [{ ...zombie, position: [0.5, 0, 2.5] }], 5, block), null);
+	assert.equal(playerBeforeTargets(origin, dir, [player], [], 3, null), null);
+	assert.equal(playerBeforeTargets([0.81, 1.6, 0], dir, [player], [], 5, null), null);
+	assert.equal(playerBeforeTargets([0.5, 1.81, 0], dir, [player], [], 5, null), null);
+});
+
 test("a ray above the pig's hitbox can still hit a cow", () => {
 	const pig = { id: 1, kind: 1, position: [0, 0, 2] } as const;
 	const cow = { id: 2, kind: 0, position: [0, 0, 3] } as const;

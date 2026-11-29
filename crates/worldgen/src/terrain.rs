@@ -673,12 +673,18 @@ mod tests {
                                 let actual = chunk.get(x, y, z);
                                 // Exposed stone can now carry minerals. The ore tests
                                 // independently check the exact species and positions.
-                                let material =
-                                    if (blocks::COAL_ORE..=blocks::GOLD_ORE).contains(&actual) {
-                                        blocks::STONE
-                                    } else {
-                                        actual
-                                    };
+                                let material = if matches!(
+                                    actual,
+                                    blocks::COAL_ORE
+                                        | blocks::COPPER_ORE
+                                        | blocks::IRON_ORE
+                                        | blocks::GOLD_ORE
+                                        | blocks::DIAMOND_ORE
+                                ) {
+                                    blocks::STONE
+                                } else {
+                                    actual
+                                };
                                 assert_eq!(
                                     material,
                                     TerrainGenerator::coating(b, shape_top, y, steep)
@@ -1207,6 +1213,8 @@ mod tests {
                                 let state = chunk.get(x, y, z);
                                 normalized.u16(match state {
                                     blocks::LAVA | blocks::OBSIDIAN => blocks::WATER,
+                                    // Diamond candidates only replace stone.
+                                    blocks::DIAMOND_ORE => blocks::STONE,
                                     _ => state,
                                 });
                                 if state == blocks::OBSIDIAN {
@@ -1580,6 +1588,6 @@ mod tests {
 
     #[test]
     fn terrain_reference_fingerprint() {
-        assert_eq!(terrain_fingerprint(2026), 0x8a5f7c2e7b0aa3dc);
+        assert_eq!(terrain_fingerprint(2026), 0x306de3457a481f24);
     }
 }

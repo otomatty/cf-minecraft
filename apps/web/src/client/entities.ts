@@ -25,17 +25,25 @@ const mobHitboxes = [
 	{ width: 1.4, height: 0.9 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
-interface MobPosition {
+interface TargetPosition {
 	id: number;
-	kind: MobKind;
 	position: readonly [number, number, number];
+}
+
+interface MobPosition extends TargetPosition {
+	kind: MobKind;
 }
 
 /** Find the first mob hit by a unit ray, using the server's foot-centered hitbox. */
 export function aimedMob(origin: readonly number[], dir: readonly number[], mobs: readonly MobPosition[], reach: number): { id: number; distance: number } | null {
+	return aimedEntity(origin, dir, mobs, reach, mob => mobHitboxes[mob.kind]);
+}
+
+function aimedEntity<T extends TargetPosition>(origin: readonly number[], dir: readonly number[], entities: readonly T[], reach: number, hitbox: (entity: T) => { width: number; height: number }): { id: number; distance: number } | null {
 	let closest: { id: number; distance: number } | null = null;
-	for (const { id, kind, position: [x, y, z] } of mobs) {
-		const { width, height } = mobHitboxes[kind];
+	for (const entity of entities) {
+		const { id, position: [x, y, z] } = entity;
+		const { width, height } = hitbox(entity);
 		const half = width / 2;
 		const min = [x - half, y, z - half];
 		const max = [x + half, y + height, z + half];
@@ -59,13 +67,25 @@ export function aimedMob(origin: readonly number[], dir: readonly number[], mobs
 
 export function mobBeforeBlock(origin: readonly number[], dir: readonly number[], mobs: readonly MobPosition[], reach: number, block: RayHit | null): number | null {
 	const mob = aimedMob(origin, dir, mobs, reach);
-	if (!mob || !block) return mob?.id ?? null;
+	return mob && mob.distance < blockDistance(origin, dir, block) ? mob.id : null;
+}
+
+const playerHitbox = { width: 0.6, height: 1.8 };
+
+export function playerBeforeTargets(origin: readonly number[], dir: readonly number[], players: readonly TargetPosition[], mobs: readonly MobPosition[], reach: number, block: RayHit | null): number | null {
+	const player = aimedEntity(origin, dir, players, reach, () => playerHitbox);
+	if (!player || player.distance >= blockDistance(origin, dir, block)) return null;
+	const mob = aimedMob(origin, dir, mobs, reach);
+	return !mob || player.distance < mob.distance ? player.id : null;
+}
+
+function blockDistance(origin: readonly number[], dir: readonly number[], block: RayHit | null): number {
+	if (!block) return Infinity;
 	// Recover the ray distance from the face of the selection box hit by Wasm.
 	const axis = [1, 2, 0][block.face >> 1];
 	const cell = [block.x, block.y, block.z];
 	const face = (block.face & 1 ? block.max : block.min)[axis];
-	const distance = (cell[axis] + face - origin[axis]) / dir[axis];
-	return mob.distance < distance ? mob.id : null;
+	return (cell[axis] + face - origin[axis]) / dir[axis];
 }
 
 export interface RenderItem {
@@ -280,8 +300,6 @@ export function explosionVertices(particles: readonly ExplosionParticle[], camer
 	}
 	return new Float32Array(out);
 }
-
-const playerHitbox = { width: 0.6, height: 1.8 };
 
 // Corners for each face in image order: top-left, top-right, bottom-right, bottom-left.
 // The six rectangles in a Bedrock box UV net are west, front, east, back, top, bottom.

@@ -10,6 +10,14 @@ export function installedPack(value: unknown, names: readonly string[]): Texture
 	if (!isPackVersion(pack?.version) || !(pack.tiles instanceof Map) || !pack.tiles.size ||
 		!(pack.waterFrames instanceof Map) || !(pack.art instanceof Map) ||
 		!(pack.entities instanceof Map) || !(pack.effects instanceof Map)) return;
+	const { requested } = pack;
+	if (requested !== undefined) {
+		// Historical keys may no longer exist in the current layout.
+		if (!Array.isArray(requested) || new Set(requested).size !== requested.length) return;
+		for (const key of requested) {
+			if (typeof key !== "string" || !/^(?:tile|art|entity|effect):\S+$/.test(key)) return;
+		}
+	}
 	const known = new Set(names);
 	const validTile = (pixels: unknown): pixels is Uint8Array => pixels instanceof Uint8Array && pixels.length === TEX_SIZE ** 2 * 4;
 	for (const [name, pixels] of pack.tiles) {
@@ -35,7 +43,7 @@ export function installedPack(value: unknown, names: readonly string[]): Texture
 			frames.length > MAX_EFFECT_FRAMES || !Array.from(frames).every(validTile)) return;
 	}
 	return { version: pack.version, tiles: pack.tiles, waterFrames: pack.waterFrames, art: pack.art,
-		entities: pack.entities, effects: pack.effects };
+		entities: pack.entities, effects: pack.effects, ...(requested === undefined ? {} : { requested }) };
 }
 
 async function storedPack(names: readonly string[], next?: TexturePack): Promise<TexturePack | undefined> {

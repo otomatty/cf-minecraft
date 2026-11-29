@@ -14,7 +14,7 @@ use crate::{
         block_at, hash_height, interval, track_fall, LAVA_DAMAGE, LAVA_FEET_OFFSET, LAVA_INTERVAL,
         SUFFOCATION_DAMAGE, SUFFOCATION_INTERVAL, VOID_Y,
     },
-    point_in_lava, GameMode, Server, MAX_REACH,
+    point_in_lava, GameMode, Server,
 };
 
 struct MobSpec {
@@ -198,10 +198,10 @@ const EXPLOSION_PUSH_VERTICAL: f64 = 0.5;
 const EXPLOSION_DROP_SALT: u64 = 25;
 const EXPLOSION_TOUGH_DIG_TICKS: u16 = 250;
 
-/// Horizontal unit from the zombie's feet to the player's feet, scaled to the
+/// Horizontal unit from the attacker toward the player, scaled to the
 /// knockback speed. A zero horizontal distance leaves only the upward component.
 /// Arithmetic is limited to addition, subtraction, multiplication, division and sqrt.
-fn zombie_knockback(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+pub(crate) fn player_knockback(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
     let dx = to[0] - from[0];
     let dz = to[2] - from[2];
     let horizontal = (dx * dx + dz * dz).sqrt();
@@ -402,13 +402,8 @@ impl Mob {
         items::for_block(block).unwrap()
     }
 
-    pub(crate) fn within_attack_reach(&self, mut eye: [f64; 3]) -> bool {
-        eye[1] += physics::EYE_HEIGHT;
-        let bounds = self.body.bounds();
-        let [dx, dy, dz] = std::array::from_fn(|axis| {
-            eye[axis] - eye[axis].clamp(bounds.min[axis], bounds.max[axis])
-        });
-        dx * dx + dy * dy + dz * dz <= MAX_REACH * MAX_REACH
+    pub(crate) fn within_attack_reach(&self, feet: [f64; 3]) -> bool {
+        crate::within_attack_reach(feet, self.body.bounds())
     }
 
     pub(crate) fn hurt(
@@ -1795,7 +1790,7 @@ impl Server {
                 if let Some(arrow) = mob.shoot(&self.world, pos) {
                     shots.push(arrow);
                 } else if mob.attacks(pos) {
-                    let velocity = zombie_knockback(mob.pos(), pos);
+                    let velocity = player_knockback(mob.pos(), pos);
                     let health = &mut self.clients.get_mut(&player).unwrap().health;
                     let (damage, cause) = if mob.kind == MobKind::Spider {
                         (SPIDER_ATTACK_DAMAGE, DeathCause::Spider)
@@ -2477,19 +2472,19 @@ mod tests {
 
     #[test]
     fn attack_damage_uses_the_selected_item_in_packet_order_in_both_modes() {
-        let tiers = ["wooden", "stone", "copper", "iron"];
+        let materials = ["wooden", "stone", "copper", "iron", "golden", "diamond"];
         for mode in [GameMode::Survival, GameMode::Creative] {
             let (mut server, id) = combat(mode);
             for (kind, damages) in [
-                ("axe", [3, 4, 5, 6]),
-                ("pickaxe", [2, 3, 4, 5]),
-                ("shovel", [1, 2, 3, 4]),
-                ("hoe", [1, 2, 3, 4]),
+                ("axe", [3, 4, 5, 6, 5, 7]),
+                ("pickaxe", [2, 3, 4, 5, 4, 6]),
+                ("shovel", [1, 2, 3, 4, 3, 5]),
+                ("hoe", [1, 2, 3, 4, 3, 5]),
             ] {
-                for (tier, damage) in tiers.into_iter().zip(damages) {
+                for (material, damage) in materials.into_iter().zip(damages) {
                     let pos = [7.5, 1.0, 5.5];
                     server.mobs.insert(id, Mob::cow(pos));
-                    let item = items::by_name(&format!("{tier}_{kind}")).unwrap();
+                    let item = items::by_name(&format!("{material}_{kind}")).unwrap();
                     server
                         .clients
                         .get_mut(&1)
@@ -2508,7 +2503,7 @@ mod tests {
                     attack(&mut server, id);
                     server.handle_packet(1, &C2S::SelectSlot { slot: 0 }.encode());
                     server.tick();
-                    assert_eq!(server.mobs[&id].health, 10 - damage, "{tier}_{kind}");
+                    assert_eq!(server.mobs[&id].health, 10 - damage, "{material}_{kind}");
                 }
             }
             hold(&mut server, "raw_beef");
@@ -2787,7 +2782,7 @@ mod tests {
 
         // At the same horizontal distance the cow is reachable from higher up.
         let eye_base = [
-            pos[0] + MAX_REACH + 0.45,
+            pos[0] + crate::MAX_REACH + 0.45,
             pos[1] + 1.1 - physics::EYE_HEIGHT,
             pos[2],
         ];
@@ -4422,7 +4417,7 @@ mod tests {
         let zombie = server.mobs[&id].pos();
         let player = server.clients[&1].pos;
         assert!(zombie[0] > player[0]);
-        let expected = zombie_knockback(zombie, player);
+        let expected = player_knockback(zombie, player);
         assert_eq!(knockback_packets(&mut server), [(1, expected)]);
         assert!(expected[0] < 0.0);
         assert_eq!(expected[1], ZOMBIE_KNOCKBACK_VERTICAL);

@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::BlockState;
 
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 34;
 /// Item ID, count, and accumulated damage.
 pub type ItemStack = (u16, u8, u16);
 
@@ -119,6 +119,8 @@ pub enum DeathCause {
     Arrow = 7,
     Explosion = 8,
     Spider = 9,
+    Starvation = 10,
+    Player = 11,
 }
 
 /// Fields shared by the status packet and the player save.
@@ -165,6 +167,8 @@ impl PlayerVitals {
             7 => DeathCause::Arrow,
             8 => DeathCause::Explosion,
             9 => DeathCause::Spider,
+            10 => DeathCause::Starvation,
+            11 => DeathCause::Player,
             _ => return Err(DecodeError),
         };
         let food = if has_food { r.u8()? } else { MAX_FOOD };
@@ -272,6 +276,9 @@ pub enum C2S {
     },
     DigAbort,
     Attack {
+        id: u32,
+    },
+    AttackPlayer {
         id: u32,
     },
     UseEntity {
@@ -499,6 +506,7 @@ pub mod id {
     pub const C2S_USE_BLOCK: u8 = 0x0b;
     pub const C2S_USE_BUCKET: u8 = 0x0f;
     pub const C2S_ATTACK: u8 = 0x10;
+    pub const C2S_ATTACK_PLAYER: u8 = 0x15;
     pub const C2S_CANCEL_USING_ITEM: u8 = 0x11;
     pub const C2S_CHAT: u8 = 0x12;
     pub const C2S_USE_ENTITY: u8 = 0x13;
@@ -593,6 +601,10 @@ impl C2S {
             C2S::Attack { id: entity } => {
                 w.u8(id::C2S_ATTACK);
                 w.i32(entity as i32);
+            }
+            C2S::AttackPlayer { id: player } => {
+                w.u8(id::C2S_ATTACK_PLAYER);
+                w.i32(player as i32);
             }
             C2S::UseEntity { id: entity } => {
                 w.u8(id::C2S_USE_ENTITY);
@@ -694,6 +706,9 @@ impl C2S {
             },
             id::C2S_DIG_ABORT => C2S::DigAbort,
             id::C2S_ATTACK => C2S::Attack {
+                id: r.i32()? as u32,
+            },
+            id::C2S_ATTACK_PLAYER => C2S::AttackPlayer {
                 id: r.i32()? as u32,
             },
             id::C2S_USE_ENTITY => C2S::UseEntity {
@@ -1583,8 +1598,40 @@ mod tests {
         no_cause[1] = 0;
         no_cause[4] = 1;
         assert!(S2C::decode(&no_cause).is_err());
-        no_cause[5] = 10;
+        no_cause[5] = 12;
         assert!(S2C::decode(&no_cause).is_err());
+    }
+
+    #[test]
+    fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
+        assert_eq!(PROTOCOL_VERSION, 34);
+        let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
+        let mut bytes = attack.encode();
+        assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
+        assert_eq!(C2S::decode(&bytes), Ok(attack));
+        assert!(C2S::decode(&bytes[..4]).is_err());
+        bytes.push(0);
+        assert!(C2S::decode(&bytes).is_err());
+
+        for (cause, tag) in [(DeathCause::Starvation, 10), (DeathCause::Player, 11)] {
+            let status = PlayerVitals {
+                health: 0,
+                dead: true,
+                cause,
+                ..PlayerVitals::default()
+            }
+            .packet();
+            let mut bytes = status.encode();
+            assert_eq!(bytes[5], tag);
+            assert_eq!(S2C::decode(&bytes), Ok(status));
+            for invalid in [0, 12, u8::MAX] {
+                bytes[5] = invalid;
+                assert!(S2C::decode(&bytes).is_err());
+            }
+            let mut alive = PlayerVitals::default().packet().encode();
+            alive[5] = tag;
+            assert!(S2C::decode(&alive).is_err());
+        }
     }
 
     #[test]
@@ -1811,7 +1858,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -1830,7 +1877,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2054,13 +2101,13 @@ mod tests {
         let mut bytes = status.encode();
         assert_eq!(bytes[5], 8);
         assert_eq!(S2C::decode(&bytes), Ok(status));
-        bytes[5] = 10;
+        bytes[5] = 12;
         assert!(S2C::decode(&bytes).is_err());
     }
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2087,7 +2134,7 @@ mod tests {
         let mut bytes = status.encode();
         assert_eq!(bytes[5], 9);
         assert_eq!(S2C::decode(&bytes), Ok(status));
-        for invalid in [0, 10, u8::MAX] {
+        for invalid in [0, 12, u8::MAX] {
             bytes[5] = invalid;
             assert!(S2C::decode(&bytes).is_err());
         }
@@ -2095,7 +2142,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2133,7 +2180,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2157,7 +2204,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2472,7 +2519,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 33);
+        assert_eq!(PROTOCOL_VERSION, 34);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

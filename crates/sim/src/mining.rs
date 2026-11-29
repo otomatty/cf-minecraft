@@ -517,12 +517,17 @@ fn seeds_place_at_age_zero_only_in_air_above_farmland_in_both_modes() {
 #[test]
 fn hoe_uses_grass_and_dirt_in_both_modes_and_interrupts_mining() {
     for mode in [GameMode::Survival, GameMode::Creative] {
-        for ground in [blocks::GRASS_BLOCK, blocks::DIRT] {
+        for (ground, name) in [blocks::GRASS_BLOCK, blocks::DIRT]
+            .into_iter()
+            .flat_map(|ground| {
+                ["wooden_hoe", "golden_hoe", "diamond_hoe"].map(|name| (ground, name))
+            })
+        {
             let (mut s, pos @ [x, y, z]) = setup();
             s.set_game_mode(mode);
             s.world.set_block(x, y, z, ground);
             let hoe = Stack {
-                item: items::by_name("wooden_hoe").unwrap(),
+                item: items::by_name(name).unwrap(),
                 count: 1,
                 damage: 0,
             };
@@ -705,11 +710,48 @@ fn slab_changed_and_restored_in_one_tick_cancels_all_miners() {
 
 #[test]
 fn survival_tools_use_exact_duration_and_gate_drops() {
-    for (block, held, ticks, drops) in [
-        (blocks::STONE, Some("wooden_pickaxe"), 35, true),
-        (blocks::STONE, None, 140, false),
-        (blocks::GOLD_ORE, Some("stone_pickaxe"), 46, false),
-        (blocks::GOLD_ORE, Some("copper_pickaxe"), 18, true),
+    for (block, held, ticks, drop) in [
+        (
+            blocks::STONE,
+            Some("wooden_pickaxe"),
+            35,
+            Some("cobblestone"),
+        ),
+        (blocks::STONE, None, 140, None),
+        (blocks::GOLD_ORE, Some("stone_pickaxe"), 46, None),
+        (
+            blocks::GOLD_ORE,
+            Some("copper_pickaxe"),
+            18,
+            Some("gold_ore"),
+        ),
+        (
+            blocks::IRON_ORE,
+            Some("golden_pickaxe"),
+            10,
+            Some("iron_ore"),
+        ),
+        (blocks::DIAMOND_ORE, Some("stone_pickaxe"), 50, None),
+        (blocks::DIAMOND_ORE, Some("copper_pickaxe"), 40, None),
+        (blocks::DIAMOND_ORE, Some("golden_pickaxe"), 24, None),
+        (
+            blocks::DIAMOND_ORE,
+            Some("iron_pickaxe"),
+            17,
+            Some("diamond"),
+        ),
+        (
+            blocks::DIAMOND_ORE,
+            Some("diamond_pickaxe"),
+            13,
+            Some("diamond"),
+        ),
+        (
+            blocks::OBSIDIAN,
+            Some("diamond_pickaxe"),
+            50,
+            Some("obsidian"),
+        ),
     ] {
         let (mut s, [x, y, z]) = setup();
         if let Some(name) = held {
@@ -727,7 +769,14 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             s.tick();
         }
         assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
-        assert_eq!(s.entities.len(), usize::from(drops));
+        assert_eq!(s.entities.len(), usize::from(drop.is_some()));
+        assert_eq!(
+            s.entities
+                .values()
+                .next()
+                .map(|entity| (entity.item, entity.count)),
+            drop.map(|name| (items::by_name(name).unwrap(), 1))
+        );
     }
 }
 

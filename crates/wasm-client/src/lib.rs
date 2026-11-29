@@ -1492,6 +1492,11 @@ pub extern "C" fn client_enc_attack(id: u32) -> usize {
 }
 
 #[no_mangle]
+pub extern "C" fn client_enc_attack_player(id: u32) -> usize {
+    emit(state(), C2S::AttackPlayer { id }.encode())
+}
+
+#[no_mangle]
 pub extern "C" fn client_enc_use_entity(id: u32) -> usize {
     emit(state(), C2S::UseEntity { id }.encode())
 }

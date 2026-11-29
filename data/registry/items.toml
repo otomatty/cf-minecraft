@@ -503,3 +503,82 @@ name = "string"
 id = 85
 texture = "string"
 max_stack = 64
+
+[[items]]
+name = "gold_ingot"
+id = 86
+texture = "gold_ingot"
+
+[[items]]
+name = "diamond"
+id = 87
+texture = "diamond"
+
+[[items]]
+name = "golden_pickaxe"
+id = 88
+texture = "golden_pickaxe"
+max_stack = 1
+tool = { kind = "pickaxe", tier = 3, speed = 9 }
+durability = 32
+
+[[items]]
+name = "golden_axe"
+id = 89
+texture = "golden_axe"
+max_stack = 1
+tool = { kind = "axe", tier = 3, speed = 9 }
+durability = 32
+
+[[items]]
+name = "golden_shovel"
+id = 90
+texture = "golden_shovel"
+max_stack = 1
+tool = { kind = "shovel", tier = 3, speed = 9 }
+durability = 32
+
+[[items]]
+name = "golden_hoe"
+id = 91
+texture = "golden_hoe"
+max_stack = 1
+tool = { kind = "hoe", tier = 3, speed = 9 }
+durability = 32
+
+[[items]]
+name = "diamond_pickaxe"
+id = 92
+texture = "diamond_pickaxe"
+max_stack = 1
+tool = { kind = "pickaxe", tier = 5 }
+durability = 1024
+
+[[items]]
+name = "diamond_axe"
+id = 93
+texture = "diamond_axe"
+max_stack = 1
+tool = { kind = "axe", tier = 5 }
+durability = 1024
+
+[[items]]
+name = "diamond_shovel"
+id = 94
+texture = "diamond_shovel"
+max_stack = 1
+tool = { kind = "shovel", tier = 5 }
+durability = 1024
+
+[[items]]
+name = "diamond_hoe"
+id = 95
+texture = "diamond_hoe"
+max_stack = 1
+tool = { kind = "hoe", tier = 5 }
+durability = 1024
+
+[[items]]
+name = "diamond_ore"
+id = 96
+block = "diamond_ore"

@@ -406,6 +406,8 @@ test("stored selection requires a valid version, registry pixels, water frames a
 		{ ...pack, entities: new Map([["unknown", {}]]) },
 		{ ...pack, effects: new Map([["fire", []]]) },
 		{ ...pack, effects: new Map([["smoke", [new Uint8Array(1)]]]) },
+		...[null, "tile:stone", [42], ["tile:"], ["stone"], ["tile:stone", "tile:stone"], Array(1)]
+			.map(requested => ({ ...pack, requested })),
 		{ ...pack, art: new Map([["ui/unknown", new Uint8Array(9 ** 2 * 4)]]) },
 		{ ...pack, art: new Map([["environment/sun", tile]]) },
 		{ ...pack, art: new Map([["ui/heart_half", new Uint16Array(9 ** 2 * 4)]]) },
@@ -419,6 +421,8 @@ test("stored selection requires a valid version, registry pixels, water frames a
 	assert.equal(installedPack({ pack }, ["apple"]), undefined);
 	assert.ok(installedPack({ pack: { ...pack, art: new Map() } }, names));
 	assert.deepEqual(installedPack(structuredClone({ pack }), names), pack);
+	const withHistory = { ...pack, requested: ["tile:stone", "tile:water", "tile:previous_name"] };
+	assert.deepEqual(installedPack(structuredClone({ pack: withHistory }), names), withHistory);
 });
 
 test("native-size environment and HUD art, black celestial backgrounds and crack alpha", async () => {
@@ -474,11 +478,24 @@ test("generated browser fixture covers every registry name through the importer"
 	for (const name of ["chest_top", "chest_side", "chest_front"]) assert.ok(layout.names.slice(0, layout.spriteStart).includes(name));
 	assert.ok(layout.names.slice(layout.spriteStart).includes("string"));
 	const names = new Set(layout.names);
-	const pack = await importTexturePack(new File([await fixturePack()], "fixture.zip"), layout, undefined, async (_, width) => {
+	const mineralNames = ["diamond_ore", "gold_ingot", "diamond",
+		...["pickaxe", "axe", "shovel", "hoe"].flatMap(tool => [`golden_${tool}`, `diamond_${tool}`])];
+	assert.ok(layout.names.slice(0, layout.spriteStart).includes("diamond_ore"));
+	for (const name of mineralNames.slice(1)) assert.ok(layout.names.slice(layout.spriteStart).includes(name), name);
+	const colors = Object.fromEntries(mineralNames.map((name, index) => [name, [20 + index * 10, 80, 120]]));
+	const zip = new File([await fixturePack({ colors })], "fixture.zip");
+	const decode = async (_: Uint8Array, width: number) => {
 		assert.ok(width === 16 || width === 32);
 		return tile;
-	}, decodeFixtureArt);
+	};
+	const pack = await importTexturePack(zip, layout, undefined, decode, decodeFixtureArt);
 	assert.deepEqual(new Set(pack.tiles.keys()), names);
+	const minerals = await importTexturePack(zip, { names: mineralNames, spriteStart: 1 }, undefined,
+		(bytes, width) => decodeFixtureArt(bytes, width, width), decodeFixtureArt);
+	for (const name of mineralNames) {
+		const center = (7 * 16 + 7) * 4;
+		assert.deepEqual(minerals.tiles.get(name)?.slice(center, center + 4), Uint8Array.of(...colors[name], 255), name);
+	}
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);
@@ -488,6 +505,16 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.deepEqual(missingEntityArt(pack), []);
 	assert.equal(packMissingNotice(pack, layout.names), "");
 	assert.deepEqual(installedPack(structuredClone({ pack }), layout.names), pack);
+
+	const previousLayout = { ...layout, names: layout.names.filter(name => name !== "string") };
+	const previousPack = await importTexturePack(zip, previousLayout, undefined, decode, decodeFixtureArt);
+	assert.equal(packMissingNotice(previousPack, previousLayout.names), "");
+	const installed = installedPack(structuredClone({ pack: previousPack }), layout.names)!;
+	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい画像が 1 件増えました。同じ ZIP を入れ直すと使えます");
+	const { requested, ...legacyPack } = previousPack;
+	assert.equal(packMissingNotice(installedPack({ pack: legacyPack }, layout.names)!, layout.names),
+		"取り込んだあとに増えた画像が 1 件あるかもしれません。同じ ZIP を入れ直すと使えます");
+	assert.equal(packMissingNotice(legacyPack, previousLayout.names), "");
 });
 
 test("the layout sends new sprite names and block faces to their respective atlases", async () => {
@@ -543,6 +570,8 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	assert.equal(packMissingNotice(pack, names), "この版のパックに無い画像が 34 件あります");
+	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
+		"この版のパックに無い画像が 34 件あります。ゲームの更新で新しい画像が 2 件増えました。同じ ZIP を入れ直すと使えます");
 });
 
 test("missing or unsupported entity definitions and particle UVs are counted once per target", async () => {
@@ -560,6 +589,9 @@ test("missing or unsupported entity definitions and particle UVs are counted onc
 	assert.ok(pack.effects.has("explosion"));
 	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "spider", "fire", "explosion"]);
 	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い画像が 5 件あります");
+	const previousKeys = pack.requested!.filter(key => key !== "entity:spider" && key !== "effect:smoke");
+	assert.equal(packMissingNotice({ ...pack, requested: previousKeys }, layout.names),
+		"この版のパックに無い画像が 3 件あります。ゲームの更新で新しい画像が 2 件増えました。同じ ZIP を入れ直すと使えます");
 
 	const entries = fixtureEntityEntries().filter(([path]) => /fixture_cow|entity\/cow\.entity/.test(path));
 	const changed = entries.map(([path, data]) => path.endsWith(".geo.json")

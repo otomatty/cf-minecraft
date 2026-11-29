@@ -35,6 +35,7 @@
 | copper_ore | 90 |
 | iron_ore | 90 |
 | gold_ore | 90 |
+| diamond_ore | 100 |
 | crafting_table | 40 |
 | furnace | 70 |
 | placed_oak_leaves | 6 |
@@ -73,7 +74,7 @@ player は採掘している接続ID（0は拒否）。stage は0〜9または25
 
 Survival の左ボタンは押している状態を毎フレーム調べ、Creative の連打用 heldButtons から分離する。壊せる狙いにDigStartを送り、狙いが変われば旧採掘を中断して新しいDigStartを送る。離す、ポインターロック解除、フォーカス喪失などでDigAbortを送る。必要 tick は状態と選択中のアイテムを WASM に渡して Rust の共通関数から取得する。経過msを50で割って整数tickにし、手元の段階を計算する。
 
-手元の時間が満了してもブロックを予測消去せず、段階9のままBlockUpdateを待つ。対象がAIRになったことを確認した時点から250 ms（5 tick）待ち、押し続けていれば次の狙いを掘る。掘る速さの予測には道具の種類と段階を使う。耐久値と破損後の空き枠は、ほかの持ち物の変更と同じくサーバーが確定した `Inventory` で反映する。状態変化と送信コマンドは `apps/web/src/client/dig.ts` の関数でテストする。
+手元の時間が満了してもブロックを予測消去せず、段階9のままBlockUpdateを待つ。対象がAIRになったことを確認した時点から250 ms（5 tick）待ち、押し続けていれば次の狙いを掘る。掘る速さの予測には道具の種類・段階・速度の上書きを反映した共通の採掘計算を使う。耐久値と破損後の空き枠は、ほかの持ち物の変更と同じくサーバーが確定した `Inventory` で反映する。状態変化と送信コマンドは `apps/web/src/client/dig.ts` の関数でテストする。
 
 自分の進行と他人のDigProgressは、ブロックより少し大きい立方体に10段階のひびを半透明で重ねる。スラブ・階段も今回は立方体。各段階の模様には公式パックの `destroy_stage_0` から `destroy_stage_9` を使い、画像のない段階は重ね描きを省く。専用の描画パイプラインは深度を検査し、深度を書き換えずに合成する。他人の表示は255、チャンクUnload、再接続で消す。F3 の Dig 行と `window.__mc.stats().dig` に自分の位置・段階を出す（採掘中でなければnull）。
 
@@ -83,7 +84,7 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | --- | --- |
 | 現在のCreativeシナリオ | `92a0baa309d6ad75` |
 | 旧値 | `2f8d55d7b5e67801` |
-| 地形（現在の参照値） | `8a5f7c2e7b0aa3dc` |
+| 地形（現在の参照値） | `306de3457a481f24` |
 | ノイズ（変更なし） | `d5166400c68a1c45` |
 
 前のPRではstate_hashに各接続の採掘の有無と全フィールドを追加したため、採掘しないCreativeシナリオでもハッシュが変わった。BTreeMapのクライアントID順にハッシュ化する。採掘時間・段階は整数だけで計算する。今回の道具追加ではCreativeシナリオの現在値は変わらない。採掘中のみハッシュ化する必要tickをu32へ拡張し、ドロップ可否を加えた。過去の記録に書かれた値は変更しない。
@@ -92,21 +93,25 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 
 ## 道具とドロップ条件
 
-道具の名前と数値はこのプロジェクトのレジストリで定める。画像は公式パックから取得する。道具は `max_stack = 1`。種類は pickaxe（つるはし）、axe（斧）、shovel（シャベル）。各段階に3種類あり、計12アイテム。
+道具の名前と数値はこのプロジェクトのレジストリで定める。画像は公式パックから取得する。道具は `max_stack = 1`。各素材につるはし（pickaxe）、斧（axe）、シャベル（shovel）、鍬（hoe）がある。
 
 | tier | 接頭辞 | 速さ |
 | --- | --- | --- |
 | 1 | wooden | 2倍 |
 | 2 | stone | 4倍 |
 | 3 | copper | 5倍 |
+| 3 | golden | 9倍（上書き） |
 | 4 | iron | 6倍 |
+| 5 | diamond | 8倍 |
+
+`tool.speed` を省略すると段階ごとの既定値を使う。金の道具は `speed = 9` を指定する。採掘時のドロップ条件と攻撃ダメージには銅と同じ段階3を使う。
 
 | ブロック | 適した tool | min_tier |
 | --- | --- | --- |
 | stone, cobblestone, cobblestone_slab, cobblestone_stairs, bricks, sandstone, coal_ore, furnace | pickaxe | 1 |
 | copper_ore, iron_ore | pickaxe | 2 |
 | gold_ore | pickaxe | 3 |
-| obsidian | pickaxe | 4 |
+| diamond_ore, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
@@ -114,7 +119,9 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 
 表外の材質への追加割り当てはない。`min_tier` の省略値は0。1以上には `tool` が必須。種類・段階の範囲はビルド時に検証する。
 
-`world::items::mining(state, held)` が必要 tick（u32）とドロップ可否を返す唯一の計算箇所。壊せない状態は `None`。適した種類の道具なら `ceil(dig_ticks / speed)`、それ以外なら `dig_ticks`。`min_tier >= 1` で種類が合わない、または段階不足なら、その tick をさらに2倍にし、ブロックは壊れるがアイテムを生成しない。黒曜石（`obsidian`）だけはこの 2 倍の規則の例外。段階 4 のつるはしの条件を満たさないと `None` を返し、採掘を開始できない。切り上げ・倍加は整数だけで行い、`dig_ticks = 0` は常に0。例: 素手の石は140 tick・ドロップなし、木のつるはしの石は35 tick・ドロップあり、石のつるはしの金鉱石は46 tick・ドロップなし。
+`world::items::mining(state, held)` が必要 tick（u32）とドロップ可否を返す唯一の計算箇所。壊せない状態は `None`。適した種類の道具なら `ceil(dig_ticks / speed)`、それ以外なら `dig_ticks`。`min_tier >= 1` で種類が合わない、または段階不足なら、その tick をさらに2倍にし、ブロックは壊れるがアイテムを生成しない。黒曜石（`obsidian`）だけはこの 2 倍の規則の例外。段階4以上のつるはしが必要で、条件を満たさないと `None` を返し、採掘を開始できない。切り上げ・倍加は整数だけで行い、`dig_ticks = 0` は常に0。素手の石は140 tickでドロップなし、木のつるはしの石は35 tickでドロップあり、石のつるはしの金鉱石は46 tickでドロップなし。
+
+ダイヤモンド鉱石は鉄かダイヤモンドのつるはしで掘るとダイヤモンドを1個落とす。石・銅・金のつるはしではドロップが発生しない。金鉱石は段階3以上のつるはしで掘ると金鉱石を1個落とす。
 
 `blocks.toml` の省略可能な `drop = "アイテム名"` で採掘時のドロップを指定できる。未知のアイテム名はビルドエラー。省略時は従来どおり同名のアイテムになり、`world::items::mining_drop(state)` が対応を返す。stone は `drop = "cobblestone"` を指定し、木のつるはしで石を掘ると丸石が落ちる。素手では段階条件を満たさず何も落ちない。配置時の対応は変わらず、stone アイテムを置くと stone ブロックになる。
 

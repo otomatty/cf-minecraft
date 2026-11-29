@@ -15,6 +15,7 @@ textures = [
   "oak_leaves_dense", "gray_wool", "brown_wool", "black_wool",
   "chest_top", "chest_side", "chest_front",
   "bed_feet_top", "bed_head_top", "bed_feet_side", "bed_head_side", "bed_feet_end", "bed_head_end",
+  "diamond_ore",
 ]
 legacy_count = 14
 
@@ -530,3 +531,12 @@ states = [
   { properties = [["facing", "east"], ["part", "foot"]], texture = "bed_feet_side", top = "bed_feet_top", west = "bed_feet_end" },
   { properties = [["facing", "east"], ["part", "head"]], texture = "bed_head_side", top = "bed_head_top", east = "bed_head_end" },
 ]
+
+[[blocks]]
+name = "diamond_ore"
+id = 94
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 100
+drop = "diamond"
+texture = "diamond_ore"
