@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { ChunkGenCore, Generator } from "../shared/server-core.ts";
 import serverWasm from "../wasm/server.wasm";
@@ -20,15 +22,22 @@ export class ChunkGen extends WorkerEntrypoint {
 
 import { createAuth, hasAuthSecrets } from "./auth.ts";
 import { createDB } from "./db.ts";
+import { developmentMigrations } from "./dev-migrations.ts";
 import { createLimiter } from "./ratelimit.ts";
 import { handle, json } from "./router.ts";
 import { verifyTurnstile } from "./turnstile.ts";
 
 export { WorldDO } from "./world-do.ts";
 
+const migrateDevelopmentDB = developmentMigrations(() =>
+	import.meta.glob<string>("../../migrations/*.sql", { eager: true, import: "default", query: "?raw" }),
+);
+
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
-		// Instantiate lazily: development worlds work without auth secrets or D1 queries.
+		const migrations = migrateDevelopmentDB(env);
+		if (migrations && !await migrations) return json({ error: "database initialization failed" }, 503);
+		// Development worlds can run without auth secrets.
 		let auth: ReturnType<typeof createAuth> | undefined;
 		const getAuth = () => auth ??= createAuth(env, new URL(request.url).origin);
 		return handle(request, {

@@ -355,12 +355,12 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 			headers.set("X-MC-Game-Mode", gameMode);
 			headers.set("X-MC-Game-Mode-Revision", String(gameModeRevision));
 		}
-		// Dev and operator connections stay steve. A logged-in account keeps its skin in every world.
 		let skinKind = "steve";
 		let skinModel = "classic";
 		let skinHash: string | null = null;
-		if (!ops && user) {
-			const skin = await db.skin(user.id);
+		const skinUserId = user?.id ?? (open ? DEV_SKIN_USER : undefined);
+		if (!ops && skinUserId !== undefined) {
+			const skin = await db.skin(skinUserId);
 			skinKind = skin.kind;
 			skinModel = skin.model;
 			skinHash = skin.hash;

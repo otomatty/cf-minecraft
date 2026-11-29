@@ -2,13 +2,18 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 
 export function testDB(beforeGameModeMigration?: (sqlite: DatabaseSync) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON");
+	const fixture = emptyTestDB();
 	const migrations = new URL("../../migrations/", import.meta.url);
 	for (const file of readdirSync(migrations).filter(name => name.endsWith(".sql")).sort()) {
-		if (file === "0002_world_game_mode.sql") beforeGameModeMigration?.(sqlite);
-		sqlite.exec(readFileSync(new URL(file, migrations), "utf8"));
+		if (file === "0002_world_game_mode.sql") beforeGameModeMigration?.(fixture.sqlite);
+		fixture.sqlite.exec(readFileSync(new URL(file, migrations), "utf8"));
 	}
+	return fixture;
+}
+
+export function emptyTestDB() {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys = ON");
 
 	class Statement {
 		sql: string;

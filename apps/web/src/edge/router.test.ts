@@ -1260,7 +1260,7 @@ test("skin changes are rate limited and a failed upload does not change D1", asy
 	assert.equal(errors.mock.callCount(), 1);
 });
 
-test("development mode can set a skin without a session, and the socket stays steve", async t => {
+test("skin: anonymous development sockets use the saved dev skin", async t => {
 	const f = await setup(t);
 	f.deps.env = { ...f.deps.env, DEBUG: "1" };
 	const saved = await f.request("/api/skin", "PUT", { kind: "alex" });
@@ -1272,10 +1272,32 @@ test("development mode can set a skin without a session, and the socket stays st
 		"X-MC-Skin-Model": "slim",
 		"X-MC-Skin-Hash": "ab".repeat(32),
 	})).status, 200);
-	assert.equal(f.forwarded[0].headers.get("X-MC-Skin"), "steve");
-	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Model"), "classic");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin"), "alex");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Model"), "slim");
 	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Hash"), null);
 	assert.match(f.forwarded[0].headers.get("X-MC-User") ?? "", /^dev:/);
+});
+
+test("skin: development forwards the saved PNG hash and resets new sockets to steve", async t => {
+	const f = await setup(t);
+	f.deps.env = { ...f.deps.env, DEBUG: "1" };
+	f.deps.skins = memorySkins();
+	const png = skinPng();
+	const saved = await handle(skinRequest("/api/skin?model=classic", "PUT", png, { "Content-Type": "image/png" }), f.deps);
+	assert.equal(saved.status, 200);
+	assert.equal((await f.request("/ws/lobby")).status, 200);
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin"), "custom");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Model"), "classic");
+	assert.equal(f.forwarded[0].headers.get("X-MC-Skin-Hash"), await sha256Hex(png));
+
+	assert.equal((await f.request("/ws/lobby", "GET", undefined, { Authorization: "Bearer operator-secret" })).status, 200);
+	assert.equal(f.forwarded[1].headers.get("X-MC-Skin"), "steve");
+	assert.equal(f.forwarded[1].headers.get("X-MC-Skin-Hash"), null);
+
+	assert.equal((await f.request("/api/skin", "DELETE")).status, 200);
+	assert.equal((await f.request("/ws/lobby")).status, 200);
+	assert.equal(f.forwarded[2].headers.get("X-MC-Skin"), "steve");
+	assert.equal(f.forwarded[2].headers.get("X-MC-Skin-Hash"), null);
 });
 
 test("the Worker replaces client skin headers with the account skin", async t => {
