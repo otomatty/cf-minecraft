@@ -701,7 +701,7 @@ export class Renderer {
 					} } : {}),
 				}],
 			},
-			primitive: { topology: "triangle-list", cullMode: "back", frontFace: "ccw" },
+			primitive: { topology: "triangle-list", cullMode: kind === "mobs" || kind === "customPlayers" ? "none" : "back", frontFace: "ccw" },
 			depthStencil: { format: "depth24plus", depthWriteEnabled: kind !== "cracks", depthCompare: "less" },
 		});
 		this.items = entityPipeline("drops");

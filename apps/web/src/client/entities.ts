@@ -216,7 +216,7 @@ export interface RenderPlayer extends RenderPose {
 export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
 	const { width, height } = mobHitboxes[kind];
 	// Animated limbs, held items and swelling can extend past the hitbox.
-	const half = width / 2 + 0.75;
+	const half = width / 2 + 1;
 	return boxInFrustum(planes, x - eye[0] - half, y - eye[1] - 0.125, z - eye[2] - half,
 		2 * half, height + 0.625, 2 * half);
 }
@@ -356,7 +356,8 @@ function rotate(pivot: Vec3, rotation: Vec3 | undefined, stridePitch: number, pa
 const playerOverlays = new Set(["hat", "jacket", "rightSleeve", "leftSleeve", "rightPants", "leftPants"]);
 
 function compileMob(asset: MobAsset, name: EntityName, { height, width }: { height: number; width: number },
-	atlasWidth: number, atlasHeight: number, layer: number, marker = false, custom?: "standard" | "legacySlim") {
+	atlasWidth: number, atlasHeight: number, layer: number,
+	{ marker = false, fitHeight = false, custom }: { marker?: boolean; fitHeight?: boolean; custom?: "standard" | "legacySlim" }) {
 	const animation = entityPoses[name];
 	const poses: Transform[] = [];
 	const restPoints: Vec3[] = [];
@@ -381,7 +382,7 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
 	const ys = restPoints.map(point => point[1]), zs = restPoints.map(point => point[2]);
 	const floor = Math.min(...ys);
-	const scale = marker ? 1 : Math.min(1 / 16, height / (Math.max(...ys) - floor));
+	const scale = marker ? 1 : fitHeight ? Math.min(1 / 16, height / (Math.max(...ys) - floor)) : 1 / 16;
 	const front = Math.min(...zs), back = Math.max(...zs);
 	// Centre long models over the interaction box so a side view can target the head.
 	const centerZ = Math.max(-front, back) * scale > width / 2 ? (front + back) / 2 : 0;
@@ -417,7 +418,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 			const { width: w, height: h } = hitbox;
 			return compileMob({ texture: markerSkin, uvWidth: TEX_SIZE, uvHeight: TEX_SIZE, bones: [
 				{ name: "marker", pivot: [0, 0, 0], cubes: [{ origin: [-w / 2, 0, -w / 2], size: [w, h, w], uv: markerUv }] },
-			] }, name, hitbox, width, height, 0, true);
+			] }, name, hitbox, width, height, 0, { marker: true });
 		}
 		const layer = skins.length;
 		if (name === "sheep") {
@@ -428,14 +429,14 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		} else if (name === "spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
-		return compileMob(asset, name, hitbox, width, height, layer);
+		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
 	const player = compile("player", playerHitbox, "player", classicAsset);
 	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
 	const customModel = (asset: MobAsset, layout: "standard" | "legacySlim" = "standard") =>
-		compileMob(asset, "player", playerHitbox, SKIN_SIZE, SKIN_SIZE, 0, false, layout);
+		compileMob(asset, "player", playerHitbox, SKIN_SIZE, SKIN_SIZE, 0, { fitHeight: true, custom: layout });
 	const customClassic = classicAsset && customModel(classicAsset);
 	// The Bedrock slim template mirrors its left leg. Java skins use the UV as authored in the PNG.
 	const slimCustomAsset = slimAsset && { ...slimAsset,
