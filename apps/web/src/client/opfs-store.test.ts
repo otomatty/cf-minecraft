@@ -9,12 +9,29 @@ import { CorruptRegionError, RegionCodec } from "../shared/region-codec.ts";
 
 // These integration tests use the real WASM format implementation.
 // Run pnpm build:wasm, then node --test apps/web/src/client/opfs-store.test.ts.
-// Node 22 has no Web Locks; model the browser's exclusive lock queue.
-const locks = new Map<string, Promise<unknown>>();
+// Node 22 has no Web Locks; allow concurrent play and serialize import locks.
+const exclusiveLocks = new Map<string, Promise<unknown>>();
+const sharedLocks = new Map<string, Set<Promise<unknown>>>();
 Object.defineProperty(navigator, "locks", { configurable: true, value: {
-	request(name: string, run: () => Promise<unknown>) {
-		const next = (locks.get(name) ?? Promise.resolve()).then(run);
-		locks.set(name, next.catch(() => {}));
+	request(name: string, options: LockOptions | LockGrantedCallback, callback?: LockGrantedCallback) {
+		const run = typeof options === "function" ? options : callback!;
+		const mode = typeof options === "function" ? "exclusive" : options.mode ?? "exclusive";
+		const lock = { name, mode };
+		const exclusive = exclusiveLocks.get(name);
+		const shared = sharedLocks.get(name) ?? new Set<Promise<unknown>>();
+		if (typeof options !== "function" && options.ifAvailable && (exclusive || (mode === "exclusive" && shared.size))) {
+			return Promise.resolve().then(() => run(null));
+		}
+		if (mode === "shared") {
+			const next = Promise.allSettled([exclusive]).then(() => run(lock)).finally(() => shared.delete(next));
+			shared.add(next);
+			sharedLocks.set(name, shared);
+			return next;
+		}
+		const next = Promise.allSettled([exclusive, ...shared]).then(() => run(lock)).finally(() => {
+			if (exclusiveLocks.get(name) === next) exclusiveLocks.delete(name);
+		});
+		exclusiveLocks.set(name, next);
 		return next;
 	},
 } });
@@ -503,6 +520,30 @@ test("OPFS opens, saves, and imports with the injected Web Locks", async () => {
 	const imported = await open(dirs.get("world-with-locks")!);
 	assert.deepEqual(await imported.readChunk(-1, 33), newer);
 	assert.deepEqual(await imported.readMeta(), meta);
+});
+
+test("OPFS waits for a shared session lock before opening and holds it during play", async t => {
+	const dir = new MemoryDirectory();
+	const getDirectory = t.mock.fn(async () => dir);
+	const getDirectoryHandle = t.mock.method(dir, "getDirectoryHandle");
+	const lockName = "mcworld-session-session-test";
+	const allowDeletionToFinish = Promise.withResolvers<void>();
+	const deleting = navigator.locks.request(lockName, { mode: "exclusive" }, () => allowDeletionToFinish.promise);
+	const originalStorage = navigator.storage;
+	Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory } });
+	t.after(() => Object.defineProperty(navigator, "storage", { configurable: true, value: originalStorage }));
+
+	const codec = new RegionCodec(new WebAssembly.Instance(module, {}));
+	const opening = OpfsStore.open("session-test", codec);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(getDirectoryHandle.mock.callCount(), 0);
+	allowDeletionToFinish.resolve();
+	await deleting;
+	assert.ok(await opening);
+	assert.equal(getDirectory.mock.callCount(), 1);
+	assert.equal(getDirectoryHandle.mock.callCount(), 1);
+	await navigator.locks.request(lockName, { mode: "shared", ifAvailable: true }, lock => assert.equal(lock?.mode, "shared"));
+	await navigator.locks.request(lockName, { mode: "exclusive", ifAvailable: true }, lock => assert.equal(lock, null));
 });
 
 test("archive import reports corrupt regions in Japanese before creating a directory", async (t) => {

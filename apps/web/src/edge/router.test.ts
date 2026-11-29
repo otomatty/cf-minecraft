@@ -26,6 +26,8 @@ async function setup(t) {
 	const db = createDB(f.db);
 	await db.createWorld("lobby", owner.id, owner.email.toLowerCase());
 	await db.putMember("lobby", player.email.toLowerCase(), "player");
+	const lobby = await db.world("lobby");
+	assert.ok(lobby);
 	let user: User | null = null;
 	const calls: string[] = [];
 	const forwarded: Request[] = [];
@@ -33,10 +35,14 @@ async function setup(t) {
 	const roleChanges: [string, string, "operator" | "player"][] = [];
 	const disconnections: [string, number, string][] = [];
 	const evictions: string[] = [];
-	const modeChanges: [string, GameMode, number | undefined][] = [];
+	const creations: [string, string, string, GameMode][] = [];
+	const deletions: [string, string, number][] = [];
+	const modeChanges: [name: string, mode: GameMode, revision?: number, createdAt?: number][] = [];
 	const modes = new Map<string, { mode: GameMode; revision: number }>();
 	let modeUpdateFails = false;
 	let revokeFailures = 0;
+	let createFailure: "reset failed" | Error | undefined;
+	let deleteFailure: "not found" | "forbidden" | "data deletion failed" | Error | undefined;
 	let roleUpdateFails = 0;
 	const limits: [string, string][] = [];
 	let blocked = "";
@@ -94,8 +100,9 @@ async function setup(t) {
 					async getGameModeRevision() {
 						return modes.get(name)?.revision ?? 0;
 					},
-					async setGameMode(mode, revision?: number) {
-						modeChanges.push([name, mode, revision]);
+					async setGameMode(...args: [mode: GameMode, revision?: number, createdAt?: number]) {
+						modeChanges.push([name, ...args]);
+						const [mode, revision] = args;
 						if (modeUpdateFails) throw new Error("game mode update failed");
 						const current = modes.get(name)?.revision ?? 0;
 						const next = revision ?? current + 1;
@@ -104,6 +111,21 @@ async function setup(t) {
 					},
 					async evict() {
 						evictions.push(name);
+					},
+					async createWorld(world, userId, email, gameMode) {
+						assert.equal(world, name);
+						creations.push([world, userId, email, gameMode]);
+						if (createFailure instanceof Error) throw createFailure;
+						if (createFailure) return createFailure;
+						return db.createWorld(world, userId, email, gameMode);
+					},
+					async deleteWorld(world, ownerId, createdAt) {
+						assert.equal(world, name);
+						deletions.push([world, ownerId, createdAt]);
+						if (deleteFailure instanceof Error) throw deleteFailure;
+						if (deleteFailure) return deleteFailure;
+						await db.deleteWorld(world);
+						return "deleted";
 					},
 					async metrics() {
 						return { players: 1 };
@@ -153,18 +175,27 @@ async function setup(t) {
 		...f,
 		deps,
 		db,
+		lobby,
 		calls,
 		forwarded,
 		revocations,
 		roleChanges,
 		disconnections,
 		evictions,
+		creations,
+		deletions,
 		modeChanges,
 		failModeUpdate() {
 			modeUpdateFails = true;
 		},
 		failRevocation(count = Infinity) {
 			revokeFailures = count;
+		},
+		failCreation(failure: typeof createFailure) {
+			createFailure = failure;
+		},
+		failDeletion(failure: typeof deleteFailure) {
+			deleteFailure = failure;
 		},
 		failRoleUpdate(count = Infinity) {
 			roleUpdateFails = count;
@@ -226,6 +257,10 @@ test("world creation validates gameMode and exposes it in lists and details", as
 		assert.equal((await create("invalid", { gameMode })).status, 400);
 	}
 	assert.equal(await f.db.world("invalid"), null);
+	assert.deepEqual(f.creations, [
+		["default", owner.id, "owner@example.com", "creative"],
+		["survival", owner.id, "owner@example.com", "survival"],
+	]);
 	assert.deepEqual(await (await f.request("/api/worlds")).json(), { worlds: [
 		{ name: "default", role: "operator", owner: true, gameMode: "creative" },
 		{ name: "lobby", role: "operator", owner: true, gameMode: "creative" },
@@ -234,6 +269,96 @@ test("world creation validates gameMode and exposes it in lists and details", as
 	assert.deepEqual(await (await f.request("/api/worlds/survival")).json(), {
 		name: "survival", role: "operator", owner: true, gameMode: "survival",
 	});
+});
+
+for (const failure of ["reset failed", new Error("RPC failed")] as const) {
+	test(`world creation returns 502 when the DO ${failure instanceof Error ? "throws" : "reports a reset failure"}`, async t => {
+		const f = await setup(t);
+		f.login(owner);
+		f.failCreation(failure);
+		const errors = t.mock.method(console, "error", () => {});
+		const createWorld = t.mock.method(f.db, "createWorld");
+
+		const response = await f.request("/api/worlds", "POST", { name: "new", turnstileToken: "token" });
+		assert.equal(response.status, 502);
+		assert.deepEqual(await response.json(), { error: "world reset failed" });
+		assert.deepEqual(f.creations, [["new", owner.id, "owner@example.com", "creative"]]);
+		assert.equal(createWorld.mock.callCount(), 0);
+		assert.equal(await f.db.world("new"), null);
+		if (failure instanceof Error) assert.deepEqual(errors.mock.calls[0].arguments, ["world reset failed", "new", failure]);
+	});
+}
+
+test("DELETE delegates to the named DO and returns success", async t => {
+	const f = await setup(t);
+	f.login(owner);
+	const response = await f.request("/api/worlds/lobby", "DELETE");
+	assert.equal(response.status, 200);
+	assert.deepEqual(await response.json(), {});
+	assert.deepEqual(f.deletions, [["lobby", owner.id, f.lobby.createdAt]]);
+	assert.equal(await f.db.world("lobby"), null);
+	assert.deepEqual(await f.db.members("lobby"), []);
+	assert.equal((await f.request("/ws/lobby")).status, 404);
+});
+
+test("DELETE requires world ownership, membership, same origin, and user rate limit", async t => {
+	const f = await setup(t);
+	const remove = (name = "lobby", headers = {}) =>
+		f.request(`/api/worlds/${name}`, "DELETE", undefined, headers);
+	assert.equal((await remove()).status, 401);
+	await f.db.putMember("lobby", player.email.toLowerCase(), "operator");
+	f.login(player);
+	assert.equal((await remove()).status, 403);
+	f.login(other);
+	assert.equal((await remove()).status, 403);
+	f.login(owner);
+	assert.equal((await remove("missing")).status, 404);
+	await f.db.deleteMember("lobby", "owner@example.com");
+	assert.equal((await remove()).status, 403);
+	await f.db.putMember("lobby", "owner@example.com", "operator");
+	assert.equal((await remove("lobby", { Origin: "https://other.example" })).status, 403);
+	for (const method of ["POST", "PUT", "OPTIONS"]) {
+		assert.equal((await f.request("/api/worlds/lobby", method)).status, 405);
+	}
+	f.block("USER_LIMIT");
+	assert.equal((await remove()).status, 429);
+	assert.ok(await f.db.world("lobby"));
+	assert.deepEqual(f.calls, []);
+});
+
+for (const [failure, status, error] of [
+	["not found", 404, "not found"],
+	["forbidden", 403, "forbidden"],
+	["data deletion failed", 502, "world data deletion failed"],
+	[new Error("RPC failed"), 502, "world data deletion failed"],
+] as const) {
+	test(`DELETE maps DO ${failure instanceof Error ? "exception" : failure} to ${status}`, async t => {
+		const f = await setup(t);
+		f.login(owner);
+		f.failDeletion(failure);
+		const errors = t.mock.method(console, "error", () => {});
+		const deleteWorld = t.mock.method(f.db, "deleteWorld");
+
+		const response = await f.request("/api/worlds/lobby", "DELETE");
+		assert.deepEqual(f.deletions, [["lobby", owner.id, f.lobby.createdAt]]);
+		assert.equal(deleteWorld.mock.callCount(), 0);
+		assert.equal(response.status, status);
+		assert.deepEqual(await response.json(), { error });
+		if (failure instanceof Error) assert.deepEqual(errors.mock.calls[0].arguments, [error, "lobby", failure]);
+	});
+}
+
+test("DELETE returns 502 if its D1 precheck fails", async t => {
+	const f = await setup(t);
+	f.login(owner);
+	const failure = new Error("D1 unavailable");
+	t.mock.method(f.db, "world", async () => { throw failure; });
+	const errors = t.mock.method(console, "error", () => {});
+	const response = await f.request("/api/worlds/lobby", "DELETE");
+	assert.equal(response.status, 502);
+	assert.deepEqual(await response.json(), { error: "world data deletion failed" });
+	assert.deepEqual(errors.mock.calls[0].arguments, ["world data deletion failed", "lobby", failure]);
+	assert.deepEqual(f.deletions, []);
 });
 
 test("PATCH requires a world operator, valid mode, same origin, and user rate limit", async t => {
@@ -266,7 +391,7 @@ test("PATCH requires a world operator, valid mode, same origin, and user rate li
 	assert.deepEqual(await response.json(), { gameMode: "survival" });
 	assert.equal((await f.db.world("lobby"))?.gameMode, "survival");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 2);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2, f.lobby.createdAt]]);
 	assert.equal((await f.request("/ws/lobby", "GET", undefined, {
 		"X-MC-Game-Mode": "creative",
 		"X-MC-Game-Mode-Revision": "9",
@@ -282,7 +407,7 @@ test("failed game mode RPC leaves the new D1 value for the next WebSocket", asyn
 	const log = t.mock.method(console, "error", () => {});
 	const response = await f.request("/api/worlds/lobby", "PATCH", { gameMode: "survival" });
 	assert.equal(response.status, 502);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2, f.lobby.createdAt]]);
 	assert.equal(log.mock.callCount(), 1);
 	assert.equal((await f.db.world("lobby"))?.gameMode, "survival");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 2);
@@ -293,6 +418,52 @@ test("failed game mode RPC leaves the new D1 value for the next WebSocket", asyn
 	assert.equal(f.forwarded[0].headers.get("X-MC-Game-Mode"), "survival");
 	assert.equal(f.forwarded[0].headers.get("X-MC-Game-Mode-Revision"), "2");
 });
+
+for (const method of ["DELETE", "PATCH"] as const) {
+	for (const [state, status, message] of [
+		["recreated", 404, "not found"],
+		["deleted", 404, "not found"],
+		["demoted", 403, "forbidden"],
+		["removed", 403, "forbidden"],
+	] as const) {
+		test(`${method} returns ${status} if the world or actor is ${state} after authorization`, async t => {
+			let now = 1_000;
+			t.mock.method(Date, "now", () => now);
+			const f = await setup(t);
+			const actorEmail = owner.email.toLowerCase();
+			const targetEmail = player.email.toLowerCase();
+			f.login(owner);
+			const member = f.db.member;
+			t.mock.method(f.db, "member").mock.mockImplementationOnce(async (name, email) => {
+				const authorized = await member(name, email);
+				assert.deepEqual(authorized, { role: "operator" });
+				if (state === "demoted") await f.db.putMember(name, actorEmail, "player");
+				if (state === "removed") await f.db.deleteMember(name, actorEmail);
+				if (state === "recreated" || state === "deleted") await f.db.deleteWorld(name);
+				if (state === "recreated") {
+					now++;
+					assert.equal(await f.db.createWorld(name, other.id, other.email), "created");
+					await f.db.putMember(name, actorEmail, "operator");
+					await f.db.putMember(name, targetEmail, "player");
+				}
+				return authorized;
+			});
+
+			const response = method === "PATCH"
+				? await f.request("/api/worlds/lobby", "PATCH", { gameMode: "survival" })
+				: await f.request("/api/worlds/lobby/members/player%40example.com", "DELETE");
+			assert.equal(response.status, status);
+			assert.deepEqual(await response.json(), { error: message });
+			assert.deepEqual(f.calls, []);
+			if (state !== "deleted") {
+				assert.deepEqual(await member("lobby", targetEmail), { role: "player" });
+				const world = await f.db.world("lobby");
+				assert.equal(world?.gameMode, "creative");
+				assert.equal(world?.gameModeRevision, 1);
+			}
+		});
+	}
+}
 
 test("open and ops WebSockets strip the untrusted game mode header", async t => {
 	const f = await setup(t);
@@ -327,7 +498,7 @@ test("debug gamemode uses the open debug route guards and updates D1 and the DO"
 
 	f.login(owner);
 	assert.equal((await f.request("/api/worlds/lobby", "PATCH", { gameMode: "creative" })).status, 200);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2], ["lobby", "creative", 3]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2], ["lobby", "creative", 3, f.lobby.createdAt]]);
 	assert.equal((await f.db.world("lobby"))?.gameMode, "creative");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 3);
 	assert.equal((await (await f.request("/api/worlds/lobby")).json()).gameMode, "creative");
@@ -480,6 +651,38 @@ test("member role changes pass the requested world to refreshRole for every matc
 	]);
 });
 
+test("member addition returns 404 if the world is recreated while reading the body", async t => {
+	let now = 1_000;
+	t.mock.method(Date, "now", () => now);
+	const f = await setup(t);
+	f.login(owner);
+	const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) { reading.resolve(controller); },
+	}, { highWaterMark: 0 });
+	const response = handle(new Request("https://game.example/api/worlds/lobby/members", {
+		method: "POST",
+		headers: { Origin: "https://game.example" },
+		body,
+		duplex: "half",
+	} as RequestInit), f.deps);
+	const controller = await Promise.race([
+		reading.promise,
+		response.then(result => assert.fail(`expected to read the body before responding with ${result.status}`)),
+	]);
+	await f.db.deleteWorld("lobby");
+	now++;
+	assert.equal(await f.db.createWorld("lobby", other.id, other.email), "created");
+	controller.enqueue(new TextEncoder().encode(JSON.stringify({ email: owner.email, role: "operator" })));
+	controller.close();
+
+	const result = await response;
+	assert.equal(result.status, 404);
+	assert.deepEqual(await result.json(), { error: "not found" });
+	assert.equal(await f.db.member("lobby", owner.email.toLowerCase()), null);
+	assert.deepEqual(f.calls, []);
+});
+
 test("member role update retries refreshRole once and returns 502 when both attempts fail", async t => {
 	const f = await setup(t);
 	f.login(owner);
@@ -558,13 +761,23 @@ test("world creation permission, captcha, duplicate, quota, and creator membersh
 	assert.equal((await create()).status, 403);
 	f.captcha(true);
 	assert.equal((await create("BAD NAME")).status, 400);
-	assert.equal((await create()).status, 201);
+	const created = await create();
+	assert.equal(created.status, 201);
+	assert.deepEqual(await created.json(), { name: "new" });
 	assert.deepEqual(await f.db.member("new", "owner@example.com"), { role: "operator" });
-	assert.equal((await create()).status, 409);
+	const duplicate = await create();
+	assert.equal(duplicate.status, 409);
+	assert.deepEqual(await duplicate.json(), { error: "already exists" });
+	assert.deepEqual(f.creations.slice(0, 2), [
+		["new", owner.id, "owner@example.com", "creative"],
+		["new", owner.id, "owner@example.com", "creative"],
+	]);
 	for (const name of ["two", "three", "four"]) {
 		assert.equal((await create(name)).status, 201);
 	}
-	assert.equal((await create("six")).status, 429);
+	const limited = await create("six");
+	assert.equal(limited.status, 429);
+	assert.deepEqual(await limited.json(), { error: "rate limited" });
 });
 
 test("member API restricts operators and protects owner; lists and normalizes invites", async t => {

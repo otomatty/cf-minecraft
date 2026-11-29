@@ -10,9 +10,13 @@ export interface Meta {
 }
 
 /** Persistence requires cross-tab exclusion, including for imports. */
-function withWorldLock<T>(world: string, fn: () => Promise<T>): Promise<T> {
+export function withWorldLock<T>(world: string, fn: () => Promise<T>): Promise<T> {
 	if (!navigator.locks) throw new Error("Web Locks are required for OPFS persistence");
 	return navigator.locks.request(`mcworld-import-${world}`, fn);
+}
+
+export function worldSessionLockName(world: string): string {
+	return `mcworld-session-${world}`;
 }
 
 /** Region files in OPFS. Sync access handles exist only in workers, which is where we are. */
@@ -30,12 +34,21 @@ export class OpfsStore {
 	}
 
 	static async open(world: string, codec: RegionCodec): Promise<OpfsStore | null> {
+		if (!navigator.locks) return null;
+		const acquired = Promise.withResolvers<void>();
+		const session = Promise.withResolvers<void>();
 		try {
-			if (!navigator.locks) return null;
+			// The worker keeps this lock until it terminates.
+			void navigator.locks.request(worldSessionLockName(world), { mode: "shared" }, () => {
+				acquired.resolve();
+				return session.promise;
+			}).catch(acquired.reject);
+			await acquired.promise;
 			const root = await navigator.storage.getDirectory();
 			return await withWorldLock(world, async () =>
 				new OpfsStore(world, await root.getDirectoryHandle(`world-${world}`, { create: true }), codec));
 		} catch {
+			session.resolve();
 			// Private browsing or an old browser: play without saving.
 			return null;
 		}

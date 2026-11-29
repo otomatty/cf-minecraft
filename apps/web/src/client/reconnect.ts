@@ -1,4 +1,4 @@
-import { ACCESS_REVOKED, BAD_PACKET, LOGGED_IN_ELSEWHERE, PROTOCOL_MISMATCH, SERVICE_RESTART, TOO_MANY_PACKETS, WORLD_FULL } from "../shared/close-codes.ts";
+import { ACCESS_REVOKED, BAD_PACKET, LOGGED_IN_ELSEWHERE, PROTOCOL_MISMATCH, SERVICE_RESTART, TOO_MANY_PACKETS, WORLD_DELETED, WORLD_FULL } from "../shared/close-codes.ts";
 
 export { shouldReconnect } from "../shared/close-codes.ts";
 
@@ -25,6 +25,7 @@ export function disconnectMessage(reason: string, code?: number): string {
 		case TOO_MANY_PACKETS: return "操作が多すぎたため、サーバーから切断されました";
 		case BAD_PACKET: return "通信の内容が正しくないため、サーバーから切断されました";
 		case PROTOCOL_MISMATCH: return "ゲームのバージョンがサーバーと違います。ページを再読み込みしてください";
+		case WORLD_DELETED: return "サーバーとの接続が切れました: このワールドは削除されました";
 		default: return `サーバーとの接続が切れました: ${reason}`;
 	}
 }
