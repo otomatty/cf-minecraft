@@ -29,7 +29,8 @@ export interface RouterDeps {
 			getGameModeRevision(): Promise<number>;
 			setGameMode(mode: GameMode, revision?: number): Promise<void>;
 			evict(): Promise<void>;
-			wipe(): Promise<void>;
+			createWorld(name: string, userId: string, email: string, gameMode: GameMode): Promise<"created" | "exists" | "limit" | "reset failed">;
+			deleteWorld(name: string, ownerId: string): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed">;
 			scenario(seed: string, ticks: number): Promise<unknown>;
 		};
 	};
@@ -127,18 +128,6 @@ async function refreshRoleWithRetry(
 			return true;
 		} catch {
 			// Retry once before reporting that a live permission could still be stale.
-		}
-	}
-	return false;
-}
-
-async function wipeWithRetry(worlds: RouterDeps["worlds"], name: string): Promise<boolean> {
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			await worlds.getByName(name).wipe();
-			return true;
-		} catch (cause) {
-			if (attempt === 1) console.error("world data deletion failed", name, cause);
 		}
 	}
 	return false;
@@ -414,27 +403,37 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (!(await deps.turnstile(input.turnstileToken, request.headers.get("CF-Connecting-IP")))) {
 			return error("forbidden", 403);
 		}
-		if (await db.world(input.name)) {
-			return error("already exists", 409);
-		}
 		try {
-			await worlds.getByName(input.name).wipe();
+			const result = await worlds.getByName(input.name).createWorld(input.name, user.id, email, gameMode);
+			if (result === "exists") return error("already exists", 409);
+			if (result === "limit") return limited();
+			if (result === "reset failed") return error("world reset failed", 502);
+			return json({ name: input.name }, 201);
 		} catch (cause) {
 			console.error("world reset failed", input.name, cause);
 			return error("world reset failed", 502);
 		}
-		const result = await db.createWorld(input.name, user.id, email, gameMode);
-		if (result === "exists") {
-			return error("already exists", 409);
-		}
-		if (result === "limit") {
-			return limited();
-		}
-		return json({ name: input.name }, 201);
 	}
 
 	if (parts.length > 5 || (parts.length >= 4 && parts[3] !== "members")) {
 		return error("not found", 404);
+	}
+
+	if (parts.length === 3 && request.method === "DELETE") {
+		try {
+			const world = await db.world(name);
+			if (!world) return error("not found", 404);
+			const member = await db.member(name, email);
+			if (!member || world.owner_id !== user.id) return error("forbidden", 403);
+			const result = await worlds.getByName(name).deleteWorld(name, user.id);
+			if (result === "not found") return error("not found", 404);
+			if (result === "forbidden") return error("forbidden", 403);
+			if (result === "data deletion failed") return error("world data deletion failed", 502);
+			return json({});
+		} catch (cause) {
+			console.error("world data deletion failed", name, cause);
+			return error("world data deletion failed", 502);
+		}
 	}
 
 	const world = await db.world(name);
@@ -448,16 +447,6 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 	if (parts.length === 3) {
 		if (request.method === "GET") {
 			return json({ name, role: member.role, owner: world.owner_id === user.id, gameMode: world.gameMode });
-		}
-		if (request.method === "DELETE") {
-			if (world.owner_id !== user.id) {
-				return error("forbidden", 403);
-			}
-			await db.deleteWorld(name);
-			if (!(await wipeWithRetry(worlds, name))) {
-				return error("world data deletion failed", 502);
-			}
-			return json({});
 		}
 		if (request.method !== "PATCH") {
 			return error("method not allowed", 405);

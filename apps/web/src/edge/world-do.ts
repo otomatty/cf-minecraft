@@ -7,7 +7,7 @@ import { RegionCodec } from "../shared/region-codec.ts";
 import { type DirtyChunk, Generator, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
-import type { GameMode, Role } from "./db.ts";
+import { createDB, type GameMode, type Role } from "./db.ts";
 import serverWasm from "../wasm/server.wasm";
 
 // One world = one Durable Object: the dedicated server.
@@ -510,29 +510,63 @@ export class WorldDO extends DurableObject<Env> {
 		this.resetCore();
 	}
 
-	async wipe(): Promise<void> {
-		// Keep new requests out until the storage schema has been recreated.
-		await this.ctx.blockConcurrencyWhile(async () => {
-			this.disconnectAll(WORLD_DELETED, "world deleted");
-			this.resetCore();
-			this.pendingChunks.clear();
-			this.pendingClock = null;
-			this.pendingPlayers.clear();
-			this.savedPlayers.clear();
-			this.roleVersions.clear();
-			for (const { latest } of this.roleRefreshes.values()) {
-				if ("promise" in latest) latest.resolve();
+	async createWorld(name: string, userId: string, email: string, gameMode: GameMode): Promise<"created" | "exists" | "limit" | "reset failed"> {
+		return this.ctx.blockConcurrencyWhile(async () => {
+			try {
+				const db = createDB(this.env.DB);
+				if (await db.world(name)) return "exists";
+				await this.resetStorage();
+				return await db.createWorld(name, userId, email, gameMode);
+			} catch (cause) {
+				console.error("world reset failed", name, cause);
+				return "reset failed";
 			}
-			this.roleRefreshes.clear();
-			this.worldName = null;
-			this.lastAccessCheck = Date.now();
-			this.accessCheck = null;
-			this.nextClient = 1;
-			this.generator = Generator.DebugHills;
-			this.generationFailed = false;
-			await this.ctx.storage.deleteAll();
-			this.initializeTables();
 		});
+	}
+
+	async deleteWorld(name: string, ownerId: string): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed"> {
+		return this.ctx.blockConcurrencyWhile(async () => {
+			try {
+				const db = createDB(this.env.DB);
+				const world = await db.world(name);
+				if (!world) return "not found";
+				if (world.owner_id !== ownerId) return "forbidden";
+				await db.deleteWorld(name);
+				for (let attempt = 1; attempt <= 2; attempt++) {
+					try {
+						await this.resetStorage();
+						return "deleted";
+					} catch (cause) {
+						if (attempt === 2) throw cause;
+					}
+				}
+			} catch (cause) {
+				console.error("world data deletion failed", name, cause);
+			}
+			return "data deletion failed";
+		});
+	}
+
+	private async resetStorage(): Promise<void> {
+		this.disconnectAll(WORLD_DELETED, "world deleted");
+		this.resetCore();
+		this.pendingChunks.clear();
+		this.pendingClock = null;
+		this.pendingPlayers.clear();
+		this.savedPlayers.clear();
+		this.roleVersions.clear();
+		for (const { latest } of this.roleRefreshes.values()) {
+			if ("promise" in latest) latest.resolve();
+		}
+		this.roleRefreshes.clear();
+		this.worldName = null;
+		this.lastAccessCheck = Date.now();
+		this.accessCheck = null;
+		this.nextClient = 1;
+		this.generator = Generator.DebugHills;
+		this.generationFailed = false;
+		await this.ctx.storage.deleteAll();
+		this.initializeTables();
 	}
 
 	private resetCore(): void {
