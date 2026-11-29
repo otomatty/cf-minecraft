@@ -447,13 +447,21 @@ test("non-block drops are rotating double-sided planes with full sprite UVs", ()
 
 const boxFloats = 36 * 9;
 const quarterStride = Math.PI * 50;
-const renderedHeights = [1.3, 0.9, 0.7, 1.2, 1.95, 1.99, 1.625] as const;
+const modelScale = 1 / 16;
 
 function component(vertices: Float32Array, index: number, stride = 9) {
 	return vertices.filter((_, i) => i % stride === index);
 }
 
-test("mobs stand on the ground at gameplay height and use the skin for their protocol kind", () => {
+test("mob frustum culling keeps the extended leg of a walking cow", () => {
+	const cow: RenderMob = { kind: 0, position: [0, 0, 0], yaw: 0, moving: true, hurt: false, light: [15, 0] };
+	const tip = Math.min(...component(mobVertices([cow], cow.position, quarterStride), 2));
+	const planes = new Float32Array(24);
+	planes.set([0, 0, -1, tip + 0.01]);
+	assert.equal(mobInFrustum(cow, cow.position, planes), true);
+});
+
+test("mobs stand on the ground at model scale and use the skin for their protocol kind", () => {
 	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"]);
 	for (const kind of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
 		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
@@ -465,7 +473,11 @@ test("mobs stand on the ground at gameplay height and use the skin for their pro
 		assert.equal(Math.min(...component(still, 1)), 0);
 		const height = Math.max(...component(still, 1));
 		if (kind === 7) assert.ok(height > 0.8 && height <= 0.9);
-		else assert.equal(height, Math.fround(renderedHeights[kind]));
+		else {
+			const top = Math.max(...cubes.map(cube => cube.origin[1] + cube.size[1]));
+			const bottom = Math.min(...cubes.map(cube => cube.origin[1]));
+			assert.equal(height, Math.fround((top - bottom) * modelScale));
+		}
 		for (let i = 0; i < still.length; i += 9) {
 			assert.equal(still[i + 6], models.mobs[kind].layer);
 			assert.equal(still[i + 7], 3.5 / 16);
@@ -474,6 +486,34 @@ test("mobs stand on the ground at gameplay height and use the skin for their pro
 			assert.ok(still[i + 3] >= 0 && still[i + 3] <= asset.texture.width / models.width);
 			assert.ok(still[i + 4] >= 0 && still[i + 4] <= Math.fround(asset.texture.height / models.height));
 		}
+	}
+});
+
+test("a chicken keeps its model scale above the hitbox", () => {
+	const chicken: RenderMob = { kind: 2, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 0] };
+	const vertices = mobVertices([chicken], [0, 0, 0], 0);
+	const height = Math.max(...component(vertices, 1));
+	assert.equal(height, 15 / 16);
+	assert.ok(height > 0.7);
+});
+
+test("classic, slim and custom player models still fit the hitbox height at rest", () => {
+	const alex = { kind: "alex", model: "slim", hash: null } as const;
+	const customSkin = { kind: "custom", hash: "a".repeat(64) } as const;
+	for (const [skin, customLayer] of [
+		[steve, undefined],
+		[alex, undefined],
+		[{ ...customSkin, model: "classic" }, { layer: 0, legacy: false }],
+		[{ ...customSkin, model: "slim" }, { layer: 0, legacy: false }],
+		[{ ...customSkin, model: "slim" }, { layer: 0, legacy: true }],
+	] as const) {
+		const pose: RenderPlayer = { id: 1, name: "Test", position: [0, 0, 0], yaw: 0, pitch: 0, moving: false, light: [15, 0], skin };
+		const selected = selectPlayerSkin(models, skin, customLayer);
+		assert.equal(selected.custom, Boolean(customLayer));
+		const playerSkins = customLayer ? new Map([[pose.id, selected]]) : undefined;
+		const y = component(mobVertices([pose], [0, 0, 0], 0, undefined, playerSkins), 1);
+		assert.equal(Math.min(...y), 0);
+		assert.equal(Math.max(...y), Math.fround(1.8));
 	}
 });
 
@@ -530,18 +570,30 @@ test("burning mobs draw two hitbox-sized planes with independently staggered cut
 	}
 });
 
-test("aiming across the top of a rendered mob's head selects it from the front and the side", () => {
-	for (const [kind, headBox] of [[0, 0], [1, 0], [2, 1], [4, 1], [5, 1]] as const) {
+test("aiming across a rendered mob's head hits within the hitbox and misses above it", () => {
+	for (const [kind, headBox, halfWidth, hitboxHeight] of [
+		[0, 0, 0.45, 1.3], [1, 0, 0.45, 0.9], [2, 1, 0.2, 0.7], [4, 1, 0.3, 1.95], [5, 1, 0.3, 1.99],
+	] as const) {
 		for (const yaw of [0, 45, 90]) {
 			const mob: RenderMob & { id: number } = { id: 12, kind, position: [0, 0, 0], yaw, moving: false, hurt: false, light: [15, 0] };
 			const vertices = mobVertices([mob], [0, 0, 0], 0);
 			const head = vertices.subarray(headBox * boxFloats, (headBox + 1) * boxFloats);
 			const x = component(head, 0), y = component(head, 1), z = component(head, 2);
-			const centerX = (Math.min(...x) + Math.max(...x)) / 2;
-			const centerZ = (Math.min(...z) + Math.max(...z)) / 2;
-			const brow = Math.max(...y) - 0.01;
-			assert.equal(aimedMob([centerX, brow, 3], [0, 0, -1], [mob], 5)?.id, mob.id);
-			assert.equal(aimedMob([3, brow, centerZ], [-1, 0, 0], [mob], 5)?.id, mob.id);
+			const [aimX, aimZ] = [x, z].map(axis => {
+				const min = Math.max(Math.min(...axis), -halfWidth);
+				const max = Math.min(Math.max(...axis), halfWidth);
+				assert.ok(min < max);
+				return (min + max) / 2;
+			});
+			const top = Math.max(...y);
+			assert.ok(top > hitboxHeight);
+			const brow = hitboxHeight - 0.01;
+			assert.ok(brow > Math.min(...y));
+			assert.equal(aimedMob([aimX, brow, 3], [0, 0, -1], [mob], 5)?.id, mob.id);
+			assert.equal(aimedMob([3, brow, aimZ], [-1, 0, 0], [mob], 5)?.id, mob.id);
+			const aboveHitbox = (top + hitboxHeight) / 2;
+			assert.equal(aimedMob([aimX, aboveHitbox, 3], [0, 0, -1], [mob], 5), null);
+			assert.equal(aimedMob([3, aboveHitbox, aimZ], [-1, 0, 0], [mob], 5), null);
 		}
 	}
 });
@@ -557,16 +609,15 @@ test("pig faces south at yaw zero: snout points outwards and box UVs stay uprigh
 	}
 	const faceFloats = 6 * 9;
 	const snoutFront = still.subarray(boxFloats + faceFloats, boxFloats + 2 * faceFloats);
-	const scale = 0.9 / 16;
-	assert.deepEqual([...new Set(component(snoutFront, 2))], [Math.fround(12 * scale)]);
+	assert.deepEqual([...new Set(component(snoutFront, 2))], [Math.fround(12 * modelScale)]);
 	// In the catalog, the snout's front stretches from u=33..37 and v=1..4.
 	for (let i = 0; i < snoutFront.length; i += 9) {
 		assert.equal(snoutFront[i + 3] * models.width, snoutFront[i] < 0.25 ? 33 : 37);
-		assert.equal(Math.round(snoutFront[i + 4] * models.height), snoutFront[i + 1] === Math.fround(12 * scale) ? 1 : 4);
+		assert.equal(Math.round(snoutFront[i + 4] * models.height), snoutFront[i + 1] === Math.fround(12 * modelScale) ? 1 : 4);
 	}
 
-	// A reflected model has to reverse triangle winding to survive back-face culling.
-	const centre = [0.25, 12 * scale, 7 * scale];
+	// Reflection reverses the winding, so swap the triangle vertices to keep the normals pointing outward.
+	const centre = [0.25, 12 * modelScale, 7 * modelScale];
 	for (let i = 0; i < boxFloats; i += faceFloats) {
 		const [ax, ay, az] = still.subarray(i, i + 3);
 		const [bx, by, bz] = still.subarray(i + 9, i + 12);
@@ -588,8 +639,6 @@ test("walking swings the catalog leg bones around their pivots while the body an
 		const moving = mobVertices([{ ...mob, moving: true }], [0, 0, 0], quarterStride);
 		assert.deepEqual(mobVertices([{ ...mob, moving: true }], [0, 0, 0], 0), still);
 		const asset = fixtureMobs[kind];
-		const modelHeight = Math.max(...asset.bones.flatMap(b => (b.cubes ?? []).map(c => c.origin[1] + c.size[1])));
-		const scale = renderedHeights[kind] / modelHeight;
 		let offset = 0;
 		for (const bone of asset.bones) {
 			const end = offset + (bone.cubes?.length ?? 0) * boxFloats;
@@ -601,7 +650,7 @@ test("walking swings the catalog leg bones around their pivots while the body an
 				const centreZ = first.origin[2] + first.size[2] / 2;
 				const angle = -pitch * Math.PI / 180;
 				const expectedDelta = -((centreY - bone.pivot[1]) * Math.sin(angle)
-					+ (centreZ - bone.pivot[2]) * (Math.cos(angle) - 1)) * scale;
+					+ (centreZ - bone.pivot[2]) * (Math.cos(angle) - 1)) * modelScale;
 				const restZ = component(atRest.subarray(0, boxFloats), 2);
 				const z = component(posed.subarray(0, boxFloats), 2);
 				const delta = (Math.max(...z) + Math.min(...z) - Math.max(...restZ) - Math.min(...restZ)) / 2;
@@ -756,7 +805,7 @@ test("zombie head uses the front of the 64×32 skin and the legs swing in opposi
 	assert.equal(new Set(component(front, 2)).size, 1);
 	for (let i = 0; i < front.length; i += 9) {
 		assert.equal(front[i + 3] * models.width, front[i] < 0 ? 8 : 16);
-		assert.equal(Math.round(front[i + 4] * models.height), front[i + 1] === Math.fround(1.95) ? 8 : 16);
+		assert.equal(Math.round(front[i + 4] * models.height), front[i + 1] === 2 ? 8 : 16);
 	}
 });
 
