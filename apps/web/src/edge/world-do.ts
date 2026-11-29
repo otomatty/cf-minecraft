@@ -1,13 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 
 import {
-	LOGGED_IN_ELSEWHERE, ACCESS_REVOKED, TOO_MANY_PACKETS, BAD_PACKET, PROTOCOL_MISMATCH, WORLD_FULL, SERVICE_RESTART,
+	LOGGED_IN_ELSEWHERE, ACCESS_REVOKED, TOO_MANY_PACKETS, BAD_PACKET, PROTOCOL_MISMATCH, WORLD_FULL, SERVICE_RESTART, WORLD_DELETED,
 } from "../shared/close-codes.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
 import { type DirtyChunk, Generator, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
-import type { GameMode, Role } from "./db.ts";
+import { createDB, type GameMode, type Role } from "./db.ts";
 import serverWasm from "../wasm/server.wasm";
 
 // One world = one Durable Object: the dedicated server.
@@ -107,7 +107,7 @@ export class WorldDO extends DurableObject<Env> {
 	private readonly roleRefreshes = new Map<string, RoleRefreshes>();
 	private worldName: string | null = null;
 	private lastAccessCheck = Date.now();
-	private accessCheckRunning = false;
+	private accessCheck: Promise<void> | null = null;
 	private readonly packetCounts = new Map<number, number>();
 	private nextClient = 1;
 	private timer: ReturnType<typeof setInterval> | null = null;
@@ -117,8 +117,13 @@ export class WorldDO extends DurableObject<Env> {
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
+		this.initializeTables();
+	}
+
+	private initializeTables(): void {
 		// Synchronous SQLite: no awaits, so no request can interleave with setup.
-		ctx.storage.sql.exec(`
+		const { sql } = this.ctx.storage;
+		sql.exec(`
 			CREATE TABLE IF NOT EXISTS chunks (
 				cx INTEGER NOT NULL,
 				cz INTEGER NOT NULL,
@@ -148,9 +153,9 @@ export class WorldDO extends DurableObject<Env> {
 				saved_at INTEGER NOT NULL
 			) WITHOUT ROWID;
 		`);
-		const columns = ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(chunks)").toArray();
+		const columns = sql.exec<{ name: string }>("PRAGMA table_info(chunks)").toArray();
 		if (!columns.some((column) => column.name === "format")) {
-			ctx.storage.sql.exec("ALTER TABLE chunks ADD COLUMN format INTEGER NOT NULL DEFAULT 0");
+			sql.exec("ALTER TABLE chunks ADD COLUMN format INTEGER NOT NULL DEFAULT 0");
 		}
 	}
 
@@ -235,6 +240,11 @@ export class WorldDO extends DurableObject<Env> {
 		) {
 			return new Response("Forbidden", { status: 403 });
 		}
+		// Reject authorizations from before the world was reset, allowing for clock skew.
+		const resetAt = this.parseInteger(this.meta("reset_at"));
+		if (resetAt !== null && authorizedAt <= resetAt + CLOCK_SKEW_MS) {
+			return new Response("Forbidden", { status: 403 });
+		}
 		const revocations = this.ctx.storage.sql.exec<{ at: number }>(
 			"SELECT at FROM revocations WHERE user_id = ?",
 			user,
@@ -254,7 +264,7 @@ export class WorldDO extends DurableObject<Env> {
 			: request.headers.get("X-MC-Role");
 		// Apply before this socket is tracked, so a mode change disconnects current players only.
 		const gameMode = request.headers.get("X-MC-Game-Mode");
-		const revision = this.parseRevision(request.headers.get("X-MC-Game-Mode-Revision"));
+		const revision = this.parseInteger(request.headers.get("X-MC-Game-Mode-Revision"));
 		if ((gameMode === "creative" || gameMode === "survival") && revision !== null) this.applyGameMode(gameMode, revision);
 		const previous = [...this.users].find(([, identity]) => identity === user)?.[0];
 		if (this.sockets.size - (previous === undefined ? 0 : 1) >= MAX_PLAYERS) {
@@ -297,10 +307,10 @@ export class WorldDO extends DurableObject<Env> {
 		this.worldName = new URL(request.url).pathname.split("/").filter(Boolean)[1];
 
 		const drop = () => {
-			this.releaseClient(id);
+			if (this.sockets.get(id) === server) this.releaseClient(id);
 		};
 		server.addEventListener("message", (event) => {
-			if (!this.sockets.has(id)) return;
+			if (this.sockets.get(id) !== server) return;
 			const data = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : null;
 			const limit = data?.[0] === CHAT_TAG ? MAX_CHAT_PACKET_BYTES : MAX_PACKET_BYTES;
 			if (!data || data.byteLength > limit) {
@@ -403,7 +413,7 @@ export class WorldDO extends DurableObject<Env> {
 		try {
 			try {
 				const role = await this.readRole(userId, world);
-				if (refreshes.latest === current) {
+				if (this.roleRefreshes.get(userId) === refreshes && refreshes.latest === current) {
 					// The first WebSocket connection may have set the name during the query.
 					checkWorld();
 					refreshes.latest = { changed: this.applyRole(userId, role, at) };
@@ -415,6 +425,7 @@ export class WorldDO extends DurableObject<Env> {
 			}
 
 			for (;;) {
+				if (this.roleRefreshes.get(userId) !== refreshes) return 0;
 				const latest = refreshes.latest;
 				if ("error" in latest) throw latest.error;
 				checkWorld();
@@ -426,7 +437,9 @@ export class WorldDO extends DurableObject<Env> {
 			}
 		} finally {
 			// Retain the outcome only while overlapping callers still need it.
-			if (--refreshes.callers === 0) this.roleRefreshes.delete(userId);
+			if (--refreshes.callers === 0 && this.roleRefreshes.get(userId) === refreshes) {
+				this.roleRefreshes.delete(userId);
+			}
 		}
 	}
 
@@ -469,19 +482,24 @@ export class WorldDO extends DurableObject<Env> {
 		return this.gameModeRevision();
 	}
 
-	private parseRevision(value: string | null): number | null {
+	private parseInteger(value: string | null): number | null {
 		if (value === null || !/^-?\d+$/.test(value)) return null;
-		const revision = Number(value);
-		return Number.isSafeInteger(revision) ? revision : null;
+		const integer = Number(value);
+		return Number.isSafeInteger(integer) ? integer : null;
 	}
 
 	/** Stored revision, or 0 when the meta row is missing or not an integer. */
 	private gameModeRevision(): number {
-		const revision = this.parseRevision(this.meta("gamemode_revision"));
+		const revision = this.parseInteger(this.meta("gamemode_revision"));
 		return revision !== null && revision >= 0 ? revision : 0;
 	}
 
-	async setGameMode(mode: GameMode, revision?: number): Promise<void> {
+	async setGameMode(mode: GameMode, revision?: number, createdAt?: number): Promise<void> {
+		if (createdAt !== undefined) {
+			// Older worlds may lack generation metadata.
+			const current = this.parseInteger(this.meta("world_created_at"));
+			if (current !== null && current !== createdAt) return;
+		}
 		// Debug calls omit the revision and move one step past whatever is stored.
 		this.applyGameMode(mode, revision ?? this.gameModeRevision() + 1);
 	}
@@ -513,9 +531,84 @@ export class WorldDO extends DurableObject<Env> {
 	evict(): void {
 		this.disconnectAll(SERVICE_RESTART, "debug evict");
 		this.save();
-		this.stopTicking();
 		// Like pending chunks, disconnected snapshots survive a failed save for retry.
 		this.savedPlayers.clear();
+		this.resetCore();
+	}
+
+	async createWorld(name: string, userId: string, email: string, gameMode: GameMode): Promise<"created" | "exists" | "limit" | "reset failed"> {
+		return this.ctx.blockConcurrencyWhile(async () => {
+			try {
+				const db = createDB(this.env.DB);
+				if (await db.world(name)) return "exists";
+				await this.resetStorage();
+				const result = await db.createWorld(name, userId, email, gameMode);
+				if (result !== "created") return result;
+				try {
+					const world = await db.world(name);
+					if (!world) throw new Error("created world missing");
+					this.setMeta("world_created_at", String(world.createdAt));
+				} catch (cause) {
+					// Leave the name available for a retry.
+					await db.deleteWorld(name);
+					throw cause;
+				}
+				return result;
+			} catch (cause) {
+				console.error("world reset failed", name, cause);
+				return "reset failed";
+			}
+		});
+	}
+
+	async deleteWorld(name: string, ownerId: string, createdAt: number): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed"> {
+		return this.ctx.blockConcurrencyWhile(async () => {
+			try {
+				const db = createDB(this.env.DB);
+				const world = await db.world(name);
+				if (!world || world.createdAt !== createdAt) return "not found";
+				if (world.owner_id !== ownerId) return "forbidden";
+				await db.deleteWorld(name);
+				for (let attempt = 1; attempt <= 2; attempt++) {
+					try {
+						await this.resetStorage();
+						return "deleted";
+					} catch (cause) {
+						if (attempt === 2) throw cause;
+					}
+				}
+			} catch (cause) {
+				console.error("world data deletion failed", name, cause);
+			}
+			return "data deletion failed";
+		});
+	}
+
+	private async resetStorage(): Promise<void> {
+		this.disconnectAll(WORLD_DELETED, "world deleted");
+		this.resetCore();
+		this.pendingChunks.clear();
+		this.pendingClock = null;
+		this.pendingPlayers.clear();
+		this.savedPlayers.clear();
+		this.roleVersions.clear();
+		for (const { latest } of this.roleRefreshes.values()) {
+			if ("promise" in latest) latest.resolve();
+		}
+		this.roleRefreshes.clear();
+		this.worldName = null;
+		this.lastAccessCheck = Date.now();
+		this.accessCheck = null;
+		this.nextClient = 1;
+		this.generator = Generator.DebugHills;
+		this.generationFailed = false;
+		await this.ctx.storage.deleteAll();
+		this.initializeTables();
+		this.setMeta("reset_at", String(Date.now()));
+	}
+
+	private resetCore(): void {
+		this.stopTicking();
 		this.generation?.reset();
 		this.generation = null;
 		this.core = null;
@@ -528,7 +621,9 @@ export class WorldDO extends DurableObject<Env> {
 	private async recheckAccess(): Promise<void> {
 		const connections = [...this.sessions].map(([id, session]) => {
 			const user = this.users.get(id);
-			return { id, session, user, roleVersion: user === undefined ? undefined : this.roleVersions.get(user) };
+			const socket = this.sockets.get(id);
+			const roleVersion = user === undefined ? undefined : this.roleVersions.get(user);
+			return { id, session, user, socket, roleVersion };
 		});
 		if (connections.length === 0) return;
 		try {
@@ -546,7 +641,8 @@ export class WorldDO extends DurableObject<Env> {
 			const now = Date.now();
 			for (const connection of connections) {
 				// An old query must never revoke a replacement connection.
-				if (this.sessions.get(connection.id) !== connection.session) continue;
+				if (this.sockets.get(connection.id) !== connection.socket ||
+					this.sessions.get(connection.id) !== connection.session) continue;
 				const row = result.results.find(row =>
 					row.id === connection.session && row.userId === connection.user &&
 					new Date(row.expiresAt).getTime() > now
@@ -608,10 +704,11 @@ export class WorldDO extends DurableObject<Env> {
 		}
 		this.pumpGeneration(core);
 		const now = Date.now();
-		if (!this.accessCheckRunning && now - this.lastAccessCheck >= ACCESS_RECHECK_MS) {
+		if (!this.accessCheck && now - this.lastAccessCheck >= ACCESS_RECHECK_MS) {
 			this.lastAccessCheck = now;
-			this.accessCheckRunning = true;
-			void this.recheckAccess().finally(() => { this.accessCheckRunning = false; });
+			const check = this.recheckAccess();
+			this.accessCheck = check;
+			void check.finally(() => { if (this.accessCheck === check) this.accessCheck = null; });
 		}
 		if (core.gameTime % 20n === 0n) {
 			for (const [client, socket] of this.sockets) {

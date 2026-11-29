@@ -87,8 +87,18 @@ function fixture(t, synchronousClose = false, legacy = false) {
 		sqlite.exec("CREATE TABLE chunks (cx INTEGER NOT NULL, cz INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (cx, cz)) WITHOUT ROWID");
 		sqlite.prepare("INSERT INTO chunks VALUES (?, ?, ?)").run(-2, 3, new Uint8Array([1, 2, 3]));
 	}
+	let gate = Promise.resolve();
 	const context = {
+		blockConcurrencyWhile<T>(fn: () => Promise<T>) {
+			const result = gate.then(fn);
+			gate = result.then(() => {}, () => {});
+			return result;
+		},
 		storage: {
+			async deleteAll() {
+				const tables = sqlite.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
+				for (const { name } of tables) sqlite.exec(`DROP TABLE "${name}"`);
+			},
 			transactionSync(fn) {
 				sqlite.exec("BEGIN");
 				try {
@@ -303,6 +313,339 @@ for (const synchronousClose of [false, true]) {
 		assert.equal(f.world.disconnectAll(1012, "debug disconnect"), 0);
 	});
 }
+
+test("world deletion disconnects players, clears all world data, and recreates usable tables", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	f.authDB.user("one", "one@example.com");
+	const db = createDB(f.authDB.db);
+	assert.equal(await db.createWorld("lobby", "one", "one@example.com"), "created");
+	const createdAt = now;
+	await f.join("one");
+	await f.join("two");
+	const oldSocket = f.world.sockets.get(1);
+	f.acceptedPositions.set(1, [1, 2, 3]);
+	f.sqlite.exec(`
+		INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102');
+		INSERT INTO meta VALUES ('seed', '123');
+		INSERT INTO players VALUES ('old', 1, 2, 3, NULL, 0);
+		INSERT INTO revocations VALUES ('old', 0);
+		INSERT INTO role_changes VALUES ('old', 'operator', 0);
+	`);
+	f.world.pendingChunks.set("1,2", { cx: 1, cz: 2, data: new Uint8Array([3, 4]) });
+	f.world.pendingClock = { gameTime: 12n, dayTime: 34n };
+	f.world.loadPlayer("old");
+	const save = t.mock.method(f.world, "save");
+	const deleteAll = f.context.storage.deleteAll;
+	const reset = t.mock.method(f.context.storage, "deleteAll", async () => {
+		assert.equal(await db.world("lobby"), null);
+		assert.deepEqual(await db.members("lobby"), []);
+		await deleteAll();
+	});
+
+	now = 101_000;
+	assert.equal(await f.world.deleteWorld("lobby", "one", createdAt), "deleted");
+	assert.equal(await f.world.deleteWorld("lobby", "one", createdAt), "not found");
+	assert.equal(reset.mock.callCount(), 1);
+
+	assert.deepEqual(f.closed, [[4005, "world deleted"], [4005, "world deleted"]]);
+	assert.deepEqual(f.disconnected, [1, 2]);
+	assert.equal(f.world.sockets.size, 0);
+	assert.equal(f.world.worldName, null);
+	assert.equal(f.world.pendingChunks.size, 0);
+	assert.equal(f.world.pendingClock, null);
+	assert.equal(f.world.pendingPlayers.size, 0);
+	assert.equal(f.world.savedPlayers.size, 0);
+	assert.equal(save.mock.callCount(), 0);
+	for (const table of ["chunks", "players", "revocations", "role_changes"]) {
+		assert.deepEqual(f.sqlite.prepare(`SELECT * FROM ${table}`).all(), []);
+	}
+	assert.deepEqual(f.sqlite.prepare("SELECT * FROM meta").all().map(row => ({ ...row })), [
+		{ key: "reset_at", value: "101000" },
+	]);
+
+	assert.equal((await f.join("one", "100000")).status, 403);
+	now = 103_001;
+	assert.equal((await f.join("one")).status, 101);
+	oldSocket.dispatchEvent(new Event("close"));
+	assert.equal(f.world.sockets.size, 1);
+	assert.equal(f.initialPositions.at(-1), undefined);
+	f.world.setMeta("seed", "456");
+	assert.equal(f.world.meta("seed"), "456");
+});
+
+test("world creation discards an in-flight role refresh before it can write to the recreated tables", async t => {
+	const f = fixture(t);
+	f.authDB.user("one", "one@example.com");
+	const pending = Promise.withResolvers<{ success: boolean; results: { role: string }[] }>();
+	t.mock.method(f.authDB.db, "prepare").mock.mockImplementationOnce(() => ({
+		bind() { return this; },
+		all() { return pending.promise; },
+	}));
+	const refresh = f.world.refreshRole("one", "lobby");
+
+	assert.equal(await f.world.createWorld("lobby", "one", "one@example.com", "creative"), "created");
+	pending.resolve({ success: true, results: [{ role: "operator" }] });
+
+	assert.equal(await refresh, 0);
+	assert.equal(f.world.roleVersions.size, 0);
+	assert.equal(f.world.roleRefreshes.size, 0);
+	assert.deepEqual(f.sqlite.prepare("SELECT * FROM role_changes").all(), []);
+});
+
+test("world creation clears old storage before registering a new name and preserves it on duplicate creation", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const db = createDB(f.authDB.db);
+	const deleteAll = f.context.storage.deleteAll;
+	const reset = t.mock.method(f.context.storage, "deleteAll", async () => {
+		assert.equal(await db.world("lobby"), null);
+		await deleteAll();
+	});
+	f.sqlite.exec("INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102')");
+
+	assert.equal(await f.world.createWorld("lobby", "owner", "owner@example.com", "survival"), "created");
+	const world = await db.world("lobby");
+	assert.ok(world);
+	assert.equal(world.gameMode, "survival");
+	assert.equal(f.world.meta("world_created_at"), String(world.createdAt));
+	assert.deepEqual(await db.member("lobby", "owner@example.com"), { role: "operator" });
+	assert.equal(f.sqlite.prepare("SELECT count(*) AS count FROM chunks").get().count, 0);
+
+	f.sqlite.exec("INSERT INTO chunks (cx, cz, data) VALUES (3, 4, x'0304')");
+	now += 2_001;
+	assert.equal((await f.join("owner")).status, 101);
+	assert.equal(await f.world.createWorld("lobby", "owner", "owner@example.com", "creative"), "exists");
+	assert.equal(reset.mock.callCount(), 1);
+	assert.equal((await db.world("lobby"))?.gameMode, "survival");
+	assert.equal(f.world.meta("world_created_at"), String(world.createdAt));
+	assert.equal(f.sqlite.prepare("SELECT count(*) AS count FROM chunks").get().count, 1);
+	assert.deepEqual(f.closed, []);
+});
+
+test("same-name recreation rejects stale operator authorization through the clock-skew window", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	f.authDB.user("old", "old@example.com");
+	f.authDB.user("new", "new@example.com");
+	const db = createDB(f.authDB.db);
+	assert.equal(await db.createWorld("lobby", "old", "old@example.com"), "created");
+	assert.equal(await f.world.deleteWorld("lobby", "old", now), "deleted");
+	now = 103_000;
+	assert.equal(await f.world.createWorld("lobby", "new", "new@example.com", "creative"), "created");
+
+	const restarted = new WorldDO(f.context, { DB: f.authDB.db });
+	restarted.ensureCore = f.world.ensureCore;
+	restarted.startTicking = () => {};
+	const join = f.joinWorld(restarted);
+	now = 105_001;
+	for (const authorizedAt of ["99999", "103000", "105000"]) {
+		assert.equal((await join("old", authorizedAt, undefined, undefined, undefined, undefined, "operator")).status, 403);
+	}
+	assert.deepEqual(f.connected, []);
+	assert.equal((await join("new", String(now))).status, 101);
+});
+
+test("non-integer reset metadata does not reject a valid authorization", async t => {
+	t.mock.method(Date, "now", () => 100_000);
+	const f = fixture(t);
+	f.world.setMeta("reset_at", "100000.5");
+	assert.equal((await f.join("user")).status, 101);
+});
+
+test("simultaneous creation of the same name preserves the successful creation's data", async t => {
+	const f = fixture(t);
+	f.authDB.user("first", "first@example.com");
+	f.authDB.user("second", "second@example.com");
+	const resetting = Promise.withResolvers<void>();
+	const finishReset = Promise.withResolvers<void>();
+	const deleteAll = f.context.storage.deleteAll;
+	const reset = t.mock.method(f.context.storage, "deleteAll", async () => {
+		resetting.resolve();
+		await finishReset.promise;
+		await deleteAll();
+	});
+	const batch = f.authDB.db.batch.bind(f.authDB.db);
+	t.mock.method(f.authDB.db, "batch", async statements => {
+		const result = await batch(statements);
+		f.sqlite.exec("INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102')");
+		return result;
+	});
+
+	const first = f.world.createWorld("lobby", "first", "first@example.com", "survival");
+	await resetting.promise;
+	const second = f.world.createWorld("lobby", "second", "second@example.com", "creative");
+	await new Promise(resolve => setImmediate(resolve));
+	finishReset.resolve();
+
+	assert.deepEqual(await Promise.all([first, second]), ["created", "exists"]);
+	assert.equal(reset.mock.callCount(), 1);
+	assert.equal((await createDB(f.authDB.db).world("lobby"))?.owner_id, "first");
+	assert.equal(f.sqlite.prepare("SELECT count(*) AS count FROM chunks").get().count, 1);
+});
+
+test("world deletion by a non-owner preserves D1 rows, storage and connections", async t => {
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const db = createDB(f.authDB.db);
+	assert.equal(await db.createWorld("lobby", "owner", "owner@example.com"), "created");
+	const world = await db.world("lobby");
+	assert.ok(world);
+	await db.putMember("lobby", "other@example.com", "operator");
+	await f.join("owner");
+	f.sqlite.exec("INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102')");
+	const reset = t.mock.method(f.context.storage, "deleteAll");
+
+	assert.equal(await f.world.deleteWorld("lobby", "other", world.createdAt), "forbidden");
+	assert.equal(reset.mock.callCount(), 0);
+	assert.equal((await db.world("lobby"))?.owner_id, "owner");
+	assert.equal((await db.members("lobby")).length, 2);
+	assert.equal(f.sqlite.prepare("SELECT count(*) AS count FROM chunks").get().count, 1);
+	assert.deepEqual(f.closed, []);
+});
+
+test("world deletion rejects an old generation even when its owner is unchanged", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const db = createDB(f.authDB.db);
+	const create = () => f.world.createWorld("lobby", "owner", "owner@example.com", "creative");
+	const remove = (createdAt: number) => f.world.deleteWorld("lobby", "owner", createdAt);
+
+	const oldCreatedAt = now;
+	assert.equal(await create(), "created");
+	assert.equal(await remove(oldCreatedAt), "deleted");
+	now++;
+	assert.equal(await create(), "created");
+	const world = await db.world("lobby");
+	assert.ok(world);
+	f.sqlite.exec("INSERT INTO chunks (cx, cz, data) VALUES (1, 2, x'0102')");
+
+	assert.equal(await remove(oldCreatedAt), "not found");
+	assert.deepEqual(await db.world("lobby"), world);
+	assert.deepEqual(await db.member("lobby", "owner@example.com"), { role: "operator" });
+	assert.equal(f.sqlite.prepare("SELECT hex(data) AS data FROM chunks WHERE cx = 1 AND cz = 2").get()?.data, "0102");
+
+	assert.equal(await remove(world.createdAt), "deleted");
+	assert.equal(await db.world("lobby"), null);
+	assert.deepEqual(f.sqlite.prepare("SELECT * FROM chunks").all(), []);
+	assert.equal(f.world.meta("world_created_at"), null);
+});
+
+test("world creation does not register the name after a failed storage reset", async t => {
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const cause = new Error("storage unavailable");
+	const reset = t.mock.method(f.context.storage, "deleteAll", async () => { throw cause; });
+	const errors = t.mock.method(console, "error", () => {});
+
+	assert.equal(await f.world.createWorld("lobby", "owner", "owner@example.com", "creative"), "reset failed");
+	assert.equal(reset.mock.callCount(), 1);
+	assert.equal(await createDB(f.authDB.db).world("lobby"), null);
+	assert.deepEqual(errors.mock.calls.map(call => call.arguments), [["world reset failed", "lobby", cause]]);
+});
+
+test("world creation can be retried after failing to store its generation", async t => {
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const db = createDB(f.authDB.db);
+	const create = () => f.world.createWorld("lobby", "owner", "owner@example.com", "creative");
+	const cause = new Error("storage unavailable");
+	const errors = t.mock.method(console, "error", () => {});
+	const meta = t.mock.method(f.world, "setMeta");
+	meta.mock.mockImplementationOnce((key: string) => {
+		assert.equal(key, "world_created_at");
+		throw cause;
+	}, 1);
+
+	assert.equal(await create(), "reset failed");
+	assert.equal(await db.world("lobby"), null);
+	assert.deepEqual(await db.members("lobby"), []);
+	assert.deepEqual(errors.mock.calls.map(call => call.arguments), [["world reset failed", "lobby", cause]]);
+
+	assert.equal(await create(), "created");
+	const world = await db.world("lobby");
+	assert.ok(world);
+	assert.equal(f.world.meta("world_created_at"), String(world.createdAt));
+});
+
+for (const failures of [1, 2]) {
+	test(`world deletion retries a failed reset once (${failures} failures)`, async t => {
+		const f = fixture(t);
+		f.authDB.user("owner", "owner@example.com");
+		const db = createDB(f.authDB.db);
+		assert.equal(await db.createWorld("lobby", "owner", "owner@example.com"), "created");
+		const world = await db.world("lobby");
+		assert.ok(world);
+		const cause = new Error("storage unavailable");
+		const errors = t.mock.method(console, "error", () => {});
+		const deleteAll = f.context.storage.deleteAll;
+		let attempts = 0;
+		const reset = t.mock.method(f.context.storage, "deleteAll", async () => {
+			assert.equal(await db.world("lobby"), null);
+			if (++attempts <= failures) throw cause;
+			await deleteAll();
+		});
+
+		assert.equal(await f.world.deleteWorld("lobby", "owner", world.createdAt), failures === 1 ? "deleted" : "data deletion failed");
+		assert.equal(reset.mock.callCount(), 2);
+		assert.equal(await db.world("lobby"), null);
+		assert.deepEqual(errors.mock.calls.map(call => call.arguments), failures === 1 ? [] : [["world data deletion failed", "lobby", cause]]);
+	});
+}
+
+test("same-name creation waits for deletion to finish retrying the reset", async t => {
+	const f = fixture(t);
+	f.authDB.user("old", "old@example.com");
+	f.authDB.user("new", "new@example.com");
+	const db = createDB(f.authDB.db);
+	assert.equal(await db.createWorld("lobby", "old", "old@example.com"), "created");
+	const world = await db.world("lobby");
+	assert.ok(world);
+	const retrying = Promise.withResolvers<void>();
+	const finishReset = Promise.withResolvers<void>();
+	const deleteAll = f.context.storage.deleteAll;
+	const reset = t.mock.method(f.context.storage, "deleteAll");
+	reset.mock.mockImplementationOnce(async () => { throw new Error("temporary storage failure"); }, 0);
+	reset.mock.mockImplementationOnce(async () => {
+		retrying.resolve();
+		await finishReset.promise;
+		await deleteAll();
+	}, 1);
+
+	const deleting = f.world.deleteWorld("lobby", "old", world.createdAt);
+	await retrying.promise;
+	const creating = f.world.createWorld("lobby", "new", "new@example.com", "survival");
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(await db.world("lobby"), null);
+	assert.equal(reset.mock.callCount(), 2);
+	finishReset.resolve();
+
+	assert.deepEqual(await Promise.all([deleting, creating]), ["deleted", "created"]);
+	assert.equal(reset.mock.callCount(), 3);
+	assert.equal((await db.world("lobby"))?.owner_id, "new");
+});
+
+test("D1 lookup failures return lifecycle errors without resetting storage", async t => {
+	const f = fixture(t);
+	const cause = new Error("D1 unavailable");
+	t.mock.method(f.authDB.db, "prepare", () => { throw cause; });
+	const reset = t.mock.method(f.context.storage, "deleteAll");
+	const errors = t.mock.method(console, "error", () => {});
+
+	assert.equal(await f.world.createWorld("lobby", "owner", "owner@example.com", "creative"), "reset failed");
+	assert.equal(await f.world.deleteWorld("lobby", "owner", 100_000), "data deletion failed");
+	assert.equal(reset.mock.callCount(), 0);
+	assert.deepEqual(errors.mock.calls.map(call => call.arguments), [
+		["world reset failed", "lobby", cause],
+		["world data deletion failed", "lobby", cause],
+	]);
+});
 
 for (const [data, code, reason] of [
 	["text", 4003, "binary packets only"],
@@ -1479,6 +1822,49 @@ test("DO game mode RPC persists and only restarts connections on a change", asyn
 	assert.equal(f.world.getGameModeRevision(), 3);
 	assert.deepEqual(f.closed, Array.from({ length: 2 }, () => [SERVICE_RESTART, "ゲームモードが変わりました"]));
 	assert.deepEqual(f.disconnected, [1, 2]);
+});
+
+test("DO game mode RPC ignores a previous generation after same-name recreation", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	f.authDB.user("owner", "owner@example.com");
+	const create = () => f.world.createWorld("lobby", "owner", "owner@example.com", "creative");
+
+	const oldCreatedAt = now;
+	assert.equal(await create(), "created");
+	assert.equal(await f.world.deleteWorld("lobby", "owner", oldCreatedAt), "deleted");
+	now++;
+	assert.equal(await create(), "created");
+	const createdAt = now;
+	assert.equal(f.world.meta("world_created_at"), String(createdAt));
+
+	now += 2_001;
+	assert.equal((await f.join("owner", undefined, undefined, undefined, "creative", "1")).status, 101);
+	await f.world.setGameMode("survival", 2, oldCreatedAt);
+	assert.equal(f.world.getGameMode(), "creative");
+	assert.equal(f.world.getGameModeRevision(), 1);
+	assert.deepEqual(f.closed, []);
+
+	await f.world.setGameMode("survival", 2, createdAt);
+	assert.equal(f.world.getGameMode(), "survival");
+	assert.equal(f.world.getGameModeRevision(), 2);
+
+	await f.world.setGameMode("creative");
+	assert.equal(f.world.getGameMode(), "creative");
+	assert.equal(f.world.getGameModeRevision(), 3);
+});
+
+test("DO game mode RPC accepts a generation when stored generation metadata is missing or invalid", async t => {
+	const f = fixture(t);
+	await f.world.setGameMode("survival", 2, 100_000);
+	assert.equal(f.world.getGameMode(), "survival");
+	assert.equal(f.world.getGameModeRevision(), 2);
+
+	f.world.setMeta("world_created_at", "100000.5");
+	await f.world.setGameMode("creative", 3, 100_000);
+	assert.equal(f.world.getGameMode(), "creative");
+	assert.equal(f.world.getGameModeRevision(), 3);
 });
 
 test("DO applies the mode header before admitting the new socket and retains player state", async t => {

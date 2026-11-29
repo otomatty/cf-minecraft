@@ -3,7 +3,7 @@ import { isOperator, tokenFromRequest } from "./access.ts";
 import { hasAuthSecrets } from "./auth-config.ts";
 import type { AuthSecrets } from "./auth-config.ts";
 import { DEV_SKIN_USER } from "./db.ts";
-import type { GameMode, Role, SkinModel, WorldDB } from "./db.ts";
+import type { GameMode, Role, SkinModel, WorldDB, WorldWriteGuard } from "./db.ts";
 import { clientIP } from "./ratelimit.ts";
 import { MAX_SKIN_PNG_BYTES, sha256Hex, skinObjectKey, validateSkinPng } from "./skin.ts";
 import type { Limiter } from "./ratelimit.ts";
@@ -29,8 +29,10 @@ export interface RouterDeps {
 			disconnectAll(code: number, reason: string): Promise<number>;
 			getGameMode(): Promise<GameMode>;
 			getGameModeRevision(): Promise<number>;
-			setGameMode(mode: GameMode, revision?: number): Promise<void>;
+			setGameMode(mode: GameMode, revision?: number, createdAt?: number): Promise<void>;
 			evict(): Promise<void>;
+			createWorld(name: string, userId: string, email: string, gameMode: GameMode): Promise<"created" | "exists" | "limit" | "reset failed">;
+			deleteWorld(name: string, ownerId: string, createdAt: number): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed">;
 			scenario(seed: string, ticks: number): Promise<unknown>;
 		};
 	};
@@ -56,6 +58,13 @@ export function json(body: unknown, status = 200): Response {
 
 const error = (message: string, status: number) => json({ error: message }, status);
 const limited = () => error("rate limited", 429);
+
+async function worldWriteDenial(db: WorldDB, name: string, guard: WorldWriteGuard): Promise<Response | undefined> {
+	const world = await db.world(name);
+	if (!world || world.createdAt !== guard.createdAt) return error("not found", 404);
+	const actor = await db.member(name, guard.actorEmail);
+	if (actor?.role !== "operator") return error("forbidden", 403);
+}
 
 function isGameMode(value: unknown): value is GameMode {
 	return value === "creative" || value === "survival";
@@ -429,21 +438,37 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (!(await deps.turnstile(input.turnstileToken, request.headers.get("CF-Connecting-IP")))) {
 			return error("forbidden", 403);
 		}
-		if (await db.world(input.name)) {
-			return error("already exists", 409);
+		try {
+			const result = await worlds.getByName(input.name).createWorld(input.name, user.id, email, gameMode);
+			if (result === "exists") return error("already exists", 409);
+			if (result === "limit") return limited();
+			if (result === "reset failed") return error("world reset failed", 502);
+			return json({ name: input.name }, 201);
+		} catch (cause) {
+			console.error("world reset failed", input.name, cause);
+			return error("world reset failed", 502);
 		}
-		const result = await db.createWorld(input.name, user.id, email, gameMode);
-		if (result === "exists") {
-			return error("already exists", 409);
-		}
-		if (result === "limit") {
-			return limited();
-		}
-		return json({ name: input.name }, 201);
 	}
 
 	if (parts.length > 5 || (parts.length >= 4 && parts[3] !== "members")) {
 		return error("not found", 404);
+	}
+
+	if (parts.length === 3 && request.method === "DELETE") {
+		try {
+			const world = await db.world(name);
+			if (!world) return error("not found", 404);
+			const member = await db.member(name, email);
+			if (!member || world.owner_id !== user.id) return error("forbidden", 403);
+			const result = await worlds.getByName(name).deleteWorld(name, user.id, world.createdAt);
+			if (result === "not found") return error("not found", 404);
+			if (result === "forbidden") return error("forbidden", 403);
+			if (result === "data deletion failed") return error("world data deletion failed", 502);
+			return json({});
+		} catch (cause) {
+			console.error("world data deletion failed", name, cause);
+			return error("world data deletion failed", 502);
+		}
 	}
 
 	const world = await db.world(name);
@@ -454,6 +479,7 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 	if (!member) {
 		return error("forbidden", 403);
 	}
+	const guard = { createdAt: world.createdAt, actorEmail: email };
 	if (parts.length === 3) {
 		if (request.method === "GET") {
 			return json({ name, role: member.role, owner: world.owner_id === user.id, gameMode: world.gameMode });
@@ -468,9 +494,12 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (!isGameMode(gameMode)) {
 			return error("invalid game mode", 400);
 		}
-		const revision = await db.setWorldGameMode(name, gameMode);
+		const revision = await db.setWorldGameMode(name, gameMode, undefined, guard);
+		if (revision === null) {
+			return (await worldWriteDenial(db, name, guard)) ?? error("forbidden", 403);
+		}
 		try {
-			await worlds.getByName(name).setGameMode(gameMode, revision);
+			await worlds.getByName(name).setGameMode(gameMode, revision, world.createdAt);
 		} catch (cause) {
 			console.error("game mode update failed", name, cause);
 			return error("game mode update failed", 502);
@@ -499,8 +528,8 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (target === world.owner_email && input.role !== "operator") {
 			return error("owner cannot be demoted", 400);
 		}
-		if (!(await db.putMember(name, target, input.role))) {
-			return limited();
+		if (!(await db.putMember(name, target, input.role, guard))) {
+			return (await worldWriteDenial(db, name, guard)) ?? limited();
 		}
 		const role: Role = input.role === "operator" ? "operator" : "player";
 		const userIds = await db.userIds(target);
@@ -521,7 +550,10 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (target === world.owner_email) {
 			return error("owner cannot be removed", 400);
 		}
-		await db.deleteMember(name, target);
+		if (!(await db.deleteMember(name, target, guard))) {
+			const denial = await worldWriteDenial(db, name, guard);
+			if (denial) return denial;
+		}
 		const userIds = await db.userIds(target);
 		const revoked = await Promise.all(userIds.map(id => revokeWithRetry(worlds, name, id)));
 		if (revoked.some(success => !success)) {
