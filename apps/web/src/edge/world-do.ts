@@ -7,6 +7,10 @@ import { RegionCodec } from "../shared/region-codec.ts";
 import { type DirtyChunk, Generator, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
+import {
+	archiveKey, BACKUP_MIN_INTERVAL_MS, backupId, backupPrefix, BackupTooLargeError, encodePlayers,
+	PartWriter, playersKey, pruneBackups, writeWorldArchive, type BackupOutcome,
+} from "./backup.ts";
 import type { GameMode, Role } from "./db.ts";
 import serverWasm from "../wasm/server.wasm";
 
@@ -95,6 +99,8 @@ export class WorldDO extends DurableObject<Env> {
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
 	private pendingClock: { gameTime: bigint; dayTime: bigint } | null = null;
+	private backingUp = false;
+	private lastBackupStarted = -Infinity;
 	private seed: bigint | null = null;
 	private generator: number = Generator.DebugHills;
 	private readonly sockets = new Map<number, WebSocket>();
@@ -384,11 +390,92 @@ export class WorldDO extends DurableObject<Env> {
 		return revoked;
 	}
 
+	private checkWorld(world: string): void {
+		if (this.worldName !== null && this.worldName !== world) throw new Error("World name mismatch");
+	}
+
+	backupPrefix(world: string): string | null {
+		this.checkWorld(world);
+		const instance = this.meta("instance");
+		return instance === null ? null : backupPrefix(world, instance);
+	}
+
+	async backup(world: string): Promise<BackupOutcome> {
+		this.checkWorld(world);
+		const bucket = this.env.BACKUPS;
+		if (!bucket) return { ok: false, reason: "unavailable" };
+		if (this.backingUp) return { ok: false, reason: "busy" };
+		const createdAt = Date.now();
+		if (createdAt - this.lastBackupStarted < BACKUP_MIN_INTERVAL_MS) return { ok: false, reason: "too-soon" };
+		const seed = this.meta("seed");
+		if (seed === null) return { ok: false, reason: "empty" };
+		if (this.save() === null) return { ok: false, reason: "save-failed" };
+
+		this.backingUp = true;
+		this.lastBackupStarted = createdAt;
+		let upload: R2MultipartUpload | undefined;
+		let playersObject: string | undefined;
+		try {
+			let instance = this.meta("instance");
+			if (instance === null) {
+				instance = crypto.randomUUID();
+				this.setMeta("instance", instance);
+			}
+			const prefix = backupPrefix(world, instance);
+			const id = backupId(createdAt);
+			const key = archiveKey(prefix, id);
+			const meta = new TextEncoder().encode(JSON.stringify({
+				seed,
+				generator: Number(this.meta("generator") ?? Generator.DebugHills),
+				gameMode: this.getGameMode(),
+				gameTime: this.meta("gameTime") ?? "0",
+				dayTime: this.meta("dayTime") ?? "0",
+			}));
+			const sql = this.ctx.storage.sql;
+			const players = sql.exec<{
+				user: string; x: number; y: number; z: number; savedAt: number; inventory: ArrayBuffer | null;
+			}>("SELECT user_id AS user, x, y, z, saved_at AS savedAt, inventory FROM players").toArray();
+			const chunks = sql.exec<{ cx: number; cz: number }>("SELECT cx, cz FROM chunks").toArray();
+			const playerData = encodePlayers(players.map(({ inventory, ...player }) => ({
+				...player, inventory: inventory === null ? null : new Uint8Array(inventory),
+			})));
+			const codec = this.codec ?? new RegionCodec(new WebAssembly.Instance(serverWasm, {}));
+
+			playersObject = playersKey(prefix, id);
+			await bucket.put(playersObject, playerData);
+			upload = await bucket.createMultipartUpload(key, { customMetadata: { chunks: String(chunks.length) } });
+			const writer = new PartWriter(upload);
+			const { size, skipped } = await writeWorldArchive({
+				meta,
+				chunks: chunks.map(({ cx, cz }) => [cx, cz]),
+				readRegion: (rx, rz) => sql.exec<{ cx: number; cz: number; data: ArrayBuffer; format: number }>(
+					"SELECT cx, cz, data, format FROM chunks WHERE cx >= ? AND cx < ? AND cz >= ? AND cz < ?",
+					rx * 32, (rx + 1) * 32, rz * 32, (rz + 1) * 32,
+				).toArray().map(row => ({ ...row, data: new Uint8Array(row.data) })),
+				codec,
+				write: bytes => writer.write(bytes),
+				pause: () => new Promise(resolve => setTimeout(resolve, 0)),
+			});
+			await upload.complete(await writer.finish());
+			try {
+				await pruneBackups(bucket, prefix);
+			} catch (error) {
+				console.warn("Failed to prune old world backups", world, error);
+			}
+			if (skipped.length) console.warn("Skipped corrupt chunks in world backup", world, skipped);
+			return { ok: true, backup: { id, createdAt, size, chunks: chunks.length } };
+		} catch (error) {
+			try { await upload?.abort(); } catch {}
+			try { if (playersObject) await bucket.delete(playersObject); } catch {}
+			console.error("Failed to back up world", world, error);
+			return { ok: false, reason: error instanceof BackupTooLargeError ? "too-large" : "failed" };
+		} finally {
+			this.backingUp = false;
+		}
+	}
+
 	async refreshRole(userId: string, world: string): Promise<number> {
-		const checkWorld = () => {
-			if (this.worldName !== null && this.worldName !== world) throw new Error("World name mismatch");
-		};
-		checkWorld();
+		this.checkWorld(world);
 		this.roleVersions.set(userId, (this.roleVersions.get(userId) ?? 0) + 1);
 		const at = Date.now();
 		const current = Promise.withResolvers<void>();
@@ -405,7 +492,7 @@ export class WorldDO extends DurableObject<Env> {
 				const role = await this.readRole(userId, world);
 				if (refreshes.latest === current) {
 					// The first WebSocket connection may have set the name during the query.
-					checkWorld();
+					this.checkWorld(world);
 					refreshes.latest = { changed: this.applyRole(userId, role, at) };
 				}
 			} catch (error) {
@@ -417,7 +504,7 @@ export class WorldDO extends DurableObject<Env> {
 			for (;;) {
 				const latest = refreshes.latest;
 				if ("error" in latest) throw latest.error;
-				checkWorld();
+				this.checkWorld(world);
 				if ("promise" in latest) {
 					await latest.promise;
 					continue;
@@ -686,6 +773,8 @@ export class WorldDO extends DurableObject<Env> {
 			}
 			const clock = { gameTime: core.gameTime, dayTime: core.dayTime };
 			this.pendingClock = clock;
+			// The backup reads SQLite between awaits. Keep any newer changes for the next save.
+			if (this.backingUp) return null;
 			const players = new Map(this.pendingPlayers);
 			for (const [id, user] of this.users) {
 				if (isEphemeralUser(user)) continue;

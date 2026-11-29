@@ -6,6 +6,7 @@ import type { RouterDeps, User } from "./router.ts";
 import { createDB } from "./db.ts";
 import type { GameMode } from "./db.ts";
 import { testDB } from "./d1-shim.test.ts";
+import { archiveKey, backupId, backupPrefix, type BackupOutcome } from "./backup.ts";
 
 const owner: User = { id: "owner", name: "Owner", email: "Owner@example.com", emailVerified: true };
 const player: User = {
@@ -106,6 +107,14 @@ async function setup(t) {
 					},
 					async metrics() {
 						return { players: 1 };
+					},
+					async backup(world) {
+						assert.equal(world, name);
+						return { ok: false, reason: "unavailable" };
+					},
+					async backupPrefix(world) {
+						assert.equal(world, name);
+						return null;
 					},
 					async scenario(seed, ticks) {
 						return { seed, ticks };
@@ -1368,4 +1377,139 @@ test("an exception in a handler is not turned into a response", async t => {
 		throw new Error("database is down");
 	};
 	await assert.rejects(f.request("/api/worlds"), /database is down/);
+});
+
+async function backupSetup(t) {
+	const f = await setup(t);
+	const path = "/api/worlds/lobby/backups";
+	const createdAt = Date.parse("2026-11-29T04:15:23.123Z");
+	const data = Uint8Array.of(1, 2, 3);
+	const backup = { id: backupId(createdAt), createdAt, size: data.length, chunks: 5 };
+	const prefix = backupPrefix("lobby", "instance");
+	let currentPrefix: string | null = prefix;
+	let outcome: BackupOutcome = { ok: true, backup };
+	const getByName = f.deps.worlds.getByName;
+	f.deps.worlds.getByName = name => ({
+		...getByName(name),
+		async backup(world) {
+			assert.equal(world, name);
+			return outcome;
+		},
+		async backupPrefix(world) {
+			assert.equal(world, name);
+			return currentPrefix;
+		},
+	});
+	f.deps.backups = {
+		async list(value) {
+			assert.equal(value, prefix);
+			return [backup];
+		},
+		async get(key) {
+			return key === archiveKey(prefix, backup.id) ? { body: new Response(data).body!, size: data.length } : null;
+		},
+	};
+	return {
+		...f, path, download: `${path}/${backup.id}`, backup, data,
+		outcome(result: BackupOutcome) { outcome = result; },
+		clearPrefix() { currentPrefix = null; },
+	};
+}
+
+test("backup routes accept world operators, the operator token and DEBUG", async t => {
+	const f = await backupSetup(t);
+	const routes = [
+		[f.path, "GET", 200],
+		[f.path, "POST", 201],
+		[f.download, "GET", 200],
+	] as const;
+	for (const [path, method] of routes) assert.equal((await f.request(path, method)).status, 401);
+	for (const user of [player, other]) {
+		f.login(user);
+		for (const [path, method] of routes) assert.equal((await f.request(path, method)).status, 403);
+	}
+	assert.deepEqual(f.calls, []);
+	f.login(owner);
+	for (const [path, method, status] of routes) assert.equal((await f.request(path, method)).status, status);
+	assert.deepEqual(f.limits.filter(([name]) => name === "USER_LIMIT"), [["USER_LIMIT", owner.id]]);
+	f.login(null);
+	for (const [path, method, status] of routes) {
+		assert.equal((await f.request(path, method, undefined, { Authorization: "Bearer operator-secret" })).status, status);
+	}
+	f.deps.env.DEBUG = "1";
+	for (const [path, method, status] of routes) assert.equal((await f.request(path, method)).status, status);
+	assert.deepEqual(f.limits.filter(([name]) => name === "USER_LIMIT"), [["USER_LIMIT", owner.id]]);
+});
+
+test("backup routes check bad token limits, names, membership and POST limits in order", async t => {
+	const f = await backupSetup(t);
+	const invalid = "/api/worlds/UPPERCASE/backups";
+	const headers = { Authorization: "Bearer wrong" };
+	f.block("AUTH_LIMIT");
+	assert.equal((await f.request(invalid, "GET", undefined, headers)).status, 429);
+	assert.equal(f.limits.at(-1)?.[0], "AUTH_LIMIT");
+	f.block("");
+	assert.equal((await f.request(invalid, "GET", undefined, headers)).status, 400);
+	const missing = "/api/worlds/missing/backups";
+	assert.equal((await f.request(missing)).status, 401);
+	f.login(player);
+	assert.equal((await f.request(missing)).status, 404);
+	f.login(owner);
+	f.block("USER_LIMIT");
+	assert.deepEqual(await (await f.request(f.path, "POST")).json(), { error: "rate limited" });
+	assert.deepEqual(f.limits.at(-1), ["USER_LIMIT", owner.id]);
+	assert.deepEqual(f.calls, []);
+});
+
+test("backup creation maps every WorldDO failure and returns the created backup", async t => {
+	const f = await backupSetup(t);
+	f.login(owner);
+	for (const [reason, status, error] of [
+		["unavailable", 503, "backups unavailable"],
+		["busy", 409, "backup in progress"],
+		["too-soon", 429, "backup too soon"],
+		["empty", 409, "world has no data"],
+		["too-large", 413, "world too large"],
+		["save-failed", 502, "backup failed"],
+		["failed", 502, "backup failed"],
+	] as const) {
+		f.outcome({ ok: false, reason });
+		const response = await f.request(f.path, "POST");
+		assert.equal(response.status, status, reason);
+		assert.deepEqual(await response.json(), { error });
+	}
+	f.outcome({ ok: true, backup: f.backup });
+	const created = await f.request(f.path, "POST");
+	assert.equal(created.status, 201);
+	assert.deepEqual(await created.json(), { backup: f.backup });
+	f.deps.backups = undefined;
+	const unavailable = await f.request(f.path, "POST");
+	assert.equal(unavailable.status, 503);
+	assert.deepEqual(await unavailable.json(), { error: "backups unavailable" });
+});
+
+test("lists current backups and downloads a private archive with its filename and size", async t => {
+	const f = await backupSetup(t);
+	f.login(owner);
+	assert.deepEqual(await (await f.request(f.path)).json(), { backups: [f.backup] });
+	const download = await f.request(f.download);
+	assert.equal(download.status, 200);
+	assert.equal(download.headers.get("Content-Type"), "application/octet-stream");
+	assert.equal(download.headers.get("Content-Disposition"), `attachment; filename="lobby-${f.backup.id}.mcworld"`);
+	assert.equal(download.headers.get("Content-Length"), String(f.backup.size));
+	assert.equal(download.headers.get("Cache-Control"), "private, no-store");
+	assert.equal(download.headers.get("X-Content-Type-Options"), "nosniff");
+	assert.deepEqual(new Uint8Array(await download.arrayBuffer()), f.data);
+	assert.equal((await f.request(`${f.path}/${backupId(0)}`)).status, 404);
+	for (const invalid of ["invalid", "20260229T041523123Z", "%32" + f.backup.id.slice(1)]) {
+		assert.equal((await f.request(`${f.path}/${invalid}`)).status, 400);
+	}
+	f.clearPrefix();
+	assert.deepEqual(await (await f.request(f.path)).json(), { backups: [] });
+	assert.equal((await f.request(f.download)).status, 404);
+	for (const method of ["HEAD", "PATCH", "DELETE", "OPTIONS"]) {
+		assert.equal((await f.request(f.path, method)).status, 405);
+		assert.equal((await f.request(f.download, method)).status, 405);
+	}
+	assert.equal((await f.request(f.download, "POST")).status, 405);
 });

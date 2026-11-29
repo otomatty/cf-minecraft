@@ -21,6 +21,7 @@ export class ChunkGen extends WorkerEntrypoint {
 }
 
 import { createAuth, hasAuthSecrets } from "./auth.ts";
+import { listBackups } from "./backup.ts";
 import { createDB } from "./db.ts";
 import { developmentMigrations } from "./dev-migrations.ts";
 import { createLimiter } from "./ratelimit.ts";
@@ -40,6 +41,7 @@ export default {
 		// Development worlds can run without auth secrets.
 		let auth: ReturnType<typeof createAuth> | undefined;
 		const getAuth = () => auth ??= createAuth(env, new URL(request.url).origin);
+		const bucket = env.BACKUPS;
 		return handle(request, {
 			env,
 			worlds: ctx.exports.WorldDO,
@@ -51,6 +53,10 @@ export default {
 			},
 			turnstile: (token, ip) => verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip),
 			skins: env.SKINS,
+			backups: bucket ? {
+				list: prefix => listBackups(bucket, prefix),
+				get: key => bucket.get(key),
+			} : undefined,
 		});
 	},
 } satisfies ExportedHandler<Env>;

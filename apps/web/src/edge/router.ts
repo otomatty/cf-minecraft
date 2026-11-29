@@ -5,6 +5,7 @@ import { SERVICE_RESTART } from "../shared/close-codes.ts";
 import { isOperator, tokenFromRequest } from "./access.ts";
 import { hasAuthSecrets } from "./auth-config.ts";
 import type { AuthSecrets } from "./auth-config.ts";
+import { archiveKey, backupTime, type BackupFailure, type BackupInfo, type BackupOutcome } from "./backup.ts";
 import { DEV_SKIN_USER } from "./db.ts";
 import type { GameMode, Role, SkinModel, World, WorldDB } from "./db.ts";
 import { clientIP } from "./ratelimit.ts";
@@ -27,6 +28,8 @@ export interface RouterDeps {
 		getByName(name: string): {
 			fetch(request: Request): Promise<Response>;
 			metrics(): Promise<unknown>;
+			backup(world: string): Promise<BackupOutcome>;
+			backupPrefix(world: string): Promise<string | null>;
 			revoke(userId: string): Promise<number>;
 			refreshRole(userId: string, world: string): Promise<number>;
 			disconnectAll(code: number, reason: string): Promise<number>;
@@ -46,6 +49,12 @@ export interface RouterDeps {
 	turnstile(token: string, ip: string | null): Promise<boolean>;
 	/** Absent when the SKINS R2 binding is not configured. */
 	skins?: SkinBucket;
+	backups?: BackupStore;
+}
+
+export interface BackupStore {
+	list(prefix: string): Promise<BackupInfo[]>;
+	get(key: string): Promise<{ body: ReadableStream; size: number } | null>;
 }
 
 export interface SkinBucket {
@@ -422,43 +431,52 @@ function me(c: Ctx): Response {
 	});
 }
 
-// ---- Joining a world, and its metrics --------------------------------------
+// ---- World access, joining, metrics and backups ----------------------------
 
-/** `/ws/:name` forwards to the world's Durable Object; the metrics route reads its numbers. */
-async function enterWorld(c: Ctx, target: "ws" | "metrics"): Promise<Response> {
-	const { env, worlds, db } = c.env;
-	const { parts, open, limit, user, session, authorizedAt } = c.var;
+async function worldAccess(c: Ctx, name: string, operatorOnly: boolean): Promise<
+	Response | { ops: boolean; world?: World; memberRole?: Role }
+> {
+	const { env, db } = c.env;
+	const { open, limit, user } = c.var;
 	const request = c.req.raw;
 	const ops = await isOperator(request, env.ACCESS_TOKEN);
 	if (tokenFromRequest(request) !== null && !ops && !(await limit("AUTH_LIMIT", clientIP(request)))) {
 		return limited();
 	}
-	const name = target === "ws" ? parts[1] : parts[2];
 	if (!WORLD_NAME.test(name)) {
 		return error("invalid world name", 400);
 	}
-	let gameMode: GameMode | undefined;
-	let gameModeRevision: number | undefined;
-	let memberRole: Role | undefined;
-	if (!open && !ops) {
-		if (!user) {
-			return error("unauthorized", 401);
-		}
-		const world = await db.world(name);
-		if (!world) {
-			return error("not found", 404);
-		}
-		const member = user.emailVerified ? await db.member(name, user.email.toLowerCase()) : null;
-		if (!member || (target === "metrics" && member.role !== "operator")) {
-			return error("forbidden", 403);
-		}
-		memberRole = member.role;
-		gameMode = world.gameMode;
-		gameModeRevision = world.gameModeRevision;
+	if (open || ops) return { ops };
+	if (!user) {
+		return error("unauthorized", 401);
 	}
-	if (target === "metrics") {
-		return json(await worlds.getByName(name).metrics());
+	const world = await db.world(name);
+	if (!world) {
+		return error("not found", 404);
 	}
+	const member = user.emailVerified ? await db.member(name, user.email.toLowerCase()) : null;
+	if (!member || (operatorOnly && member.role !== "operator")) {
+		return error("forbidden", 403);
+	}
+	return { ops, world, memberRole: member.role };
+}
+
+async function metrics(c: Ctx): Promise<Response> {
+	const name = c.var.parts[2];
+	const access = await worldAccess(c, name, true);
+	return access instanceof Response ? access : json(await c.env.worlds.getByName(name).metrics());
+}
+
+async function enterWorld(c: Ctx): Promise<Response> {
+	const { worlds, db } = c.env;
+	const { parts, open, user, session, authorizedAt } = c.var;
+	const request = c.req.raw;
+	const name = parts[1];
+	const access = await worldAccess(c, name, false);
+	if (access instanceof Response) return access;
+	const { ops, world, memberRole } = access;
+	const gameMode = world?.gameMode;
+	const gameModeRevision = world?.gameModeRevision;
 	const headers = new Headers(request.headers);
 	headers.delete("X-MC-User");
 	headers.delete("X-MC-Authorized-At");
@@ -504,6 +522,48 @@ async function enterWorld(c: Ctx, target: "ws" | "metrics"): Promise<Response> {
 	}
 	headers.set("X-MC-Role", role);
 	return worlds.getByName(name).fetch(new Request(request, { headers }));
+}
+
+const backupErrors: Record<BackupFailure, readonly [string, number]> = {
+	unavailable: ["backups unavailable", 503],
+	busy: ["backup in progress", 409],
+	"too-soon": ["backup too soon", 429],
+	empty: ["world has no data", 409],
+	"too-large": ["world too large", 413],
+	"save-failed": ["backup failed", 502],
+	failed: ["backup failed", 502],
+};
+
+async function worldBackups(c: Ctx, download = false): Promise<Response> {
+	const { method } = c.req.raw;
+	if (method !== "GET" && (method !== "POST" || download)) return methodNotAllowed();
+	const { parts, open, user, limit } = c.var;
+	const name = parts[2];
+	const access = await worldAccess(c, name, true);
+	if (access instanceof Response) return access;
+	const id = parts[4];
+	if (download && Number.isNaN(backupTime(id))) return error("invalid backup id", 400);
+	if (method === "POST" && !open && !access.ops && user && !(await limit("USER_LIMIT", user.id))) return limited();
+	const { backups, worlds } = c.env;
+	if (!backups) return error(...backupErrors.unavailable);
+	const world = worlds.getByName(name);
+	if (method === "POST") {
+		const result = await world.backup(name);
+		return result.ok ? json({ backup: result.backup }, 201) : error(...backupErrors[result.reason]);
+	}
+	const prefix = await world.backupPrefix(name);
+	if (!download) return json({ backups: prefix === null ? [] : await backups.list(prefix) });
+	const object = prefix === null ? null : await backups.get(archiveKey(prefix, id));
+	if (!object) return error("not found", 404);
+	return new Response(object.body, {
+		headers: {
+			"Content-Type": "application/octet-stream",
+			"Content-Disposition": `attachment; filename="${name}-${id}.mcworld"`,
+			"Content-Length": String(object.size),
+			"Cache-Control": "private, no-store",
+			"X-Content-Type-Options": "nosniff",
+		},
+	});
 }
 
 // ---- Worlds and their members ----------------------------------------------
@@ -753,10 +813,12 @@ app.put("/api/skin", skinRateLimit, putSkin);
 app.delete("/api/skin", skinRateLimit, clearSkin);
 app.all("/api/skin", methodNotAllowed);
 
-// These two also accept the operator token, so they do their own authorization.
-app.get("/api/worlds/:name/metrics", c => enterWorld(c, "metrics"));
+// These routes also accept the operator token, so they do their own authorization.
+app.get("/api/worlds/:name/metrics", metrics);
 app.all("/api/worlds/:name/metrics", methodNotAllowed);
-app.all("/ws/:name", c => enterWorld(c, "ws"));
+app.all("/api/worlds/:name/backups", c => worldBackups(c));
+app.all("/api/worlds/:name/backups/:id", c => worldBackups(c, true));
+app.all("/ws/:name", enterWorld);
 
 app.use("/api/worlds/:name/*", validWorldName);
 // Development: any world can be described without signing in.

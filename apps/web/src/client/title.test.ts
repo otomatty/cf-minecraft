@@ -181,6 +181,8 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 		classList = { add() {}, remove() {} };
 		style = {};
 		onclick?: () => void;
+		readonly tagName: string;
+		constructor(tagName = "") { this.tagName = tagName; }
 		append(...children: Element[]) { this.children.push(...children); }
 		replaceChildren(...children: Element[]) { this.children = children; }
 		setAttribute() {}
@@ -198,7 +200,7 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 	const globals = {
 		window, location: { search: "" }, document: {
 			getElementById: (id: string) => ({ panel, status, user })[id],
-			querySelector: () => new Element(), createElement: () => new Element(),
+			querySelector: () => new Element(), createElement: (tag: string) => new Element(tag),
 		},
 		requestAnimationFrame: queueMicrotask,
 	};
@@ -222,6 +224,13 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 	let reply: (response: Response) => void;
 	t.mock.method(globalThis, "fetch", (path: string) => {
 		if (path === "/api/me") return Promise.resolve(Response.json({ user: { name: username } }));
+		if (path === "/api/worlds/shared/members") return Promise.resolve(Response.json({ members: [] }));
+		if (path === "/api/worlds/shared/backups") {
+			const backups = [286_898, 1024 ** 2, 1_260_000].map((size, i) => ({
+				id: String(i), createdAt: i, size, chunks: i + 1,
+			}));
+			return Promise.resolve(Response.json({ backups }));
+		}
 		assert.equal(path, "/api/worlds");
 		requests++;
 		return new Promise<Response>(resolve => { reply = resolve; });
@@ -238,6 +247,16 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 	click("マルチプレイ");
 	panel.find(node => node.className.includes("world-card") && !!node.find(child => child.textContent === "shared"))!.onclick!();
 	assert.ok(panel.find(node => node.textContent === "メンバー"));
+	await t.test("the backup section uses a subheading and formats KiB and MiB sizes", async () => {
+		click("メンバー");
+		await setImmediate();
+		const backupSection = panel.find(node => node.className === "backup-section");
+		assert.ok(backupSection?.find(node => node.tagName === "h3" && node.textContent === "バックアップ"));
+		for (const label of ["280 KiB · 1 チャンク", "1.0 MiB · 2 チャンク", "1.2 MiB · 3 チャンク"]) {
+			assert.ok(backupSection.find(node => node.textContent === label), label);
+		}
+		click("← 戻る");
+	});
 	await restore(false);
 	assert.equal(requests, 1);
 
