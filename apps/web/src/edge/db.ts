@@ -7,12 +7,46 @@ export interface World {
 	name: string;
 	owner_id: string;
 	owner_email: string;
+	createdAt: number;
 	gameMode: GameMode;
 	gameModeRevision: number;
 }
 
+export interface WorldWriteGuard {
+	createdAt: number;
+	actorEmail: string;
+}
+
+function worldWriteCondition(name: string, guard?: WorldWriteGuard) {
+	if (!guard) return { sql: "", args: [] };
+	return {
+		sql: " AND EXISTS (SELECT 1 FROM world WHERE name = ? AND created_at = ?)" +
+			" AND EXISTS (SELECT 1 FROM world_member WHERE world = ? AND email = ? AND role = 'operator')",
+		args: [name, guard.createdAt, name, guard.actorEmail],
+	};
+}
+
 export function createDB(db: D1Database) {
 	const query = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args);
+
+	function setWorldGameMode(name: string, gameMode: GameMode, revisionFloor?: number): Promise<number>;
+	function setWorldGameMode(name: string, gameMode: GameMode, revisionFloor: number | undefined, guard?: WorldWriteGuard): Promise<number | null>;
+	async function setWorldGameMode(name: string, gameMode: GameMode, revisionFloor = 0, guard?: WorldWriteGuard): Promise<number | null> {
+		const condition = worldWriteCondition(name, guard);
+		const row = await query(
+			`UPDATE world SET game_mode = ?, game_mode_revision = max(game_mode_revision, ?) + 1
+			WHERE name = ?${condition.sql} RETURNING game_mode_revision AS gameModeRevision`,
+			gameMode,
+			revisionFloor,
+			name,
+			...condition.args,
+		).first<{ gameModeRevision: number }>();
+		if (!row && guard) return null;
+		const revision = Number(row?.gameModeRevision);
+		if (!Number.isSafeInteger(revision)) throw new Error("game mode revision update failed");
+		return revision;
+	}
+
 	return {
 		async sessionExists(id: string): Promise<boolean> {
 			return (await query("SELECT id FROM session WHERE id = ?", id).first<{ id: string }>()) !== null;
@@ -25,13 +59,13 @@ export function createDB(db: D1Database) {
 		},
 		async world(name: string) {
 			const row = await query(
-				"SELECT w.name, w.owner_id, lower(u.email) AS owner_email, w.game_mode AS gameMode, " +
+				"SELECT w.name, w.owner_id, lower(u.email) AS owner_email, w.created_at AS createdAt, w.game_mode AS gameMode, " +
 					"w.game_mode_revision AS gameModeRevision FROM world w " +
 					'JOIN "user" u ON u.id = w.owner_id WHERE w.name = ?',
 				name,
 			).first<World>();
 			if (!row) return null;
-			return { ...row, gameModeRevision: Number(row.gameModeRevision) };
+			return { ...row, createdAt: Number(row.createdAt), gameModeRevision: Number(row.gameModeRevision) };
 		},
 		member: (name: string, email: string) =>
 			query("SELECT role FROM world_member WHERE world = ? AND email = ?", name, email).first<{
@@ -93,18 +127,7 @@ export function createDB(db: D1Database) {
 				query("DELETE FROM world WHERE name = ?", name),
 			]);
 		},
-		async setWorldGameMode(name: string, gameMode: GameMode, revisionFloor = 0): Promise<number> {
-			const row = await query(
-				"UPDATE world SET game_mode = ?, game_mode_revision = max(game_mode_revision, ?) + 1 " +
-					"WHERE name = ? RETURNING game_mode_revision AS gameModeRevision",
-				gameMode,
-				revisionFloor,
-				name,
-			).first<{ gameModeRevision: number }>();
-			const revision = Number(row?.gameModeRevision);
-			if (!Number.isSafeInteger(revision)) throw new Error("game mode revision update failed");
-			return revision;
-		},
+		setWorldGameMode,
 		async members(name: string) {
 			return (
 				await query(
@@ -113,11 +136,12 @@ export function createDB(db: D1Database) {
 				).all<{ email: string; role: Role }>()
 			).results;
 		},
-		async putMember(name: string, email: string, role: Role): Promise<boolean> {
+		async putMember(name: string, email: string, role: Role, guard?: WorldWriteGuard): Promise<boolean> {
+			const condition = worldWriteCondition(name, guard);
 			const result = await query(
 				`INSERT INTO world_member(world, email, role, created_at)
-				SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM world_member WHERE world = ? AND email = ?)
-				OR (SELECT count(*) FROM world_member WHERE world = ?) < ?
+				SELECT ?, ?, ?, ? WHERE (EXISTS (SELECT 1 FROM world_member WHERE world = ? AND email = ?)
+				OR (SELECT count(*) FROM world_member WHERE world = ?) < ?)${condition.sql}
 				ON CONFLICT(world, email) DO UPDATE SET role = excluded.role`,
 				name,
 				email,
@@ -127,11 +151,19 @@ export function createDB(db: D1Database) {
 				email,
 				name,
 				MAX_MEMBERS_PER_WORLD,
+				...condition.args,
 			).run();
 			return result.meta.changes > 0;
 		},
-		async deleteMember(name: string, email: string) {
-			await query("DELETE FROM world_member WHERE world = ? AND email = ?", name, email).run();
+		async deleteMember(name: string, email: string, guard?: WorldWriteGuard): Promise<boolean> {
+			const condition = worldWriteCondition(name, guard);
+			const result = await query(
+				`DELETE FROM world_member WHERE world = ? AND email = ?${condition.sql}`,
+				name,
+				email,
+				...condition.args,
+			).run();
+			return result.meta.changes > 0;
 		},
 	};
 }

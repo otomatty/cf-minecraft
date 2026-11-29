@@ -2,7 +2,7 @@ import { SERVICE_RESTART } from "../shared/close-codes.ts";
 import { isOperator, tokenFromRequest } from "./access.ts";
 import { hasAuthSecrets } from "./auth-config.ts";
 import type { AuthSecrets } from "./auth-config.ts";
-import type { GameMode, Role, WorldDB } from "./db.ts";
+import type { GameMode, Role, WorldDB, WorldWriteGuard } from "./db.ts";
 import { clientIP } from "./ratelimit.ts";
 import type { Limiter } from "./ratelimit.ts";
 
@@ -49,6 +49,13 @@ export function json(body: unknown, status = 200): Response {
 
 const error = (message: string, status: number) => json({ error: message }, status);
 const limited = () => error("rate limited", 429);
+
+async function worldWriteDenial(db: WorldDB, name: string, guard: WorldWriteGuard): Promise<Response | undefined> {
+	const world = await db.world(name);
+	if (!world || world.createdAt !== guard.createdAt) return error("not found", 404);
+	const actor = await db.member(name, guard.actorEmail);
+	if (actor?.role !== "operator") return error("forbidden", 403);
+}
 
 function isGameMode(value: unknown): value is GameMode {
 	return value === "creative" || value === "survival";
@@ -444,6 +451,7 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 	if (!member) {
 		return error("forbidden", 403);
 	}
+	const guard = { createdAt: world.createdAt, actorEmail: email };
 	if (parts.length === 3) {
 		if (request.method === "GET") {
 			return json({ name, role: member.role, owner: world.owner_id === user.id, gameMode: world.gameMode });
@@ -458,7 +466,10 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (!isGameMode(gameMode)) {
 			return error("invalid game mode", 400);
 		}
-		const revision = await db.setWorldGameMode(name, gameMode);
+		const revision = await db.setWorldGameMode(name, gameMode, undefined, guard);
+		if (revision === null) {
+			return (await worldWriteDenial(db, name, guard)) ?? error("forbidden", 403);
+		}
 		try {
 			await worlds.getByName(name).setGameMode(gameMode, revision);
 		} catch (cause) {
@@ -489,8 +500,8 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (target === world.owner_email && input.role !== "operator") {
 			return error("owner cannot be demoted", 400);
 		}
-		if (!(await db.putMember(name, target, input.role))) {
-			return limited();
+		if (!(await db.putMember(name, target, input.role, guard))) {
+			return (await worldWriteDenial(db, name, guard)) ?? limited();
 		}
 		const role: Role = input.role === "operator" ? "operator" : "player";
 		const userIds = await db.userIds(target);
@@ -511,7 +522,10 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		if (target === world.owner_email) {
 			return error("owner cannot be removed", 400);
 		}
-		await db.deleteMember(name, target);
+		if (!(await db.deleteMember(name, target, guard))) {
+			const denial = await worldWriteDenial(db, name, guard);
+			if (denial) return denial;
+		}
 		const userIds = await db.userIds(target);
 		const revoked = await Promise.all(userIds.map(id => revokeWithRetry(worlds, name, id)));
 		if (revoked.some(success => !success)) {

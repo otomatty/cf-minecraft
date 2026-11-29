@@ -42,6 +42,7 @@ test("game mode migration defaults legacy worlds and stores mode changes", async
 	const db = createDB(f.db);
 	assert.equal((await db.world("legacy"))?.gameMode, "creative");
 	assert.equal((await db.world("legacy"))?.gameModeRevision, 0);
+	assert.equal((await db.world("legacy"))?.createdAt, 0);
 	assert.equal(await db.createWorld("new", "owner", "owner@example.com", "survival"), "created");
 	assert.equal((await db.world("new"))?.gameMode, "survival");
 	assert.equal((await db.world("new"))?.gameModeRevision, 1);
@@ -91,6 +92,7 @@ test("game mode changes increment past the stored revision and the optional floo
 	assert.equal(await db.setWorldGameMode("lobby", "survival"), 10);
 	assert.equal((await db.world("lobby"))?.gameModeRevision, 10);
 	assert.equal((await db.world("lobby"))?.gameMode, "survival");
+	await assert.rejects(db.setWorldGameMode("missing", "creative"), /game mode revision update failed/);
 });
 
 test("member cap permits updates, and deletion releases a slot", async t => {
@@ -104,6 +106,50 @@ test("member cap permits updates, and deletion releases a slot", async t => {
 	}
 	assert.equal(await db.putMember("lobby", "extra@example.com", "player"), false);
 	assert.equal(await db.putMember("lobby", "p1@example.com", "operator"), true);
+	const world = await db.world("lobby");
+	assert.ok(world);
+	const guard = { createdAt: world.createdAt, actorEmail: "o@example.com" };
+	assert.equal(await db.putMember("lobby", "extra@example.com", "player", guard), false);
+	assert.equal(await db.putMember("lobby", "p1@example.com", "player", guard), true);
 	await db.deleteMember("lobby", "p1@example.com");
 	assert.equal(await db.putMember("lobby", "extra@example.com", "player"), true);
 });
+
+for (const state of ["current", "recreated", "demoted", "removed"] as const) {
+	test(`guarded management writes with the actor and world state ${state}`, async t => {
+		let now = 1_000;
+		t.mock.method(Date, "now", () => now);
+		const f = testDB();
+		t.after(f.close);
+		f.user("owner", "owner@example.com");
+		f.user("new-owner", "new-owner@example.com");
+		const db = createDB(f.db);
+		assert.equal(await db.createWorld("lobby", "owner", "owner@example.com"), "created");
+		assert.equal((await db.world("lobby"))?.createdAt, now);
+		const guard = { createdAt: now, actorEmail: "actor@example.com" };
+		if (state === "recreated") {
+			await db.deleteWorld("lobby");
+			now++;
+			assert.equal(await db.createWorld("lobby", "new-owner", "new-owner@example.com"), "created");
+			assert.equal((await db.world("lobby"))?.createdAt, now);
+		}
+		await db.putMember("lobby", guard.actorEmail, "operator");
+		await db.putMember("lobby", "target@example.com", "player");
+		if (state === "demoted") await db.putMember("lobby", guard.actorEmail, "player");
+		if (state === "removed") await db.deleteMember("lobby", guard.actorEmail);
+
+		const allowed = state === "current";
+		assert.equal(await db.putMember("lobby", "invite@example.com", "player", guard), allowed);
+		assert.equal(await db.putMember("lobby", "target@example.com", "operator", guard), allowed);
+		assert.deepEqual(await db.member("lobby", "target@example.com"), { role: allowed ? "operator" : "player" });
+		assert.equal(await db.deleteMember("lobby", "target@example.com", guard), allowed);
+		assert.equal(await db.deleteMember("lobby", "missing@example.com", guard), false);
+		assert.equal(await db.setWorldGameMode("lobby", "survival", 7, guard), allowed ? 8 : null);
+
+		assert.deepEqual(await db.member("lobby", "invite@example.com"), allowed ? { role: "player" } : null);
+		assert.deepEqual(await db.member("lobby", "target@example.com"), allowed ? null : { role: "player" });
+		const world = await db.world("lobby");
+		assert.equal(world?.gameMode, allowed ? "survival" : "creative");
+		assert.equal(world?.gameModeRevision, allowed ? 8 : 1);
+	});
+}

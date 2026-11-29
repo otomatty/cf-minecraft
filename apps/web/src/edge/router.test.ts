@@ -405,6 +405,52 @@ test("failed game mode RPC leaves the new D1 value for the next WebSocket", asyn
 	assert.equal(f.forwarded[0].headers.get("X-MC-Game-Mode-Revision"), "2");
 });
 
+for (const method of ["DELETE", "PATCH"] as const) {
+	for (const [state, status, message] of [
+		["recreated", 404, "not found"],
+		["deleted", 404, "not found"],
+		["demoted", 403, "forbidden"],
+		["removed", 403, "forbidden"],
+	] as const) {
+		test(`${method} returns ${status} if the world or actor is ${state} after authorization`, async t => {
+			let now = 1_000;
+			t.mock.method(Date, "now", () => now);
+			const f = await setup(t);
+			const actorEmail = owner.email.toLowerCase();
+			const targetEmail = player.email.toLowerCase();
+			f.login(owner);
+			const member = f.db.member;
+			t.mock.method(f.db, "member").mock.mockImplementationOnce(async (name, email) => {
+				const authorized = await member(name, email);
+				assert.deepEqual(authorized, { role: "operator" });
+				if (state === "demoted") await f.db.putMember(name, actorEmail, "player");
+				if (state === "removed") await f.db.deleteMember(name, actorEmail);
+				if (state === "recreated" || state === "deleted") await f.db.deleteWorld(name);
+				if (state === "recreated") {
+					now++;
+					assert.equal(await f.db.createWorld(name, other.id, other.email), "created");
+					await f.db.putMember(name, actorEmail, "operator");
+					await f.db.putMember(name, targetEmail, "player");
+				}
+				return authorized;
+			});
+
+			const response = method === "PATCH"
+				? await f.request("/api/worlds/lobby", "PATCH", { gameMode: "survival" })
+				: await f.request("/api/worlds/lobby/members/player%40example.com", "DELETE");
+			assert.equal(response.status, status);
+			assert.deepEqual(await response.json(), { error: message });
+			assert.deepEqual(f.calls, []);
+			if (state !== "deleted") {
+				assert.deepEqual(await member("lobby", targetEmail), { role: "player" });
+				const world = await f.db.world("lobby");
+				assert.equal(world?.gameMode, "creative");
+				assert.equal(world?.gameModeRevision, 1);
+			}
+		});
+	}
+}
+
 test("open and ops WebSockets strip the untrusted game mode header", async t => {
 	const f = await setup(t);
 	const headers = { "X-MC-Game-Mode": "survival", "X-MC-Game-Mode-Revision": "9" };
@@ -589,6 +635,38 @@ test("member role changes pass the requested world to refreshRole for every matc
 		["role-world", "player", "operator"],
 		["role-world", "player-alias", "operator"],
 	]);
+});
+
+test("member addition returns 404 if the world is recreated while reading the body", async t => {
+	let now = 1_000;
+	t.mock.method(Date, "now", () => now);
+	const f = await setup(t);
+	f.login(owner);
+	const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) { reading.resolve(controller); },
+	}, { highWaterMark: 0 });
+	const response = handle(new Request("https://game.example/api/worlds/lobby/members", {
+		method: "POST",
+		headers: { Origin: "https://game.example" },
+		body,
+		duplex: "half",
+	} as RequestInit), f.deps);
+	const controller = await Promise.race([
+		reading.promise,
+		response.then(result => assert.fail(`expected to read the body before responding with ${result.status}`)),
+	]);
+	await f.db.deleteWorld("lobby");
+	now++;
+	assert.equal(await f.db.createWorld("lobby", other.id, other.email), "created");
+	controller.enqueue(new TextEncoder().encode(JSON.stringify({ email: owner.email, role: "operator" })));
+	controller.close();
+
+	const result = await response;
+	assert.equal(result.status, 404);
+	assert.deepEqual(await result.json(), { error: "not found" });
+	assert.equal(await f.db.member("lobby", owner.email.toLowerCase()), null);
+	assert.deepEqual(f.calls, []);
 });
 
 test("member role update retries refreshRole once and returns 502 when both attempts fail", async t => {
