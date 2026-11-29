@@ -4,7 +4,7 @@ import {
 	LOGGED_IN_ELSEWHERE, ACCESS_REVOKED, TOO_MANY_PACKETS, BAD_PACKET, PROTOCOL_MISMATCH, WORLD_FULL, SERVICE_RESTART,
 } from "../shared/close-codes.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
-import { type DirtyChunk, Generator, ServerCore } from "../shared/server-core.ts";
+import { type DirtyChunk, Generator, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
 import type { GameMode, Role } from "./db.ts";
@@ -70,6 +70,22 @@ interface PlayerState {
 
 function isEphemeralUser(user: string): boolean {
 	return user.startsWith("ops:") || user.startsWith("dev:");
+}
+
+function skinFromHeaders(user: string, headers: Headers): PlayerSkin {
+	if (user.startsWith("ops:")) return { kind: "steve", model: "classic" };
+	const kind = headers.get("X-MC-Skin");
+	const model = headers.get("X-MC-Skin-Model");
+	if (kind === "alex" && model === "slim") return { kind: "alex", model: "slim" };
+	if (kind === "custom" && (model === "classic" || model === "slim")) {
+		const hash = headers.get("X-MC-Skin-Hash");
+		if (hash && /^[0-9a-f]{64}$/.test(hash)) {
+			const bytes = new Uint8Array(32);
+			for (let i = 0; i < 32; i++) bytes[i] = Number.parseInt(hash.slice(i * 2, i * 2 + 2), 16);
+			return { kind: "custom", model, hash: bytes };
+		}
+	}
+	return { kind: "steve", model: "classic" };
 }
 
 export class WorldDO extends DurableObject<Env> {
@@ -271,7 +287,7 @@ export class WorldDO extends DurableObject<Env> {
 		}
 		const ephemeral = isEphemeralUser(user);
 		const player = ephemeral ? undefined : this.pendingPlayers.get(user) ?? this.loadPlayer(user);
-		core.connect(id, ephemeral, player?.position, player?.inventory, displayName);
+		core.connect(id, ephemeral, player?.position, player?.inventory, displayName, skinFromHeaders(user, request.headers));
 		core.setOperator(id, role === "operator");
 		this.sockets.set(id, server);
 		this.users.set(id, user);

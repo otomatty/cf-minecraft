@@ -192,6 +192,8 @@ struct Client {
     visible_arrows: BTreeMap<u32, arrow::ArrowMotion>,
     /// Connection ids this client has been told about, with the last sent feet and look.
     visible_players: BTreeMap<u32, ([f64; 3], f32, f32)>,
+    /// Host-supplied appearance. Not persisted and not part of `state_hash`.
+    skin: protocol::PlayerSkin,
     inventory: Inventory,
     health: health::Health,
     survival_movement: SurvivalMovement,
@@ -796,17 +798,19 @@ impl Server {
 
     /// Permission is supplied by the trusted host, never by a wire packet.
     pub fn connect_with_teleport(&mut self, id: u32, allow_teleport: bool) {
-        self.connect_at(id, allow_teleport, None, None);
+        self.connect_at(id, allow_teleport, None, None, protocol::PlayerSkin::Steve);
     }
 
     /// Restore a trusted host's last accepted feet position on reconnect.
     /// Invalid coordinates fall back to spawn; no chunk load is required here.
+    /// `skin` is appearance only. The host sends it on each connection; it is not saved.
     pub fn connect_at(
         &mut self,
         id: u32,
         allow_teleport: bool,
         position: Option<[f64; 3]>,
         inventory: Option<&[u8]>,
+        skin: protocol::PlayerSkin,
     ) {
         let pos = position
             .filter(|p| valid_position(*p))
@@ -853,6 +857,7 @@ impl Server {
                 respawn,
                 sleep: None,
                 pending_wake: false,
+                skin,
             },
         );
         self.return_crafting(id);
@@ -1165,28 +1170,37 @@ impl Server {
     }
 
     fn sync_players(&mut self) {
-        let players: BTreeMap<u32, (String, [f64; 3], f32, f32, ChunkPos)> = self
+        struct Nearby {
+            name: String,
+            pos: [f64; 3],
+            yaw: f32,
+            pitch: f32,
+            skin: protocol::PlayerSkin,
+            chunk: ChunkPos,
+        }
+        let players: BTreeMap<u32, Nearby> = self
             .clients
             .iter()
             .filter(|(_, client)| client.joined && !client.health.vitals.dead)
             .map(|(&id, client)| {
                 (
                     id,
-                    (
-                        client.display_name.clone(),
-                        client.pos,
-                        client.yaw,
-                        client.pitch,
-                        client.center(),
-                    ),
+                    Nearby {
+                        name: client.display_name.clone(),
+                        pos: client.pos,
+                        yaw: client.yaw,
+                        pitch: client.pitch,
+                        skin: client.skin,
+                        chunk: client.center(),
+                    },
                 )
             })
             .collect();
         for (&viewer, client) in self.clients.iter_mut().filter(|(_, client)| client.joined) {
             let visible: BTreeMap<u32, ([f64; 3], f32, f32)> = players
                 .iter()
-                .filter(|(&id, (_, _, _, _, chunk))| id != viewer && client.sent.contains(chunk))
-                .map(|(&id, (_, pos, yaw, pitch, _))| (id, (*pos, *yaw, *pitch)))
+                .filter(|(&id, player)| id != viewer && client.sent.contains(&player.chunk))
+                .map(|(&id, player)| (id, (player.pos, player.yaw, player.pitch)))
                 .collect();
             for id in client
                 .visible_players
@@ -1201,10 +1215,11 @@ impl Server {
                 let packet = match client.visible_players.get(&id) {
                     None => S2C::PlayerSpawn {
                         id,
-                        name: players[&id].0.clone(),
+                        name: players[&id].name.clone(),
                         pos,
                         yaw,
                         pitch,
+                        skin: players[&id].skin,
                     },
                     Some(previous) if *previous != (pos, yaw, pitch) => S2C::PlayerMove {
                         id,
@@ -3591,6 +3606,7 @@ mod tests {
                         pos,
                         yaw: 0.0,
                         pitch: 0.0,
+                        skin: protocol::PlayerSkin::Steve,
                     }
                 ),
                 (
@@ -3601,6 +3617,7 @@ mod tests {
                         pos,
                         yaw: 0.0,
                         pitch: 0.0,
+                        skin: protocol::PlayerSkin::Steve,
                     }
                 ),
             ]
@@ -3663,6 +3680,7 @@ mod tests {
                     pos: pos2,
                     yaw: 30.0,
                     pitch: -12.5,
+                    skin: protocol::PlayerSkin::Steve,
                 }
             )]
         );
@@ -3704,6 +3722,7 @@ mod tests {
                     pos: respawned,
                     yaw: 30.0,
                     pitch: -12.5,
+                    skin: protocol::PlayerSkin::Steve,
                 }
             )]
         );
@@ -3731,6 +3750,7 @@ mod tests {
                         pos: rejoined,
                         yaw: 0.0,
                         pitch: 0.0,
+                        skin: protocol::PlayerSkin::Steve,
                     }
                 ),
                 (
@@ -3741,11 +3761,81 @@ mod tests {
                         pos,
                         yaw: 45.0,
                         pitch: 0.0,
+                        skin: protocol::PlayerSkin::Steve,
                     }
                 ),
             ]
         );
         assert!(s.clients[&3].visible_players.is_empty());
+    }
+
+    #[test]
+    fn client_skins_are_spawned_and_omitted_from_the_state_hash() {
+        let hash_of = |skins: [protocol::PlayerSkin; 2]| {
+            let mut server = Server::new(1, Generator::Flat);
+            server.connect_at(1, false, None, None, skins[0]);
+            server.connect_at(2, false, None, None, skins[1]);
+            server.state_hash()
+        };
+        let steve = protocol::PlayerSkin::Steve;
+        let alex = protocol::PlayerSkin::Alex;
+        let classic = protocol::PlayerSkin::Custom {
+            model: protocol::SkinModel::Classic,
+            hash: [0xab; 32],
+        };
+        let slim = protocol::PlayerSkin::Custom {
+            model: protocol::SkinModel::Slim,
+            hash: [0xcd; 32],
+        };
+        let reference = hash_of([steve, steve]);
+        assert_eq!(hash_of([alex, classic]), reference);
+        assert_eq!(hash_of([slim, alex]), reference);
+
+        let mut server = Server::new(1, Generator::Flat);
+        server.connect_at(1, false, None, None, alex);
+        server.connect_at(2, false, None, None, slim);
+        server.set_display_name(1, "アリス");
+        server.set_display_name(2, "ボブ");
+        let hello = C2S::Hello {
+            protocol: PROTOCOL_VERSION,
+            view_distance: 2,
+        }
+        .encode();
+        server.handle_packet(1, &hello);
+        server.handle_packet(2, &hello);
+        server.tick();
+        let pos1 = server.clients[&1].pos;
+        let pos2 = server.clients[&2].pos;
+        assert_eq!(
+            player_packets(&mut server),
+            [
+                (
+                    1,
+                    S2C::PlayerSpawn {
+                        id: 2,
+                        name: "ボブ".to_owned(),
+                        pos: pos2,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        skin: slim,
+                    }
+                ),
+                (
+                    2,
+                    S2C::PlayerSpawn {
+                        id: 1,
+                        name: "アリス".to_owned(),
+                        pos: pos1,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        skin: alex,
+                    }
+                ),
+            ]
+        );
+        let hash = server.state_hash();
+        server.sync_players();
+        assert_eq!(server.state_hash(), hash);
     }
 
     #[test]
@@ -4354,17 +4444,23 @@ mod tests {
         let bytes = s.inventory_data(1).unwrap();
         s.disconnect(1);
         assert_eq!(s.inventory_data(1), None);
-        s.connect_at(1, false, None, Some(&bytes));
+        s.connect_at(1, false, None, Some(&bytes), protocol::PlayerSkin::Steve);
         assert_eq!(s.inventory_data(1), Some(bytes));
         let hash = s.state_hash();
         s.set_game_mode(GameMode::Creative);
         assert_ne!(s.state_hash(), hash);
         s.set_game_mode(GameMode::Survival);
-        s.connect_at(1, false, None, Some(&[1, 2, 3]));
+        s.connect_at(
+            1,
+            false,
+            None,
+            Some(&[1, 2, 3]),
+            protocol::PlayerSkin::Steve,
+        );
         assert_eq!(s.clients[&1].inventory, Inventory::default());
         assert_ne!(s.state_hash(), hash);
         s.set_game_mode(GameMode::Creative);
-        s.connect_at(1, false, None, Some(&[0]));
+        s.connect_at(1, false, None, Some(&[0]), protocol::PlayerSkin::Steve);
         assert_eq!(s.clients[&1].inventory, Inventory::creative());
         let mut a = Server::new(1, Generator::Flat);
         let mut b = Server::new(1, Generator::Flat);
@@ -4583,7 +4679,7 @@ mod tests {
 
     fn joined_at(position: [f64; 3]) -> Server {
         let mut s = Server::new(1, Generator::Flat);
-        s.connect_at(1, false, Some(position), None);
+        s.connect_at(1, false, Some(position), None, protocol::PlayerSkin::Steve);
         s.handle_packet(
             1,
             &C2S::Hello {
@@ -5218,7 +5314,7 @@ mod tests {
     fn reconnect_at_accepted_position_allows_nearby_movement_without_teleport() {
         let mut s = Server::new(1, Generator::Flat);
         let start = [3000.5, 100.0, -3000.5];
-        s.connect_at(7, false, Some(start), None);
+        s.connect_at(7, false, Some(start), None, protocol::PlayerSkin::Steve);
         assert_eq!(s.client_position(7), Some(start));
         s.handle_packet(
             7,
@@ -5253,7 +5349,7 @@ mod tests {
     #[test]
     fn invalid_initial_positions_fall_back_to_spawn() {
         let mut s = Server::new(1, Generator::Flat);
-        s.connect_at(1, false, None, None);
+        s.connect_at(1, false, None, None, protocol::PlayerSkin::Steve);
         assert_eq!(s.client_position(1), Some(s.spawn()));
         for axis in 0..3 {
             for value in [
@@ -5265,7 +5361,7 @@ mod tests {
             ] {
                 let mut position = [0.5, 100.0, 0.5];
                 position[axis] = value;
-                s.connect_at(1, false, Some(position), None);
+                s.connect_at(1, false, Some(position), None, protocol::PlayerSkin::Steve);
                 assert_eq!(s.client_position(1), Some(s.spawn()));
             }
         }
@@ -6834,7 +6930,13 @@ mod crafting_server_tests {
         assert_eq!(original.clients[&1].inventory, before);
         let mut restored = Server::new(2026, Generator::Flat);
         let pos = [2.5, 80.0, 3.5];
-        restored.connect_at(1, false, Some(pos), Some(&bytes));
+        restored.connect_at(
+            1,
+            false,
+            Some(pos),
+            Some(&bytes),
+            protocol::PlayerSkin::Steve,
+        );
         let inv = &restored.clients[&1].inventory;
         assert_eq!(inv.crafting, [None; 4]);
         assert_eq!(inv.cursor, None);
@@ -6861,7 +6963,13 @@ mod crafting_server_tests {
         // A subsequent snapshot and reconnect must not restore transient items twice.
         let saved = restored.inventory_data(1).unwrap();
         let mut again = Server::new(2026, Generator::Flat);
-        again.connect_at(1, false, Some(pos), Some(&saved));
+        again.connect_at(
+            1,
+            false,
+            Some(pos),
+            Some(&saved),
+            protocol::PlayerSkin::Steve,
+        );
         assert!(again.entities.is_empty());
         assert_eq!(again.clients[&1].inventory, restored.clients[&1].inventory);
     }
@@ -6911,7 +7019,7 @@ mod crafting_server_tests {
         assert_eq!(s.entities.len(), 3);
         assert_eq!(totals(&s), before);
         s.disconnect(1);
-        s.connect_at(1, true, position, Some(&saved));
+        s.connect_at(1, true, position, Some(&saved), protocol::PlayerSkin::Steve);
         assert_eq!(totals(&s), before);
         assert_eq!(s.entities.len(), 3);
         assert_eq!(s.clients[&1].inventory, inv);
@@ -7342,7 +7450,13 @@ mod chest_server_tests {
         let mut server = Server::new(2026, Generator::Flat);
         server.world.insert_chunk(Chunk::empty(0, 0));
         for id in 1..=2 {
-            server.connect_at(id, true, Some([2.5, 80.0, 2.5]), None);
+            server.connect_at(
+                id,
+                true,
+                Some([2.5, 80.0, 2.5]),
+                None,
+                protocol::PlayerSkin::Steve,
+            );
             server.handle_packet(
                 id,
                 &C2S::Hello {

@@ -66,6 +66,8 @@ pnpm dev          # WASMをビルドして http://localhost:5173 で起動
 
 マルチプレイは切断されても自動で再接続します。別の場所で同じアカウントが接続した場合や、ワールドへの参加が取り消された場合は再接続しません。
 
+スキンはタイトル画面の「アカウント・スキン」または一時停止中の「設定」→「スキン」で変更できます。[スキンの設定](docs/skins.md#設定画面)
+
 ## テスト
 
 ```sh
@@ -101,6 +103,12 @@ JDK の乱数実値を取り直す場合は `tools/oracle/JdkVectors.java` の�
 cf auth login
 cf d1 create cf-minecraft
 cf d1 migrations apply <ID> --dir apps/web/migrations
+```
+
+スキン画像用の R2 バケットも、Worker を公開する前に作ります。`0003_skin.sql` は上のマイグレーション適用に含まれます。バケットの作成はデプロイのワークフローでは行いません。
+
+```sh
+cf r2 buckets create --name cf-minecraft-skins
 ```
 
 Google Cloud で OAuth クライアント（ウェブアプリケーション）を作ります。承認済みリダイレクト URI に `https://<デプロイ先>/api/auth/callback/google` を登録します。

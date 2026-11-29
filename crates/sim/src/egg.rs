@@ -297,7 +297,7 @@ mod tests {
     }
 
     fn join(server: &mut Server, id: u32, pos: [f64; 3]) {
-        server.connect_at(id, true, Some(pos), None);
+        server.connect_at(id, true, Some(pos), None, protocol::PlayerSkin::Steve);
         server.apply(
             id,
             C2S::Hello {

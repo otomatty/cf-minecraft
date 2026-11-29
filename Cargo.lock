@@ -238,6 +238,7 @@ name = "wasm-server"
 version = "0.0.1"
 dependencies = [
  "noise",
+ "protocol",
  "sim",
  "storage",
  "world",

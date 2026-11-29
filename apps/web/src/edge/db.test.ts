@@ -1,7 +1,98 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createDB, MAX_MEMBERS_PER_WORLD, MAX_WORLDS_PER_CREATOR } from "./db.ts";
-import { testDB } from "./d1-shim.test.ts";
+import { emptyTestDB, testDB } from "./d1-shim.test.ts";
+import { developmentMigrations } from "./dev-migrations.ts";
+
+const migrationDir = new URL("../../migrations/", import.meta.url);
+const migrationFiles = readdirSync(migrationDir).filter(name => name.endsWith(".sql")).sort();
+const migrationSources = Object.fromEntries(migrationFiles.toReversed().map(name => [
+	`../../migrations/${name}`, readFileSync(new URL(name, migrationDir), "utf8"),
+]));
+const loadMigrationSources = () => migrationSources;
+
+function migrationHistory(fixture: ReturnType<typeof emptyTestDB>) {
+	return fixture.sqlite.prepare("SELECT name FROM d1_migrations ORDER BY id").all().map(row => row.name);
+}
+
+test("development D1 initializes an empty database in order and shares the result across requests", async t => {
+	const f = emptyTestDB();
+	t.after(f.close);
+	const migrate = developmentMigrations(loadMigrationSources);
+	const env = { DEBUG: "1", DB: f.db };
+	const first = migrate(env);
+	assert.equal(migrate(env), first);
+	assert.equal(await first, true);
+
+	const tables = f.sqlite.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+	assert.deepEqual(tables.map(row => row.name), [
+		"account", "d1_migrations", "session", "skin", "sqlite_sequence", "user", "verification", "world", "world_member",
+	]);
+	assert.deepEqual(migrationHistory(f), ["0001_auth.sql", "0002_world_game_mode.sql", "0003_skin.sql"]);
+	assert.deepEqual(await createDB(f.db).skin("dev"), { kind: "steve", model: "classic", hash: null });
+	await createDB(f.db).ensureDevUser();
+
+	const prepare = t.mock.method(f.db, "prepare");
+	assert.equal(await migrate(env), true);
+	assert.equal(prepare.mock.callCount(), 0);
+
+	const batch = t.mock.method(f.db, "batch");
+	assert.equal(await developmentMigrations(loadMigrationSources)(env), true);
+	assert.equal(batch.mock.callCount(), 0);
+	assert.deepEqual(migrationHistory(f), migrationFiles);
+});
+
+test("development D1 applies only files missing from the CLI migration history", async t => {
+	const f = emptyTestDB();
+	t.after(f.close);
+	f.sqlite.exec(readFileSync(new URL(migrationFiles[0], migrationDir), "utf8"));
+	f.sqlite.exec(`CREATE TABLE d1_migrations (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT UNIQUE,
+		applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+	)`);
+	f.sqlite.prepare("INSERT INTO d1_migrations (name) VALUES (?)").run(migrationFiles[0]);
+	const batch = t.mock.method(f.db, "batch");
+	assert.equal(await developmentMigrations(loadMigrationSources)({ DEBUG: "1", DB: f.db }), true);
+	assert.equal(batch.mock.callCount(), 2);
+	assert.deepEqual(migrationHistory(f), migrationFiles);
+	assert.deepEqual(await createDB(f.db).skin("dev"), { kind: "steve", model: "classic", hash: null });
+});
+
+test("development D1 logs a failed batch and retries unapplied files on the next request", async t => {
+	const f = emptyTestDB();
+	t.after(f.close);
+	const batch = f.db.batch.bind(f.db);
+	t.mock.method(f.db, "batch", statements => {
+		if (migrationHistory(f).length === 1) {
+			return batch([...statements, f.db.prepare("SELECT * FROM missing_table")]);
+		}
+		return batch(statements);
+	});
+	const errors = t.mock.method(console, "error", () => {});
+	const migrate = developmentMigrations(loadMigrationSources);
+	const env = { DEBUG: "1", DB: f.db };
+	assert.equal(await migrate(env), false);
+	assert.deepEqual(migrationHistory(f), [migrationFiles[0]]);
+	assert.equal(errors.mock.callCount(), 1);
+	assert.ok(!f.sqlite.prepare("PRAGMA table_info(world)").all().some(row => row.name === "game_mode"));
+	f.db.batch.mock.restore();
+	assert.equal(await migrate(env), true);
+	assert.deepEqual(migrationHistory(f), migrationFiles);
+});
+
+test("production D1 skips the development migration runner", t => {
+	const f = emptyTestDB();
+	t.after(f.close);
+	const prepare = t.mock.method(f.db, "prepare");
+	const load = t.mock.fn(loadMigrationSources);
+	const migrate = developmentMigrations(load);
+	assert.equal(migrate({ DEBUG: "0", DB: f.db }), undefined);
+	assert.equal(migrate({ DB: f.db }), undefined);
+	assert.equal(prepare.mock.callCount(), 0);
+	assert.equal(load.mock.callCount(), 0);
+});
 
 test("migration, atomic creation, membership queries, and world quota", async t => {
 	const fixture = testDB();
@@ -88,4 +179,26 @@ test("member cap permits updates, and deletion releases a slot", async t => {
 	assert.equal(await db.putMember("lobby", "p1@example.com", "operator"), true);
 	await db.deleteMember("lobby", "p1@example.com");
 	assert.equal(await db.putMember("lobby", "extra@example.com", "player"), true);
+});
+
+test("skin defaults to steve and stores one row per user", async t => {
+	const f = testDB();
+	t.after(f.close);
+	f.user("owner", "owner@example.com");
+	f.user("other", "other@example.com");
+	const db = createDB(f.db);
+	assert.deepEqual(await db.skin("owner"), { kind: "steve", model: "classic", hash: null });
+	const hash = "ab".repeat(32);
+	await db.setSkin("owner", "custom", "slim", hash);
+	assert.deepEqual(await db.skin("owner"), { kind: "custom", model: "slim", hash });
+	await db.setSkin("other", "custom", "classic", hash);
+	await db.setSkin("owner", "alex", "slim", null);
+	assert.deepEqual(await db.skin("owner"), { kind: "alex", model: "slim", hash: null });
+	assert.deepEqual(await db.skin("other"), { kind: "custom", model: "classic", hash });
+	await db.clearSkin("other");
+	assert.deepEqual(await db.skin("other"), { kind: "steve", model: "classic", hash: null });
+	f.sqlite.prepare('DELETE FROM "user" WHERE id = ?').run("owner");
+	assert.deepEqual(await db.skin("owner"), { kind: "steve", model: "classic", hash: null });
+	assert.throws(() => f.sqlite.exec("INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES ('other', 'steve', 'slim', NULL, 0)"));
+	assert.throws(() => f.sqlite.exec(`INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES ('other', 'custom', 'classic', '${"zz".repeat(32)}', 0)`));
 });

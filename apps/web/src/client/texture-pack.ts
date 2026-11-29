@@ -275,7 +275,9 @@ type EffectName = "fire" | "explosion" | "smoke";
 export const effectNames = ["fire", "explosion", "smoke"] as const;
 export const MAX_EFFECT_FRAMES = 64;
 
-const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const : [name] as const);
+const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const
+	: name === "player" ? [name, "player/slim"] as const : [name] as const);
+const alexTexturePath = "textures/entity/alex";
 const effectArtGroups = [["fire"], ["explosion", "smoke"]] as const;
 
 function missingEntityArtGroups(pack: TexturePack) {
@@ -443,7 +445,8 @@ export async function importTexturePack(
 			? files.has(resource + path + ".png") || files.has(resource + path + ".tga") : files.has(resource + path));
 		const hasBedSheet = bedFaces.some(([name]) => wanted.has(name))
 			&& (files.has(resource + bedTexturePath + ".png") || files.has(resource + bedTexturePath + ".tga"));
-		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet);
+		const hasAlexSkin = files.has(resource + alexTexturePath + ".png");
+		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet) + Number(hasAlexSkin);
 		onProgress?.(done, total);
 		for (const [entry, aliases] of images) {
 			const bytes = await readEntry(entry, 4 * MiB);
@@ -561,6 +564,14 @@ export async function importTexturePack(
 				// Entity art is optional, so a broken file only affects this entity.
 			}
 		}
+		if (hasAlexSkin) {
+			try {
+				const texture = await readNative(alexTexturePath);
+				if (texture) requests.push({ name: "player/slim", id: "geometry.humanoid.customSlim", texture });
+			} catch {
+				// Unreadable optional images are treated as missing.
+			}
+		}
 		const entities = new Map<EntityAssetKey, MobAsset>();
 		if (requests.length) {
 			const definitions = new Map<string, GeometryDefinition>();
@@ -581,7 +592,8 @@ export async function importTexturePack(
 				if (asset) entities.set(name, asset);
 			}
 		}
-		if (entityEntries.length) onProgress?.(done += entityEntries.length, total);
+		const entityCount = entityEntries.length + Number(hasAlexSkin);
+		if (entityCount) onProgress?.(done += entityCount, total);
 
 		const effects = new Map<EffectName, Uint8Array[]>();
 		for (const [name, path] of effectEntries) {

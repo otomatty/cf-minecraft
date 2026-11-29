@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::BlockState;
 
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 35;
 /// Item ID, count, and accumulated damage.
 pub type ItemStack = (u16, u8, u16);
 
@@ -218,6 +218,90 @@ fn write_player_pose(w: &mut Writer, pos: [f64; 3], yaw: f32, pitch: f32) {
     }
     w.f32(yaw);
     w.f32(pitch);
+}
+
+/// Arm width. Steve is classic; Alex is slim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SkinModel {
+    Classic = 0,
+    Slim = 1,
+}
+
+/// Appearance chosen per account. Steve and Alex carry no texture hash.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerSkin {
+    #[default]
+    Steve,
+    Alex,
+    Custom {
+        model: SkinModel,
+        hash: [u8; 32],
+    },
+}
+
+impl PlayerSkin {
+    pub const fn kind(self) -> u8 {
+        match self {
+            Self::Steve => 0,
+            Self::Alex => 1,
+            Self::Custom { .. } => 2,
+        }
+    }
+
+    pub const fn model(self) -> u8 {
+        match self {
+            Self::Steve
+            | Self::Custom {
+                model: SkinModel::Classic,
+                ..
+            } => 0,
+            Self::Alex
+            | Self::Custom {
+                model: SkinModel::Slim,
+                ..
+            } => 1,
+        }
+    }
+
+    pub const fn hash(self) -> Option<[u8; 32]> {
+        match self {
+            Self::Custom { hash, .. } => Some(hash),
+            Self::Steve | Self::Alex => None,
+        }
+    }
+}
+
+fn write_skin(w: &mut Writer, skin: PlayerSkin) {
+    w.u8(skin.kind());
+    w.u8(skin.model());
+    if let Some(hash) = skin.hash() {
+        w.raw(&hash);
+    }
+}
+
+fn read_skin(r: &mut Reader<'_>) -> Result<PlayerSkin, DecodeError> {
+    let kind = r.u8()?;
+    let model = r.u8()?;
+    match (kind, model) {
+        (0, 0) => Ok(PlayerSkin::Steve),
+        (1, 1) => Ok(PlayerSkin::Alex),
+        (2, 0 | 1) => {
+            let mut hash = [0; 32];
+            for byte in &mut hash {
+                *byte = r.u8()?;
+            }
+            Ok(PlayerSkin::Custom {
+                model: if model == 0 {
+                    SkinModel::Classic
+                } else {
+                    SkinModel::Slim
+                },
+                hash,
+            })
+        }
+        _ => Err(DecodeError),
+    }
 }
 
 fn finite_angles(r: &mut Reader<'_>) -> Result<(f32, f32), DecodeError> {
@@ -483,6 +567,7 @@ pub enum S2C {
         pos: [f64; 3],
         yaw: f32,
         pitch: f32,
+        skin: PlayerSkin,
     },
     PlayerMove {
         id: u32,
@@ -1049,11 +1134,13 @@ impl S2C {
                 pos,
                 yaw,
                 pitch,
+                skin,
             } => {
                 w.u8(id::S2C_PLAYER_SPAWN);
                 w.i32(*player as i32);
                 w.string(name);
                 write_player_pose(&mut w, *pos, *yaw, *pitch);
+                write_skin(&mut w, *skin);
             }
             S2C::PlayerMove {
                 id: player,
@@ -1348,6 +1435,7 @@ impl S2C {
                         pos,
                         yaw,
                         pitch,
+                        skin: read_skin(&mut r)?,
                     },
                     None => S2C::PlayerMove {
                         id,
@@ -1604,7 +1692,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -1774,6 +1862,7 @@ mod tests {
                 pos: [0.5, 65.0, 0.5],
                 yaw: 180.0,
                 pitch: -15.0,
+                skin: PlayerSkin::Steve,
             },
             S2C::PlayerMove {
                 id: 4,
@@ -1858,7 +1947,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -1877,7 +1966,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2107,7 +2196,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2142,7 +2231,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2180,7 +2269,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2204,7 +2293,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2214,6 +2303,7 @@ mod tests {
             pos,
             yaw: 90.0,
             pitch: -45.5,
+            skin: PlayerSkin::Steve,
         };
         let movement = S2C::PlayerMove {
             id: u32::MAX,
@@ -2227,7 +2317,7 @@ mod tests {
         let remove_bytes = remove.encode();
         assert_eq!(
             (spawn_bytes[0], spawn_bytes.len(), spawn_bytes[5]),
-            (0x17, 102, 64)
+            (0x17, 104, 64)
         );
         assert_eq!((move_bytes[0], move_bytes.len()), (0x18, 37));
         assert_eq!(remove_bytes, [0x19, 0xff, 0xff, 0xff, 0xff]);
@@ -2251,6 +2341,7 @@ mod tests {
             pos,
             yaw: -90.0,
             pitch: 90.0,
+            skin: PlayerSkin::Steve,
         };
         assert_eq!(S2C::decode(&empty.encode()), Ok(empty));
 
@@ -2261,6 +2352,7 @@ mod tests {
                 pos,
                 yaw: 0.0,
                 pitch: 0.0,
+                skin: PlayerSkin::Steve,
             }
             .encode()
         )
@@ -2289,6 +2381,107 @@ mod tests {
                 assert!(S2C::decode(&bad).is_err());
             }
         }
+    }
+
+    #[test]
+    fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
+        assert_eq!(PROTOCOL_VERSION, 35);
+        let pos = [1.5, 64.0, -2.25];
+        let hash = [0xab; 32];
+        let slim_hash = [0xcd; 32];
+        for skin in [
+            PlayerSkin::Steve,
+            PlayerSkin::Alex,
+            PlayerSkin::Custom {
+                model: SkinModel::Classic,
+                hash,
+            },
+            PlayerSkin::Custom {
+                model: SkinModel::Slim,
+                hash: slim_hash,
+            },
+        ] {
+            let packet = S2C::PlayerSpawn {
+                id: 7,
+                name: "skin".to_owned(),
+                pos,
+                yaw: 12.0,
+                pitch: -3.5,
+                skin,
+            };
+            let bytes = packet.encode();
+            assert_eq!(S2C::decode(&bytes), Ok(packet.clone()));
+            let mut trailing = bytes.clone();
+            trailing.push(0);
+            assert!(S2C::decode(&trailing).is_err());
+        }
+        let steve = S2C::PlayerSpawn {
+            id: 7,
+            name: "skin".to_owned(),
+            pos,
+            yaw: 0.0,
+            pitch: 0.0,
+            skin: PlayerSkin::Steve,
+        }
+        .encode();
+        let mut steve_slim = steve.clone();
+        let model_at = steve_slim.len() - 1;
+        steve_slim[model_at] = 1;
+        assert!(S2C::decode(&steve_slim).is_err(), "steve cannot be slim");
+        let mut unknown = steve.clone();
+        let kind_at = unknown.len() - 2;
+        unknown[kind_at] = 3;
+        assert!(S2C::decode(&unknown).is_err());
+        let mut alex_classic = S2C::PlayerSpawn {
+            id: 7,
+            name: "skin".to_owned(),
+            pos,
+            yaw: 0.0,
+            pitch: 0.0,
+            skin: PlayerSkin::Alex,
+        }
+        .encode();
+        let model_at = alex_classic.len() - 1;
+        alex_classic[model_at] = 0;
+        assert!(
+            S2C::decode(&alex_classic).is_err(),
+            "alex cannot be classic"
+        );
+
+        let mut custom = steve.clone();
+        let kind_at = custom.len() - 2;
+        let model_at = custom.len() - 1;
+        custom[kind_at] = 2;
+        custom[model_at] = 0;
+        assert!(S2C::decode(&custom).is_err(), "custom requires a hash");
+        custom.extend(hash);
+        assert_eq!(
+            S2C::decode(&custom),
+            Ok(S2C::PlayerSpawn {
+                id: 7,
+                name: "skin".to_owned(),
+                pos,
+                yaw: 0.0,
+                pitch: 0.0,
+                skin: PlayerSkin::Custom {
+                    model: SkinModel::Classic,
+                    hash,
+                },
+            })
+        );
+        let bad_model = custom.len() - 33;
+        custom[bad_model] = 2;
+        assert!(
+            S2C::decode(&custom).is_err(),
+            "custom model must be classic or slim"
+        );
+        let mut short = steve.clone();
+        let kind_at = short.len() - 2;
+        let model_at = short.len() - 1;
+        short[kind_at] = 2;
+        short[model_at] = 1;
+        short.extend([1; 31]);
+        assert!(S2C::decode(&short).is_err());
     }
 
     #[test]
@@ -2519,7 +2712,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 34);
+        assert_eq!(PROTOCOL_VERSION, 35);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

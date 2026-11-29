@@ -2,8 +2,10 @@ import { SERVICE_RESTART } from "../shared/close-codes.ts";
 import { isOperator, tokenFromRequest } from "./access.ts";
 import { hasAuthSecrets } from "./auth-config.ts";
 import type { AuthSecrets } from "./auth-config.ts";
-import type { GameMode, Role, WorldDB } from "./db.ts";
+import { DEV_SKIN_USER } from "./db.ts";
+import type { GameMode, Role, SkinModel, WorldDB } from "./db.ts";
 import { clientIP } from "./ratelimit.ts";
+import { MAX_SKIN_PNG_BYTES, sha256Hex, skinObjectKey, validateSkinPng } from "./skin.ts";
 import type { Limiter } from "./ratelimit.ts";
 
 const WORLD_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -39,6 +41,13 @@ export interface RouterDeps {
 	db: WorldDB;
 	limiter: Limiter;
 	turnstile(token: string, ip: string | null): Promise<boolean>;
+	/** Absent when the SKINS R2 binding is not configured. */
+	skins?: SkinBucket;
+}
+
+export interface SkinBucket {
+	put(key: string, value: Uint8Array): Promise<unknown>;
+	get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
 }
 
 export function json(body: unknown, status = 200): Response {
@@ -208,7 +217,7 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		}
 	}
 	if (
-		(request.method === "POST" || request.method === "DELETE" || request.method === "PATCH") &&
+		(request.method === "POST" || request.method === "PUT" || request.method === "DELETE" || request.method === "PATCH") &&
 		request.headers.get("Origin") !== url.origin
 	) {
 		return error("forbidden origin", 403);
@@ -266,7 +275,8 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 
 	const me = url.pathname === "/api/me";
 	const worldRoute = parts[0] === "api" && parts[1] === "worlds";
-	if (!me && !worldRoute && !ws) {
+	const skinRoute = url.pathname === "/api/skin" || (parts[0] === "api" && parts[1] === "skins");
+	if (!me && !worldRoute && !ws && !skinRoute) {
 		return error("not found", 404);
 	}
 	if (!open && !hasAuthSecrets(env)) {
@@ -287,6 +297,8 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 			turnstileSiteKey: env.TURNSTILE_SITE_KEY || null,
 		});
 	}
+
+	if (skinRoute) return handleSkin(request, url, deps, open, user, limit);
 
 	const metrics = worldRoute && parts.length === 4 && parts[3] === "metrics";
 	if (metrics && request.method !== "GET") {
@@ -335,10 +347,26 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 		headers.delete("X-MC-Role");
 		headers.delete("X-MC-Game-Mode");
 		headers.delete("X-MC-Game-Mode-Revision");
+		headers.delete("X-MC-Skin");
+		headers.delete("X-MC-Skin-Model");
+		headers.delete("X-MC-Skin-Hash");
 		if (gameMode !== undefined && gameModeRevision !== undefined) {
 			headers.set("X-MC-Game-Mode", gameMode);
 			headers.set("X-MC-Game-Mode-Revision", String(gameModeRevision));
 		}
+		let skinKind = "steve";
+		let skinModel = "classic";
+		let skinHash: string | null = null;
+		const skinUserId = user?.id ?? (open ? DEV_SKIN_USER : undefined);
+		if (!ops && skinUserId !== undefined) {
+			const skin = await db.skin(skinUserId);
+			skinKind = skin.kind;
+			skinModel = skin.model;
+			skinHash = skin.hash;
+		}
+		headers.set("X-MC-Skin", skinKind);
+		headers.set("X-MC-Skin-Model", skinModel);
+		if (skinHash) headers.set("X-MC-Skin-Hash", skinHash);
 		if (!ops && session) headers.set("X-MC-Session", session.session.id);
 		headers.set("X-MC-Authorized-At", String(authorizedAt));
 		const identity = ops ? `ops:${crypto.randomUUID()}` : user ? user.id : `dev:${crypto.randomUUID()}`;
@@ -503,4 +531,103 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 	}
 
 	return error("method not allowed", 405);
+}
+
+async function readBytes(request: Request, max: number): Promise<Uint8Array | "too-large"> {
+	if (!request.body) return new Uint8Array();
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > max) {
+				await reader.cancel();
+				return "too-large";
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return bytes;
+}
+
+async function handleSkin(
+	request: Request,
+	url: URL,
+	deps: RouterDeps,
+	open: boolean,
+	user: User | null,
+	limit: Limiter,
+): Promise<Response> {
+	const parts = url.pathname.split("/").filter(Boolean);
+	if (user && !user.emailVerified) return error("forbidden", 403);
+	if (!user && !open) return error("unauthorized", 401);
+	const userId = user ? user.id : DEV_SKIN_USER;
+	const image = parts[1] === "skins";
+	if (image) {
+		if (parts.length !== 3) return error("not found", 404);
+		if (request.method !== "GET") return error("method not allowed", 405);
+		const match = /^([0-9a-f]{64})\.png$/.exec(parts[2]);
+		if (!match) return error("ハッシュの形式が不正です", 400);
+		if (!deps.skins) return error("unavailable", 503);
+		const object = await deps.skins.get(skinObjectKey(match[1]));
+		if (!object) return error("not found", 404);
+		return new Response(await object.arrayBuffer(), {
+			headers: {
+				"Content-Type": "image/png",
+				"Cache-Control": "private, max-age=31536000, immutable",
+				"X-Content-Type-Options": "nosniff",
+			},
+		});
+	}
+	if (request.method !== "GET" && request.method !== "PUT" && request.method !== "DELETE") {
+		return error("method not allowed", 405);
+	}
+	if (request.method !== "GET" && !(await limit("USER_LIMIT", userId))) return limited();
+	if (request.method === "GET") return json(await deps.db.skin(userId));
+	if (request.method === "DELETE") {
+		await deps.db.clearSkin(userId);
+		return json(await deps.db.skin(userId));
+	}
+	const contentType = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+	if (contentType === "image/png") {
+		const model = url.searchParams.get("model");
+		if (model !== "classic" && model !== "slim") {
+			return error("腕の型は classic または slim を指定してください", 400);
+		}
+		const png = await readBytes(request, MAX_SKIN_PNG_BYTES);
+		if (png === "too-large") return error("画像は 16 KiB 以下である必要があります", 400);
+		const problem = validateSkinPng(png);
+		if (problem) return error(problem, 400);
+		if (!deps.skins) return error("unavailable", 503);
+		const hash = await sha256Hex(png);
+		try {
+			await deps.skins.put(skinObjectKey(hash), png);
+		} catch (cause) {
+			console.error("skin upload failed", cause);
+			return error("skin upload failed", 500);
+		}
+		if (!user) await deps.db.ensureDevUser();
+		await deps.db.setSkin(userId, "custom", model, hash);
+		return json(await deps.db.skin(userId));
+	}
+	const input = await body(request);
+	const kind = input?.kind;
+	if (kind !== "steve" && kind !== "alex") {
+		return error("種類は steve または alex を指定してください", 400);
+	}
+	const model: SkinModel = kind === "alex" ? "slim" : "classic";
+	if (!user) await deps.db.ensureDevUser();
+	await deps.db.setSkin(userId, kind, model, null);
+	return json({ kind, model, hash: null });
 }

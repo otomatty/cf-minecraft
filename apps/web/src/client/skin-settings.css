@@ -1,0 +1,12 @@
+.skin-settings, .skin-fields { display: grid; gap: 12px; }
+.skin-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.skin-fields legend { padding: 0; margin-bottom: 8px; }
+.skin-options, .skin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.skin-options label { display: inline-flex; align-items: center; gap: 4px; }
+.skin-options input { margin: 0; }
+.skin-custom:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px; }
+.skin-custom label { display: grid; gap: 4px; min-width: 0; }
+.skin-custom input, .skin-custom select { max-width: 100%; font: inherit; }
+.skin-settings canvas { image-rendering: pixelated; }
+.skin-settings [role="status"] { overflow-wrap: anywhere; }
+.skin-note { color: #c3cedd; }
