@@ -37,11 +37,21 @@ const NEAR = 0.05;
 export const CLOUD_HEIGHT = 192;
 export const CLOUD_THICKNESS = 4;
 
-/** True when a section's translucent faces must be drawn before the clouds. */
-export function translucentBeforeClouds(sectionY: number, cameraY: number): boolean {
-	if (cameraY < CLOUD_HEIGHT) return sectionY >= CLOUD_HEIGHT;
-	if (cameraY >= CLOUD_HEIGHT + CLOUD_THICKNESS) return sectionY + 16 <= CLOUD_HEIGHT;
-	return true;
+export interface CloudSide {
+	before: boolean;
+	after: boolean;
+	clipY?: number;
+}
+
+/** Draw a section on both sides of the cloud pass when it straddles the split height. */
+export function translucentCloudSide(sectionY: number, cameraY: number,
+	base = CLOUD_HEIGHT, top = CLOUD_HEIGHT + CLOUD_THICKNESS): CloudSide {
+	if (cameraY >= base && cameraY < top) return { before: true, after: false };
+	const cameraBelow = cameraY < base;
+	const plane = cameraBelow ? base : top;
+	if (sectionY < plane && plane < sectionY + 16) return { before: true, after: true, clipY: plane };
+	const before = cameraBelow ? sectionY >= plane : sectionY + 16 <= plane;
+	return { before, after: !before };
 }
 
 const TERRAIN_WGSL = /* wgsl */ `
@@ -158,6 +168,9 @@ fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut 
 override renderLayer: u32 = 0u;
 // 0 = terrain, 1 = drops and cracks, 2 = mob skins, 3 = particles, 4 = custom player skins.
 override entityPass: u32 = 0u;
+// 0 = no clipping, 1 = keep below cloudClipY, 2 = keep at or above cloudClipY.
+override cloudClip: u32 = 0u;
+override cloudClipY: f32 = 0.0;
 
 fn entityVertex(pos: vec3<f32>, uv: vec2<f32>, shade: f32, layer: f32, light: vec2<f32>) -> VOut {
 	var out: VOut;
@@ -212,6 +225,10 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 		color = color * abs(shade) * textureSample(lightTex, lightSampler, in.light).rgb;
 	}
 	if (renderLayer == 1u && !(entityPass == 1u && grassSide) && select(pixel.a < 0.5, __DROP_ALPHA_TEST__, entityPass == 1u)) { discard; }
+	if (cloudClip != 0u) {
+		let worldY = in.rel.y + f32(g.camBlock.y) + g.camFrac.y;
+		if ((cloudClip == 1u && worldY >= cloudClipY) || (cloudClip == 2u && worldY < cloudClipY)) { discard; }
+	}
 	let dist = max(length(in.rel.xz), abs(in.rel.y));
 	let fog = smoothstep(g.fogRange.x, g.fogRange.y, dist);
 	return vec4<f32>(mix(color, g.fogColor.rgb, fog), select(1.0, pixel.a, renderLayer == 2u));
@@ -480,6 +497,7 @@ export class Renderer {
 	private readonly playerNames: PlayerNames;
 	private readonly cutout: GPURenderPipeline;
 	private readonly translucent: GPURenderPipeline;
+	private readonly translucentCloudClips: ReadonlyMap<number, { below: GPURenderPipeline; atOrAbove: GPURenderPipeline }>;
 	private readonly outline: GPURenderPipeline;
 	private readonly globals: GPUBuffer;
 	private readonly origins: GPUBuffer;
@@ -708,13 +726,13 @@ export class Renderer {
 			{ binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
 		] });
 		const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [terrainLayout] });
-		const terrainPipeline = (layer: number) => device.createRenderPipeline({
+		const terrainPipeline = (layer: number, constants: Record<string, number> = { renderLayer: layer }) => device.createRenderPipeline({
 			layout: pipelineLayout,
 			vertex: {
 				module: terrainModule, entryPoint: "vs",
 				buffers: [{ arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: "uint32x2" }] }],
 			},
-			fragment: { module: terrainModule, entryPoint: "fs", constants: { renderLayer: layer }, targets: [{
+			fragment: { module: terrainModule, entryPoint: "fs", constants, targets: [{
 				format: this.format,
 				...(layer === 2 ? { blend: {
 					color: { srcFactor: "src-alpha" as const, dstFactor: "one-minus-src-alpha" as const },
@@ -766,6 +784,10 @@ export class Renderer {
 		this.terrain = terrainPipeline(0);
 		this.cutout = terrainPipeline(1);
 		this.translucent = terrainPipeline(2);
+		this.translucentCloudClips = new Map([CLOUD_HEIGHT, CLOUD_HEIGHT + CLOUD_THICKNESS].map(cloudClipY => [cloudClipY, {
+			below: terrainPipeline(2, { renderLayer: 2, cloudClip: 1, cloudClipY }),
+			atOrAbove: terrainPipeline(2, { renderLayer: 2, cloudClip: 2, cloudClipY }),
+		}]));
 		this.lightTexture = device.createTexture({ size: [16, 16], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		this.tintTexture = device.createTexture({ size: [256, 256, 3], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		const lightSampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
@@ -1141,14 +1163,30 @@ export class Renderer {
 					pass.draw(effectVertices);
 				}
 				if (this.hasClouds && this.cloudBuffer) {
-					const before: SectionMesh[] = [], after: SectionMesh[] = [];
+					type Batch = { pipeline: GPURenderPipeline; meshes: SectionMesh[] };
+					const before: Batch[] = [], after: Batch[] = [];
+					const appendSection = (batches: Batch[], pipeline: GPURenderPipeline, mesh: SectionMesh) => {
+						const last = batches.at(-1);
+						// Only batch consecutive sections so far-to-near order is preserved.
+						if (last?.pipeline === pipeline) last.meshes.push(mesh);
+						else batches.push({ pipeline, meshes: [mesh] });
+					};
 					for (const mesh of transparent) {
-						const group = translucentBeforeClouds(mesh.origin[1], camera.y) ? before : after;
-						group.push(mesh);
+						const side = translucentCloudSide(mesh.origin[1], camera.y);
+						if (side.clipY !== undefined) {
+							const { below, atOrAbove } = this.translucentCloudClips.get(side.clipY)!;
+							const cameraBelow = camera.y < CLOUD_HEIGHT;
+							appendSection(before, cameraBelow ? atOrAbove : below, mesh);
+							appendSection(after, cameraBelow ? below : atOrAbove, mesh);
+						} else if (side.before) {
+							appendSection(before, pipeline, mesh);
+						} else if (side.after) {
+							appendSection(after, pipeline, mesh);
+						}
 					}
-					if (before.length) drawTerrainLayer(layer, pipeline, before);
+					for (const batch of before) drawTerrainLayer(layer, batch.pipeline, batch.meshes);
 					drawClouds(this.cloudBuffer);
-					if (after.length) drawTerrainLayer(layer, pipeline, after);
+					for (const batch of after) drawTerrainLayer(layer, batch.pipeline, batch.meshes);
 				} else {
 					drawTerrainLayer(layer, pipeline, transparent);
 				}
