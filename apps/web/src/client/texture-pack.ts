@@ -244,6 +244,8 @@ function sampleTile(image: NativeImage, x0: number, y0: number, width: number, h
 
 // The 16×32×6 mattress in Bedrock Samples' geometry.bed uses box UV [0, 0].
 const bedTexturePath = "textures/entity/bed/white";
+// Legacy textures/blocks/bed_*.png include transparent gaps around the legs,
+// which render black on our solid bed mesh.
 const bedFaces = [
 	["bed_head_top", 6, 6, "top"],
 	["bed_feet_top", 6, 22, "top"],
@@ -414,6 +416,7 @@ export async function importTexturePack(
 		const images = new Map<FileEntry, string[]>();
 		let selected = 0;
 		for (const name of wanted) {
+			if (bedFaces.some(([faceName]) => faceName === name)) continue;
 			const item = sprites.has(name);
 			const path = imagePath(name, item ? items : terrain, item);
 			const entry = path && (files.get(resource + path + ".png") ?? files.get(resource + path + ".tga"));
@@ -443,7 +446,8 @@ export async function importTexturePack(
 		] as const;
 		const effectEntries = effectSources.filter(([name, path]) => name === "fire"
 			? files.has(resource + path + ".png") || files.has(resource + path + ".tga") : files.has(resource + path));
-		const hasBedSheet = bedFaces.some(([name]) => wanted.has(name))
+		const wantedBedFaces = bedFaces.filter(([name]) => wanted.has(name));
+		const hasBedSheet = wantedBedFaces.length > 0
 			&& (files.has(resource + bedTexturePath + ".png") || files.has(resource + bedTexturePath + ".tga"));
 		const hasAlexSkin = files.has(resource + alexTexturePath + ".png");
 		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet) + Number(hasAlexSkin);
@@ -530,16 +534,13 @@ export async function importTexturePack(
 			return image;
 		};
 		if (hasBedSheet) {
-			const missing = bedFaces.filter(([name]) => wanted.has(name) && !tiles.has(name));
-			if (missing.length) {
-				try {
-					const sheet = await readNative(bedTexturePath);
-					if (sheet && sheet.width === sheet.height && sheet.width % 64 === 0) {
-						for (const [name, x, y, face] of missing) tiles.set(name, sampleBedFace(sheet, x, y, face));
-					}
-				} catch {
-					// Unreadable optional images are treated as missing.
+			try {
+				const sheet = await readNative(bedTexturePath);
+				if (sheet && sheet.width === sheet.height && sheet.width % 64 === 0) {
+					for (const [name, x, y, face] of wantedBedFaces) tiles.set(name, sampleBedFace(sheet, x, y, face));
 				}
+			} catch {
+				// Unreadable optional images are treated as missing.
 			}
 			onProgress?.(++done, total);
 		}

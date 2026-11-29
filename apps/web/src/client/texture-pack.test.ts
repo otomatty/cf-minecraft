@@ -119,30 +119,39 @@ test("chest block faces use chest_inventory variants and conventional filenames"
 	}
 });
 
-test("bed faces use the white entity sheet and the block icon draws both halves", async () => {
+test("bed faces use the white entity sheet and the block icon draws both halves", async (t) => {
 	const names = ["bed_head_top", "bed_feet_top", "bed_head_side", "bed_feet_side", "bed_head_end", "bed_feet_end"];
-	const pack = await importTexturePack(await file([...packEntries(), ...fixtureBedEntries]), blocksOnly(names), undefined,
-		() => { throw new Error("Bed uses the native sheet decoder"); }, decodeFixtureArt);
-	const pixel = (name: string, x: number, y: number) => {
-		const offset = (y * 16 + x) * 4;
-		return [...pack.tiles.get(name)!.subarray(offset, offset + 4)];
-	};
-	assert.deepEqual(names.map((name, i) => pixel(name, 0, i < 2 ? 0 : 7)), [
-		[24, 24, 192, 255], [24, 88, 192, 255], [20, 24, 192, 255], [20, 88, 192, 255],
-		[24, 20, 192, 255], [88, 20, 192, 255],
-	]);
-	assert.deepEqual(pixel("bed_head_side", 15, 15), [0, 84, 192, 255]);
-	assert.deepEqual(pixel("bed_feet_end", 15, 15), [148, 0, 192, 255]);
-	assert.deepEqual(pixel("bed_feet_side", 0, 0), pixel("bed_feet_side", 0, 7));
-	const wasm = await readFile(new URL("../wasm/client.wasm", import.meta.url));
-	const { instance } = await WebAssembly.instantiate(wasm, {});
-	const registry = new ClientCore(instance).blockRegistry();
-	const foot = registry.find(state => state.stateName === "bed[facing=north,part=foot]")!;
-	const head = registry.find(state => state.stateName === "bed[facing=north,part=head]")!;
-	const icon = blockIconPixels(foot, pack.tiles, undefined, head);
-	const occupiedColumns = Array.from({ length: ICON_SIZE }, (_, x) =>
-		Array.from({ length: ICON_SIZE }, (_, y) => icon[(y * ICON_SIZE + x) * 4 + 3]).some(alpha => alpha > 0));
-	assert.equal(occupiedColumns.filter(Boolean).length, 38);
+	const legacyPng = solidPng([255, 0, 0], { width: 16, height: 16 });
+	const legacyEntries = names.map(name => [`resource_pack/textures/blocks/${name}.png`, legacyPng]);
+	for (const [label, extraEntries] of [["sheet only", []], ["with legacy block images", legacyEntries]] as const) {
+		await t.test(label, async () => {
+			const progress: [number, number][] = [];
+			const pack = await importTexturePack(await file([...packEntries(), ...fixtureBedEntries, ...extraEntries]),
+				blocksOnly(names), (done, total) => progress.push([done, total]),
+				() => { throw new Error("Bed uses the native sheet decoder"); }, decodeFixtureArt);
+			assert.deepEqual(progress, [[0, 1], [1, 1]]);
+			const pixel = (name: string, x: number, y: number) => {
+				const offset = (y * 16 + x) * 4;
+				return [...pack.tiles.get(name)!.subarray(offset, offset + 4)];
+			};
+			assert.deepEqual(names.map((name, i) => pixel(name, 0, i < 2 ? 0 : 7)), [
+				[24, 24, 192, 255], [24, 88, 192, 255], [20, 24, 192, 255], [20, 88, 192, 255],
+				[24, 20, 192, 255], [88, 20, 192, 255],
+			]);
+			assert.deepEqual(pixel("bed_head_side", 15, 15), [0, 84, 192, 255]);
+			assert.deepEqual(pixel("bed_feet_end", 15, 15), [148, 0, 192, 255]);
+			assert.deepEqual(pixel("bed_feet_side", 0, 0), pixel("bed_feet_side", 0, 7));
+			const wasm = await readFile(new URL("../wasm/client.wasm", import.meta.url));
+			const { instance } = await WebAssembly.instantiate(wasm, {});
+			const registry = new ClientCore(instance).blockRegistry();
+			const foot = registry.find(state => state.stateName === "bed[facing=north,part=foot]")!;
+			const head = registry.find(state => state.stateName === "bed[facing=north,part=head]")!;
+			const icon = blockIconPixels(foot, pack.tiles, undefined, head);
+			const occupiedColumns = Array.from({ length: ICON_SIZE }, (_, x) =>
+				Array.from({ length: ICON_SIZE }, (_, y) => icon[(y * ICON_SIZE + x) * 4 + 3]).some(alpha => alpha > 0));
+			assert.equal(occupiedColumns.filter(Boolean).length, 38);
+		});
+	}
 });
 test("invalid JSON, PNG, ambiguous roots and unsupported packs fail atomically", async () => {
 	for (const entries of [
