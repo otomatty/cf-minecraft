@@ -247,7 +247,7 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 	click("マルチプレイ");
 	panel.find(node => node.className.includes("world-card") && !!node.find(child => child.textContent === "shared"))!.onclick!();
 	assert.ok(panel.find(node => node.textContent === "メンバー"));
-	await t.test("the backup section uses a subheading and formats KiB and MiB sizes", async () => {
+	await t.test("the backup section uses a subheading and formats KiB and MiB sizes", async t => {
 		click("メンバー");
 		await setImmediate();
 		const backupSection = panel.find(node => node.className === "backup-section");
@@ -255,6 +255,35 @@ test("a BFCache restore reloads the world list, selection and errors for the cur
 		for (const label of ["280 KiB · 1 チャンク", "1.0 MiB · 2 チャンク", "1.2 MiB · 3 チャンク"]) {
 			assert.ok(backupSection.find(node => node.textContent === label), label);
 		}
+		await t.test("a created backup stays at the top when refreshing the list fails", async t => {
+			const refresh = Promise.withResolvers<Response>();
+			const requests: string[] = [];
+			const fetch = globalThis.fetch;
+			t.mock.method(globalThis, "fetch", async (path: string, options: RequestInit) => {
+				if (path !== "/api/worlds/shared/backups") return fetch(path, options);
+				requests.push(options.method!);
+				if (options.method === "POST") {
+					const backup = { id: "new", createdAt: 4, size: 512 * 1024, chunks: 4 };
+					return Response.json({ backup }, { status: 201 });
+				}
+				return refresh.promise;
+			});
+
+			const list = backupSection.find(node => node.tagName === "ul")!;
+			const label = "512 KiB · 4 チャンク";
+			const creating = click("今すぐバックアップ");
+			try {
+				await setImmediate();
+				assert.deepEqual(requests, ["POST", "GET"]);
+				assert.equal(list.children.length, 4);
+				assert.ok(list.children[0].find(node => node.textContent === label));
+			} finally {
+				refresh.resolve(Response.json({}, { status: 500 }));
+			}
+			await creating;
+			assert.ok(list.children[0].find(node => node.textContent === label));
+			assert.ok(backupSection.find(node => node.textContent.includes("(500)")));
+		});
 		click("← 戻る");
 	});
 	await restore(false);

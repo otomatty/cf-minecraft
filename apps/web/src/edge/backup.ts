@@ -12,6 +12,10 @@ import { archiveHeader, entryHeader, MAX_ARCHIVE_BYTES } from "../shared/world-a
 
 /** R2 wants every part of a multipart upload but the last to be the same size, 5 MiB or more. */
 export const BACKUP_PART_BYTES = 8 * 1024 * 1024;
+// Packing an 8 MiB region uses about 40 MiB: two JS inputs, the WASM input and
+// output, and the JS output copy. Measured terrain averages about 1.3 KiB per
+// chunk (about 1.4 MiB for 1024 chunks).
+export const BACKUP_REGION_MAX_BYTES = 8 * 1024 * 1024;
 /** Older backups are deleted when a new one succeeds. */
 export const MAX_BACKUPS_PER_WORLD = 10;
 /** One backup per world in this time, whoever asks. */
@@ -30,7 +34,7 @@ export interface BackupInfo {
 	chunks: number;
 }
 
-export type BackupFailure = "unavailable" | "busy" | "too-soon" | "empty" | "save-failed" | "too-large" | "failed";
+export type BackupFailure = "unavailable" | "gone" | "busy" | "too-soon" | "empty" | "save-failed" | "too-large" | "failed";
 export type BackupOutcome = { ok: true; backup: BackupInfo } | { ok: false; reason: BackupFailure };
 
 /** 2026-11-29T04:15:23.123Z becomes 20261129T041523123Z. Ids sort by time. */
@@ -162,6 +166,8 @@ export function packRegion(codec: RegionCodec, rows: readonly StoredChunk[]): { 
 			skipped.push([cx, cz]);
 		}
 	}
+	// Release legacy and skipped blobs before allocating the packed input.
+	rows = [];
 	try {
 		return { file: codec.call(5, packInput(payloads)), skipped };
 	} catch (error) {

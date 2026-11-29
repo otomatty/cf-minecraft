@@ -866,11 +866,9 @@ function start(): void {
 		const feedback = notice(section);
 		panel.append(section);
 
-		async function refresh() {
-			const { backups } = await api<{
-				backups: { id: string; createdAt: number; size: number; chunks: number }[];
-			}>(path);
-			if (current !== generation) return;
+		type Backup = { id: string; createdAt: number; size: number; chunks: number };
+		let backups: Backup[] = [];
+		function renderBackups() {
 			list.replaceChildren();
 			if (!backups.length) list.append(element("li", "バックアップはありません"));
 			for (const { id, createdAt, size, chunks } of backups) {
@@ -887,12 +885,22 @@ function start(): void {
 			}
 		}
 
+		async function refresh() {
+			const result = await api<{ backups: Backup[] }>(path);
+			if (current !== generation) return;
+			backups = result.backups;
+			renderBackups();
+		}
+
 		create.onclick = async () => {
 			create.disabled = true;
 			feedback.textContent = "";
 			try {
-				await api(path, "POST");
-				if (current === generation) await refresh();
+				const { backup } = await api<{ backup: Backup }>(path, "POST");
+				if (current !== generation) return;
+				backups = [backup, ...backups.filter(({ id }) => id !== backup.id)];
+				renderBackups();
+				await refresh();
 			} catch (error) {
 				if (current === generation) feedback.textContent = message(error);
 			} finally {

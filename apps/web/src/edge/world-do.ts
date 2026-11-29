@@ -9,7 +9,7 @@ import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
 import { worldDataPoint } from "./analytics.ts";
 import {
-	archiveKey, BACKUP_MIN_INTERVAL_MS, backupId, backupPrefix, BackupTooLargeError, encodePlayers,
+	archiveKey, BACKUP_MIN_INTERVAL_MS, BACKUP_REGION_MAX_BYTES, backupId, backupPrefix, BackupTooLargeError, encodePlayers,
 	PartWriter, playersKey, pruneBackups, writeWorldArchive, type BackupOutcome,
 } from "./backup.ts";
 import { createDB, type GameMode, type Role } from "./db.ts";
@@ -102,7 +102,6 @@ export class WorldDO extends DurableObject<Env> {
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
 	private pendingClock: { gameTime: bigint; dayTime: bigint } | null = null;
 	private backingUp = false;
-	private lastBackupStarted = -Infinity;
 	private storageEpoch = 0;
 	private seed: bigint | null = null;
 	private generator: number = Generator.DebugHills;
@@ -408,32 +407,38 @@ export class WorldDO extends DurableObject<Env> {
 		if (this.worldName !== null && this.worldName !== world) throw new Error("World name mismatch");
 	}
 
-	backupPrefix(world: string): string | null {
+	backupPrefix(world: string, createdAt?: number): string | null {
 		this.checkWorld(world);
+		if (!this.matchesWorldGeneration(createdAt)) return null;
 		const instance = this.meta("instance");
 		return instance === null ? null : backupPrefix(world, instance);
 	}
 
-	async backup(world: string): Promise<BackupOutcome> {
+	async backup(world: string, worldCreatedAt?: number): Promise<BackupOutcome> {
 		this.checkWorld(world);
+		if (!this.matchesWorldGeneration(worldCreatedAt)) return { ok: false, reason: "gone" };
 		const bucket = this.env.BACKUPS;
 		if (!bucket) return { ok: false, reason: "unavailable" };
 		if (this.backingUp) return { ok: false, reason: "busy" };
 		const createdAt = Date.now();
-		if (createdAt - this.lastBackupStarted < BACKUP_MIN_INTERVAL_MS) return { ok: false, reason: "too-soon" };
+		const lastBackupStarted = this.parseInteger(this.meta("backup_started_at"));
+		if (lastBackupStarted !== null && createdAt - lastBackupStarted < BACKUP_MIN_INTERVAL_MS) {
+			return { ok: false, reason: "too-soon" };
+		}
 		const seed = this.meta("seed");
 		if (seed === null) return { ok: false, reason: "empty" };
 		if (this.save() === null) return { ok: false, reason: "save-failed" };
 
 		this.backingUp = true;
-		this.lastBackupStarted = createdAt;
 		const storageEpoch = this.storageEpoch;
 		const checkStorageEpoch = () => {
 			if (this.storageEpoch !== storageEpoch) throw new Error("World storage reset during backup");
 		};
 		let upload: R2MultipartUpload | undefined;
 		let playersObject: string | undefined;
+		let archiveObject: string | undefined;
 		try {
+			this.setMeta("backup_started_at", String(createdAt));
 			let instance = this.meta("instance");
 			if (instance === null) {
 				instance = crypto.randomUUID();
@@ -457,8 +462,6 @@ export class WorldDO extends DurableObject<Env> {
 			const playerData = encodePlayers(players.map(({ inventory, ...player }) => ({
 				...player, inventory: inventory === null ? null : new Uint8Array(inventory),
 			})));
-			const codec = this.codec ?? new RegionCodec(new WebAssembly.Instance(serverWasm, {}));
-
 			playersObject = playersKey(prefix, id);
 			await bucket.put(playersObject, playerData);
 			upload = await bucket.createMultipartUpload(key, { customMetadata: { chunks: String(chunks.length) } });
@@ -468,18 +471,28 @@ export class WorldDO extends DurableObject<Env> {
 				chunks: chunks.map(({ cx, cz }) => [cx, cz]),
 				readRegion: (rx, rz) => {
 					checkStorageEpoch();
+					const bounds = [rx * 32, (rx + 1) * 32, rz * 32, (rz + 1) * 32];
+					const withinRegion = "cx >= ? AND cx < ? AND cz >= ? AND cz < ?";
+					const { bytes } = sql.exec<{ bytes: number }>(
+						`SELECT COALESCE(SUM(length(data)), 0) AS bytes FROM chunks WHERE ${withinRegion}`,
+						...bounds,
+					).one();
+					if (bytes > BACKUP_REGION_MAX_BYTES) throw new BackupTooLargeError();
 					return sql.exec<{ cx: number; cz: number; data: ArrayBuffer; format: number }>(
-						"SELECT cx, cz, data, format FROM chunks WHERE cx >= ? AND cx < ? AND cz >= ? AND cz < ?",
-						rx * 32, (rx + 1) * 32, rz * 32, (rz + 1) * 32,
+						`SELECT cx, cz, data, format FROM chunks WHERE ${withinRegion}`,
+						...bounds,
 					).toArray().map(row => ({ ...row, data: new Uint8Array(row.data) }));
 				},
-				codec,
+				codec: new RegionCodec(new WebAssembly.Instance(serverWasm, {})),
 				write: bytes => writer.write(bytes),
 				pause: () => new Promise(resolve => setTimeout(resolve, 0)),
 			});
 			const parts = await writer.finish();
 			checkStorageEpoch();
 			await upload.complete(parts);
+			upload = undefined;
+			archiveObject = key;
+			checkStorageEpoch();
 			try {
 				await pruneBackups(bucket, prefix);
 			} catch (error) {
@@ -489,7 +502,9 @@ export class WorldDO extends DurableObject<Env> {
 			return { ok: true, backup: { id, createdAt, size, chunks: chunks.length } };
 		} catch (error) {
 			try { await upload?.abort(); } catch {}
-			try { if (playersObject) await bucket.delete(playersObject); } catch {}
+			try {
+				if (playersObject) await bucket.delete(archiveObject ? [archiveObject, playersObject] : playersObject);
+			} catch {}
 			console.error("Failed to back up world", world, error);
 			return { ok: false, reason: error instanceof BackupTooLargeError ? "too-large" : "failed" };
 		} finally {
@@ -594,12 +609,15 @@ export class WorldDO extends DurableObject<Env> {
 		return revision !== null && revision >= 0 ? revision : 0;
 	}
 
+	private matchesWorldGeneration(createdAt?: number): boolean {
+		if (createdAt === undefined) return true;
+		// Older worlds may lack generation metadata.
+		const current = this.parseInteger(this.meta("world_created_at"));
+		return current === null || current === createdAt;
+	}
+
 	async setGameMode(mode: GameMode, revision?: number, createdAt?: number): Promise<void> {
-		if (createdAt !== undefined) {
-			// Older worlds may lack generation metadata.
-			const current = this.parseInteger(this.meta("world_created_at"));
-			if (current !== null && current !== createdAt) return;
-		}
+		if (!this.matchesWorldGeneration(createdAt)) return;
 		// Debug calls omit the revision and move one step past whatever is stored.
 		this.applyGameMode(mode, revision ?? this.gameModeRevision() + 1);
 	}
@@ -700,7 +718,6 @@ export class WorldDO extends DurableObject<Env> {
 		this.worldName = null;
 		this.lastAccessCheck = Date.now();
 		this.lastMetricsWrite = this.lastAccessCheck;
-		this.lastBackupStarted = -Infinity;
 		this.accessCheck = null;
 		this.nextClient = 1;
 		this.generator = Generator.DebugHills;

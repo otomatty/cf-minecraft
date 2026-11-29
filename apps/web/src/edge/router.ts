@@ -28,8 +28,8 @@ export interface RouterDeps {
 		getByName(name: string): {
 			fetch(request: Request): Promise<Response>;
 			metrics(): Promise<unknown>;
-			backup(world: string): Promise<BackupOutcome>;
-			backupPrefix(world: string): Promise<string | null>;
+			backup(world: string, createdAt?: number): Promise<BackupOutcome>;
+			backupPrefix(world: string, createdAt?: number): Promise<string | null>;
 			revoke(userId: string): Promise<number>;
 			refreshRole(userId: string, world: string): Promise<number>;
 			disconnectAll(code: number, reason: string): Promise<number>;
@@ -264,7 +264,7 @@ async function debugWorld(c: Ctx, action: "disconnect" | "evict" | "gamemode"): 
 // The method is checked before DEBUG, unlike the endpoints above.
 async function debugScenario(c: Ctx): Promise<Response> {
 	const { url, open } = c.var;
-	if (c.req.method !== "GET") return methodNotAllowed();
+	if (c.req.method !== "GET" && c.req.method !== "HEAD") return methodNotAllowed();
 	if (!open) return error("not found", 404);
 	const seed = url.searchParams.get("seed") ?? "2026";
 	const ticks = Number(url.searchParams.get("ticks") ?? "600");
@@ -535,6 +535,7 @@ async function enterWorld(c: Ctx): Promise<Response> {
 
 const backupErrors: Record<BackupFailure, readonly [string, number]> = {
 	unavailable: ["backups unavailable", 503],
+	gone: ["not found", 404],
 	busy: ["backup in progress", 409],
 	"too-soon": ["backup too soon", 429],
 	empty: ["world has no data", 409],
@@ -545,7 +546,7 @@ const backupErrors: Record<BackupFailure, readonly [string, number]> = {
 
 async function worldBackups(c: Ctx, download = false): Promise<Response> {
 	const { method } = c.req.raw;
-	if (method !== "GET" && (method !== "POST" || download)) return methodNotAllowed();
+	if (method !== "GET" && method !== "HEAD" && (method !== "POST" || download)) return methodNotAllowed();
 	const { parts, open, user, limit } = c.var;
 	const name = parts[2];
 	const access = await worldAccess(c, name, true);
@@ -556,11 +557,13 @@ async function worldBackups(c: Ctx, download = false): Promise<Response> {
 	const { backups, worlds } = c.env;
 	if (!backups) return error(...backupErrors.unavailable);
 	const world = worlds.getByName(name);
+	// The operator token and development mode do not authorize against a D1 world generation.
+	const generation: [createdAt?: number] = access.world ? [access.world.createdAt] : [];
 	if (method === "POST") {
-		const result = await world.backup(name);
+		const result = await world.backup(name, ...generation);
 		return result.ok ? json({ backup: result.backup }, 201) : error(...backupErrors[result.reason]);
 	}
-	const prefix = await world.backupPrefix(name);
+	const prefix = await world.backupPrefix(name, ...generation);
 	if (!download) return json({ backups: prefix === null ? [] : await backups.list(prefix) });
 	const object = prefix === null ? null : await backups.get(archiveKey(prefix, id));
 	if (!object) return error("not found", 404);

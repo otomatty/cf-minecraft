@@ -1580,6 +1580,7 @@ test("HEAD is answered like GET, without a body", async t => {
 	assert.equal((await f.request("/api/debug/evict?world=lobby", "HEAD")).status, 404);
 	f.deps.env.DEBUG = "1";
 	assert.equal((await f.request("/api/debug/evict?world=lobby", "HEAD")).status, 405);
+	assert.equal((await f.request("/api/debug/scenario", "HEAD")).status, 200);
 	assert.deepEqual(f.evictions, []);
 });
 
@@ -1601,15 +1602,18 @@ async function backupSetup(t) {
 	const prefix = backupPrefix("lobby", "instance");
 	let currentPrefix: string | null = prefix;
 	let outcome: BackupOutcome = { ok: true, backup };
+	const backupCalls: [method: "backup" | "backupPrefix", world: string, createdAt?: number][] = [];
 	const getByName = f.deps.worlds.getByName;
 	f.deps.worlds.getByName = name => ({
 		...getByName(name),
-		async backup(world) {
-			assert.equal(world, name);
+		async backup(...args: [world: string, createdAt?: number]) {
+			assert.equal(args[0], name);
+			backupCalls.push(["backup", ...args]);
 			return outcome;
 		},
-		async backupPrefix(world) {
-			assert.equal(world, name);
+		async backupPrefix(...args: [world: string, createdAt?: number]) {
+			assert.equal(args[0], name);
+			backupCalls.push(["backupPrefix", ...args]);
 			return currentPrefix;
 		},
 	});
@@ -1623,7 +1627,7 @@ async function backupSetup(t) {
 		},
 	};
 	return {
-		...f, path, download: `${path}/${backup.id}`, backup, data,
+		...f, path, download: `${path}/${backup.id}`, backup, data, backupCalls,
 		outcome(result: BackupOutcome) { outcome = result; },
 		clearPrefix() { currentPrefix = null; },
 	};
@@ -1645,12 +1649,21 @@ test("backup routes accept world operators, the operator token and DEBUG", async
 	f.login(owner);
 	for (const [path, method, status] of routes) assert.equal((await f.request(path, method)).status, status);
 	assert.deepEqual(f.limits.filter(([name]) => name === "USER_LIMIT"), [["USER_LIMIT", owner.id]]);
+	assert.deepEqual(f.backupCalls.splice(0), [
+		["backupPrefix", "lobby", f.lobby.createdAt],
+		["backup", "lobby", f.lobby.createdAt],
+		["backupPrefix", "lobby", f.lobby.createdAt],
+	]);
 	f.login(null);
 	for (const [path, method, status] of routes) {
 		assert.equal((await f.request(path, method, undefined, { Authorization: "Bearer operator-secret" })).status, status);
 	}
 	f.deps.env.DEBUG = "1";
 	for (const [path, method, status] of routes) assert.equal((await f.request(path, method)).status, status);
+	assert.deepEqual(f.backupCalls, [
+		["backupPrefix", "lobby"], ["backup", "lobby"], ["backupPrefix", "lobby"],
+		["backupPrefix", "lobby"], ["backup", "lobby"], ["backupPrefix", "lobby"],
+	]);
 	assert.deepEqual(f.limits.filter(([name]) => name === "USER_LIMIT"), [["USER_LIMIT", owner.id]]);
 });
 
@@ -1679,6 +1692,7 @@ test("backup creation maps every WorldDO failure and returns the created backup"
 	f.login(owner);
 	for (const [reason, status, error] of [
 		["unavailable", 503, "backups unavailable"],
+		["gone", 404, "not found"],
 		["busy", 409, "backup in progress"],
 		["too-soon", 429, "backup too soon"],
 		["empty", 409, "world has no data"],
@@ -1713,6 +1727,13 @@ test("lists current backups and downloads a private archive with its filename an
 	assert.equal(download.headers.get("Cache-Control"), "private, no-store");
 	assert.equal(download.headers.get("X-Content-Type-Options"), "nosniff");
 	assert.deepEqual(new Uint8Array(await download.arrayBuffer()), f.data);
+	const listHead = await f.request(f.path, "HEAD");
+	assert.equal(listHead.status, 200);
+	assert.equal(await listHead.text(), "");
+	const downloadHead = await f.request(f.download, "HEAD");
+	assert.equal(downloadHead.status, 200);
+	assert.equal(downloadHead.headers.get("Content-Length"), String(f.backup.size));
+	assert.equal(await downloadHead.text(), "");
 	assert.equal((await f.request(`${f.path}/${backupId(0)}`)).status, 404);
 	for (const invalid of ["invalid", "20260229T041523123Z", "%32" + f.backup.id.slice(1)]) {
 		assert.equal((await f.request(`${f.path}/${invalid}`)).status, 400);
@@ -1720,7 +1741,7 @@ test("lists current backups and downloads a private archive with its filename an
 	f.clearPrefix();
 	assert.deepEqual(await (await f.request(f.path)).json(), { backups: [] });
 	assert.equal((await f.request(f.download)).status, 404);
-	for (const method of ["HEAD", "PATCH", "DELETE", "OPTIONS"]) {
+	for (const method of ["PATCH", "DELETE", "OPTIONS"]) {
 		assert.equal((await f.request(f.path, method)).status, 405);
 		assert.equal((await f.request(f.download, method)).status, 405);
 	}
