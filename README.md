@@ -30,7 +30,7 @@ crates/
   native-server/  ネイティブ版。決定論の基準値とベンチマーク
 apps/web/
   src/client/     WebGPUレンダラー、入力、HUD、統合サーバーのWorker
-  src/edge/       入口のWorkerと WorldDO
+  src/edge/       入口のWorker（Hono のルーター）と WorldDO
   src/shared/     両ホスト共通のWASMラッパーとtickペーサー
 tools/            ビルド、決定論チェック、tick計測、E2E、JDKオラクル
 docs/             M0レポート、ADR

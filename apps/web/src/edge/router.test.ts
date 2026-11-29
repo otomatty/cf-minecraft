@@ -1327,3 +1327,45 @@ test("the Worker replaces client skin headers with the account skin", async t =>
 	assert.equal(f.forwarded[1].headers.get("X-MC-Skin-Hash"), null);
 	assert.match(f.forwarded[1].headers.get("X-MC-User") ?? "", /^ops:/);
 });
+
+test("paths are matched as sent, without decoding or a trailing slash", async t => {
+	const f = await setup(t);
+	f.login(owner);
+	assert.equal((await f.request("/api/worlds")).status, 200);
+	for (const path of ["/api/worlds/", "/api//worlds", "/api/worlds/lobby/", "/api/worlds/lobby/members/", "/api/me/", "/%61pi/me"]) {
+		assert.equal((await f.request(path)).status, 404, path);
+	}
+	// An encoded spelling of a valid name is not that name.
+	assert.equal((await f.request("/api/worlds/%6Cobby")).status, 400);
+	assert.equal((await f.request("/ws/%6Cobby")).status, 400);
+	assert.equal((await f.request("/ws/lobby/")).status, 404);
+	assert.deepEqual(f.forwarded, []);
+	// An encoded "/ws" is not the WebSocket route. It reaches nothing and spends no limit.
+	f.limits.length = 0;
+	assert.equal((await f.request("/%77s/lobby")).status, 404);
+	assert.deepEqual(f.limits, []);
+	assert.equal((await f.request("/ws/lobby/")).status, 404);
+	assert.deepEqual(f.limits, [["IP_LIMIT", "unknown"]]);
+});
+
+test("HEAD is answered like GET, without a body", async t => {
+	const f = await setup(t);
+	f.login(owner);
+	const response = await f.request("/api/worlds/lobby", "HEAD");
+	assert.equal(response.status, 200);
+	assert.equal(await response.text(), "");
+	// A route with no GET handler still refuses it.
+	assert.equal((await f.request("/api/debug/evict?world=lobby", "HEAD")).status, 404);
+	f.deps.env.DEBUG = "1";
+	assert.equal((await f.request("/api/debug/evict?world=lobby", "HEAD")).status, 405);
+	assert.deepEqual(f.evictions, []);
+});
+
+test("an exception in a handler is not turned into a response", async t => {
+	const f = await setup(t);
+	f.login(owner);
+	f.deps.db.worlds = async () => {
+		throw new Error("database is down");
+	};
+	await assert.rejects(f.request("/api/worlds"), /database is down/);
+});
