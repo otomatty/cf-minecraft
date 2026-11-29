@@ -51,6 +51,16 @@ interface ServerExports {
 
 export const SERVER_ABI_VERSION = 11;
 
+// Matches MAX_SAVED_TICKS in crates/sim/src/weather.rs.
+const MAX_SAVED_WEATHER_TICKS = 20_000_000n;
+
+export function parseWeather(value: unknown): bigint | null {
+	if (typeof value !== "string" || !/^\d{1,19}$/.test(value)) return null;
+	const data = BigInt(value);
+	const ticks = data >> 1n;
+	return ticks >= 1n && ticks <= MAX_SAVED_WEATHER_TICKS ? data : null;
+}
+
 export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2 } as const;
 
 export interface PlayerSkin {

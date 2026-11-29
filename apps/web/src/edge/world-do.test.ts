@@ -2224,6 +2224,28 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	assert.equal((await world.backup("lobby")).ok, true);
 });
 
+test("DO backups include only valid saved weather without changing its text", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const { world } = fixture(t);
+	const { bucket, objects } = backupBucket();
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	for (const [weather, expected] of [["rain", {}], ["0", {}], ["00024001", { weather: "00024001" }]] as const) {
+		world.setMeta("weather", weather);
+		const result = await world.backup("lobby");
+		assert.equal(result.ok, true);
+		const prefix = world.backupPrefix("lobby");
+		assert.ok(prefix);
+		const [{ data: metadata }] = decodeArchive(objects.get(archiveKey(prefix, result.backup.id)).data);
+		assert.deepEqual(JSON.parse(new TextDecoder().decode(metadata)), {
+			seed: "42", generator: Generator.DebugHills, gameMode: "creative", gameTime: "0", dayTime: "0", ...expected,
+		});
+		now += BACKUP_MIN_INTERVAL_MS;
+	}
+});
+
 test("DO refuses unavailable, empty, mismatched and unsaved worlds", async t => {
 	const { world } = fixture(t);
 	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "unavailable" });

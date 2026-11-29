@@ -2,10 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ClientCore } from "../client/client-core.ts";
-import { ChunkGenCore, Generator, ServerCore } from "./server-core.ts";
+import { ChunkGenCore, Generator, parseWeather, ServerCore } from "./server-core.ts";
 
 const module = new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url)));
 const clientModule = new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url)));
+
+test("parseWeather accepts only decimal strings with valid remaining ticks", () => {
+	for (const value of ["2", "3", "24001", "0000000000000024001", "40000000", "40000001"]) {
+		assert.equal(parseWeather(value), BigInt(value), value);
+	}
+	for (const value of [undefined, null, 24001, 24001n, "", "rain", "-1", "0", "1", "40000002", "9999999999999999999", "00000000000000000002"]) {
+		assert.equal(parseWeather(value), null, String(value));
+	}
+});
 
 test("weather data round trips through the WASM core and rejects out-of-range values", () => {
 	const server = ServerCore.fromModule(module);

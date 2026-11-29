@@ -27,14 +27,18 @@ test("archive round trips metadata and positive/negative region names, including
 	assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
 });
 test("archive supports metadata only", () => assert.deepEqual(decodeArchive(encodeArchive([meta])), [meta]));
-test("archive metadata accepts decimal weather and rejects malformed weather on import", () => {
+test("archive metadata accepts missing or valid weather and rejects invalid weather on import", () => {
 	const importMeta = (weather: unknown) => {
 		const bytes = encodeArchive([{ ...meta, data: new TextEncoder().encode(JSON.stringify({ seed: "2026", weather })) }]);
 		return parseMeta(decodeArchive(bytes)[0].data, true);
 	};
-	assert.equal(importMeta("24001").weather, "24001");
-	assert.equal(importMeta("0").weather, "0");
-	assert.throws(() => importMeta("rain"), /meta.json の天候が不正です/);
+	assert.equal(Object.hasOwn(importMeta(undefined), "weather"), false);
+	for (const weather of ["24001", "40000001"]) {
+		assert.equal(importMeta(weather).weather, weather);
+	}
+	for (const weather of ["rain", "0", "1", "40000002", "9999999999999999999"]) {
+		assert.throws(() => importMeta(weather), /meta.json の天候が不正です/, weather);
+	}
 });
 test("encoder and decoder accept canonical region names with safe integer coordinates", () => {
 	for (const name of ["r.0.0", "r.-1.2", "r.12.-34", "r.9007199254740991.-9007199254740991"]) {

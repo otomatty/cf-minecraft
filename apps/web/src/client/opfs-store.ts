@@ -1,5 +1,6 @@
 import { decodeArchive, encodeArchive, isRegionName, type ArchiveEntry, MAX_ARCHIVE_BYTES } from "../shared/world-archive.ts";
 import { CorruptRegionError, RegionCodec } from "../shared/region-codec.ts";
+import { parseWeather } from "../shared/server-core.ts";
 
 export interface Meta {
 	gameMode?: "creative" | "survival";
@@ -331,7 +332,7 @@ export function parseMeta(bytes: Uint8Array, strictTimes: boolean): Meta {
 	};
 	if (meta.generator !== undefined && (!Number.isInteger(meta.generator) || meta.generator < 0 || meta.generator > 0xffffffff)) throw new Error("meta.json のジェネレーターが不正です");
 	if (meta.gameMode !== undefined && meta.gameMode !== "creative" && meta.gameMode !== "survival") throw new Error("meta.json のゲームモードが不正です");
-	const weather = typeof meta.weather === "string" && /^\d{1,19}$/.test(meta.weather) ? meta.weather : undefined;
+	const weather = parseWeather(meta.weather) === null ? undefined : meta.weather;
 	if (strictTimes && meta.weather !== undefined && weather === undefined) throw new Error("meta.json の天候が不正です");
 	return {
 		gameMode: meta.gameMode ?? "creative",

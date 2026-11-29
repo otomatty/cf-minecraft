@@ -4,7 +4,7 @@ import {
 	LOGGED_IN_ELSEWHERE, ACCESS_REVOKED, TOO_MANY_PACKETS, BAD_PACKET, PROTOCOL_MISMATCH, WORLD_FULL, SERVICE_RESTART, WORLD_DELETED,
 } from "../shared/close-codes.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
-import { type DirtyChunk, Generator, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
+import { type DirtyChunk, Generator, parseWeather, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
 import { worldDataPoint } from "./analytics.ts";
@@ -207,10 +207,8 @@ export class WorldDO extends DurableObject<Env> {
 			this.pendingClock?.gameTime ?? BigInt(this.meta("gameTime") ?? "0"),
 			this.pendingClock?.dayTime ?? BigInt(this.meta("dayTime") ?? "0"),
 		);
-		const weather = this.pendingClock?.weather ?? this.meta("weather");
-		if (typeof weather === "bigint" || (weather !== null && /^\d{1,19}$/.test(weather))) {
-			core.setWeather(BigInt(weather));
-		}
+		const weather = this.pendingClock?.weather ?? parseWeather(this.meta("weather"));
+		if (weather !== null) core.setWeather(weather);
 		const stored = this.ctx.storage.sql.exec<{ cx: number; cz: number }>("SELECT cx, cz FROM chunks").toArray();
 		core.setStored([...stored, ...this.pendingChunks.values()].map(({ cx, cz }) => [cx, cz] as const));
 		this.core = core;
@@ -451,13 +449,14 @@ export class WorldDO extends DurableObject<Env> {
 			const prefix = backupPrefix(world, instance);
 			const id = backupId(createdAt);
 			const key = archiveKey(prefix, id);
+			const weather = this.meta("weather");
 			const meta = new TextEncoder().encode(JSON.stringify({
 				seed,
 				generator: Number(this.meta("generator") ?? Generator.DebugHills),
 				gameMode: this.getGameMode(),
 				gameTime: this.meta("gameTime") ?? "0",
 				dayTime: this.meta("dayTime") ?? "0",
-				weather: this.meta("weather") ?? undefined,
+				weather: parseWeather(weather) === null ? undefined : weather,
 			}));
 			const sql = this.ctx.storage.sql;
 			const players = sql.exec<{

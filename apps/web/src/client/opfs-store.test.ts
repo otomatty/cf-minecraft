@@ -630,7 +630,7 @@ test("invalid times fall back to zero for existing worlds but are refused on imp
 });
 
 test("invalid weather is ignored for existing worlds but refused before archive import writes", async () => {
-	for (const weather of ["rain", 24001, null, "", "-1", "12345678901234567890"]) {
+	for (const weather of ["rain", 24001, null, "", "-1", "0", "1", "40000002", "9999999999999999999", "12345678901234567890"]) {
 		const dir = new MemoryDirectory();
 		dir.seed("meta.json", new TextEncoder().encode(JSON.stringify({ ...meta, weather })));
 		const store = await open(dir);
