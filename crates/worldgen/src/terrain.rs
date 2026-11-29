@@ -1191,11 +1191,12 @@ mod tests {
     fn deep_caves_have_exposed_lava_without_water_contact_or_other_block_changes() {
         const RADIUS: i32 = 12;
         let range = -RADIUS..=RADIUS;
-        // Full block fingerprints from 2ce7fc7 in chunk z/x, block y/z/x order.
+        // Normalized full-block fingerprints captured after spreading the large-tree branches.
+        // Trees are included, in chunk z/x and block y/z/x order.
         for (seed, baseline) in [
-            (2026, 0x6737d4e6c943a955),
-            (0, 0x056d7b9b0dc279d2),
-            (-71, 0xbc852a208de5d9ae),
+            (2026, 0xac87f23347163d4d),
+            (0, 0x0e0f910825c61afa),
+            (-71, 0x341bc17e1a6cab22),
         ] {
             let terrain = TerrainGenerator::new(seed);
             let rows: Vec<Vec<_>> = range
@@ -1588,6 +1589,6 @@ mod tests {
 
     #[test]
     fn terrain_reference_fingerprint() {
-        assert_eq!(terrain_fingerprint(2026), 0x306de3457a481f24);
+        assert_eq!(terrain_fingerprint(2026), 0x4a3d462f55408418);
     }
 }
