@@ -35,7 +35,7 @@ PNG は Worker で展開しません。満たさない場合は 400 と日本語
 - ビット深度 8
 - 色の種類が RGBA（6）、RGB（2）、パレット（3）のいずれか
 
-R2 が結び付いていない環境では、custom の PUT と画像の GET は検証のあと 503（`unavailable`）です。スティーブとアレックスの選択は使えます。保存に失敗したときは 500（`skin upload failed`）で、D1 は変えません。画像の GET はハッシュが小文字 64 桁の 16 進でなければ 400 です。無いオブジェクトは 404 です。応答は `Content-Type: image/png`、`Cache-Control: public, max-age=31536000, immutable`、`X-Content-Type-Options: nosniff` です。
+R2 が結び付いていない環境では、custom の PUT と画像の GET は検証のあと 503（`unavailable`）です。スティーブとアレックスの選択は使えます。保存に失敗したときは 500（`skin upload failed`）で、D1 は変えません。画像の GET はハッシュが小文字 64 桁の 16 進でなければ 400 です。無いオブジェクトは 404 です。応答は `Content-Type: image/png`、`Cache-Control: private, max-age=31536000, immutable`、`X-Content-Type-Options: nosniff` です。
 
 ## ワールドへの伝え方
 

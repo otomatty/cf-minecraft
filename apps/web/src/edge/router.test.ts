@@ -1219,7 +1219,7 @@ test("a custom skin is stored in R2 and D1 and served only to a logged-in user",
 	const image = await f.request(`/api/skins/${hash}.png`);
 	assert.equal(image.status, 200);
 	assert.equal(image.headers.get("Content-Type"), "image/png");
-	assert.equal(image.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+	assert.equal(image.headers.get("Cache-Control"), "private, max-age=31536000, immutable");
 	assert.equal(image.headers.get("X-Content-Type-Options"), "nosniff");
 	assert.deepEqual(new Uint8Array(await image.arrayBuffer()), png);
 

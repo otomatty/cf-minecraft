@@ -596,7 +596,7 @@ async function handleSkin(
 		return new Response(await object.arrayBuffer(), {
 			headers: {
 				"Content-Type": "image/png",
-				"Cache-Control": "public, max-age=31536000, immutable",
+				"Cache-Control": "private, max-age=31536000, immutable",
 				"X-Content-Type-Options": "nosniff",
 			},
 		});
