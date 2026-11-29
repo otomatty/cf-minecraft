@@ -16,6 +16,7 @@ const EXIT_CLEARANCE: i32 = 3;
 pub(crate) const TREE_ENTRANCE_HALO: i32 = 2 * MAX_CROWN_RADIUS + EXIT_CLEARANCE;
 const CROWN_WIDTH: usize = (2 * MAX_CROWN_RADIUS + 1) as usize;
 const TREE_SALT: u64 = 0x19ac_62e7_d403_b58f;
+const CARDINAL: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
 fn plot_hash(seed: i64, qx: i32, qz: i32) -> u64 {
     let h = mix_stafford13(seed as u64 ^ TREE_SALT);
@@ -121,63 +122,100 @@ impl Tree {
             emit(self.root.x + dx, y, self.root.z + dz, state);
         };
         let crown = self.top + self.height;
-        for y in self.top + 1..=crown {
+        let (dx, dz) = if self.shape == TreeShape::Broad && !self.legacy {
+            self.broad_bend()
+        } else {
+            (0, 0)
+        };
+        let bent = (dx, dz) != (0, 0);
+        for y in self.top + 1..=crown - i32::from(bent) {
             put(0, y, 0, blocks::OAK_LOG);
         }
         if self.legacy {
             self.legacy_crown(crown, &mut put);
             return;
         }
+        if bent {
+            put(dx, crown - 1, dz, blocks::OAK_LOG);
+            put(dx, crown, dz, blocks::OAK_LOG);
+        }
         match self.shape {
+            TreeShape::Round if self.large => self.large_crown(crown, &mut put),
             TreeShape::Round => {
                 let radii = self.round_radii();
                 let bottom = crown + 2 - radii.len() as i32;
+                let corners = mix_stafford13(self.root.variation ^ 0x5e92_1a76_b40d_3fc8);
                 for (dy, &radius) in radii.iter().enumerate() {
-                    self.crown_layer(bottom + dy as i32, crown, radius, true, &mut put);
-                }
-                if self.height >= 7 || self.large {
-                    self.branches(bottom, &mut put);
+                    let y = bottom + dy as i32;
+                    Self::square_layer(
+                        (0, 0),
+                        y,
+                        radius,
+                        |corner| {
+                            y > crown
+                                || mix_stafford13(corners ^ ((dy as u64) << 2 | corner)) & 3 == 0
+                        },
+                        &mut put,
+                    );
                 }
             }
             TreeShape::Cone => {
-                let profile = mix_stafford13(self.root.variation ^ 0x1bf5_902e_76ac_43d8);
-                let width = if profile & 1 == 0 {
-                    3
-                } else {
-                    1 + ((profile >> 1) & 1) as i32
-                };
-                let depth = self.height / 2 + 1;
-                for dy in 0..=depth {
-                    let taper = (width * (depth - dy) + depth - 1) / depth;
-                    let radius = (taper - dy % 2).max(0);
-                    self.crown_layer(crown - depth + dy, crown, radius, false, &mut put);
+                let (bare, width, retreat) = self.cone_profile();
+                let bottom = self.top + bare + 1;
+                let mut radius = 1;
+                // Give the upper tier a smaller peak when there is room below it.
+                let mut peak = if crown - bottom >= 4 { 2 } else { width };
+                for y in (bottom..=crown).rev() {
+                    Self::square_layer((0, 0), y, radius, |_| true, &mut put);
+                    if radius == peak {
+                        radius = (radius - retreat).max(1);
+                        peak = width;
+                    } else {
+                        radius += 1;
+                    }
                 }
                 for dy in 1..=self.tip {
                     put(0, crown + dy, 0, blocks::OAK_LEAVES);
                 }
             }
             TreeShape::Broad => {
-                let depth =
-                    (mix_stafford13(self.root.variation ^ 0xc46a_3758_9db1_02ef) & 1) as i32;
-                for y in crown - depth..=crown {
-                    self.crown_layer(y, crown, 3, true, &mut put);
-                }
-                self.crown_layer(crown + 1, crown, 2, true, &mut put);
+                Self::square_layer((dx, dz), crown, 3 - i32::from(bent), |_| true, &mut put);
+                Self::square_layer((dx, dz), crown + 1, 2 - i32::from(bent), |_| true, &mut put);
             }
             TreeShape::None => unreachable!(),
         }
     }
 
     fn round_radii(&self) -> &[i32] {
-        if self.large {
-            let radii = &[1, 2, 3, 3, 3, 3, 2, 1];
-            // Leave room below the crown for branches even with the
-            // shortest permitted registry heights.
-            &radii[radii.len().saturating_sub((self.height - 1) as usize)..]
-        } else if self.height >= 6 {
-            &[1, 2, 3, 3, 2, 1]
+        let profile = mix_stafford13(self.root.variation ^ 0xa9c6_21e8_f357_04bd);
+        if self.height >= 7 && profile & 3 == 0 {
+            &[2, 2, 2, 1, 1]
+        } else if self.height <= 4 {
+            &[2, 1, 1]
         } else {
-            &[1, 2, 2, 1]
+            &[2, 2, 1, 1]
+        }
+    }
+
+    fn cone_profile(&self) -> (i32, i32, i32) {
+        let profile = mix_stafford13(self.root.variation ^ 0x1bf5_902e_76ac_43d8);
+        let slender = self.height >= 7 && profile & 7 == 0;
+        let width = if slender || profile & 8 == 0 { 2 } else { 3 };
+        let bare = if slender {
+            self.height / 2
+        } else {
+            (1 + ((profile >> 4) % 3) as i32).min((self.height - width).max(1))
+        };
+        let retreat = 1 + ((profile >> 6) & 1) as i32;
+        (bare, width, retreat)
+    }
+
+    fn broad_bend(&self) -> (i32, i32) {
+        let profile = mix_stafford13(self.root.variation ^ 0xc46a_3758_9db1_02ef);
+        if profile & 1 == 0 {
+            (0, 0)
+        } else {
+            CARDINAL[((profile >> 1) & 3) as usize]
         }
     }
 
@@ -190,13 +228,11 @@ impl Tree {
             + match (self.shape, self.legacy) {
                 (TreeShape::Cone, true) => 1 + self.height / 2,
                 (_, true) => self.height - 2,
-                (TreeShape::Cone, false) => self.height - self.height / 2 - 1,
+                (TreeShape::Cone, false) => self.cone_profile().0 + 1,
+                // Include the off-axis log below the umbrella on bent trees.
                 (TreeShape::Broad, false) => self.height - 1,
-                (TreeShape::Round, false) => {
-                    let crown_depth = self.round_radii().len() as i32;
-                    let branch_depth = if self.height >= 7 || self.large { 2 } else { 0 };
-                    self.height + 2 - crown_depth - branch_depth
-                }
+                (TreeShape::Round, false) if self.large => self.first_branch_height(),
+                (TreeShape::Round, false) => self.height + 2 - self.round_radii().len() as i32,
                 (TreeShape::None, false) => unreachable!(),
             };
         let x0 = self.root.x - MAX_CROWN_RADIUS;
@@ -290,55 +326,85 @@ impl Tree {
         }
     }
 
-    fn crown_layer(
-        &self,
+    fn square_layer(
+        (cx, cz): (i32, i32),
         y: i32,
-        crown: i32,
         radius: i32,
-        sparse: bool,
+        omit_corner: impl Fn(u64) -> bool,
         put: &mut impl FnMut(i32, i32, i32, BlockState),
     ) {
-        let outer = radius * (radius + 1);
-        // Keep the radius-one cross intact. Every outer cell touches the
-        // retained inner disk by a face, even if its outer neighbours are gone.
-        let inner = ((radius - 1) * radius).max(1);
-        let layer_key = ((y - crown + 8) as u64) << 6;
         for dz in -radius..=radius {
             for dx in -radius..=radius {
-                let distance = dx * dx + dz * dz;
-                if distance > outer {
+                if dx.abs() == radius
+                    && dz.abs() == radius
+                    && omit_corner(u64::from(dx > 0) | (u64::from(dz > 0) << 1))
+                {
                     continue;
                 }
-                if sparse && distance > inner {
-                    let cell = layer_key | ((dz + 3) as u64) << 3 | (dx + 3) as u64;
-                    if mix_stafford13(self.root.variation ^ cell) & 3 == 0 {
-                        continue;
-                    }
-                }
-                put(dx, y, dz, blocks::OAK_LEAVES);
+                put(cx + dx, y, cz + dz, blocks::OAK_LEAVES);
             }
         }
     }
 
-    fn branches(&self, bottom: i32, put: &mut impl FnMut(i32, i32, i32, BlockState)) {
-        let style = mix_stafford13(self.root.variation ^ 0x742d_6c0b_a9f1_358e);
-        let count = if self.large { 2 + style % 2 } else { style % 3 };
+    fn branch_style(&self) -> u64 {
+        mix_stafford13(self.root.variation ^ 0x742d_6c0b_a9f1_358e)
+    }
+
+    fn branch_count(&self) -> i32 {
+        (2 + (self.branch_style() % 3) as i32).min((self.height - 1) / 2)
+    }
+
+    fn first_branch_height(&self) -> i32 {
+        self.height / 2 + 1
+    }
+
+    fn large_crown(&self, crown: i32, put: &mut impl FnMut(i32, i32, i32, BlockState)) {
+        let style = self.branch_style();
         let start = ((style >> 8) & 3) as usize;
-        let directions = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-        for branch in 0..count as usize {
-            let (dx, dz) = directions[(start + branch) % directions.len()];
-            let bits = style >> (12 + 2 * branch);
-            let length = 1 + (bits & 1) as i32;
-            let y = bottom - 1 - ((bits >> 1) & 1) as i32;
+        Self::leaf_cluster(
+            (0, 0),
+            crown,
+            if start & 1 == 0 { (3, 2) } else { (2, 3) },
+            put,
+        );
+        let intervals = self.branch_count() - 1;
+        let first = self.top + self.first_branch_height();
+        // Short trunks may need one extra level to give each branch its own start.
+        let last = (crown - 2).max(first + intervals);
+        for branch in 0..=intervals {
+            let (dx, dz) = CARDINAL[(start + branch as usize) % CARDINAL.len()];
+            let length = 1 + ((style >> (12 + branch)) & 1) as i32;
+            let mut y = first + ((last - first) * branch + intervals / 2) / intervals;
             for step in 1..=length {
                 put(dx * step, y, dz * step, blocks::OAK_LOG);
+                // Reserve one level for each remaining step.
+                let rise = (crown - y - (length - step)).clamp(0, 2);
+                for _ in 0..rise {
+                    y += 1;
+                    put(dx * step, y, dz * step, blocks::OAK_LOG);
+                }
             }
-            let (x, z) = (dx * length, dz * length);
-            for oz in -1..=1_i32 {
-                for ox in -1..=1_i32 {
-                    put(x + ox, y, z + oz, blocks::OAK_LEAVES);
-                    if ox.abs() + oz.abs() <= 1 {
-                        put(x + ox, y + 1, z + oz, blocks::OAK_LEAVES);
+            let axes = if dx == 0 { (1, 2) } else { (2, 1) };
+            Self::leaf_cluster((dx * length, dz * length), y, axes, put);
+        }
+    }
+
+    fn leaf_cluster(
+        (cx, cz): (i32, i32),
+        y: i32,
+        (rx, rz): (i32, i32),
+        put: &mut impl FnMut(i32, i32, i32, BlockState),
+    ) {
+        for dy in -1_i32..=1 {
+            let a = (rx - dy.abs()).max(1);
+            let b = (rz - dy.abs()).max(1);
+            for dz in -b..=b {
+                for dx in -a..=a {
+                    let (x, z) = (cx + dx, cz + dz);
+                    if x.abs().max(z.abs()) <= MAX_CROWN_RADIUS
+                        && (dx * b).pow(2) + (dz * a).pow(2) <= (a * b).pow(2)
+                    {
+                        put(x, y + dy, z, blocks::OAK_LEAVES);
                     }
                 }
             }
@@ -547,12 +613,11 @@ mod tests {
         let isolated = (2, 104, 16, blocks::OAK_LEAVES);
         let tree = (0..128)
             .map(|variation| sample_tree(TreeShape::Broad, 4, variation))
-            .find(|tree| {
-                let mut reaches_edge = false;
-                tree.blocks(|x, y, z, state| reaches_edge |= (x, y, z, state) == isolated);
-                reaches_edge
-            })
+            .find(|tree| tree.broad_bend() == (0, 0))
             .unwrap();
+        let mut unclipped_edge = false;
+        tree.blocks(|x, y, z, state| unclipped_edge |= (x, y, z, state) == isolated);
+        assert!(unclipped_edge);
         let mut emitted = Vec::new();
         tree.blocks_above_ground(
             |x, z| {
@@ -712,62 +777,191 @@ mod tests {
 
     #[test]
     fn all_shapes_vary_and_respect_height_and_radius() {
-        let (mut large, mut branched, mut wide_cone, mut narrow_cone) = (0, 0, 0, 0);
+        let mut branch_counts = [false; 5];
+        let mut low_branch_on_tall_tree = false;
+        let mut cone_widths = [false; 4];
+        let mut cone_retreat = false;
+        let mut broad_directions = [false; 5];
+        let mut round_depths = [false; 6];
+        let mut round_corners_present = 0;
+        let mut round_corners_possible = 0;
         for shape in [TreeShape::Round, TreeShape::Cone, TreeShape::Broad] {
             let mut counts = Vec::new();
             for variation in 0..128 {
                 for height in 3..=12 {
-                    let tree = sample_tree(shape, height, variation);
+                    let mut tree = sample_tree(shape, height, variation);
+                    let crown = tree.top + tree.height;
                     if tree.large {
-                        large += 1;
                         assert!(
                             (i32::from(height) + 3..=i32::from(height) + 5).contains(&tree.height)
                         );
                     } else {
                         assert_eq!(tree.height, i32::from(height));
                     }
-                    let mut trunk = Vec::new();
-                    let mut branch_starts = 0;
-                    let mut max_radius = 0;
-                    let mut count = 0;
+                    let mut logs = Vec::new();
+                    let mut leaves = Vec::new();
+                    let mut radii = BTreeMap::<i32, i32>::new();
                     tree.blocks(|x, y, z, state| {
-                        let (dx, dz) = ((x - tree.root.x).abs(), (z - tree.root.z).abs());
-                        let radius = dx.max(dz);
-                        max_radius = max_radius.max(radius);
+                        let (dx, dz) = (x - tree.root.x, z - tree.root.z);
+                        let radius = dx.abs().max(dz.abs());
                         assert!(radius <= MAX_CROWN_RADIUS);
-                        assert!((101..=100 + tree.height + tree.tip).contains(&y));
+                        assert!((tree.top + 1..=crown + tree.tip).contains(&y));
                         if state == blocks::OAK_LOG {
-                            assert!(y <= 100 + tree.height);
-                            if radius == 0 {
-                                trunk.push(y);
-                            } else {
-                                assert_eq!(shape, TreeShape::Round);
-                                assert!(tree.height >= 7 || tree.large);
-                                assert!(dx + dz <= 2);
-                                branch_starts += usize::from(radius == 1);
+                            assert!(y <= crown);
+                            logs.push((dx, y, dz));
+                        } else {
+                            assert_eq!(state, blocks::OAK_LEAVES);
+                            leaves.push((dx, y, dz));
+                            let widest = radii.entry(y).or_default();
+                            *widest = (*widest).max(radius);
+                        }
+                    });
+                    assert_eq!(
+                        radii.last_key_value().map(|(&y, _)| y),
+                        Some(crown + tree.tip)
+                    );
+                    // Each emitted log is reachable from the root using only log faces.
+                    let mut connected = vec![(0, tree.top + 1, 0)];
+                    let mut index = 0;
+                    while let Some(&(x, y, z)) = connected.get(index) {
+                        for next in [
+                            (x - 1, y, z),
+                            (x + 1, y, z),
+                            (x, y - 1, z),
+                            (x, y + 1, z),
+                            (x, y, z - 1),
+                            (x, y, z + 1),
+                        ] {
+                            if logs.contains(&next) && !connected.contains(&next) {
+                                connected.push(next);
                             }
                         }
-                        count += 1;
-                    });
-                    assert_eq!(trunk, (101..=100 + tree.height).collect::<Vec<_>>());
-                    if tree.large {
-                        assert!((2..=3).contains(&branch_starts));
-                    } else {
-                        assert!(branch_starts <= 2);
-                        branched += usize::from(branch_starts > 0);
+                        index += 1;
                     }
-                    if shape == TreeShape::Cone {
-                        wide_cone += usize::from(max_radius == 3);
-                        narrow_cone += usize::from((1..=2).contains(&max_radius));
+                    assert_eq!(connected.len(), logs.len());
+
+                    match shape {
+                        TreeShape::Round if tree.large => {
+                            let mut starts = Vec::new();
+                            for (dx, dz) in CARDINAL {
+                                let mut branch = logs.iter().filter(|&&(x, _, z)| {
+                                    let run = x * dx + z * dz;
+                                    (1..=2).contains(&run) && x * dz == z * dx
+                                });
+                                if let Some(&(_, base, _)) = branch.next() {
+                                    let &(x, y, z) = branch
+                                        .max_by_key(|&&(x, y, z)| (y, x * dx + z * dz))
+                                        .unwrap();
+                                    assert!(base > tree.top + tree.height / 2);
+                                    assert!(y > base);
+                                    assert!(leaves.contains(&(x, y + 1, z)));
+                                    starts.push(base);
+                                }
+                            }
+                            starts.sort_unstable();
+                            assert!(starts.windows(2).all(|w| w[0] < w[1]));
+                            assert!((2..=4).contains(&starts.len()));
+                            low_branch_on_tall_tree |= tree.height >= 14 && starts[0] < crown - 4;
+                            branch_counts[starts.len()] = true;
+                            assert!(leaves.contains(&(0, crown + 1, 0)));
+                        }
+                        TreeShape::Round => {
+                            assert_eq!(
+                                logs,
+                                (tree.top + 1..=crown)
+                                    .map(|y| (0, y, 0))
+                                    .collect::<Vec<_>>()
+                            );
+                            assert!((3..=5).contains(&radii.len()));
+                            round_depths[radii.len()] = true;
+                            assert!(
+                                radii
+                                    .iter()
+                                    .all(|(&y, &radius)| y > tree.top + tree.height / 2
+                                        && radius <= 2)
+                            );
+                            assert_eq!(radii[&(crown - 1)], 2);
+                            assert_eq!(radii[&crown], 1);
+                            assert_eq!(radii[&(crown + 1)], 1);
+                            round_corners_present += leaves
+                                .iter()
+                                .filter(|&&(x, _, z)| x.abs() == 2 && z.abs() == 2)
+                                .count();
+                            round_corners_possible +=
+                                4 * radii.values().filter(|&&radius| radius == 2).count();
+                            assert_eq!(
+                                leaves.iter().filter(|(_, y, _)| *y == crown + 1).count(),
+                                5
+                            );
+                        }
+                        TreeShape::Cone => {
+                            assert_eq!(
+                                logs,
+                                (tree.top + 1..=crown)
+                                    .map(|y| (0, y, 0))
+                                    .collect::<Vec<_>>()
+                            );
+                            let width = *radii.values().max().unwrap();
+                            assert!((2..=3).contains(&width));
+                            cone_widths[width as usize] = true;
+                            let layers: Vec<_> = radii.values().rev().copied().collect();
+                            cone_retreat |= layers.windows(2).any(|w| w[1] < w[0]);
+                            assert!(layers.windows(2).all(|w| (-2..=1).contains(&(w[1] - w[0]))));
+                            let first_layer = *radii.first_key_value().unwrap().0;
+                            assert!(first_layer >= tree.top + 2);
+                            for (x, y, z) in &leaves {
+                                if *y > crown {
+                                    assert_eq!((*x, *z), (0, 0));
+                                } else {
+                                    let radius = radii[y];
+                                    assert!(x.abs() != radius || z.abs() != radius);
+                                }
+                            }
+                        }
+                        TreeShape::Broad => {
+                            let &(dx, _, dz) = logs.last().unwrap();
+                            let direction = CARDINAL.iter().position(|&dir| dir == (dx, dz));
+                            assert!(direction.is_some() || (dx, dz) == (0, 0));
+                            broad_directions[direction.unwrap_or(4)] = true;
+                            let bent = i32::from(direction.is_some());
+                            assert_eq!(logs.len(), (tree.height + bent) as usize);
+                            assert_eq!(
+                                logs.iter().filter(|&&(x, _, z)| (x, z) != (0, 0)).count(),
+                                (2 * bent) as usize
+                            );
+                            assert_eq!(
+                                radii.keys().copied().collect::<Vec<_>>(),
+                                [crown, crown + 1]
+                            );
+                            assert!(leaves.contains(&(dx, crown + 1, dz)));
+                            for (x, y, z) in &leaves {
+                                let radius = 3 - bent - (*y - crown);
+                                let (x, z) = ((x - dx).abs(), (z - dz).abs());
+                                assert!(x.max(z) <= radius && x.min(z) < radius);
+                            }
+                        }
+                        TreeShape::None => unreachable!(),
                     }
-                    counts.push(count);
+                    counts.push(logs.len() + leaves.len());
+                    tree.top = MIN_Y + HEIGHT - 1 - tree.height - tree.tip;
+                    assert!(tree.fits_world());
+                    tree.top += 1;
+                    assert!(!tree.fits_world());
                 }
             }
             assert!(counts.windows(2).any(|w| w[0] != w[1]));
         }
+        assert!(branch_counts[2..=4].iter().all(|&seen| seen));
         assert!(
-            large > 0 && branched > 0 && wide_cone > 0 && narrow_cone > 0,
-            "large={large}, branched={branched}, wide={wide_cone}, narrow={narrow_cone}"
+            low_branch_on_tall_tree,
+            "tall trees should branch below crown - 4"
+        );
+        assert!(cone_widths[2..=3].iter().all(|&seen| seen) && cone_retreat);
+        assert!(broad_directions.into_iter().all(|seen| seen));
+        assert!(round_depths[3..=5].iter().all(|&seen| seen));
+        assert!(
+            round_corners_present * 2 > round_corners_possible,
+            "expected most radius-two round corners to remain, found {round_corners_present}/{round_corners_possible}"
         );
     }
 
@@ -799,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn real_plots_have_large_and_branched_trees_and_repeat_exactly() {
+    fn real_plots_have_branched_large_trees_and_repeat_exactly() {
         let terrain = TerrainGenerator::new(2026);
         let (mut large, mut branched) = (0, 0);
         for qz in -12..16 {
@@ -807,20 +1001,28 @@ mod tests {
                 let root = Candidate::new(2026, qx, qz);
                 let emitted = terrain.tree_blocks(qx, qz);
                 assert_eq!(emitted, terrain.tree_blocks(qx, qz));
-                let max_height = BIOMES[terrain.biome_at(root.x, root.z) as usize].tree_height[1];
+                let biome = &BIOMES[terrain.biome_at(root.x, root.z) as usize];
+                if biome.tree_shape != TreeShape::Round {
+                    continue;
+                }
                 let mut trunk = 0;
-                let mut branch = false;
+                let mut branches = [false; 4];
                 for (x, _, z, state) in emitted {
                     if state == blocks::OAK_LOG {
-                        if (x, z) == (root.x, root.z) {
-                            trunk += 1;
-                        } else {
-                            branch = true;
+                        let offset = (x - root.x, z - root.z);
+                        trunk += u8::from(offset == (0, 0));
+                        if let Some(i) = CARDINAL.iter().position(|&dir| dir == offset) {
+                            branches[i] = true;
                         }
                     }
                 }
-                large += usize::from(trunk > max_height);
-                branched += usize::from(trunk <= max_height && branch);
+                let branch_count = branches.into_iter().filter(|&seen| seen).count();
+                if trunk > biome.tree_height[1] {
+                    large += 1;
+                    branched += usize::from(branch_count >= 2);
+                } else {
+                    assert_eq!(branch_count, 0);
+                }
             }
         }
         assert!(
