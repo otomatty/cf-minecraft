@@ -37,9 +37,11 @@ const NEAR = 0.05;
 export const CLOUD_HEIGHT = 192;
 export const CLOUD_THICKNESS = 4;
 
-/** Below the cloud base, water must blend over clouds already drawn behind it. */
-export function cloudsBeforeTranslucent(cameraY: number, cloudHeight = CLOUD_HEIGHT): boolean {
-	return cameraY < cloudHeight;
+/** True when a section's translucent faces must be drawn before the clouds. */
+export function translucentBeforeClouds(sectionY: number, cameraY: number): boolean {
+	if (cameraY < CLOUD_HEIGHT) return sectionY >= CLOUD_HEIGHT;
+	if (cameraY >= CLOUD_HEIGHT + CLOUD_THICKNESS) return sectionY + 16 <= CLOUD_HEIGHT;
+	return true;
 }
 
 const TERRAIN_WGSL = /* wgsl */ `
@@ -379,7 +381,7 @@ struct CloudOut {
 	// Clouds extend beyond terrain: preserve nearby opacity, then fade into the sky.
 	let fog = smoothstep(g.cloudOrigin.z, g.cloudOrigin.w, max(length(in.rel.xz), abs(in.rel.y)));
 	let alpha = in.pixel.a * (1.0 - fog);
-	if (alpha < 0.1) { discard; }
+	if (alpha <= 0.0) { discard; }
 	let color = vec3<f32>(0.16 + g.skyColor.a * 0.84);
 	return vec4<f32>(color * in.pixel.rgb * in.shade, alpha);
 }
@@ -1088,18 +1090,28 @@ export class Renderer {
 		updateTranslucentSort(transparent, cameraPoint, (mesh, local) => {
 			this.device.queue.writeBuffer(mesh.translucentIndices!, 0, sortedQuadIndices(mesh.centers, local));
 		});
-		const cloudsFirst = cloudsBeforeTranslucent(camera.y);
 		// Resolve the nearest visible cloud face before blending its color.
-		const drawClouds = () => {
-			if (!this.hasClouds || !this.cloudBuffer) return;
-			const vertexCount = this.cloudBuffer.size / (CLOUD_VERTEX_FLOATS * 4);
+		const drawClouds = (cloudBuffer: GPUBuffer) => {
+			const vertexCount = cloudBuffer.size / (CLOUD_VERTEX_FLOATS * 4);
 			const tiles = visibleCloudTiles(Math.fround(cloudOriginX + cloudDrift), cloudOriginZ, this.cloudPeriod, cloudFogEnd);
 			pass.setPipeline(this.cloudDepth);
 			pass.setBindGroup(0, this.skyBind);
-			pass.setVertexBuffer(0, this.cloudBuffer);
+			pass.setVertexBuffer(0, cloudBuffer);
 			for (const id of tiles) pass.draw(vertexCount, 1, 0, id);
 			pass.setPipeline(this.cloudColor);
 			for (const id of tiles) pass.draw(vertexCount, 1, 0, id);
+		};
+		const drawTerrainLayer = (layer: number, pipeline: GPURenderPipeline, meshes: readonly SectionMesh[]) => {
+			pass.setPipeline(pipeline);
+			pass.setBindGroup(0, this.terrainBind);
+			for (const mesh of meshes) {
+				const count = mesh.counts[layer];
+				if (!count) continue;
+				const offset = layer === 0 ? 0 : layer === 1 ? mesh.counts[0] : mesh.counts[0] + mesh.counts[1];
+				pass.setVertexBuffer(0, mesh.buffer);
+				pass.setIndexBuffer(layer === 2 ? mesh.translucentIndices! : this.quadIndices, "uint32");
+				pass.drawIndexed(count * 6, 1, layer === 2 ? 0 : offset * 6, layer === 2 ? offset * 4 : 0, mesh.slot);
+			}
 		};
 		for (const [layer, pipeline] of [this.terrain, this.cutout, this.translucent].entries()) {
 			if (layer === 2) {
@@ -1128,23 +1140,24 @@ export class Renderer {
 					pass.setVertexBuffer(0, this.itemBuffer, itemData.byteLength);
 					pass.draw(effectVertices);
 				}
-				if (cloudsFirst) drawClouds();
-			}
-			pass.setPipeline(pipeline);
-			pass.setBindGroup(0, this.terrainBind);
-			for (const mesh of layer === 2 ? transparent : visible) {
-				const count = mesh.counts[layer];
-				if (!count) continue;
-				const offset = layer === 0 ? 0 : layer === 1 ? mesh.counts[0] : mesh.counts[0] + mesh.counts[1];
-				pass.setVertexBuffer(0, mesh.buffer);
-				pass.setIndexBuffer(layer === 2 ? mesh.translucentIndices! : this.quadIndices, "uint32");
-				pass.drawIndexed(count * 6, 1, layer === 2 ? 0 : offset * 6, layer === 2 ? offset * 4 : 0, mesh.slot);
+				if (this.hasClouds && this.cloudBuffer) {
+					const before: SectionMesh[] = [], after: SectionMesh[] = [];
+					for (const mesh of transparent) {
+						const group = translucentBeforeClouds(mesh.origin[1], camera.y) ? before : after;
+						group.push(mesh);
+					}
+					if (before.length) drawTerrainLayer(layer, pipeline, before);
+					drawClouds(this.cloudBuffer);
+					if (after.length) drawTerrainLayer(layer, pipeline, after);
+				} else {
+					drawTerrainLayer(layer, pipeline, transparent);
+				}
+			} else {
+				drawTerrainLayer(layer, pipeline, visible);
 			}
 		}
 		const drawn = visible.length;
 		const quads = visible.reduce((sum, mesh) => sum + mesh.quads, 0);
-
-		if (!cloudsFirst) drawClouds();
 
 		if (precipitationVertexCount) {
 			pass.setPipeline(this.precipitationPipeline);

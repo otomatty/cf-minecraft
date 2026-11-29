@@ -8,7 +8,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
 import type { CellTint } from "./tint-map.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
-import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, usesCutoutMips, CLOUD_HEIGHT, cloudsBeforeTranslucent, Renderer } from "./renderer.ts";
+import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentBeforeClouds, Renderer } from "./renderer.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
@@ -78,13 +78,17 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 	assert.deepEqual(renderer["flame"], [1, 0]);
 });
 
-test("clouds draw before translucent terrain only below the cloud plane", () => {
+test("translucent sections draw before clouds according to camera and section height", () => {
 	assert.equal(CLOUD_HEIGHT, 192);
-	for (const cameraY of [-64, 64, 191.999]) assert.equal(cloudsBeforeTranslucent(cameraY), true);
-	for (const cameraY of [192, 192.001, 320]) assert.equal(cloudsBeforeTranslucent(cameraY), false);
-	assert.equal(cloudsBeforeTranslucent(95.999, 96), true);
-	assert.equal(cloudsBeforeTranslucent(96, 96), false);
-	assert.equal(cloudsBeforeTranslucent(97, 96), false);
+	assert.equal(CLOUD_THICKNESS, 4);
+	const sectionYs = [176, 192, 208];
+	for (const [cameraY, expected] of [
+		[64, [false, true, true]], [191.999, [false, true, true]],
+		[192, [true, true, true]], [195.999, [true, true, true]],
+		[196, [true, false, false]], [320, [true, false, false]],
+	] as const) {
+		assert.deepEqual(sectionYs.map(sectionY => translucentBeforeClouds(sectionY, cameraY)), expected, `camera Y=${cameraY}`);
+	}
 });
 
 test("icons use carried colours without changing alpha or shared terrain pixels", () => {
