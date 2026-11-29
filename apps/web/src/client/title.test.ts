@@ -145,11 +145,11 @@ test("the generated title viewpoint has green terrain, trees, water and a clear 
 
 test("title yaw rotates at a constant speed and respects reduced motion", () => {
 	assert.equal(titleYaw(0, false), 205);
-	assert.equal(titleYaw(15_000, false), 235);
-	assert.equal(titleYaw(45_000, false), 295);
-	assert.equal(titleYaw(180_000, false), 205);
-	assert.equal(titleYaw(225_000, false), 295);
-	assert.equal(titleYaw(225_000, true), 205);
+	assert.equal(titleYaw(25_000, false), 235);
+	assert.equal(titleYaw(75_000, false), 295);
+	assert.equal(titleYaw(300_000, false), 205);
+	assert.equal(titleYaw(375_000, false), 295);
+	assert.equal(titleYaw(375_000, true), 205);
 });
 
 test("title chunks are unique, inside the radius, and generated nearest first", () => {
