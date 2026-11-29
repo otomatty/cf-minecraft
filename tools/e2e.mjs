@@ -14,7 +14,8 @@
 // available. On a machine without a display, wrap the command:
 //   xvfb-run -a -s "-screen 0 1280x720x24" node tools/e2e.mjs
 // On such a machine the frame rate says nothing about real hardware.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +24,7 @@ import { LOAD_TIMEOUT, testTitleBackground } from "./e2e-title.mjs";
 import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
-import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades } from "../apps/web/test/texture-pack-fixture.mjs";
+import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/entities.ts";
 import { ServerCore } from "../apps/web/src/shared/server-core.ts";
 
@@ -56,7 +57,7 @@ const browser = await puppeteer.launch({
 	protocolTimeout: 150000,
 });
 
-async function open(query) {
+async function open(query, path = "/play.html") {
 	const page = await browser.newPage();
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(String(e)));
@@ -64,7 +65,7 @@ async function open(query) {
 		if (m.type() === "error") errors.push(m.text());
 	});
 	await watchForCrash(page, (message) => errors.push(`page crashed: ${message}`));
-	await page.goto(`${edge}/play.html?${query}`, { waitUntil: "load" });
+	await page.goto(`${edge}${path}${query ? "?" + query : ""}`, { waitUntil: "load" });
 	// Pointer lock is only granted to the focused tab.
 	await page.bringToFront();
 	return { page, errors };
@@ -3895,6 +3896,129 @@ async function pvp() {
 	}
 }
 
+async function skins() {
+	const query = `server=ws&world=e2e-skin-${run}&view=2`;
+	const account = `${edge}/account.html`;
+	const a = await open("", "/account.html");
+	const swatch = [45, 3, 247];
+	const form = "#skin-settings";
+	const status = `${form} [role="status"]`;
+	const save = `${form} button[type="submit"]`;
+	const custom = `${form} input[value="custom"]`;
+	const readSkin = () => a.page.evaluate(() => fetch("/api/skin").then(response => response.json()));
+	const waitForStatus = message => a.page.waitForFunction(
+		(selector, text) => document.querySelector(selector).textContent.includes(text), {}, status, message);
+	let directory;
+	let b;
+	let saved = false;
+	try {
+		await a.page.waitForSelector(`${form} fieldset:not(:disabled)`);
+		directory = mkdtempSync(join(tmpdir(), "cf-minecraft-skin-"));
+		const file = await a.page.$(`${form} input[type="file"]`);
+		const chooseFile = (name, options) => {
+			const path = join(directory, `${name}.png`);
+			writeFileSync(path, solidPng(swatch, options));
+			return file.uploadFile(path);
+		};
+		await a.page.click(custom);
+		await a.page.select(`${form} select`, "classic");
+		await chooseFile("valid", { width: 64, height: 64 });
+		await a.page.waitForSelector(`${save}:enabled`);
+		const put = a.page.waitForResponse(response => response.url().includes("/api/skin?")
+			&& response.request().method() === "PUT");
+		await a.page.click(save);
+		const response = await put;
+		saved = response.ok();
+		if (!saved) {
+			await a.page.waitForFunction(selector => document.querySelector(selector).textContent, {}, status);
+			throw new Error(`skin: upload failed (${response.status()}) ${await a.page.$eval(status, el => el.textContent)}`);
+		}
+		await waitForStatus("スキンを保存しました");
+		const stored = await readSkin();
+		check(stored.kind === "custom" && stored.model === "classic" && /^[a-f0-9]{64}$/.test(stored.hash),
+			"skin: saving a classic PNG shows success and stores a custom skin");
+
+		let extraPuts = 0;
+		a.page.on("request", request => {
+			if (request.method() === "PUT" && new URL(request.url()).pathname === "/api/skin") extraPuts++;
+		});
+		for (const [name, options, reason, label] of [
+			["oversize", { width: 64, height: 64, description: "x".repeat(16 * 1024) }, "16 KiB", "over 16 KiB"],
+			["wrong-height", { width: 64, height: 48 }, "高さは 64 または 32", "64×48"],
+		]) {
+			await chooseFile(name, options);
+			await waitForStatus(reason);
+			check(await a.page.$eval(save, button => button.disabled), `skin: a PNG ${label} shows a reason and disables saving`);
+		}
+		check(extraPuts === 0 && (await readSkin()).hash === stored.hash, "skin: invalid files do not send a PUT or replace the saved skin");
+		await file.dispose();
+
+		await a.page.goto(`${edge}/play.html?${query}`, { waitUntil: "load" });
+		const { spawn } = await settle(a.page, "skin first page", chunksInView(2));
+		b = await open(query);
+		await settle(b.page, "skin second page", chunksInView(2));
+		const destination = [spawn[0], 324, spawn[2] + 4];
+		await a.page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 1.62, z, 180, 0), destination);
+		await b.page.waitForFunction(destination => window.__mc.stats().players.some(
+			player => player.position.every((coordinate, axis) => Math.abs(coordinate - destination[axis]) < 0.05)),
+		{ polling: 50 }, destination);
+		await resumePointerLock(b.page, "skin camera");
+		const aimedAt = await b.page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x, y + 1.25, z - 5, 0, 0);
+			return window.__mc.frames;
+		}, destination);
+		await b.page.waitForFunction(frame => window.__mc.frames > frame + 1, {}, aimedAt);
+		let matchingPixels = 0, image;
+		const deadline = Date.now() + 10000;
+		do {
+			image = await b.page.screenshot({ encoding: "base64" });
+			matchingPixels = await b.page.evaluate(async (image, swatch) => {
+				const img = new Image();
+				img.src = `data:image/png;base64,${image}`;
+				await img.decode();
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const pixels = ctx.getImageData(img.width / 2 - 40, img.height / 2 - 32, 80, 64).data;
+				let count = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+					if (b > 50 && Math.abs(r - b * swatch[0] / swatch[2]) < 4 &&
+						Math.abs(g - b * swatch[1] / swatch[2]) < 4) count++;
+				}
+				return count;
+			}, image, swatch);
+		} while (matchingPixels <= 20 && Date.now() < deadline);
+		writeFileSync(join(shots, "skin.png"), Buffer.from(image, "base64"));
+		check(matchingPixels > 20, "skin: page B sees page A's custom skin at the aim point", `${matchingPixels} pixels`);
+
+		await a.page.bringToFront();
+		await a.page.goto(account, { waitUntil: "load" });
+		await a.page.waitForSelector(`${form} canvas:not([hidden])`);
+		const preview = await a.page.$eval(`${form} canvas`, canvas => Array.from(canvas.getContext("2d").getImageData(0, 0, 1, 1).data));
+		check(await a.page.$eval(custom, input => input.checked) && swatch.every((channel, i) => channel === preview[i]),
+			"skin: reopening the account shows the saved custom selection and preview");
+		await a.page.click(`${form} button[type="button"]`);
+		await waitForStatus("スティーブに戻しました");
+		const reset = await readSkin();
+		saved = reset.kind !== "steve";
+		check(!saved && reset.hash === null, "skin: resetting returns steve");
+		const errors = [...a.errors, ...b.errors];
+		check(errors.length === 0, "skin: no page errors", errors.join(" | "));
+	} catch (error) {
+		await diagnoseFailure(b?.page ?? a.page, "skin", error);
+		throw error;
+	} finally {
+		if (saved) {
+			await fetch(`${edge}/api/skin`, {
+				method: "DELETE", headers: { Origin: new URL(edge).origin }, signal: AbortSignal.timeout(5000),
+			}).catch(() => {});
+		}
+		await b?.page.close();
+		await a.page.close();
+		if (directory) rmSync(directory, { recursive: true, force: true });
+	}
+}
+
 try {
 	await testTitleBackground(browser, edge, shots, textureFixture);
 	const title = await browser.newPage();
@@ -3937,6 +4061,7 @@ try {
 	await sleeping();
 	await spiders();
 	await pvp();
+	await skins();
 	await dayNight();
 	await torches();
 	await undergroundLighting();

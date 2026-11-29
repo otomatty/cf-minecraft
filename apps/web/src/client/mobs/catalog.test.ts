@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { entityNames, entityPoses, skeletonBow } from "./catalog.ts";
+import { entityAssetKeys, entityNames, entityPoses, skeletonBow } from "./catalog.ts";
 import { cubeFaces, geometryDefinitions, resolveGeometry, type MobCube } from "./model.ts";
 import { decodedFixturePack } from "../../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
 
 test("game entity keys resolve assets through fixture client descriptions", () => {
-	for (const name of entityNames) assert.ok(fixture.entities.get(name), name);
-	assert.equal(fixture.entities.size, entityNames.length + 1);
+	for (const name of entityAssetKeys) assert.ok(fixture.entities.get(name), name);
+	assert.equal(fixture.entities.size, entityAssetKeys.length);
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
-		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32].map(area => area * 4));
+		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 64, 64 * 64].map(area => area * 4));
 });
 
 for (const name of entityNames) {

@@ -290,16 +290,38 @@ const fixtureModels = {
 				cubes: [{origin: [right ? 3 : -17, 8, z - 1], size: [14, 2, 2], uv: [18, 0], mirror: right}]};
 		}),
 	]],
-	player: [64, 32, [
+	player: [64, 64, [
 		{name: "waist", pivot: [0, 12, 0]},
 		{name: "body", parent: "waist", pivot: [0, 24, 0], cubes: [{origin: [-4, 12, -2], size: [8, 12, 4], uv: [16, 16]}]},
 		{name: "head", parent: "body", pivot: [0, 24, 0], cubes: [{origin: [-4, 24, -4], size: [8, 8, 8], uv: [0, 0]}]},
 		{name: "rightArm", parent: "body", pivot: [-5, 22, 0], cubes: [{origin: [-8, 12, -2], size: [4, 12, 4], uv: [40, 16]}]},
-		{name: "leftArm", parent: "body", pivot: [5, 22, 0], cubes: [{origin: [4, 12, -2], size: [4, 12, 4], uv: [40, 16], mirror: true}]},
+		{name: "leftArm", parent: "body", pivot: [5, 22, 0], cubes: [{origin: [4, 12, -2], size: [4, 12, 4], uv: [32, 48]}]},
 		{name: "rightLeg", parent: "body", pivot: [-2, 12, 0], cubes: [{origin: [-4, 0, -2], size: [4, 12, 4], uv: [0, 16]}]},
-		{name: "leftLeg", parent: "body", pivot: [2, 12, 0], cubes: [{origin: [0, 0, -2], size: [4, 12, 4], uv: [0, 16], mirror: true}]},
+		{name: "leftLeg", parent: "body", pivot: [2, 12, 0], cubes: [{origin: [0, 0, -2], size: [4, 12, 4], uv: [16, 48]}]},
 	]],
 };
+
+const playerOverlays = [
+	["hat", "head", [32, 0], 0.5],
+	["jacket", "body", [16, 32], 0.25],
+	["rightSleeve", "rightArm", [40, 32], 0.25],
+	["leftSleeve", "leftArm", [48, 48], 0.25],
+	["rightPants", "rightLeg", [0, 32], 0.25],
+	["leftPants", "leftLeg", [0, 48], 0.25],
+];
+const withPlayerOverlays = bones => [...bones, ...playerOverlays.map(([name, parent, uv, inflate]) => {
+	const bone = bones.find(bone => bone.name === parent);
+	return { name, parent, pivot: bone.pivot, cubes: [{ ...bone.cubes[0], uv, inflate }] };
+})];
+const classicBones = fixtureModels.player[2];
+fixtureModels.player[2] = withPlayerOverlays(classicBones);
+fixtureModels.alex = [64, 64, withPlayerOverlays(classicBones.map(bone => {
+	if (!bone.name.endsWith("Arm")) return bone;
+	const [cube] = bone.cubes;
+	return { ...bone, pivot: [bone.pivot[0], 21.5, 0], cubes: [{
+		...cube, origin: [bone.name === "rightArm" ? -7 : 4, 11.5, -2], size: [3, 12, 4],
+	}] };
+}))];
 
 const faces = ["west", "north", "east", "south", "up", "down"];
 function faceRects({ uv: [u, v], size, uvSize }) {
@@ -311,7 +333,7 @@ function faceRects({ uv: [u, v], size, uvSize }) {
 export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
-	spider: [216, 54, 145],
+	spider: [216, 54, 145], alex: [237, 127, 44],
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -333,14 +355,19 @@ function fixtureSkin(name, width, height, bones) {
 			creeper: fixtureMobColors.creeper,
 			spider: fixtureMobColors.spider,
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
+			alex: bone.name === "head" ? [244, 182, 122] : bone.name.endsWith("Leg") ? [71, 82, 126] : fixtureMobColors.alex,
 		}[name];
 		for (const [face, rect] of faceRects(cube).entries()) {
 			if (name === "skeleton" && bone.name === "body" && face === 4) continue; // Open rib cage.
+			if (playerOverlays.some(([name, parent]) => name === bone.name && parent === bone.parent)) {
+				paint([rect[0], rect[1], 1, 1], color, 128);
+				continue;
+			}
 			const alpha = name === "sheep" && color[0] === 176 ? 3 : 255;
 			paint(rect, color, alpha);
 		}
 	}
-	if (["zombie", "skeleton", "player", "creeper"].includes(name)) {
+	if (["zombie", "skeleton", "player", "alex", "creeper"].includes(name)) {
 		for (const x of [9, 13]) paint([x, 12, 2, 1], [25, 24, 29]);
 	}
 	if (name === "spider") {
@@ -371,8 +398,8 @@ function rleSkin(width, height, pixels) {
 export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
-		const id = "geometry.fixture." + name;
-		const texture = "textures/entity/fixture_" + name;
+		const id = name === "alex" ? "geometry.humanoid.customSlim" : "geometry.fixture." + name;
+		const texture = name === "alex" ? "textures/entity/alex" : "textures/entity/fixture_" + name;
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -389,7 +416,7 @@ export function fixtureEntityEntries() {
 		entries.push(["resource_pack/models/entity/fixture_" + name + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
 		const geometry = base ? { default: id, sheared: base } : { default: id };
-		entries.push(["resource_pack/entity/" + name + ".entity.json", "// Original test entity\n" + JSON.stringify({
+		if (name !== "alex") entries.push(["resource_pack/entity/" + name + ".entity.json", "// Original test entity\n" + JSON.stringify({
 			"minecraft:client_entity": { description: { textures: { default: texture }, geometry } },
 		})]);
 		const skinBones = base ? [...fixtureModels.sheared[2], ...originalBones] : originalBones;

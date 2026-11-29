@@ -55,6 +55,7 @@ struct RemotePlayer {
     previous: [f64; 3],
     yaw: f32,
     pitch: f32,
+    skin: protocol::PlayerSkin,
 }
 struct State {
     entities: BTreeMap<u32, ItemEntity>,
@@ -471,6 +472,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             pos,
             yaw,
             pitch,
+            skin,
         } => {
             st.players.insert(
                 id,
@@ -480,6 +482,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
                     previous: pos,
                     yaw,
                     pitch,
+                    skin,
                 },
             );
         }
@@ -1765,7 +1768,8 @@ pub extern "C" fn client_mobs() -> usize {
     st.out.len()
 }
 /// Sorted by connection ID. Each record: ID u32, name length u8, name UTF-8,
-/// yaw f32, pitch f32, current position f64×3, previous position f64×3.
+/// yaw f32, pitch f32, current position f64×3, previous position f64×3,
+/// skin kind u8, skin model u8, and 32 hash bytes when the kind is custom.
 /// Previous position is the pose from before the latest `PlayerMove`, as with mobs.
 #[no_mangle]
 pub extern "C" fn client_players() -> usize {
@@ -1779,6 +1783,11 @@ pub extern "C" fn client_players() -> usize {
         w.f32(player.pitch);
         for v in player.pos.into_iter().chain(player.previous) {
             w.f64(v);
+        }
+        w.u8(player.skin.kind());
+        w.u8(player.skin.model());
+        if let Some(hash) = player.skin.hash() {
+            w.raw(&hash);
         }
     }
     st.out = w.finish();
@@ -2151,6 +2160,7 @@ mod tests {
                 pos: [1.0, 2.0, 3.0],
                 yaw: 90.0,
                 pitch: -10.0,
+                skin: protocol::PlayerSkin::Steve,
             },
             0x17,
         );
@@ -2161,6 +2171,7 @@ mod tests {
                 pos: [4.0, 5.0, 6.0],
                 yaw: 15.0,
                 pitch: 5.0,
+                skin: protocol::PlayerSkin::Steve,
             },
             0x17,
         );
@@ -2203,6 +2214,8 @@ mod tests {
         for v in [4.0, 5.0, 6.0, 4.0, 5.0, 6.0] {
             expected.f64(v);
         }
+        expected.u8(0);
+        expected.u8(0);
         expected.i32(2);
         expected.u8("ボブ".len() as u8);
         expected.raw("ボブ".as_bytes());
@@ -2211,6 +2224,8 @@ mod tests {
         for v in [1.5, 2.5, 3.5, 1.0, 2.0, 3.0] {
             expected.f64(v);
         }
+        expected.u8(0);
+        expected.u8(0);
         let bytes = expected.finish();
         assert_eq!(client_players(), bytes.len());
         assert_eq!(state().out, bytes);
@@ -2228,6 +2243,7 @@ mod tests {
                 pos: [8.0, 7.0, 6.0],
                 yaw: 1.0,
                 pitch: 2.0,
+                skin: protocol::PlayerSkin::Steve,
             },
             0x17,
         );
@@ -2240,6 +2256,8 @@ mod tests {
         for v in [4.0, 5.0, 6.0, 4.0, 5.0, 6.0] {
             respawned.f64(v);
         }
+        respawned.u8(0);
+        respawned.u8(0);
         respawned.i32(2);
         respawned.u8("ボブ".len() as u8);
         respawned.raw("ボブ".as_bytes());
@@ -2248,6 +2266,8 @@ mod tests {
         for v in [8.0, 7.0, 6.0, 8.0, 7.0, 6.0] {
             respawned.f64(v);
         }
+        respawned.u8(0);
+        respawned.u8(0);
         let bytes = respawned.finish();
         assert_eq!(client_players(), bytes.len());
         assert_eq!(state().out, bytes);
@@ -2274,6 +2294,7 @@ mod tests {
                 pos: [8.0, 7.0, 6.0],
                 yaw: 1.0,
                 pitch: 2.0,
+                skin: protocol::PlayerSkin::Steve,
             },
             0x17,
         );
@@ -2281,6 +2302,31 @@ mod tests {
         client_reset_world();
         assert_eq!(client_players(), 0);
         assert_eq!(client_mobs(), 0);
+    }
+
+    #[test]
+    fn remote_player_custom_skin_is_packed_after_the_pose() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        let hash = [0x11; 32];
+        let packet = S2C::PlayerSpawn {
+            id: 4,
+            name: "カスタム".to_owned(),
+            pos: [1.0, 2.0, 3.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            skin: protocol::PlayerSkin::Custom {
+                model: protocol::SkinModel::Slim,
+                hash,
+            },
+        };
+        let bytes = packet.encode();
+        assert_eq!(unsafe { client_packet(bytes.as_ptr(), bytes.len()) }, 0x17);
+        let len = client_players();
+        let out = &state().out[..len];
+        assert_eq!(out[out.len() - 34], 2);
+        assert_eq!(out[out.len() - 33], 1);
+        assert_eq!(&out[out.len() - 32..], &hash);
     }
 
     #[test]

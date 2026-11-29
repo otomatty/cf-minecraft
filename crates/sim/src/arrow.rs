@@ -596,7 +596,13 @@ mod tests {
             let mut server = Server::new(2026, Generator::Flat);
             server.game_mode = game_mode;
             server.world = world();
-            server.connect_at(1, false, Some([3.5, 1.0, 3.5]), None);
+            server.connect_at(
+                1,
+                false,
+                Some([3.5, 1.0, 3.5]),
+                None,
+                protocol::PlayerSkin::Steve,
+            );
             server.handle_packet(
                 1,
                 &C2S::Hello {
@@ -638,7 +644,7 @@ mod tests {
         server.game_mode = mode;
         server.world = world();
         for &(id, pos) in players {
-            server.connect_at(id, true, Some(pos), None);
+            server.connect_at(id, true, Some(pos), None, protocol::PlayerSkin::Steve);
             server.apply(
                 id,
                 C2S::Hello {
@@ -740,7 +746,7 @@ mod tests {
         assert_eq!(spawns(&mut server), [(1, embedded, true), (1, shot, true)]);
 
         server.disconnect(1);
-        server.connect_at(1, true, Some(feet), None);
+        server.connect_at(1, true, Some(feet), None, protocol::PlayerSkin::Steve);
         server.handle_packet(
             1,
             &C2S::Hello {

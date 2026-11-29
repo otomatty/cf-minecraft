@@ -518,6 +518,7 @@ function start(): void {
 		multiplayer.dataset.role = "multiplayer";
 		panel.append(multiplayer);
 		updateMultiplayerBadge();
+		panel.append(actionLink("アカウント・スキン", "/account.html", "outline"));
 		if (!me!.open) {
 			const logout = button("ログアウト", "gray");
 			panel.append(logout);

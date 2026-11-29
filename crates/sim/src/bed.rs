@@ -1175,7 +1175,7 @@ mod tests {
         legacy[0] = 6;
         legacy.pop();
         server.disconnect(1);
-        server.connect_at(1, false, None, Some(&legacy));
+        server.connect_at(1, false, None, Some(&legacy), protocol::PlayerSkin::Steve);
         assert_eq!(server.clients[&1].respawn, None);
         assert!(server.clients[&1].sleep.is_none());
 
@@ -1191,7 +1191,7 @@ mod tests {
         server.clients.get_mut(&1).unwrap().sleep = None;
         assert_ne!(server.state_hash(), asleep);
         server.disconnect(1);
-        server.connect_at(1, false, None, Some(&saved));
+        server.connect_at(1, false, None, Some(&saved), protocol::PlayerSkin::Steve);
         assert_eq!(server.clients[&1].respawn, Some(foot));
         assert!(server.clients[&1].sleep.is_none());
     }

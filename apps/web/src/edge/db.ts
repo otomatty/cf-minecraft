@@ -1,7 +1,26 @@
 export const MAX_WORLDS_PER_CREATOR = 5;
 export const MAX_MEMBERS_PER_WORLD = 64;
+/** Skin API identity when DEBUG=1 and there is no session. Not a WebSocket user. */
+export const DEV_SKIN_USER = "dev";
 export type Role = "operator" | "player";
 export type GameMode = "creative" | "survival";
+export type SkinKind = "steve" | "alex" | "custom";
+export type SkinModel = "classic" | "slim";
+
+export interface Skin {
+	kind: SkinKind;
+	model: SkinModel;
+	hash: string | null;
+}
+
+const STEVE: Skin = { kind: "steve", model: "classic", hash: null };
+const SKIN_HASH = /^[0-9a-f]{64}$/;
+
+export function isSkin(kind: SkinKind, model: SkinModel, hash: string | null): boolean {
+	if (kind === "steve") return model === "classic" && hash === null;
+	if (kind === "alex") return model === "slim" && hash === null;
+	return (model === "classic" || model === "slim") && hash !== null && SKIN_HASH.test(hash);
+}
 
 export interface World {
 	name: string;
@@ -164,6 +183,41 @@ export function createDB(db: D1Database) {
 				...condition.args,
 			).run();
 			return result.meta.changes > 0;
+		},
+		async skin(userId: string): Promise<Skin> {
+			const row = await query(
+				"SELECT kind, model, image_hash AS hash FROM skin WHERE user_id = ?",
+				userId,
+			).first<Skin>();
+			return row ?? STEVE;
+		},
+		async setSkin(userId: string, kind: SkinKind, model: SkinModel, hash: string | null): Promise<void> {
+			if (!isSkin(kind, model, hash)) throw new Error("invalid skin");
+			await query(
+				`INSERT INTO skin(user_id, kind, model, image_hash, updated_at) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT(user_id) DO UPDATE SET
+					kind = excluded.kind,
+					model = excluded.model,
+					image_hash = excluded.image_hash,
+					updated_at = excluded.updated_at`,
+				userId,
+				kind,
+				model,
+				hash,
+				Date.now(),
+			).run();
+		},
+		async clearSkin(userId: string): Promise<void> {
+			await query("DELETE FROM skin WHERE user_id = ?", userId).run();
+		},
+		async ensureDevUser() {
+			await query(
+				`INSERT INTO "user"(id, name, email, emailVerified, createdAt, updatedAt)
+				SELECT ?, 'dev', 'dev@local', 1, 0, 0
+				WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE id = ?)`,
+				DEV_SKIN_USER,
+				DEV_SKIN_USER,
+			).run();
 		},
 	};
 }

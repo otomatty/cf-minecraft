@@ -13,7 +13,8 @@ import { digVertices, type RenderDig } from "./dig.ts";
 // arithmetic before anything becomes a float. Rendering stays exact at the
 // world border.
 
-import { explosionVertices, flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_EXPLOSION_PARTICLES, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, type ExplosionParticle, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { explosionVertices, flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_EXPLOSION_PARTICLES, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type ExplosionParticle, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { skyState, lightmap } from "./sky.ts";
@@ -150,7 +151,7 @@ fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut 
 }
 
 override renderLayer: u32 = 0u;
-// 0 = terrain, 1 = drops and crack overlays, 2 = mob skins, 3 = flames and explosion particles.
+// 0 = terrain, 1 = drops and cracks, 2 = mob skins, 3 = particles, 4 = custom player skins.
 override entityPass: u32 = 0u;
 
 fn entityVertex(pos: vec3<f32>, uv: vec2<f32>, shade: f32, layer: f32, light: vec2<f32>) -> VOut {
@@ -186,7 +187,7 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 	var color = pixel.rgb;
 	var shade = in.shade;
 	var grassSide = false;
-	if (entityPass == 2u) {
+	if (entityPass == 2u || entityPass == 4u) {
 		// |shade| above 1.5 is the creeper's white flash, stacked on the red hurt tint.
 		if (abs(shade) > 1.5) {
 			color = mix(color, vec3<f32>(1.0), 0.5);
@@ -432,6 +433,9 @@ export class Renderer {
 	private readonly terrain: GPURenderPipeline;
 	private readonly items: GPURenderPipeline;
 	private readonly mobs: GPURenderPipeline;
+	private readonly customPlayers: GPURenderPipeline;
+	private readonly customSkinBind: GPUBindGroup;
+	private readonly customSkinCache: PlayerSkinCache;
 	private readonly flames: GPURenderPipeline;
 	private readonly cracks: GPURenderPipeline;
 	private readonly crackBuffer: GPUBuffer;
@@ -672,7 +676,7 @@ export class Renderer {
 			primitive: { topology: "triangle-list", cullMode: layer === 2 ? "none" : "back", frontFace: "ccw" },
 			depthStencil: { format: "depth24plus", depthWriteEnabled: layer !== 2, depthCompare: "less" },
 		});
-		const entityPipeline = (kind: "drops" | "cracks" | "mobs" | "flames"): GPURenderPipeline => device.createRenderPipeline({
+		const entityPipeline = (kind: "drops" | "cracks" | "mobs" | "flames" | "customPlayers"): GPURenderPipeline => device.createRenderPipeline({
 			layout: pipelineLayout,
 			vertex: {
 				module: terrainModule, entryPoint: kind === "drops" ? "vsDrop" : "vsEntity",
@@ -687,7 +691,8 @@ export class Renderer {
 			},
 			fragment: {
 				module: terrainModule, entryPoint: "fs",
-				constants: { renderLayer: kind === "cracks" ? 2 : 1, entityPass: kind === "flames" ? 3 : kind === "mobs" ? 2 : 1 },
+				constants: { renderLayer: kind === "cracks" ? 2 : 1,
+					entityPass: { drops: 1, cracks: 1, mobs: 2, flames: 3, customPlayers: 4 }[kind] },
 				targets: [{
 					format: this.format,
 					...(kind === "cracks" ? { blend: {
@@ -703,6 +708,7 @@ export class Renderer {
 		this.cracks = entityPipeline("cracks");
 		this.mobs = entityPipeline("mobs");
 		this.flames = entityPipeline("flames");
+		this.customPlayers = entityPipeline("customPlayers");
 		this.crackBuffer = device.createBuffer({ size: MAX_RENDER_ITEMS * 36 * 36, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
 		// Each drop uses up to 36 vertices and each held item uses up to 12.
 		const itemBytes = MAX_RENDER_ITEMS * (36 + 12) * ITEM_VERTEX_FLOATS * 4;
@@ -731,6 +737,15 @@ export class Renderer {
 			],
 		});
 		this.terrainBind = bindAtlas(texture);
+		const customSkins = device.createTexture({
+			size: [SKIN_SIZE, SKIN_SIZE, MAX_CUSTOM_SKINS], format: "rgba8unorm",
+			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+		});
+		this.customSkinBind = bindAtlas(customSkins);
+		this.customSkinCache = new PlayerSkinCache((layer, pixels) => {
+			device.queue.writeTexture({ texture: customSkins, origin: [0, 0, layer] }, pixels,
+				{ bytesPerRow: SKIN_SIZE * 4, rowsPerImage: SKIN_SIZE }, [SKIN_SIZE, SKIN_SIZE, 1]);
+		});
 		this.applyTexturePack(pack);
 
 		const outlineModule = device.createShaderModule({ code: OUTLINE_WGSL });
@@ -803,6 +818,7 @@ export class Renderer {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.customSkinCache.dispose();
 		this.context.unconfigure();
 		this.device.destroy();
 		this.sections.clear();
@@ -928,22 +944,40 @@ export class Renderer {
 			x - eye[0] - 0.75, y - eye[1] - 0.1, z - eye[2] - 0.75, 1.5, 2.4, 1.5))
 			.slice(0, MAX_RENDER_ITEMS - visibleMobs.length);
 		this.playerNames.update(players, visiblePlayers, eye, viewProj);
-		const mobData = mobVertices(this.entityModels, [...visibleMobs, ...visiblePlayers], eye, now, { output: heldItems, textures: this.heldItemTextures });
+		const hashes = new Set<string>();
+		for (const { skin } of visiblePlayers) {
+			if (skin.kind === "custom" && skin.hash) hashes.add(skin.hash);
+		}
+		const layers = this.customSkinCache.layersFor(hashes);
+		const playerSkins = new Map<number, ReturnType<typeof selectPlayerSkin>>();
+		const packEntities: (RenderMob | RenderPlayer)[] = [...visibleMobs];
+		const customPlayers: RenderPlayer[] = [];
+		for (const player of visiblePlayers) {
+			const { skin } = player;
+			const draw = selectPlayerSkin(this.entityModels, skin, skin.hash ? layers.get(skin.hash) : undefined);
+			playerSkins.set(player.id, draw);
+			if (draw.custom) customPlayers.push(player);
+			else packEntities.push(player);
+		}
+		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins);
+		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins);
 		const itemData = itemVertices(limitRenderItems(items), eye, now, heldItems);
 		const flameData = flameVertices(visibleMobs, eye, now, ...this.flame);
 		const explosionData = explosionVertices(particles, eye, side, up, now, this.explosion, this.smoke, 0);
 		if (itemData.length) this.device.queue.writeBuffer(this.itemBuffer, 0, itemData);
 		if (flameData.length) this.device.queue.writeBuffer(this.itemBuffer, itemData.byteLength, flameData);
 		if (explosionData.length) this.device.queue.writeBuffer(this.itemBuffer, itemData.byteLength + flameData.byteLength, explosionData);
-		if (mobData.length) {
-			if (!this.mobBuffer || this.mobBuffer.size < mobData.byteLength) {
+		const entityBytes = mobData.byteLength + customData.byteLength;
+		if (entityBytes) {
+			if (!this.mobBuffer || this.mobBuffer.size < entityBytes) {
 				this.mobBuffer?.destroy();
 				this.mobBuffer = this.device.createBuffer({
-					size: mobData.byteLength,
+					size: entityBytes,
 					usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
 				});
 			}
-			this.device.queue.writeBuffer(this.mobBuffer, 0, mobData);
+			if (mobData.length) this.device.queue.writeBuffer(this.mobBuffer, 0, mobData);
+			if (customData.length) this.device.queue.writeBuffer(this.mobBuffer, mobData.byteLength, customData);
 		}
 		const encoder = this.device.createCommandEncoder();
 		const pass = encoder.beginRenderPass({
@@ -996,6 +1030,12 @@ export class Renderer {
 					pass.setBindGroup(0, this.mobBind);
 					pass.setVertexBuffer(0, this.mobBuffer);
 					pass.draw(mobData.length / 9);
+				}
+				if (this.mobBuffer && customData.length) {
+					pass.setPipeline(this.customPlayers);
+					pass.setBindGroup(0, this.customSkinBind);
+					pass.setVertexBuffer(0, this.mobBuffer, mobData.byteLength);
+					pass.draw(customData.length / 9);
 				}
 				const effectVertices = (flameData.length + explosionData.length) / 9;
 				if (effectVertices && this.effectBind) {

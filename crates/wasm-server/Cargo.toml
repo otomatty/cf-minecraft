@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 noise.workspace = true
+protocol.workspace = true
 sim.workspace = true
 worldgen.workspace = true
 world.workspace = true

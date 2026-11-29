@@ -49,6 +49,7 @@ function fixture(t, synchronousClose = false, legacy = false) {
 		]));
 	});
 	const connected: number[] = [];
+	const skins: unknown[] = [];
 	const operators: [number, boolean][] = [];
 	const teleportPermissions: boolean[] = [];
 	const initialPositions: Array<[number, number, number] | undefined> = [];
@@ -132,10 +133,11 @@ function fixture(t, synchronousClose = false, legacy = false) {
 	const core = {
 		returnCrafting(id) { releaseCalls.push(["returnCrafting", id]); },
 		inventoryData(id) { releaseCalls.push(["inventoryData", id]); return undefined; },
-		connect(id, allowTeleport, position) {
+		connect(id, allowTeleport, position, _inventory, _displayName, skin) {
 			connected.push(id);
 			teleportPermissions.push(allowTeleport);
 			initialPositions.push(position);
+			skins.push(skin);
 		},
 		clientPosition(id) {
 			releaseCalls.push(["clientPosition", id]);
@@ -154,7 +156,7 @@ function fixture(t, synchronousClose = false, legacy = false) {
 	};
 	world.ensureCore = function () { return this.core ??= core; };
 	world.startTicking = () => {};
-	const joinWorld = (target: WorldDO) => (user?: string, authorizedAt: string | null = String(Date.now()), session?: string, encodedName?: string, gameMode?: string, gameModeRevision?: string, role?: string) =>
+	const joinWorld = (target: WorldDO) => (user?: string, authorizedAt: string | null = String(Date.now()), session?: string, encodedName?: string, gameMode?: string, gameModeRevision?: string, role?: string, skin?: { kind: string; model: string; hash?: string }) =>
 		target.fetch(
 			new Request("https://game.example/ws/lobby", {
 				headers: {
@@ -164,12 +166,13 @@ function fixture(t, synchronousClose = false, legacy = false) {
 					...(gameMode !== undefined ? { "X-MC-Game-Mode": gameMode } : {}),
 					...(gameModeRevision !== undefined ? { "X-MC-Game-Mode-Revision": gameModeRevision } : {}),
 					...(role !== undefined ? { "X-MC-Role": role } : {}),
+					...(skin ? { "X-MC-Skin": skin.kind, "X-MC-Skin-Model": skin.model, ...(skin.hash ? { "X-MC-Skin-Hash": skin.hash } : {}) } : {}),
 					...(user ? { "X-MC-User": user } : {}),
 					...(authorizedAt === null ? {} : { "X-MC-Authorized-At": authorizedAt }),
 				},
 			}),
 		);
-	return { world, join: joinWorld(world), joinWorld, initialPositions, acceptedPositions, teleportPermissions, operators, connected, disconnected, closed, sqlite, context, authDB };
+	return { world, join: joinWorld(world), joinWorld, initialPositions, acceptedPositions, teleportPermissions, operators, connected, skins, disconnected, closed, sqlite, context, authDB };
 }
 
 test("DO requires the Worker identity header before admitting a connection", async t => {
@@ -1845,4 +1848,28 @@ test("DO ignores a stale or equal game mode revision and applies a newer join", 
 	assert.deepEqual(f.closed, Array.from({ length: 4 }, () => [SERVICE_RESTART, "ゲームモードが変わりました"]));
 	assert.deepEqual([...f.world.sockets.keys()], [5]);
 	assert.equal(welcome(5), "creative");
+});
+
+test("DO gives the core the header skin for account and dev connections and forces steve for ops", async t => {
+	const f = fixture(t);
+	const hash = "cd".repeat(32);
+	const custom = { kind: "custom", model: "slim", hash };
+	assert.equal((await f.join("player")).status, 101);
+	assert.equal((await f.join("alex", String(Date.now()), undefined, undefined, undefined, undefined, undefined, { kind: "alex", model: "slim" })).status, 101);
+	assert.equal((await f.join("painter", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
+	assert.equal((await f.join("bad", String(Date.now()), undefined, undefined, undefined, undefined, undefined, { kind: "steve", model: "slim" })).status, 101);
+	assert.equal((await f.join("dev:anonymous", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
+	assert.equal((await f.join("dev:unconfigured")).status, 101);
+	assert.equal((await f.join("ops:operator", String(Date.now()), undefined, undefined, undefined, undefined, undefined, custom)).status, 101);
+	const bytes = new Uint8Array(32);
+	for (let i = 0; i < 32; i++) bytes[i] = Number.parseInt(hash.slice(i * 2, i * 2 + 2), 16);
+	assert.deepEqual(f.skins, [
+		{ kind: "steve", model: "classic" },
+		{ kind: "alex", model: "slim" },
+		{ kind: "custom", model: "slim", hash: bytes },
+		{ kind: "steve", model: "classic" },
+		{ kind: "custom", model: "slim", hash: bytes },
+		{ kind: "steve", model: "classic" },
+		{ kind: "steve", model: "classic" },
+	]);
 });

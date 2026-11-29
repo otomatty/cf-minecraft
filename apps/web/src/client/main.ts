@@ -27,6 +27,7 @@ import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTe
 import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, LOCKABLE_CODES, loadSettings, matchesKey, mouseDegrees, saveSettings, sprintKey, validKey } from "./input-settings.ts";
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
+import { setupSkinSettings } from "./skin-settings.ts";
 import type { TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
@@ -794,16 +795,20 @@ async function main(): Promise<void> {
 		$("key-bindings").append(label);
 		bindingButtons.set(action, button);
 	}
-	const settingsTabs = ["keys", "mouse", "audio", "textures"] as const;
+	let skinPreviewPack = pack;
+	const skinSettings = setupSkinSettings($("skin-tab-panel"), () => skinPreviewPack);
+	const settingsTabs = ["keys", "mouse", "audio", "textures", "skin"] as const;
 	function selectSettingsTab(tab: typeof settingsTabs[number]): void {
 		capturing = null;
-		$("settings-reset").hidden = tab === "textures";
+		$("settings-reset").hidden = tab === "textures" || tab === "skin";
+		const openSkin = tab === "skin" && $("skin-tab-panel").hidden;
 		refreshSettings();
 		for (const name of settingsTabs) {
 			$(name + "-tab").setAttribute("aria-selected", String(name === tab));
 			$(name + "-tab").tabIndex = name === tab ? 0 : -1;
 			$(name + "-tab-panel").hidden = name !== tab;
 		}
+		if (openSkin) void skinSettings.load();
 	}
 	for (const name of settingsTabs) {
 		$(name + "-tab").addEventListener("click", () => selectSettingsTab(name));
@@ -1074,6 +1079,7 @@ async function main(): Promise<void> {
 		pickerButtons.push(button);
 	});
 	setupTexturePack($("textures-tab-panel"), layout, pack, next => {
+		skinPreviewPack = next;
 		renderer.applyTexturePack(next);
 		applyHudPack(next);
 		icons.clear();
@@ -1759,12 +1765,12 @@ async function main(): Promise<void> {
 					light: core.entityLight(position),
 				};
 			});
-			renderPlayers = core.players.map(({ id, name, previous, position, yaw, pitch }) => {
+			renderPlayers = core.players.map(({ id, name, previous, position, yaw, pitch, skin }) => {
 				const elapsed = now - (playerReceivedAt.get(id) ?? now);
 				const dx = position[0] - previous[0], dz = position[2] - previous[2];
 				const interpolated = interpolateEntity(previous, position, elapsed);
 				return {
-					id, name, yaw, pitch,
+					id, name, yaw, pitch, skin,
 					position: interpolated,
 					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
 					light: core.entityLight(interpolated),

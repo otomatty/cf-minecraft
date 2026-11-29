@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => ({
 			// Operator access for production probes.
 			ACCESS_TOKEN: bindings.secret(),
 			DB: bindings.d1({ name: "cf-minecraft" }),
+			SKINS: bindings.r2({ name: "cf-minecraft-skins" }),
 			IP_LIMIT: bindings.rateLimit({ namespace: "1001", simple: { limit: 120, period: 60 } }),
 			AUTH_LIMIT: bindings.rateLimit({ namespace: "1002", simple: { limit: 20, period: 60 } }),
 			USER_LIMIT: bindings.rateLimit({ namespace: "1003", simple: { limit: 30, period: 60 } }),

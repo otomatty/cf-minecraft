@@ -2382,7 +2382,7 @@ mod tests {
         let mut server = Server::new(2026, Generator::Flat);
         server.game_mode = mode;
         server.world = arena(16);
-        server.connect_at(1, false, Some(pos), None);
+        server.connect_at(1, false, Some(pos), None, protocol::PlayerSkin::Steve);
         server.handle_packet(
             1,
             &C2S::Hello {
@@ -3268,7 +3268,13 @@ mod tests {
                     server.world.set_block(x, y, z, blocks::STONE);
                 }
             }
-            server.connect_at(2, false, Some([1024.5, 1.0, 1024.5]), None);
+            server.connect_at(
+                2,
+                false,
+                Some([1024.5, 1.0, 1024.5]),
+                None,
+                protocol::PlayerSkin::Steve,
+            );
             server.clients.get_mut(&2).unwrap().joined = true;
             for tick in 1..=30 {
                 assert!(!server.clients[&2].visible_mobs.contains_key(&id));
@@ -6129,7 +6135,7 @@ mod tests {
     }
 
     fn join_at(server: &mut Server, id: u32, pos: [f64; 3]) {
-        server.connect_at(id, false, Some(pos), None);
+        server.connect_at(id, false, Some(pos), None, protocol::PlayerSkin::Steve);
         server.handle_packet(
             id,
             &C2S::Hello {

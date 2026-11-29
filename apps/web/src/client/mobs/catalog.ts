@@ -1,11 +1,11 @@
 import type { Vec3 } from "./model.ts";
 
-/** MobKind follows protocol order. The player and the sheared variant have their own pack assets. */
+/** MobKind follows protocol order. Players and sheared sheep have their own pack assets. */
 export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"] as const;
 export const entityNames = [...mobNames, "player"] as const;
 export type EntityName = typeof entityNames[number];
-export type EntityAssetKey = typeof entityNames[number] | "sheep/sheared";
-export const entityAssetKeys = [...entityNames, "sheep/sheared"] as const;
+export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim"] as const;
+export type EntityAssetKey = typeof entityAssetKeys[number];
 
 const quadrupedWalk = (pitch: number) => ({ leg0: pitch, leg1: -pitch, leg2: -pitch, leg3: pitch });
 const humanoidWalk = (leg: number, arm: number) =>

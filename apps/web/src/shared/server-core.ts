@@ -9,7 +9,7 @@ interface ServerExports {
 	server_abi_version(): number;
 	server_new(seed: bigint, generator: number): void;
 	server_set_time(gameTime: bigint, dayTime: bigint): void;
-	server_connect(client: number, allowTeleport: number, hasPosition: number, x: number, y: number, z: number, ptr: number, len: number): void;
+	server_connect(client: number, allowTeleport: number, hasPosition: number, x: number, y: number, z: number, ptr: number, len: number, skinKind: number, skinModel: number, skinPtr: number, skinLen: number): void;
 	server_set_game_mode(mode: number): void;
 	server_inventory_data(client: number): number;
 	server_client_biome(client: number): number;
@@ -47,9 +47,28 @@ interface ServerExports {
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
-export const SERVER_ABI_VERSION = 9;
+export const SERVER_ABI_VERSION = 10;
 
 export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2 } as const;
+
+export interface PlayerSkin {
+	kind: "steve" | "alex" | "custom";
+	model: "classic" | "slim";
+	/** 32-byte SHA-256. Present for a custom skin. */
+	hash?: Uint8Array;
+}
+
+function skinArgs(skin?: PlayerSkin): { kind: number; model: number; hash: Uint8Array } {
+	if (skin?.kind === "alex" && skin.model === "slim") return { kind: 1, model: 1, hash: new Uint8Array() };
+	if (
+		skin?.kind === "custom" &&
+		(skin.model === "classic" || skin.model === "slim") &&
+		skin.hash?.length === 32
+	) {
+		return { kind: 2, model: skin.model === "slim" ? 1 : 0, hash: skin.hash };
+	}
+	return { kind: 0, model: 0, hash: new Uint8Array() };
+}
 
 export interface OutPacket {
 	client: number;
@@ -114,8 +133,13 @@ export class ServerCore {
 		this.x.server_set_time(gameTime, dayTime);
 	}
 
-	connect(client: number, allowTeleport = false, position?: readonly [number, number, number], inventory?: Uint8Array, displayName?: string): void {
-		this.withInput(inventory ?? new Uint8Array(), (ptr, len) => this.x.server_connect(client, Number(allowTeleport), Number(position !== undefined), ...(position ?? [0, 0, 0] as const), ptr, len));
+	connect(client: number, allowTeleport = false, position?: readonly [number, number, number], inventory?: Uint8Array, displayName?: string, skin?: PlayerSkin): void {
+		const appearance = skinArgs(skin);
+		this.withInput(inventory ?? new Uint8Array(), (ptr, len) => {
+			this.withInput(appearance.hash, (skinPtr, skinLen) => {
+				this.x.server_connect(client, Number(allowTeleport), Number(position !== undefined), ...(position ?? [0, 0, 0] as const), ptr, len, appearance.kind, appearance.model, skinPtr, skinLen);
+			});
+		});
 		if (displayName !== undefined) {
 			this.withInput(new TextEncoder().encode(displayName), (ptr, len) => this.x.server_set_display_name(client, ptr, len));
 		}

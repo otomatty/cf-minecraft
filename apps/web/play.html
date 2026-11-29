@@ -5,6 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>cf-minecraft</title>
 		<link rel="icon" href="data:," />
+		<link rel="stylesheet" href="/src/client/skin-settings.css" />
 		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+1p:wght@400;500;700&display=swap" />
 		<style>
 			html,
@@ -342,6 +343,7 @@
 					<button id="mouse-tab" type="button" role="tab" aria-selected="false" aria-controls="mouse-tab-panel" tabindex="-1">マウス・視点</button>
 					<button id="audio-tab" type="button" role="tab" aria-selected="false" aria-controls="audio-tab-panel" tabindex="-1">音量</button>
 					<button id="textures-tab" type="button" role="tab" aria-selected="false" aria-controls="textures-tab-panel" tabindex="-1">テクスチャ</button>
+					<button id="skin-tab" type="button" role="tab" aria-selected="false" aria-controls="skin-tab-panel" tabindex="-1">スキン</button>
 				</div>
 				<div id="keys-tab-panel" role="tabpanel" aria-labelledby="keys-tab">
 					<div id="key-bindings"></div>
@@ -368,6 +370,7 @@
 					<p>テクスチャはこのブラウザの中だけに保存しています。ブラウザのサイトデータを消すと、次に遊ぶときにもう一度インストール画面が出ます。</p>
 					<p role="status" aria-live="polite"></p>
 				</div>
+				<div id="skin-tab-panel" role="tabpanel" aria-labelledby="skin-tab" hidden></div>
 				<p id="settings-warning" role="status" aria-live="polite"></p>
 				<div class="panel-actions">
 					<button id="settings-reset" class="btn outline" type="button">既定に戻す</button>
