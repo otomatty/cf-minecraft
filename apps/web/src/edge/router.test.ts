@@ -25,6 +25,8 @@ async function setup(t) {
 	const db = createDB(f.db);
 	await db.createWorld("lobby", owner.id, owner.email.toLowerCase());
 	await db.putMember("lobby", player.email.toLowerCase(), "player");
+	const lobby = await db.world("lobby");
+	assert.ok(lobby);
 	let user: User | null = null;
 	const calls: string[] = [];
 	const forwarded: Request[] = [];
@@ -33,8 +35,8 @@ async function setup(t) {
 	const disconnections: [string, number, string][] = [];
 	const evictions: string[] = [];
 	const creations: [string, string, string, GameMode][] = [];
-	const deletions: [string, string][] = [];
-	const modeChanges: [string, GameMode, number | undefined][] = [];
+	const deletions: [string, string, number][] = [];
+	const modeChanges: [name: string, mode: GameMode, revision?: number, createdAt?: number][] = [];
 	const modes = new Map<string, { mode: GameMode; revision: number }>();
 	let modeUpdateFails = false;
 	let revokeFailures = 0;
@@ -97,8 +99,9 @@ async function setup(t) {
 					async getGameModeRevision() {
 						return modes.get(name)?.revision ?? 0;
 					},
-					async setGameMode(mode, revision?: number) {
-						modeChanges.push([name, mode, revision]);
+					async setGameMode(...args: [mode: GameMode, revision?: number, createdAt?: number]) {
+						modeChanges.push([name, ...args]);
+						const [mode, revision] = args;
 						if (modeUpdateFails) throw new Error("game mode update failed");
 						const current = modes.get(name)?.revision ?? 0;
 						const next = revision ?? current + 1;
@@ -115,9 +118,9 @@ async function setup(t) {
 						if (createFailure) return createFailure;
 						return db.createWorld(world, userId, email, gameMode);
 					},
-					async deleteWorld(world, ownerId) {
+					async deleteWorld(world, ownerId, createdAt) {
 						assert.equal(world, name);
-						deletions.push([world, ownerId]);
+						deletions.push([world, ownerId, createdAt]);
 						if (deleteFailure instanceof Error) throw deleteFailure;
 						if (deleteFailure) return deleteFailure;
 						await db.deleteWorld(world);
@@ -163,6 +166,7 @@ async function setup(t) {
 		...f,
 		deps,
 		db,
+		lobby,
 		calls,
 		forwarded,
 		revocations,
@@ -282,7 +286,7 @@ test("DELETE delegates to the named DO and returns success", async t => {
 	const response = await f.request("/api/worlds/lobby", "DELETE");
 	assert.equal(response.status, 200);
 	assert.deepEqual(await response.json(), {});
-	assert.deepEqual(f.deletions, [["lobby", owner.id]]);
+	assert.deepEqual(f.deletions, [["lobby", owner.id, f.lobby.createdAt]]);
 	assert.equal(await f.db.world("lobby"), null);
 	assert.deepEqual(await f.db.members("lobby"), []);
 	assert.equal((await f.request("/ws/lobby")).status, 404);
@@ -327,7 +331,7 @@ for (const [failure, status, error] of [
 		const deleteWorld = t.mock.method(f.db, "deleteWorld");
 
 		const response = await f.request("/api/worlds/lobby", "DELETE");
-		assert.deepEqual(f.deletions, [["lobby", owner.id]]);
+		assert.deepEqual(f.deletions, [["lobby", owner.id, f.lobby.createdAt]]);
 		assert.equal(deleteWorld.mock.callCount(), 0);
 		assert.equal(response.status, status);
 		assert.deepEqual(await response.json(), { error });
@@ -378,7 +382,7 @@ test("PATCH requires a world operator, valid mode, same origin, and user rate li
 	assert.deepEqual(await response.json(), { gameMode: "survival" });
 	assert.equal((await f.db.world("lobby"))?.gameMode, "survival");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 2);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2, f.lobby.createdAt]]);
 	assert.equal((await f.request("/ws/lobby", "GET", undefined, {
 		"X-MC-Game-Mode": "creative",
 		"X-MC-Game-Mode-Revision": "9",
@@ -394,7 +398,7 @@ test("failed game mode RPC leaves the new D1 value for the next WebSocket", asyn
 	const log = t.mock.method(console, "error", () => {});
 	const response = await f.request("/api/worlds/lobby", "PATCH", { gameMode: "survival" });
 	assert.equal(response.status, 502);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2, f.lobby.createdAt]]);
 	assert.equal(log.mock.callCount(), 1);
 	assert.equal((await f.db.world("lobby"))?.gameMode, "survival");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 2);
@@ -485,7 +489,7 @@ test("debug gamemode uses the open debug route guards and updates D1 and the DO"
 
 	f.login(owner);
 	assert.equal((await f.request("/api/worlds/lobby", "PATCH", { gameMode: "creative" })).status, 200);
-	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2], ["lobby", "creative", 3]]);
+	assert.deepEqual(f.modeChanges, [["lobby", "survival", 2], ["lobby", "creative", 3, f.lobby.createdAt]]);
 	assert.equal((await f.db.world("lobby"))?.gameMode, "creative");
 	assert.equal((await f.db.world("lobby"))?.gameModeRevision, 3);
 	assert.equal((await (await f.request("/api/worlds/lobby")).json()).gameMode, "creative");

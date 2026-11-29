@@ -494,7 +494,12 @@ export class WorldDO extends DurableObject<Env> {
 		return revision !== null && revision >= 0 ? revision : 0;
 	}
 
-	async setGameMode(mode: GameMode, revision?: number): Promise<void> {
+	async setGameMode(mode: GameMode, revision?: number, createdAt?: number): Promise<void> {
+		if (createdAt !== undefined) {
+			// Older worlds may lack generation metadata.
+			const current = this.parseInteger(this.meta("world_created_at"));
+			if (current !== null && current !== createdAt) return;
+		}
 		// Debug calls omit the revision and move one step past whatever is stored.
 		this.applyGameMode(mode, revision ?? this.gameModeRevision() + 1);
 	}
@@ -537,7 +542,18 @@ export class WorldDO extends DurableObject<Env> {
 				const db = createDB(this.env.DB);
 				if (await db.world(name)) return "exists";
 				await this.resetStorage();
-				return await db.createWorld(name, userId, email, gameMode);
+				const result = await db.createWorld(name, userId, email, gameMode);
+				if (result !== "created") return result;
+				try {
+					const world = await db.world(name);
+					if (!world) throw new Error("created world missing");
+					this.setMeta("world_created_at", String(world.createdAt));
+				} catch (cause) {
+					// Leave the name available for a retry.
+					await db.deleteWorld(name);
+					throw cause;
+				}
+				return result;
 			} catch (cause) {
 				console.error("world reset failed", name, cause);
 				return "reset failed";
@@ -545,12 +561,12 @@ export class WorldDO extends DurableObject<Env> {
 		});
 	}
 
-	async deleteWorld(name: string, ownerId: string): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed"> {
+	async deleteWorld(name: string, ownerId: string, createdAt: number): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed"> {
 		return this.ctx.blockConcurrencyWhile(async () => {
 			try {
 				const db = createDB(this.env.DB);
 				const world = await db.world(name);
-				if (!world) return "not found";
+				if (!world || world.createdAt !== createdAt) return "not found";
 				if (world.owner_id !== ownerId) return "forbidden";
 				await db.deleteWorld(name);
 				for (let attempt = 1; attempt <= 2; attempt++) {

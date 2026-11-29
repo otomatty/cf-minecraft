@@ -29,10 +29,10 @@ export interface RouterDeps {
 			disconnectAll(code: number, reason: string): Promise<number>;
 			getGameMode(): Promise<GameMode>;
 			getGameModeRevision(): Promise<number>;
-			setGameMode(mode: GameMode, revision?: number): Promise<void>;
+			setGameMode(mode: GameMode, revision?: number, createdAt?: number): Promise<void>;
 			evict(): Promise<void>;
 			createWorld(name: string, userId: string, email: string, gameMode: GameMode): Promise<"created" | "exists" | "limit" | "reset failed">;
-			deleteWorld(name: string, ownerId: string): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed">;
+			deleteWorld(name: string, ownerId: string, createdAt: number): Promise<"deleted" | "not found" | "forbidden" | "data deletion failed">;
 			scenario(seed: string, ticks: number): Promise<unknown>;
 		};
 	};
@@ -460,7 +460,7 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 			if (!world) return error("not found", 404);
 			const member = await db.member(name, email);
 			if (!member || world.owner_id !== user.id) return error("forbidden", 403);
-			const result = await worlds.getByName(name).deleteWorld(name, user.id);
+			const result = await worlds.getByName(name).deleteWorld(name, user.id, world.createdAt);
 			if (result === "not found") return error("not found", 404);
 			if (result === "forbidden") return error("forbidden", 403);
 			if (result === "data deletion failed") return error("world data deletion failed", 502);
@@ -499,7 +499,7 @@ export async function handle(request: Request, deps: RouterDeps): Promise<Respon
 			return (await worldWriteDenial(db, name, guard)) ?? error("forbidden", 403);
 		}
 		try {
-			await worlds.getByName(name).setGameMode(gameMode, revision);
+			await worlds.getByName(name).setGameMode(gameMode, revision, world.createdAt);
 		} catch (cause) {
 			console.error("game mode update failed", name, cause);
 			return error("game mode update failed", 502);
