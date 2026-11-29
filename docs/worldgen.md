@@ -287,7 +287,7 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 先に原点付近、次に広域の順で走査する。パレットの内部表現・ライティングは含めない。
 原点付近の25チャンクだけでは今回の高度圧縮の変更を検出できなかったため、広域も追加した。
 seed=2026 の native 固定値は
-**`4a3d462f55408418`**。`native-server terrain [seed]` と WASM の
+**`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
 `pnpm check:determinism` で native と Node のシナリオ・ノイズ・地形の一致を確認した。
 workerd の debug scenario も `terrain` を返すため、既存環境への `--edge URL` で同じ比較を行える。
@@ -647,7 +647,7 @@ XZ を4×4ブロックの区画に分け、区画座標は負座標も含め `di
 欠けたりする。原木から6歩以内につながらない葉はいずれ消滅する。
 区画ごとの根元の座標は共通で、幹の根元はずれない。
 
-木・洞窟・鉱石・溶岩を含む現在の `terrain_fingerprint(2026)` は **`4a3d462f55408418`**。
+木・洞窟・鉱石・溶岩を含む現在の `terrain_fingerprint(2026)` は **`d8a5af4b4cc23828`**。
 この変更時点の台本 `7c46257055d8c652` とノイズ `d5166400c68a1c45` は変更前後で一致した。
 
 樹形の変更前後を `cargo run --release -p worldgen --example terrain_bench` で比較した
@@ -861,7 +861,7 @@ fmt / clippy (workspace・全ターゲット・警告をエラー化) / `cargo t
 `pnpm build:wasm` / `pnpm test:host` は全て成功。
 `pnpm check:determinism` で台本・ノイズ・地形の3指紋がnative / Node v22.23.4 (WASM) で一致した。
 
-現在の `terrain_fingerprint(2026)` は **`4a3d462f55408418`**。
+現在の `terrain_fingerprint(2026)` は **`d8a5af4b4cc23828`**。
 この変更の時点の台本は `88d6e0e1abd58ec4`。ノイズ `d5166400c68a1c45` は維持する。
 Flat / DebugHills の生成処理は変更せず、既存の全ブロック指紋テストで検証する。
 3シードの純粋な洞窟判定と生成結果の照合に加え、坑道のブロック一覧を独立した広い区画範囲から
@@ -991,7 +991,7 @@ cx/cz=-32〜32を8チャンク間隔で採る81チャンク、全列・全地下
 地形が低いシードではy>=0の石が少なく、石炭の割合が下がる。
 同じ81チャンクの測定で、ダイヤモンド追加直前と直後の既存4種の個数が一致することもテストする。
 
-現在の `terrain_fingerprint(2026)` は **`4a3d462f55408418`**。
+現在の `terrain_fingerprint(2026)` は **`d8a5af4b4cc23828`**。
 ダイヤモンド追加後の地形・ノイズ・台本の指紋は native と Node v22.23.5 (WASM) で一致した。
 
 性能は2026-11-16、native x86-64 release (opt-level=3、LTO)、seed=2026、

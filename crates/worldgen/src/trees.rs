@@ -153,7 +153,7 @@ impl Tree {
                         radius,
                         |corner| {
                             y > crown
-                                || mix_stafford13(corners ^ ((dy as u64) << 2 | corner)) & 3 != 0
+                                || mix_stafford13(corners ^ ((dy as u64) << 2 | corner)) & 3 == 0
                         },
                         &mut put,
                     );
@@ -783,6 +783,8 @@ mod tests {
         let mut cone_retreat = false;
         let mut broad_directions = [false; 5];
         let mut round_depths = [false; 6];
+        let mut round_corners_present = 0;
+        let mut round_corners_possible = 0;
         for shape in [TreeShape::Round, TreeShape::Cone, TreeShape::Broad] {
             let mut counts = Vec::new();
             for variation in 0..128 {
@@ -881,6 +883,12 @@ mod tests {
                             assert_eq!(radii[&(crown - 1)], 2);
                             assert_eq!(radii[&crown], 1);
                             assert_eq!(radii[&(crown + 1)], 1);
+                            round_corners_present += leaves
+                                .iter()
+                                .filter(|&&(x, _, z)| x.abs() == 2 && z.abs() == 2)
+                                .count();
+                            round_corners_possible +=
+                                4 * radii.values().filter(|&&radius| radius == 2).count();
                             assert_eq!(
                                 leaves.iter().filter(|(_, y, _)| *y == crown + 1).count(),
                                 5
@@ -951,6 +959,10 @@ mod tests {
         assert!(cone_widths[2..=3].iter().all(|&seen| seen) && cone_retreat);
         assert!(broad_directions.into_iter().all(|seen| seen));
         assert!(round_depths[3..=5].iter().all(|&seen| seen));
+        assert!(
+            round_corners_present * 2 > round_corners_possible,
+            "expected most radius-two round corners to remain, found {round_corners_present}/{round_corners_possible}"
+        );
     }
 
     #[test]
