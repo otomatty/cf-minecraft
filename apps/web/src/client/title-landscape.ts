@@ -1,7 +1,7 @@
 // Grassy hills with oak groves and a shore opening from north to east.
 export const titleLandscape = {
 	seed: 2026n, generator: 2, x: -432.5, z: 1864.5, radius: 6, yaw: 205, pitch: 12,
-	dayTime: 6000, rotationMs: 180_000, clearance: 8,
+	dayTime: 6000, rotationMs: 300_000, clearance: 8,
 } as const;
 
 export function titleCameraHeight(minY: number, maxY: number, blockAt: (y: number) => number): number {
