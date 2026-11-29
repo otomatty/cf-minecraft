@@ -38,6 +38,7 @@ import { dropBlockFaces, interpolateEntity, MAX_EXPLOSION_PARTICLES, mobBeforeBl
 import { PlayerNames } from "./player-names.ts";
 import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
+import type { Precipitation } from "./precipitation.ts";
 import { parseStartTime, partialDayTicks } from "./sky.ts";
 import { TEX_SIZE, textureIconPixels } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
 	const eggTexture = textureNames.indexOf("egg");
 	const renderer = await Renderer.create(canvas, layout, new PlayerNames($("player-names")), pack);
 	const tintMap = new TintMap(core.biomeColors(), (cx, cz) => core.tintCells(core.seed, generator!, cx, cz));
+	const biomePrecipitation = core.biomePrecipitation();
 	const registry = core.blockRegistry();
 	const items = core.itemRegistry();
 	const dropLayers = new Map(items.map(item => [item.id, Math.max(0, textureNames.indexOf(item.texture ?? registry[item.block ?? 0]?.texture))]));
@@ -234,10 +236,32 @@ async function main(): Promise<void> {
 	let scenarioLine = "";
 	let generator: number | null = null;
 	let seedReady = false;
+	let weatherReady = false;
+	let rain = 0;
+	let cameraPrecipitation: Precipitation = "none";
+	const pendingTintCells = new Map<string, Uint8Array>();
+	function precipitationAt(x: number, z: number): Precipitation {
+		if (!seedReady || generator === null) return "none";
+		if (generator !== Generator.Terrain) return "rain";
+		let biome = tintMap.tint(x, z)?.biome;
+		if (biome === undefined) {
+			// Use the same cells even when the frame's tint upload budget has run out.
+			const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+			const key = `${cx},${cz}`;
+			let cells = pendingTintCells.get(key);
+			if (!cells) {
+				cells = core.tintCells(core.seed, generator, cx, cz);
+				pendingTintCells.set(key, cells);
+			}
+			biome = cells[((z >> 2) & 3) * 4 + ((x >> 2) & 3)];
+		}
+		const kind = biomePrecipitation[biome];
+		return kind === 1 ? "rain" : kind === 2 ? "snow" : "none";
+	}
 	const generatorName = () => generator === null ? "unknown" : generator === Generator.Flat ? "Flat" : generator === Generator.Terrain ? "Terrain" : "DebugHills";
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
-	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1 };
+	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0 };
 	let timeReceivedAt = performance.now();
 	let fps = 0;
 	const entityReceivedAt = new Map<number, number>();
@@ -297,6 +321,7 @@ async function main(): Promise<void> {
 		onOpen: () => {
 			closePending = false;
 			seedReady = false;
+			weatherReady = false;
 			previousHealth = null;
 			worldAudio.reset();
 			if (transport.kind !== "local") generator = null;
@@ -320,6 +345,10 @@ async function main(): Promise<void> {
 			const seq = ++packetSequence;
 			const previousMode = data[0] === S2C.Welcome ? core.gameMode : undefined;
 			const id = worldAudio.packet(data, position, mobHurtAt);
+			if (id === S2C.Weather && !weatherReady) {
+				rain = Number(core.raining);
+				weatherReady = true;
+			}
 			if (id === S2C.Chat) {
 				const line = core.takeChat();
 				if (line) {
@@ -1694,6 +1723,7 @@ async function main(): Promise<void> {
 					: ""),
 			`Dig: ${dig.active ? `${dig.active.x},${dig.active.y},${dig.active.z} stage ${dig.active.stage}` : "-"}`,
 			`Biome: ${serverStats?.biome ?? "?"}  Game mode: ${core.gameMode}  Entities: ${core.entities.length}`,
+			`Weather: ${core.raining ? "rain" : "clear"}  (ここの降水: ${cameraPrecipitation})`,
 			`Seed: ${core.seed}  Generator: ${generatorName()}  Day ${Math.floor(day / 24000)} ${clock}  (tick ${core.gameTime})`,
 			target ? `Target: ${target.x} ${target.y} ${target.z}  ${registry[core.getBlock(target.x, target.y, target.z)]?.stateName ?? "?"}` : "Target: -",
 		];
@@ -1717,6 +1747,10 @@ async function main(): Promise<void> {
 		const frameDtMs = now - last;
 		const dt = Math.min(0.1, frameDtMs / 1000);
 		last = now;
+		if (weatherReady) {
+			const step = Math.max(0, frameDtMs) / 5000;
+			rain = core.raining ? Math.min(1, rain + step) : Math.max(0, rain - step);
+		}
 
 		const held = joined ? core.inventory[selectedSlot] : null;
 		const includeSources = usesFluidSourceRay(items.find(item => item.id === held?.item)?.name);
@@ -1852,9 +1886,18 @@ async function main(): Promise<void> {
 		const fov = settings.fov * (1 - 0.1 * bowDraw(now) / BOW_MAX_DRAW);
 		const dayTime = core.dayTime + partialDayTicks(now, timeReceivedAt, joined && connection === "open");
 		if (joined) audio.updateMusic(dayTime);
+		pendingTintCells.clear();
+		const cameraX = Math.floor(camera.x), cameraZ = Math.floor(camera.z);
+		cameraPrecipitation = precipitationAt(cameraX, cameraZ);
+		const rainHeight = rain > 0 && cameraPrecipitation === "rain" ? core.rainHeight(cameraX, cameraZ) : null;
+		audio.updateRain(rainHeight === null ? 0 : rain * (camera.y >= rainHeight ? 1 : 0.35));
 		explosionParticles = explosionParticles.filter(particle => now < particle.startedAt + particle.lifetime);
 		const renderParticles = explosionParticles.filter(particle => now >= particle.startedAt);
-		frame = renderer.render(camera, viewDistance, target, fov, dayTime, [...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, renderParticles, renderPlayers);
+		frame = renderer.render(
+			camera, viewDistance, target, fov, dayTime,
+			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, renderParticles, renderPlayers,
+			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z) },
+		);
 		renderedExplosionParticles = renderParticles.length;
 		window.__mc.frames++;
 
@@ -1876,65 +1919,70 @@ async function main(): Promise<void> {
 		error: null,
 		frames: 0,
 		tint: (x, z) => tintMap.tint(x, z),
-		stats: () => ({
-			audio: audio.stats(),
-			chat: { open: chatOpen, lines: chatHistory.map(({ line }) => ({ ...line })) },
-			gameMode: core.gameMode,
-			health: core.health,
-			food: core.food,
-			dead: core.dead,
-			sleeping: core.sleeping,
-			screen: core.screen,
-			entities: core.entities,
-			mobs: core.mobs,
-			aimedMob: aimedMobId(aimedBlock()),
-			aimedPlayer: aimedPlayerId(aimedBlock()),
-			players: core.players.map(({ id, name, position }) => ({ id, name, position })),
-			bowDraw: bowDraw(performance.now()),
-			eggs: core.eggs,
-			arrows: core.arrows.map(({ id, position, velocity }) => ({ id, position, velocity })),
-			dig: dig.active,
-			inventory: core.inventory,
-			selectedSlot: core.selectedSlot,
-			joined,
-			joinedGameTime,
-			autopilotStarted: autopilotStartedAt !== null,
-			closed,
-			connection,
-			reconnects,
-			positionsCorrected,
-			knockbacksReceived,
-			lastKnockback,
-			explosionsReceived,
-			lastExplosion,
-			lastExplosionCenter: lastExplosion?.center ?? null,
-			explosionParticles: renderedExplosionParticles,
-			fps,
-			...frame,
-			sections: core.chunkCount * 24,
-			visibleSections: core.visibleSections,
-			hiddenDirty: core.hiddenDirty,
-			meshQueue: core.dirtyCount + meshPool.visiblePending(renderer.visibleSections),
-			lightQueue: lightPool.queue,
-			lightFallback: lightPool.useFallback,
-			lightMs,
-			meshPendingResults: meshPool.pendingResults,
-			meshPending: core.dirtyCount,
-			meshInFlight: meshPool.inFlight,
-			meshWorkers: meshPool.workerCount,
-			mainThreadMeshMs,
-			chunks: core.chunkCount,
-			gameTime: core.gameTime,
-			dayTime: core.dayTime,
-			tps: measuredTps(),
-			server: serverStats,
-			adapter: renderer.adapterInfo,
-			camera: { ...camera },
-			spawn: core.spawn,
-			generator,
-			generatorName: generatorName(),
-			seed: core.seed.toString(),
-		}),
+		stats: () => {
+			const { precipitation: precipitationDrops, ...frameStats } = frame;
+			return {
+				audio: audio.stats(),
+				chat: { open: chatOpen, lines: chatHistory.map(({ line }) => ({ ...line })) },
+				gameMode: core.gameMode,
+				health: core.health,
+				food: core.food,
+				dead: core.dead,
+				sleeping: core.sleeping,
+				screen: core.screen,
+				entities: core.entities,
+				mobs: core.mobs,
+				aimedMob: aimedMobId(aimedBlock()),
+				aimedPlayer: aimedPlayerId(aimedBlock()),
+				players: core.players.map(({ id, name, position }) => ({ id, name, position })),
+				bowDraw: bowDraw(performance.now()),
+				eggs: core.eggs,
+				arrows: core.arrows.map(({ id, position, velocity }) => ({ id, position, velocity })),
+				dig: dig.active,
+				inventory: core.inventory,
+				selectedSlot: core.selectedSlot,
+				joined,
+				joinedGameTime,
+				autopilotStarted: autopilotStartedAt !== null,
+				closed,
+				connection,
+				reconnects,
+				positionsCorrected,
+				knockbacksReceived,
+				lastKnockback,
+				explosionsReceived,
+				lastExplosion,
+				lastExplosionCenter: lastExplosion?.center ?? null,
+				explosionParticles: renderedExplosionParticles,
+				fps,
+				...frameStats,
+				precipitationDrops,
+				weather: { raining: core.raining, strength: rain, precipitation: cameraPrecipitation },
+				sections: core.chunkCount * 24,
+				visibleSections: core.visibleSections,
+				hiddenDirty: core.hiddenDirty,
+				meshQueue: core.dirtyCount + meshPool.visiblePending(renderer.visibleSections),
+				lightQueue: lightPool.queue,
+				lightFallback: lightPool.useFallback,
+				lightMs,
+				meshPendingResults: meshPool.pendingResults,
+				meshPending: core.dirtyCount,
+				meshInFlight: meshPool.inFlight,
+				meshWorkers: meshPool.workerCount,
+				mainThreadMeshMs,
+				chunks: core.chunkCount,
+				gameTime: core.gameTime,
+				dayTime: core.dayTime,
+				tps: measuredTps(),
+				server: serverStats,
+				adapter: renderer.adapterInfo,
+				camera: { ...camera },
+				spawn: core.spawn,
+				generator,
+				generatorName: generatorName(),
+				seed: core.seed.toString(),
+			};
+		},
 		sendRawPosition: (x, y, z) => transport.send(core.encodePos(x, y, z, camera.yaw, camera.pitch)),
 		setCamera: (x, y, z, yaw, pitch) => {
 			transport.send(core.encodeTeleport(x, y - EYE_HEIGHT, z));

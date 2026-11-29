@@ -18,6 +18,7 @@ import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skin
 import type { TintRect } from "./tint-map.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { skyState, lightmap } from "./sky.ts";
+import { MAX_PRECIPITATION_VERTICES, PRECIPITATION_VERTEX_FLOATS, PRECIPITATION_VERTICES_PER_DROP, precipitationVertices, type PrecipitationField } from "./precipitation.ts";
 import { type RayHit, MIN_Y, WORDS_PER_QUAD } from "./client-core.ts";
 import { boxInFrustum, forward, right, frustumPlanes, viewProjection, type Vec3 } from "./math.ts";
 import { downsample, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
@@ -345,11 +346,11 @@ fn body(ray: vec3<f32>, direction: vec3<f32>, tangent: vec3<f32>, size: f32, lay
 	// Emissive bodies add light, like the stars above; they never darken the sky.
 	if (g.celestial.w > 0.0) {
 		let pixel = body(ray, sun, tangent, g.celestial.w, 0);
-		color += pixel.rgb * pixel.a * visible;
+		color += pixel.rgb * pixel.a * visible * g.up.w;
 	}
 	if (g.forward.w > 0.0) {
 		let pixel = body(ray, -sun, -tangent, g.forward.w, 1 + i32(g.celestial.z));
-		color += pixel.rgb * pixel.a * visible;
+		color += pixel.rgb * pixel.a * visible * g.up.w;
 	}
 	return vec4<f32>(color, 1.0);
 }
@@ -398,11 +399,28 @@ export interface Camera {
 	pitch: number;
 }
 
+const PRECIPITATION_WGSL = TERRAIN_WGSL.slice(0, TERRAIN_WGSL.indexOf("@group(0) @binding(1)")) + /* wgsl */ `
+struct DropOut {
+	@builtin(position) pos: vec4<f32>,
+	@location(0) rel: vec3<f32>,
+	@location(1) color: vec4<f32>,
+};
+@vertex fn vs(@location(0) rel: vec3<f32>, @location(1) color: vec4<f32>) -> DropOut {
+	return DropOut(g.viewProj * vec4<f32>(rel, 1.0), rel, color);
+}
+@fragment fn fs(in: DropOut) -> @location(0) vec4<f32> {
+	let dist = max(length(in.rel.xz), abs(in.rel.y));
+	let fog = smoothstep(g.fogRange.x, g.fogRange.y, dist);
+	return vec4<f32>(mix(in.color.rgb, g.fogColor.rgb, fog), in.color.a);
+}
+`;
+
 export interface FrameStats {
 	sections: number;
 	drawn: number;
 	quads: number;
 	skyBrightness: number;
+	precipitation: number;
 }
 
 /** Shared by all terrain layers and translucent sorting. null disables culling. */
@@ -430,6 +448,9 @@ export class Renderer {
 	private readonly sky: GPURenderPipeline;
 	private readonly clouds: GPURenderPipeline;
 	private readonly skyBind: GPUBindGroup;
+	private readonly precipitationPipeline: GPURenderPipeline;
+	private readonly precipitationBind: GPUBindGroup;
+	private readonly precipitationBuffer: GPUBuffer;
 	private readonly terrain: GPURenderPipeline;
 	private readonly items: GPURenderPipeline;
 	private readonly mobs: GPURenderPipeline;
@@ -748,6 +769,32 @@ export class Renderer {
 		});
 		this.applyTexturePack(pack);
 
+		const precipitationModule = device.createShaderModule({ code: PRECIPITATION_WGSL });
+		const precipitationStride = PRECIPITATION_VERTEX_FLOATS * 4;
+		this.precipitationPipeline = device.createRenderPipeline({
+			layout: "auto",
+			vertex: {
+				module: precipitationModule, entryPoint: "vs",
+				buffers: [{ arrayStride: precipitationStride, attributes: [
+					{ shaderLocation: 0, offset: 0, format: "float32x3" },
+					{ shaderLocation: 1, offset: 12, format: "float32x4" },
+				] }],
+			},
+			fragment: { module: precipitationModule, entryPoint: "fs", targets: [{ format: this.format, blend: {
+				color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+				alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+			} }] },
+			depthStencil: { format: "depth24plus", depthWriteEnabled: false, depthCompare: "less-equal" },
+		});
+		this.precipitationBind = device.createBindGroup({
+			layout: this.precipitationPipeline.getBindGroupLayout(0),
+			entries: [{ binding: 0, resource: { buffer: this.globals } }],
+		});
+		this.precipitationBuffer = device.createBuffer({
+			size: MAX_PRECIPITATION_VERTICES * precipitationStride,
+			usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+		});
+
 		const outlineModule = device.createShaderModule({ code: OUTLINE_WGSL });
 		this.outline = device.createRenderPipeline({
 			layout: "auto",
@@ -894,9 +941,9 @@ export class Renderer {
 	 * `viewDistance` is in chunks and drives fog and the far plane.
 	 * `dayTime` includes the presentation-only partial tick from time packet arrivals.
 	 */
-	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly ExplosionParticle[] = [], players: readonly RenderPlayer[] = []): FrameStats {
+	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly ExplosionParticle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField): FrameStats {
 		this.resize();
-		const sky = skyState(dayTime, viewDistance);
+		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight), { bytesPerRow: 64 }, [16, 16]);
 		const cloudFogEnd = Math.max(256, viewDistance * 16 * 2);
 		// Keep the cloud plane visible through its entire fade, including diagonal views.
@@ -925,7 +972,7 @@ export class Renderer {
 		const up: Vec3 = [side[1] * look[2] - side[2] * look[1], side[2] * look[0] - side[0] * look[2], side[0] * look[1] - side[1] * look[0]];
 		f.set([...look, this.moonSize], 48);
 		f.set([...side, this.cloudPeriod], 52);
-		f.set([...up, 0], 56);
+		f.set([...up, sky.celestial], 56);
 		f.set([Math.tan(fovY * Math.PI / 360), this.canvas.width / this.canvas.height, camera.y, (dayTime * 0.015) % this.cloudPeriod], 60);
 		// xy: repeating cloud texture origin; zw: cloud-only cylindrical fog range.
 		f.set([camera.x % this.cloudPeriod, camera.z % this.cloudPeriod, cloudFogEnd * 0.65, cloudFogEnd], 64);
@@ -939,6 +986,9 @@ export class Renderer {
 		if (crackData.length) this.device.queue.writeBuffer(this.crackBuffer, 0, crackData);
 		const heldItems: RenderSprite[] = [];
 		const eye: Vec3 = [camera.x, camera.y, camera.z];
+		const precipitation = weather && weather.strength > 0 ? precipitationVertices(weather, eye, side, now / 1000, sky.skyBrightness) : null;
+		const precipitationVertexCount = (precipitation?.length ?? 0) / PRECIPITATION_VERTEX_FLOATS;
+		if (precipitation?.length) this.device.queue.writeBuffer(this.precipitationBuffer, 0, precipitation);
 		const visibleMobs = mobs.filter(mob => mobInFrustum(mob, eye, planes)).slice(0, MAX_RENDER_ITEMS);
 		const visiblePlayers = players.filter(({ position: [x, y, z] }) => boxInFrustum(planes,
 			x - eye[0] - 0.75, y - eye[1] - 0.1, z - eye[2] - 0.75, 1.5, 2.4, 1.5))
@@ -1062,6 +1112,13 @@ export class Renderer {
 
 		if (!cloudsFirst) drawClouds();
 
+		if (precipitationVertexCount) {
+			pass.setPipeline(this.precipitationPipeline);
+			pass.setBindGroup(0, this.precipitationBind);
+			pass.setVertexBuffer(0, this.precipitationBuffer);
+			pass.draw(precipitationVertexCount);
+		}
+
 		if (crackData.length) {
 			pass.setPipeline(this.cracks);
 			pass.setBindGroup(0, this.terrainBind);
@@ -1077,7 +1134,7 @@ export class Renderer {
 		}
 		pass.end();
 		this.device.queue.submit([encoder.finish()]);
-		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness };
+		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP };
 	}
 }
 

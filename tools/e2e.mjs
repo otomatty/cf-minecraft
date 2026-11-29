@@ -91,8 +91,8 @@ async function resumePointerLock(page, label) {
 	}
 }
 
-async function diagnoseFailure(page, label, err) {
-	if (shouldDiagnoseRunFailure(err)) {
+async function diagnoseFailure(page, label, err, force = false) {
+	if (!err.diagnosed && (force || shouldDiagnoseRunFailure(err))) {
 		await diagnose(browser, page, label, { edge, shots });
 		err.diagnosed = true;
 	}
@@ -168,6 +168,56 @@ async function waitForSkyBrightness(page, night) {
 		if (err.name !== "TimeoutError") throw err;
 		const sky = await page.evaluate(() => window.__mc.stats().skyBrightness);
 		return { sky, matched: false };
+	}
+}
+
+async function weather() {
+	const view = 2;
+	const { page, errors } = await open(`server=local&world=e2e-weather-${run}&gen=flat&mode=creative&seed=2026&view=${view}&time=6000`);
+	const failuresBefore = failures.length;
+	const setWeather = async (kind, reply) => {
+		await resumePointerLock(page, `weather: ${kind}`);
+		await page.keyboard.press("Slash");
+		await page.waitForFunction(() => window.__mc.stats().chat.open && document.activeElement?.id === "chat-input");
+		await page.keyboard.type(`weather ${kind}`);
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(reply => window.__mc.stats().chat.lines.some(
+			({ kind, text }) => kind === 3 && text === reply), {}, reply);
+	};
+	try {
+		const clear = await settle(page, "weather clear", chunksInView(view));
+		check(clear.weather.raining === false && clear.precipitationDrops === 0, "weather: new world starts clear");
+
+		await setWeather("rain", "天候を雨にしました");
+		await page.waitForFunction(() => window.__mc.stats().weather.strength === 1, { timeout: 10000 });
+		const rain = await page.evaluate(() => window.__mc.stats());
+		check(rain.weather.raining && rain.weather.precipitation === "rain" && rain.precipitationDrops > 0,
+			"weather: /weather rain draws rain in a Flat world", `${rain.precipitationDrops} drops`);
+		check(rain.skyBrightness < clear.skyBrightness, "weather: rain dims the sky");
+		await page.screenshot({ path: join(shots, "weather-rain.png") });
+
+		// Flush and wait past one autosave, as in the persistence session.
+		await page.evaluate(() => window.__mc.flush());
+		await new Promise(resolve => setTimeout(resolve, 6500));
+		await page.reload({ waitUntil: "load" });
+		const restored = await settle(page, "weather after reload", chunksInView(view));
+		check(restored.weather.raining === true && restored.weather.strength === 1, "weather: rain survives a reload at full strength");
+
+		await setWeather("clear", "天候を晴れにしました");
+		await page.waitForFunction(() => {
+			const { weather, precipitationDrops } = window.__mc.stats();
+			return !weather.raining && weather.strength === 0 && precipitationDrops === 0;
+		}, { timeout: 10000 });
+		check(true, "weather: /weather clear removes the drops");
+		check(errors.length === 0, "weather: no page errors", errors.join(" | "));
+		if (failures.length > failuresBefore) {
+			await diagnoseFailure(page, "weather", new Error("weather checks failed"), true);
+		}
+	} catch (err) {
+		await diagnoseFailure(page, "weather", err, true);
+		throw err;
+	} finally {
+		await page.close();
 	}
 }
 
@@ -940,9 +990,11 @@ async function chatCommands() {
 			&& input.selectionEnd === 1), "chat commands local: Slash opens the input with one slash and the caret at the end");
 		await page.keyboard.type("help");
 		await page.keyboard.press("Enter");
-		await page.waitForFunction(() => window.__mc.stats().chat.lines.some(
-			({ kind, sender, text }) => kind === 3 && sender === "" && text.startsWith("/time set ")));
-		check(true, "chat commands local: /help includes the operator time command as a system line");
+		await page.waitForFunction(() => {
+			const lines = window.__mc.stats().chat.lines.filter(({ kind, sender }) => kind === 3 && sender === "");
+			return ["/time set ", "/weather "].every(command => lines.some(({ text }) => text.startsWith(command)));
+		});
+		check(true, "chat commands local: /help includes the operator time and weather commands as system lines");
 
 		await sendCommand(page, "/time set night");
 		await page.waitForFunction(() => {
@@ -4062,6 +4114,7 @@ try {
 	await spiders();
 	await pvp();
 	await skins();
+	await weather();
 	await dayNight();
 	await torches();
 	await undergroundLighting();

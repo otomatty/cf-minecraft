@@ -257,6 +257,62 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 	assert.ok(death.duration > hurt.duration && death.pitch < hurt.pitch);
 });
 
+test("rain reports its target while sound is unavailable, muted or suspended", async t => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+	t.after(() => {
+		if (original) Object.defineProperty(globalThis, "AudioContext", original);
+		else Reflect.deleteProperty(globalThis, "AudioContext");
+	});
+	Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: undefined });
+	const camera = { x: 0, y: 0, z: 0, yaw: 0 };
+	const unavailable = new GameAudio(camera);
+	unavailable.updateRain(0.35);
+	assert.equal(unavailable.stats().state, "unavailable");
+	assert.equal(unavailable.stats().rain, 0.35);
+
+	const target = t.mock.fn();
+	const start = t.mock.fn();
+	const connect = () => {};
+	const filter = { connect, frequency: { value: 0 }, type: "" };
+	const source = { connect, start, loop: false };
+	const context = {
+		state: "running",
+		destination: {},
+		sampleRate: 1,
+		currentTime: 2,
+		createGain: () => ({ gain: { value: 0, setTargetAtTime: target }, connect }),
+		createBuffer: () => ({ getChannelData: () => new Float32Array(2) }),
+		createBufferSource: () => source,
+		createBiquadFilter: () => filter,
+		async suspend() { this.state = "suspended"; },
+		async resume() { this.state = "running"; },
+	};
+	Object.defineProperty(globalThis, "AudioContext", { value: function () { return context; } });
+	const audio = new GameAudio(camera);
+	audio.updateVolumes({ master: 80, effects: 0, music: 60 });
+	audio.activate(false);
+	audio.updateRain(1);
+	assert.equal(audio.stats().rain, 1);
+	assert.equal(start.mock.callCount(), 0);
+	audio.updateVolumes({ master: 80, effects: 100, music: 60 });
+	assert.equal(start.mock.callCount(), 1);
+	assert.equal(source.loop, true);
+	assert.equal(filter.type, "bandpass");
+	assert.equal(filter.frequency.value, 2400);
+	assert.deepEqual(target.mock.calls[0].arguments, [0.22, 2, 0.12]);
+	audio.setVisible(false);
+	audio.updateRain(0.35);
+	assert.equal(audio.stats().rain, 0.35);
+	assert.equal(target.mock.callCount(), 1);
+	audio.setVisible(true);
+	await setImmediate();
+	assert.deepEqual(target.mock.calls[1].arguments, [0.22 * 0.35, 2, 0.12]);
+	assert.equal(start.mock.callCount(), 1);
+	audio.updateRain(0);
+	assert.equal(audio.stats().rain, 0);
+	assert.deepEqual(target.mock.calls[2].arguments, [0, 2, 0.12]);
+});
+
 test("a user gesture retries a pending resume and only the latest request can complete it", async t => {
 	const requests: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
 	const context = {

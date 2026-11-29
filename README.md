@@ -66,12 +66,14 @@ pnpm dev          # WASMをビルドして http://localhost:5173 で起動
 
 マルチプレイは切断されても自動で再接続します。別の場所で同じアカウントが接続した場合や、ワールドへの参加が取り消された場合は再接続しません。
 
+オペレーターはチャットで `/weather clear` または `/weather rain` を入力して天候を切り替えられます。[天候の仕様](docs/weather.md)
+
 スキンはタイトル画面の「アカウント・スキン」または一時停止中の「設定」→「スキン」で変更できます。[スキンの設定](docs/skins.md#設定画面)
 
 ## テスト
 
 ```sh
-pnpm test                 # Rust 681件（ignored 2件を除く）+ ホスト側36ファイル
+pnpm test                 # Rust 681件（ignored 2件を除く）+ ホスト側37ファイル
 pnpm typecheck
 pnpm check:determinism:browsers # 準備は docs/browsers.md を参照
 pnpm dev                  # 以下は開発サーバーを起動した状態で実行

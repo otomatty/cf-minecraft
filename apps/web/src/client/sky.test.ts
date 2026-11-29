@@ -42,6 +42,27 @@ test("all eight moon phases repeat independently of the daily sun angle", () => 
 	assert.equal(skyState(24000).moonPhase, 1);
 });
 
+test("rain preserves the clear state at zero and dims the sky, fog and celestial bodies", () => {
+	for (const tick of [0, 6000, 12000, 18000]) {
+		assert.deepEqual(skyState(tick, 2, 0), skyState(tick, 2));
+	}
+	const clear = skyState(6000, 2);
+	const rain = skyState(6000, 2, 1);
+	const gray = ([r, g, b]: readonly number[]) => (0.3 * r + 0.59 * g + 0.11 * b) * 0.6;
+	for (const [i, color] of clear.skyColor.entries()) {
+		assert.equal(rain.skyColor[i], color + (gray(clear.skyColor) - color) * 0.75);
+	}
+	for (const [i, color] of clear.fogColor.entries()) {
+		assert.equal(rain.fogColor[i], color + (gray(clear.fogColor) - color) * 0.5);
+	}
+	assert.equal(rain.skylight, clear.skylight * 11 / 16);
+	assert.equal(rain.skyBrightness, 0.6);
+	assert.equal(clear.celestial, 1);
+	assert.equal(rain.celestial, 0);
+	assert.equal(skyState(18000, 2, 1).starBrightness, 0);
+	assert.equal(skyState(12000, 2, 1).sunsetStrength, 0);
+});
+
 test("sky values stay finite and bounded across the full cycle and view distances", () => {
 	for (const view of [2, 8, 12]) {
 		for (let tick = 0; tick < 24000; tick += 37) {

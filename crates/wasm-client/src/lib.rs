@@ -758,13 +758,20 @@ pub extern "C" fn client_rain_height(x: i32, z: i32) -> i32 {
     let Some(chunk) = state().world.chunks.get(&(x >> 4, z >> 4)) else {
         return i32::MIN;
     };
-    (MIN_Y..MIN_Y + HEIGHT)
-        .rev()
-        .find(|&y| {
-            let state = chunk.get((x & 15) as usize, y, (z & 15) as usize);
-            blocks::is_solid(state) || blocks::is_fluid(state)
-        })
-        .map_or(MIN_Y, |y| y + 1)
+    let local_x = (x & 15) as usize;
+    let local_z = (z & 15) as usize;
+    for (sy, section) in chunk.sections.iter().enumerate().rev() {
+        if section.is_empty() {
+            continue;
+        }
+        for y in (0..16).rev() {
+            let state = section.get(local_x, y, local_z);
+            if blocks::is_solid(state) || blocks::is_fluid(state) {
+                return MIN_Y + (sy * 16 + y) as i32 + 1;
+            }
+        }
+    }
+    MIN_Y
 }
 
 #[no_mangle]
@@ -2594,6 +2601,8 @@ mod tests {
         chunk.set(15, 20, 0, blocks::FALLING_WATER);
         chunk.set(15, 23, 0, blocks::SHORT_GRASS);
         chunk.set(14, MIN_Y + HEIGHT - 1, 0, blocks::FLOWING_LAVA);
+        chunk.set(13, MIN_Y + 4, 0, blocks::STONE);
+        chunk.set(13, 160, 0, blocks::GLASS);
         let bytes = S2C::ChunkData {
             cx: -1,
             cz: -1,
@@ -2607,6 +2616,13 @@ mod tests {
         assert_eq!(client_rain_height(0, -16), i32::MIN);
         assert_eq!(client_predict_block(-1, 20, -16, u32::from(blocks::AIR)), 1);
         assert_eq!(client_rain_height(-1, -16), 15);
+        // The upper blocker and the ground have empty sections between them.
+        assert_eq!(client_rain_height(-3, -16), 161);
+        assert_eq!(
+            client_predict_block(-3, 160, -16, u32::from(blocks::AIR)),
+            1
+        );
+        assert_eq!(client_rain_height(-3, -16), MIN_Y + 5);
     }
 
     #[test]
