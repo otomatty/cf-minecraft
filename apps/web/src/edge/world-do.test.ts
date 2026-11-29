@@ -2358,6 +2358,35 @@ test("DO removes both backup objects when storage is reset during multipart comp
 	assert.equal(list.mock.callCount(), 0);
 });
 
+test("DO removes both backup objects when storage is reset during pruning", async t => {
+	t.mock.method(console, "error", () => {});
+	const { world } = fixture(t);
+	const { bucket, objects, aborted } = backupBucket();
+	const listing = Promise.withResolvers<void>();
+	const finishList = Promise.withResolvers<void>();
+	const list = bucket.list.bind(bucket);
+	t.mock.method(bucket, "list", async options => {
+		listing.resolve();
+		await finishList.promise;
+		return list(options);
+	});
+	world.env.BACKUPS = bucket;
+	world.setMeta("seed", "42");
+
+	const pending = world.backup("lobby");
+	await listing.promise;
+	try {
+		assert.equal(objects.size, 2);
+		await world.resetStorage();
+	} finally {
+		finishList.resolve();
+	}
+
+	assert.deepEqual(await pending, { ok: false, reason: "failed" });
+	assert.equal(aborted(), 0);
+	assert.equal(objects.size, 0);
+});
+
 test("DO keeps both completed backup objects when pruning fails", async t => {
 	const { world } = fixture(t);
 	const { bucket, objects, aborted } = backupBucket();

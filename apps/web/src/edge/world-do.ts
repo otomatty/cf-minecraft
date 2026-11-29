@@ -498,6 +498,7 @@ export class WorldDO extends DurableObject<Env> {
 			} catch (error) {
 				console.warn("Failed to prune old world backups", world, error);
 			}
+			checkStorageEpoch();
 			if (skipped.length) console.warn("Skipped corrupt chunks in world backup", world, skipped);
 			return { ok: true, backup: { id, createdAt, size, chunks: chunks.length } };
 		} catch (error) {
