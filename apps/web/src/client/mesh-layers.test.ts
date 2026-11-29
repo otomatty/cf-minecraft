@@ -8,7 +8,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
 import type { CellTint } from "./tint-map.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
-import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, usesCutoutMips, CLOUD_HEIGHT, cloudsBeforeTranslucent, Renderer } from "./renderer.ts";
+import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentCloudSide, Renderer } from "./renderer.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
@@ -73,18 +73,50 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 	const water = pipelines.find(pipeline => pipeline.fragment?.constants?.renderLayer === 2 && pipeline.vertex.entryPoint === "vs")!;
 	assert.equal(water.depthStencil?.depthCompare, "less");
 	assert.equal([...water.fragment!.targets][0]!.blend?.color.srcFactor, "src-alpha");
+	assert.equal(water.fragment!.constants!.cloudClip, undefined);
+	const clippedWater = pipelines.filter(pipeline => pipeline.fragment?.constants?.cloudClip !== undefined);
+	assert.equal(clippedWater.length, 4);
+	for (const cloudClipY of [192, 196]) {
+		for (const cloudClip of [1, 2]) {
+			const clipped = clippedWater.find(pipeline => pipeline.fragment!.constants!.cloudClipY === cloudClipY
+				&& pipeline.fragment!.constants!.cloudClip === cloudClip);
+			assert.ok(clipped);
+			assert.equal(clipped.layout, water.layout);
+			assert.deepEqual(clipped.vertex, water.vertex);
+			assert.deepEqual(clipped.depthStencil, water.depthStencil);
+			assert.deepEqual(clipped.fragment!.targets, water.fragment!.targets);
+			assert.equal(clipped.fragment!.constants!.renderLayer, 2);
+		}
+	}
 	const effectAtlas = [...uploads.values()].find(layers => layers.get(1) === missingTile);
 	assert.ok(effectAtlas);
 	assert.deepEqual(renderer["flame"], [1, 0]);
 });
 
-test("clouds draw before translucent terrain only below the cloud plane", () => {
+test("translucent sections draw on either side of the clouds and split at the cloud boundary", () => {
 	assert.equal(CLOUD_HEIGHT, 192);
-	for (const cameraY of [-64, 64, 191.999]) assert.equal(cloudsBeforeTranslucent(cameraY), true);
-	for (const cameraY of [192, 192.001, 320]) assert.equal(cloudsBeforeTranslucent(cameraY), false);
-	assert.equal(cloudsBeforeTranslucent(95.999, 96), true);
-	assert.equal(cloudsBeforeTranslucent(96, 96), false);
-	assert.equal(cloudsBeforeTranslucent(97, 96), false);
+	assert.equal(CLOUD_THICKNESS, 4);
+	const before = { before: true, after: false };
+	const after = { before: false, after: true };
+	const split = { before: true, after: true, clipY: 196 };
+	const sectionYs = [176, 192, 208];
+	for (const [cameraY, expected] of [
+		[64, [after, before, before]], [191.999, [after, before, before]],
+		[192, [before, before, before]], [195.999, [before, before, before]],
+		[196, [before, split, after]], [320, [before, split, after]],
+	] as const) {
+		assert.deepEqual(sectionYs.map(sectionY => translucentCloudSide(sectionY, cameraY)), expected, `camera Y=${cameraY}`);
+	}
+	assert.deepEqual(translucentCloudSide(192, 64, 200, 204), { before: true, after: true, clipY: 200 });
+});
+
+test("the terrain shader clips translucent fragments at the world-space cloud split height", () => {
+	const shader = terrainShader({ names: ["water"], spriteStart: 1 });
+	assert.match(shader, /override cloudClip: u32 = 0u;/);
+	assert.match(shader, /override cloudClipY: f32 = 0\.0;/);
+	assert.match(shader, /let worldY = in\.rel\.y \+ f32\(g\.camBlock\.y\) \+ g\.camFrac\.y;/);
+	assert.match(shader, /cloudClip == 1u && worldY >= cloudClipY/);
+	assert.match(shader, /cloudClip == 2u && worldY < cloudClipY/);
 });
 
 test("icons use carried colours without changing alpha or shared terrain pixels", () => {
