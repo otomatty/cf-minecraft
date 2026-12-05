@@ -558,6 +558,12 @@ export async function fixturePack(options) {
 	return fixtureZip(await fixtureLayout(), options);
 }
 
+// Index 0 is black, as in the item atlas. The ink sac and the dyes share this one entry.
+const dyePowderVariants = [
+	"black", "red", "green", "brown", "blue", "purple", "cyan", "silver", "gray", "pink", "lime",
+	"yellow", "light_blue", "magenta", "orange", "white", "black_new", "brown_new", "blue_new", "white_new",
+];
+
 async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = false, omit = [] } = {}) {
 	const itemNames = new Set(names.slice(spriteStart));
 	const terrain = {}, items = {}, images = [];
@@ -571,7 +577,7 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);
 		if (item && name === "ink_sac") {
 			const path = folder + "dye_powder_black";
-			items.dye_powder = { textures: [path] };
+			items.dye_powder ??= { textures: dyePowderVariants.map(value => folder + "dye_powder_" + value) };
 			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
@@ -599,15 +605,11 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			continue;
 		}
 		if (item && (name === "bone_meal" || name.endsWith("_dye"))) {
-			const variants = [
-				"black", "red", "green", "brown", "blue", "purple", "cyan", "silver", "gray", "pink", "lime",
-				"yellow", "light_blue", "magenta", "orange", "white", "black_new", "brown_new", "blue_new", "white_new",
-			];
 			const color = name.slice(0, -4);
 			const variant = name === "bone_meal" ? "white" : color === "light_gray" ? "silver"
-				: variants.includes(color + "_new") ? color + "_new" : color;
+				: dyePowderVariants.includes(color + "_new") ? color + "_new" : color;
 			const path = folder + "dye_powder_" + variant;
-			items.dye_powder ??= { textures: variants.map(value => folder + "dye_powder_" + value) };
+			items.dye_powder ??= { textures: dyePowderVariants.map(value => folder + "dye_powder_" + value) };
 			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
