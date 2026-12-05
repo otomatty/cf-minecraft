@@ -1,13 +1,14 @@
 import type { ArrowEntity, MobKind } from "../client-core.ts";
 import { right, type Vec3 } from "../math.ts";
 
-export type Material = "stone" | "wood" | "earth" | "sand" | "glass" | "wool" | "plant" | "water" | "lava";
+export type Material = "stone" | "wood" | "earth" | "sand" | "gravel" | "snow" | "glass" | "wool" | "plant" | "water" | "lava";
 
 export function materialFor(block: string): Material {
 	if (/(^|_)water$/.test(block)) return "water";
 	if (/(^|_)lava$/.test(block)) return "lava";
 	if (/(leaves|flower|sapling|short_grass|tall_grass|wheat|fern)(_|$)/.test(block)) return "plant";
-	if (/^(sand|gravel|snow_block)$/.test(block)) return "sand";
+	if (block === "sand" || block === "gravel") return block;
+	if (block === "snow_block") return "snow";
 	if (/(glass|ice)(_|$)/.test(block)) return "glass";
 	if (/(^|_)wool$/.test(block)) return "wool";
 	if (/(^|_)(grass_block|dirt|farmland)$/.test(block)) return "earth";
@@ -16,14 +17,27 @@ export function materialFor(block: string): Material {
 	return "stone";
 }
 
-type BlockSound = { kind: "break" | "place" | "dig" | "step"; material: Material };
+type BlockSound = { kind: "break" | "place" | "dig" | "step" | "jump" | "land"; material: Material };
 type MobSound = { kind: "mobAmbient" | "mobHurt" | "mobDeath"; mob: MobKind };
-export type Sound = BlockSound | MobSound | {
+export type AmbientSound = { kind: "lavaPop" | "lavaAmbient" | "waterAmbient" | "fire" | "cave" };
+export type SynthesizedSound = BlockSound | MobSound | {
 	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "click";
+} | {
+	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
 };
+export type Sound = SynthesizedSound | AmbientSound | { kind: "fizz" };
 
-export function blockSound(before: string | undefined, after: string | undefined): BlockSound | null {
+export function isWater(block?: string): boolean {
+	return block === "water" || block === "flowing_water";
+}
+
+export function isLava(block?: string): boolean {
+	return block === "lava" || block === "flowing_lava";
+}
+
+export function blockSound(before: string | undefined, after: string | undefined, lavaFizz = false): Sound | null {
 	if (!before || !after || before === after) return null;
+	if (lavaFizz && isLava(before) && /^(obsidian|cobblestone|stone)$/.test(after)) return { kind: "fizz" };
 	// The fluid simulation creates and removes flowing cells without a player edit.
 	if (after.startsWith("flowing_") || (after === "air" && before.startsWith("flowing_"))) return null;
 	return after === "air"
@@ -32,10 +46,12 @@ export function blockSound(before: string | undefined, after: string | undefined
 }
 
 export function playerSounds(before: { health: number; food: number; dead: boolean },
-	after: { health: number; food: number; dead: boolean }): Sound[] {
+	after: { health: number; food: number; dead: boolean }, sinceLanding = Infinity): Sound[] {
 	if (before.dead) return [];
 	const sounds: Sound[] = [];
-	if (after.health < before.health) sounds.push({ kind: "playerHurt" });
+	const damage = before.health - after.health;
+	if (damage > 0) sounds.push({ kind: sinceLanding >= 0 && sinceLanding <= 400
+		? damage >= 4 ? "fallBig" : "fallSmall" : "playerHurt" });
 	if (after.food > before.food) sounds.push({ kind: "eat" });
 	if (after.dead) sounds.push({ kind: "death" });
 	return sounds;
@@ -88,6 +104,13 @@ export function effectKindGain(kind: Sound["kind"]): number {
 		case "step":
 		case "mobAmbient": return 0.55;
 		case "place": return 0.82;
+		case "jump":
+		case "lavaAmbient":
+		case "fire":
+		case "cave": return 0.5;
+		case "land": return 0.7;
+		case "lavaPop": return 0.6;
+		case "waterAmbient": return 0.35;
 		default: return 1;
 	}
 }

@@ -50,30 +50,30 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / bubbles | 16 | 0 | 16 |
 | 音 / bucket | 22 | 12 | 10 |
 | 音 / camera | 3 | 0 | 3 |
-| 音 / cave | 23 | 0 | 23 |
+| 音 / cave | 23 | 8 | 15 |
 | 音 / component | 2 | 0 | 2 |
 | 音 / crossbow | 18 | 0 | 18 |
-| 音 / damage | 5 | 3 | 2 |
-| 音 / dig | 139 | 20 | 119 |
+| 音 / damage | 5 | 5 | 0 |
+| 音 / dig | 139 | 28 | 111 |
 | 音 / elytra | 1 | 0 | 1 |
 | 音 / enchant | 7 | 0 | 7 |
 | 音 / entity | 15 | 0 | 15 |
 | 音 / event | 7 | 0 | 7 |
-| 音 / fire | 2 | 0 | 2 |
+| 音 / fire | 2 | 1 | 1 |
 | 音 / fireworks | 4 | 0 | 4 |
 | 音 / item | 127 | 0 | 127 |
-| 音 / jump | 28 | 0 | 28 |
+| 音 / jump | 28 | 28 | 0 |
 | 音 / lead | 1 | 0 | 1 |
 | 音 / leashknot | 6 | 0 | 6 |
-| 音 / liquid | 5 | 0 | 5 |
+| 音 / liquid | 5 | 3 | 2 |
 | 音 / minecart | 2 | 0 | 2 |
 | 音 / mob | 2358 | 44 | 2314 |
 | 音 / note | 21 | 0 | 21 |
 | 音 / particle | 13 | 0 | 13 |
 | 音 / portal | 3 | 0 | 3 |
-| 音 / random | 50 | 23 | 27 |
+| 音 / random | 50 | 27 | 23 |
 | 音 / sniffer_egg | 7 | 0 | 7 |
-| 音 / step | 151 | 27 | 124 |
+| 音 / step | 151 | 35 | 116 |
 | 音 / tile | 2 | 0 | 2 |
 | 音 / ui | 16 | 0 | 16 |
 | 音 / vr | 5 | 0 | 5 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **491** | **17750** |
+| **合計** | **22323** | **553** | **17688** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 

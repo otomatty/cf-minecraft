@@ -569,6 +569,7 @@ test("generated browser fixture covers every registry name through the importer"
 	};
 	const pack = await importTexturePack(zip, layout, undefined, decode, decodeFixtureArt);
 	assert.deepEqual(new Set(pack.tiles.keys()), names);
+	assert.deepEqual([...pack.sounds!.keys()], packSoundEvents);
 	const minerals = await importTexturePack(zip, { names: mineralNames, spriteStart: 1 }, undefined,
 		(bytes, width) => decodeFixtureArt(bytes, width, width), decodeFixtureArt);
 	for (const name of mineralNames) {

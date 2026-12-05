@@ -1,4 +1,4 @@
-import { effectKindGain, type Material, type Sound } from "./events.ts";
+import { effectKindGain, type Material, type SynthesizedSound } from "./events.ts";
 import type { MobKind } from "../client-core.ts";
 
 type Tone = [frequency: number, end: number, level: number, shape: OscillatorType];
@@ -6,11 +6,14 @@ type Noise = [frequency: number, level: number, filter: BiquadFilterType];
 interface Timbre { duration: number; tone?: Tone; noise?: Noise }
 type Voice = { stop(): void };
 
+const sand: Timbre = { duration: 0.22, noise: [1230, 0.39, "bandpass"] };
 const materials: Record<Material, Timbre> = {
 	stone: { duration: 0.16, tone: [340, 125, 0.13, "triangle"], noise: [1550, 0.34, "bandpass"] },
 	wood: { duration: 0.15, tone: [245, 95, 0.28, "triangle"], noise: [660, 0.20, "bandpass"] },
 	earth: { duration: 0.13, tone: [120, 70, 0.17, "sine"], noise: [590, 0.30, "lowpass"] },
-	sand: { duration: 0.22, noise: [1230, 0.39, "bandpass"] },
+	sand,
+	gravel: sand,
+	snow: sand,
 	glass: { duration: 0.25, tone: [2330, 1690, 0.16, "sine"], noise: [3100, 0.28, "highpass"] },
 	wool: { duration: 0.11, tone: [102, 56, 0.14, "sine"], noise: [310, 0.18, "lowpass"] },
 	plant: { duration: 0.20, noise: [2450, 0.28, "bandpass"] },
@@ -30,9 +33,14 @@ const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	{ duration: 0.14, tone: [1480, 740, 0.07, "triangle"], noise: [3200, 0.38, "highpass"] },
 ];
 
-type OtherSound = Exclude<Sound, { material: Material } | { mob: MobKind }>["kind"];
+const playerHurt: Timbre = { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] };
+const click: Timbre = { duration: 0.055, tone: [850, 570, 0.13, "sine"] };
+type OtherSound = Exclude<SynthesizedSound, { material: Material } | { mob: MobKind }>["kind"];
 const effects: Record<OtherSound, Timbre> = {
-	playerHurt: { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] },
+	playerHurt,
+	fallBig: playerHurt,
+	fallSmall: playerHurt,
+	splash: materials.water,
 	eat: { duration: 0.23, tone: [169, 300, 0.18, "sine"], noise: [1430, 0.23, "bandpass"] },
 	death: { duration: 0.64, tone: [115, 42, 0.39, "triangle"], noise: [600, 0.18, "lowpass"] },
 	pickup: { duration: 0.14, tone: [610, 1030, 0.27, "sine"] },
@@ -45,7 +53,9 @@ const effects: Record<OtherSound, Timbre> = {
 	explosion: { duration: 0.9, tone: [74, 32, 0.64, "sine"], noise: [280, 0.68, "lowpass"] },
 	shear: { duration: 0.14, tone: [1620, 880, 0.08, "triangle"], noise: [2900, 0.38, "bandpass"] },
 	toolBreak: { duration: 0.21, tone: [720, 185, 0.24, "triangle"], noise: [2150, 0.43, "highpass"] },
-	click: { duration: 0.055, tone: [850, 570, 0.13, "sine"] },
+	click,
+	chestOpen: click,
+	chestClose: click,
 };
 
 export function noiseBuffer(context: AudioContext): AudioBuffer {
@@ -56,10 +66,10 @@ export function noiseBuffer(context: AudioContext): AudioBuffer {
 }
 
 export function playEffect(context: AudioContext, destination: AudioNode, buffer: AudioBuffer,
-	sound: Sound, gain: number, pan: number, onEnd: (voice: Voice) => void): Voice {
+	sound: SynthesizedSound, gain: number, pan: number, onEnd: (voice: Voice) => void): Voice {
 	const timbre = "material" in sound ? materials[sound.material]
 		: "mob" in sound ? mobs[sound.mob] : effects[sound.kind];
-	const emphasis = effectKindGain(sound.kind);
+	const emphasis = effectKindGain(sound.kind === "splash" ? "step" : sound.kind);
 	const length = timbre.duration * (0.9 + Math.random() * 0.2) * (sound.kind === "mobDeath" ? 1.7 : 0.7 + emphasis * 0.3);
 	const pitch = (0.91 + Math.random() * 0.18) * (sound.kind === "mobDeath" ? 0.72 : sound.kind === "place" ? 0.82 : 1);
 	const start = context.currentTime;

@@ -1,4 +1,5 @@
-import { DEFAULT_VOLUMES, distanceGain, effectKindGain, soundGain, spatialSound, voicesToStop, type Sound, type Volumes } from "./events.ts";
+import { DEFAULT_VOLUMES, distanceGain, effectKindGain, soundGain, spatialSound, voicesToStop,
+	type Sound, type SynthesizedSound, type Volumes } from "./events.ts";
 import { noiseBuffer, playEffect } from "./effects.ts";
 import { decodeFsb } from "./fsb.ts";
 import { createMusic, musicPlan } from "./music.ts";
@@ -28,6 +29,14 @@ interface RainLoop {
 }
 
 type Voice = ReturnType<typeof playEffect>;
+
+function synthesizedFallback(sound: Sound): SynthesizedSound | null {
+	switch (sound.kind) {
+		case "lavaPop": case "lavaAmbient": case "waterAmbient": case "fire": case "cave": return null;
+		case "fizz": return { kind: "place", material: "stone" };
+		default: return sound;
+	}
+}
 
 function playSample(context: AudioContext, destination: AudioNode, buffer: AudioBuffer,
 	gain: number, pitch: number, pan: number, onEnd: (voice: Voice) => void): Voice {
@@ -103,6 +112,11 @@ export class GameAudio {
 		} catch (error) {
 			this.disable(error);
 		}
+	}
+
+	hasPackSound(sound: Sound): boolean {
+		const event = packSoundEvent(sound);
+		return event !== null && (this.packSounds?.get(event)?.some(({ bytes }) => this.sampleBuffers.get(bytes) !== null) ?? false);
 	}
 
 	private sample(context: AudioContext, event: string | null) {
@@ -266,17 +280,24 @@ export class GameAudio {
 		const gain = distanceGain(distance);
 		if (gain === 0) return;
 		try {
+			let sample = this.sample(graph.context, packSoundEvent(sound));
+			const fallback = sample ? null : synthesizedFallback(sound);
+			if (!sample && !fallback) return;
+			if (fallback && sound.kind === "fizz") {
+				sound = fallback;
+				sample = this.sample(graph.context, packSoundEvent(fallback));
+			}
 			let remaining = voicesToStop(this.voices.size);
 			for (const voice of this.voices) {
 				if (remaining-- <= 0) break;
 				voice.stop();
 			}
-			const sample = this.sample(graph.context, packSoundEvent(sound));
 			const onEnd = (ended: Voice) => this.voices.delete(ended);
 			const voice = sample
 				? playSample(graph.context, graph.effects, sample.buffer, gain * effectKindGain(sound.kind) * sample.variant.volume,
 					sample.variant.pitch, pan, onEnd)
-				: playEffect(graph.context, graph.effects, graph.noise, sound, gain, pan, onEnd);
+				: fallback && playEffect(graph.context, graph.effects, graph.noise, fallback, gain, pan, onEnd);
+			if (!voice) return;
 			this.voices.add(voice);
 			if (sample) this.packPlayed++;
 			else this.synthesizedPlayed++;

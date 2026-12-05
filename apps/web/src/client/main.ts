@@ -1068,17 +1068,23 @@ async function main(): Promise<void> {
 		inventoryScreen.hidden = kind !== 0;
 		tableScreen.hidden = kind !== 1;
 		furnaceScreen.hidden = kind !== 2;
-		chestScreen.hidden = kind !== 3;
+		setChestScreenVisible(kind === 3);
 		picker.hidden = true;
 		overlay.hidden = true;
 		paintInventoryScreen();
 		if (locked()) document.exitPointerLock();
 	}
+	function setChestScreenVisible(visible: boolean): void {
+		const hidden = !visible;
+		if (chestScreen.hidden === hidden) return;
+		chestScreen.hidden = hidden;
+		audio.play({ kind: visible ? "chestOpen" : "chestClose" });
+	}
 	function hideInventoryScreens(): void {
 		inventoryScreen.hidden = true;
 		tableScreen.hidden = true;
 		furnaceScreen.hidden = true;
-		chestScreen.hidden = true;
+		setChestScreenVisible(false);
 		cursorIcon.hidden = true;
 	}
 	function closeInventoryScreen(send = true): void {
@@ -1527,6 +1533,7 @@ async function main(): Promise<void> {
 	window.addEventListener("pagehide", (event) => {
 		pageHidden = true;
 		audio.setVisible(false);
+		worldAudio.resetCave();
 		const persistence = transport instanceof LocalTransport ? transport.persistence : undefined;
 		for (const action of pageCacheActions("pagehide", event.persisted, transport.kind, { persistence })) runPageCacheAction(action);
 	});
@@ -1537,7 +1544,10 @@ async function main(): Promise<void> {
 	});
 	document.addEventListener("visibilitychange", () => {
 		audio.setVisible(!pageHidden && !document.hidden);
-		if (document.visibilityState === "hidden") transport.flush();
+		if (document.visibilityState === "hidden") {
+			worldAudio.resetCave();
+			transport.flush();
+		}
 	});
 
 	// ---- simulation of the camera ---------------------------------------
@@ -1568,6 +1578,7 @@ async function main(): Promise<void> {
 				&& (sprinting || pressed(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
 			const jump = pendingJump || pressed(settings.keys.up);
 			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, pressed(settings.keys.down));
+			if (connection === "open") worldAudio.move(position, state, jump, performance.now());
 			worldAudio.walk(position, state, connection === "open" && Boolean(fwd || strafe || jump));
 			pendingJump = false;
 			position = state.position;
@@ -1836,6 +1847,8 @@ async function main(): Promise<void> {
 			}
 		}
 		worldAudio.dig(mining ? dig.active : null, now);
+		worldAudio.ambient(now, position, [camera.x, camera.y, camera.z], renderMobs,
+			joined && connection === "open" && !core.dead && !pageHidden && !document.hidden, Math.random);
 		if (interactive) {
 			for (const [button, next] of heldButtons) {
 				if (now < next) continue;

@@ -3,7 +3,9 @@ import type { DigState } from "../dig.ts";
 import type { Vec3 } from "../math.ts";
 import type { BlockStateInfo } from "../placement.ts";
 import type { GameAudio } from "./engine.ts";
-import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
+import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, isWater, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
+import { initialMovementAudio, movementSounds } from "./movement-audio.ts";
+import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio, initialFluidAudio } from "./ambient-audio.ts";
 
 const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
@@ -32,13 +34,18 @@ export class WorldAudio {
 	private hits: { position: Vec3; at: number }[] = [];
 	private pickups: { item: number; count: number; position: Vec3; at: number }[] = [];
 	private stepDistance = 0;
+	private movement = initialMovementAudio;
+	private hardLandingAt = -Infinity;
+	private fluids = initialFluidAudio;
+	private fire = initialFireAudio;
+	private cave = initialCaveAudio;
 	private digStarted = -Infinity;
 	private nextDig = 0;
 	private core: ClientCore;
 	private registry: readonly BlockStateInfo[];
-	private audio: Pick<GameAudio, "play">;
+	private audio: Pick<GameAudio, "play" | "hasPackSound">;
 
-	constructor(core: ClientCore, registry: readonly BlockStateInfo[], audio: Pick<GameAudio, "play">) {
+	constructor(core: ClientCore, registry: readonly BlockStateInfo[], audio: Pick<GameAudio, "play" | "hasPackSound">) {
 		this.core = core;
 		this.registry = registry;
 		this.audio = audio;
@@ -50,18 +57,22 @@ export class WorldAudio {
 		this.nextSpiderVoice.clear();
 		this.hits = [];
 		this.pickups = [];
+		this.fluids = initialFluidAudio;
+		this.fire = initialFireAudio;
+		this.cave = initialCaveAudio;
 		this.resetMovement();
 	}
 
 	resetMovement(): void {
 		this.stepDistance = 0;
 		this.digStarted = -Infinity;
+		this.movement = initialMovementAudio;
+		this.hardLandingAt = -Infinity;
 	}
 
-	predictBlock(x: number, y: number, z: number, block: number): boolean {
+	predictBlock(x: number, y: number, z: number, block: number, now = performance.now()): boolean {
 		const state = this.core.getBlock(x, y, z);
 		if (!this.core.predictBlock(x, y, z, block)) return false;
-		const now = performance.now();
 		for (const [key, pending] of this.predictedBlocks) {
 			if (now - pending.at > 5000) this.predictedBlocks.delete(key);
 		}
@@ -70,11 +81,10 @@ export class WorldAudio {
 		return true;
 	}
 
-	packet(data: Uint8Array, feet: Vec3, mobHurtAt: ReadonlyMap<number, number>): number {
+	packet(data: Uint8Array, feet: Vec3, mobHurtAt: ReadonlyMap<number, number>, now = performance.now()): number {
 		const { core, audio } = this;
 		const cell = blockCell(data);
 		const key = cell?.join(",");
-		const now = performance.now();
 		const pending = key === undefined ? undefined : this.predictedBlocks.get(key);
 		const priorBlock = cell ? (pending && now - pending.at <= 5000 ? pending.state : core.getBlock(...cell)) : -1;
 		const type = data[0];
@@ -95,7 +105,7 @@ export class WorldAudio {
 			this.predictedBlocks.delete(key);
 			const state = core.getBlock(...cell);
 			const before = this.registry[priorBlock], after = this.registry[state];
-			const sound = blockSound(before?.name, after?.name);
+			const sound = blockSound(before?.name, after?.name, !pending && audio.hasPackSound({ kind: "fizz" }));
 			const source: Vec3 = [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5];
 			if (sound) audio.play(sound, source);
 			else if (before?.name.endsWith("_slab") && before.stateName !== after?.stateName
@@ -111,10 +121,13 @@ export class WorldAudio {
 		} else if (id === S2C.ToolBreak) {
 			audio.play({ kind: "toolBreak" });
 		} else if (id === S2C.PlayerStatus && priorVitals) {
-			for (const sound of playerSounds(priorVitals, core)) {
+			for (const sound of playerSounds(priorVitals, core, now - this.hardLandingAt)) {
 				audio.play(sound);
-				if (sound.kind === "playerHurt") this.rememberHit([feet[0], feet[1] + 0.9, feet[2]], now);
+				if (sound.kind === "playerHurt" || sound.kind === "fallBig" || sound.kind === "fallSmall") {
+					this.rememberHit([feet[0], feet[1] + 0.9, feet[2]], now);
+				}
 			}
+			if (core.dead) this.resetCave();
 		} else if (id === S2C.MobSpawn && data[5] === 7) {
 			this.nextSpiderVoice.set(entity, 0);
 		} else if (id === S2C.MobMove && now >= (this.nextSpiderVoice.get(entity) ?? Infinity)) {
@@ -177,14 +190,39 @@ export class WorldAudio {
 		this.hits.push({ position, at: now });
 	}
 
+	private blockAt(x: number, y: number, z: number): string | undefined {
+		return this.registry[this.core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))]?.name;
+	}
+
+	private floorMaterial([x, y, z]: Vec3) {
+		const floor = this.blockAt(x, y - 0.05, z);
+		const block = floor && floor !== "air" ? floor : this.blockAt(x, y - 0.55, z);
+		return block && block !== "air" ? materialFor(block) : null;
+	}
+
+	move(before: Vec3, player: PlayerState, jump: boolean, now: number): void {
+		const [x, y, z] = player.position;
+		const inWater = isWater(this.blockAt(x, y + 0.4, z));
+		const wasInWater = isWater(this.blockAt(before[0], before[1] + 0.4, before[2]));
+		const result = movementSounds(this.movement, before[1], y, player.onGround, player.flying, jump, wasInWater, inWater);
+		this.movement = result.state;
+		if (result.splash) this.audio.play({ kind: "splash" }, player.position);
+		if (result.drop >= 3) this.hardLandingAt = now;
+		if (result.jump || result.drop >= 1) {
+			const material = this.floorMaterial(result.jump ? before : player.position);
+			if (material && material !== "water" && material !== "lava") {
+				this.audio.play({ kind: result.jump ? "jump" : "land", material }, player.position);
+			}
+		}
+	}
+
 	walk(before: Vec3, player: PlayerState, walking: boolean): void {
 		if (!walking || player.flying) {
 			this.stepDistance = 0;
 			return;
 		}
 		const [x, y, z] = player.position;
-		const at = (height: number) => this.registry[this.core.getBlock(Math.floor(x), Math.floor(height), Math.floor(z))]?.name;
-		const water = /^(flowing_)?water$/.test(at(y + 0.4) ?? "");
+		const water = isWater(this.blockAt(x, y + 0.4, z));
 		if (!player.onGround && !water) {
 			this.stepDistance = 0;
 			return;
@@ -193,11 +231,37 @@ export class WorldAudio {
 		this.stepDistance += distance;
 		if (this.stepDistance < STEP_DISTANCE) return;
 		this.stepDistance %= STEP_DISTANCE;
-		const floor = at(y - 0.05);
-		const block = water ? "water" : floor && floor !== "air" ? floor : at(y - 0.55);
-		if (block && block !== "air") {
-			this.audio.play({ kind: "step", material: materialFor(block) }, player.position);
+		const material = water ? "water" : this.floorMaterial(player.position);
+		if (material) {
+			this.audio.play({ kind: "step", material }, player.position);
 		}
+	}
+
+	resetCave(): void {
+		if (this.cave.checkAt !== 0) this.cave = { ...this.cave, checkAt: 0, darkSince: null };
+	}
+
+	ambient(now: number, feet: Vec3, camera: Vec3, mobs: Parameters<typeof fireSounds>[3],
+		active: boolean, random: () => number): Vec3 | undefined {
+		if (!active) {
+			this.resetCave();
+			return;
+		}
+		const fluids = fluidSounds(this.fluids, now, feet, (x, y, z) => this.blockAt(x, y, z), random,
+			sound => this.audio.hasPackSound(sound));
+		this.fluids = fluids.state;
+		for (const { sound, position } of fluids.sounds) this.audio.play(sound, position);
+
+		if (this.audio.hasPackSound({ kind: "fire" })) {
+			const fire = fireSounds(this.fire, now, feet, mobs, random);
+			this.fire = fire.state;
+			for (const { sound, position } of fire.sounds) this.audio.play(sound, position);
+		}
+		const light = this.audio.hasPackSound({ kind: "cave" }) ? () => this.core.entityLight(camera) : null;
+		const cave = caveSound(this.cave, now, light, random);
+		this.cave = cave.state;
+		if (cave.play) this.audio.play({ kind: "cave" });
+		return fluids.sounds.find(({ sound }) => sound.kind === "lavaPop")?.position;
 	}
 
 	dig(active: DigState["active"], now: number): void {
