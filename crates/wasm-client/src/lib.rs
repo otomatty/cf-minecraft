@@ -56,6 +56,7 @@ struct RemotePlayer {
     yaw: f32,
     pitch: f32,
     skin: protocol::PlayerSkin,
+    armor: [u16; protocol::ARMOR_SLOT_COUNT],
 }
 struct State {
     entities: BTreeMap<u32, ItemEntity>,
@@ -266,7 +267,7 @@ pub extern "C" fn client_new() {
         dead: false,
         death_cause: 0,
         selected: 0,
-        slots: vec![None; usize::from(protocol::CHEST_SLOT_START) + protocol::CHEST_SLOT_COUNT],
+        slots: vec![None; usize::from(protocol::ARMOR_SLOT_START) + protocol::ARMOR_SLOT_COUNT],
         screen: 0,
         furnace_times: [0; 3],
         seed: 0,
@@ -498,6 +499,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
                     yaw,
                     pitch,
                     skin,
+                    armor: [0; protocol::ARMOR_SLOT_COUNT],
                 },
             );
         }
@@ -514,6 +516,11 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
                 player.pitch = pitch;
             }
         }
+        S2C::PlayerArmor { id, items } => {
+            if let Some(player) = st.players.get_mut(&id) {
+                player.armor = items;
+            }
+        }
         S2C::PlayerRemove { id } => {
             st.players.remove(&id);
         }
@@ -526,6 +533,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
         }
 
         S2C::Inventory {
+            armor,
             furnace,
             chest,
             burn,
@@ -544,6 +552,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             slots.extend(table);
             slots.extend(furnace);
             slots.extend(*chest);
+            slots.extend(armor);
             st.furnace_times = [burn, total, progress];
             st.screen = screen;
             st.selected = selected;
@@ -1757,14 +1766,18 @@ pub extern "C" fn client_item_registry() -> usize {
         }
         write!(
             out,
-            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"durability\":{}}}",
+            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"durability\":{},\"armor\":{}}}",
             item.id,
             item.name,
             item.max_stack,
             item.block.map_or("null".into(), |b| b.to_string()),
             item.texture.map_or("null".into(), |t| format!("{t:?}")),
             item.food.map_or("null".into(), |value| value.to_string()),
-            item.durability.map_or("null".into(), |value| value.to_string())
+            item.durability.map_or("null".into(), |value| value.to_string()),
+            item.armor.map_or("null".into(), |armor| format!(
+                "{{\"slot\":{},\"defense\":{}}}",
+                armor.slot as u8, armor.defense
+            ))
         )
         .unwrap();
     }
@@ -1811,10 +1824,20 @@ pub extern "C" fn client_mobs() -> usize {
     st.out = w.finish();
     st.out.len()
 }
+/// Returns the item ID for a remote player’s armor slot, or 0 if empty or unknown.
+#[no_mangle]
+pub extern "C" fn client_player_armor(id: u32, slot: usize) -> u16 {
+    state()
+        .players
+        .get(&id)
+        .and_then(|player| player.armor.get(slot))
+        .copied()
+        .unwrap_or(0)
+}
+
 /// Sorted by connection ID. Each record: ID u32, name length u8, name UTF-8,
 /// yaw f32, pitch f32, current position f64×3, previous position f64×3,
 /// skin kind u8, skin model u8, and 32 hash bytes when the kind is custom.
-/// Previous position is the pose from before the latest `PlayerMove`, as with mobs.
 #[no_mangle]
 pub extern "C" fn client_players() -> usize {
     let st = state();

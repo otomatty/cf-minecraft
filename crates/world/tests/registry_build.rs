@@ -523,6 +523,49 @@ fn tree_data_is_required_and_validated() {
 }
 
 #[test]
+fn armor_registry_validates_parts_defense_and_item_constraints() {
+    let items = include_str!("../../../data/registry/items.toml");
+    for (from, to, expected) in [
+        (
+            "slot = \"head\"",
+            "slot = \"hand\"",
+            "unknown armor slot hand",
+        ),
+        (
+            "slot = \"head\", defense = 1",
+            "slot = \"head\", defense = 0",
+            "armor defense must be 1..=20",
+        ),
+        (
+            "slot = \"head\", defense = 1",
+            "slot = \"head\", defense = 21",
+            "armor defense must be 1..=20",
+        ),
+        (
+            "id = 210\nmax_stack = 1",
+            "id = 210\nmax_stack = 2",
+            "armor requires max_stack = 1",
+        ),
+        (
+            "durability = 60\n\n[[items]]\nname = \"leather_chestplate\"",
+            "\n[[items]]\nname = \"leather_chestplate\"",
+            "armor requires durability",
+        ),
+        (
+            "texture = \"leather_helmet\"",
+            "texture = \"leather_helmet\"\ntool = { kind = \"sword\", tier = 1 }",
+            "armor and tool cannot be combined",
+        ),
+        ("id = 211\n", "id = 210\n", "duplicate id 210"),
+    ] {
+        assert!(items.contains(from), "{from}");
+        let error =
+            generate_items_fixture(BLOCKS, BIOMES, &items.replacen(from, to, 1)).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn item_validation_and_optional_block() {
     let items = include_str!("../../../data/registry/items.toml");
     for (from, to, message) in [

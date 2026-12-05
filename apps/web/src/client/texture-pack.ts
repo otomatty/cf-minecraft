@@ -75,6 +75,14 @@ for (const [prefix, material, index] of [
 		bindings.set(`${prefix}_${tool}`, [tool, `${material}_${tool}`, index]);
 	}
 }
+for (const [prefix, material, index] of [
+	["leather", "leather", 0], ["iron", "iron", 2], ["golden", "gold", 3],
+	["diamond", "diamond", 4], ["copper", "copper", 6],
+] as const) {
+	for (const part of ["helmet", "chestplate", "leggings", "boots"]) {
+		bindings.set(`${prefix}_${part}`, [part, `${material}_${part}`, index]);
+	}
+}
 for (const [stage, index] of [["sprout", 0], ["shoot", 2], ["green", 5], ["ripe", 7]] as const) {
 	bindings.set("wheat_" + stage, ["wheat", "wheat_stage_" + index, index]);
 }

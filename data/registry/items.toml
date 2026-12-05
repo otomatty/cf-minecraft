@@ -696,3 +696,169 @@ max_stack = 1
 texture = "diamond_sword"
 tool = { kind = "sword", tier = 5 }
 durability = 1280
+
+[[items]]
+name = "leather"
+id = 206
+max_stack = 64
+texture = "leather"
+
+[[items]]
+name = "leather_helmet"
+id = 210
+max_stack = 1
+texture = "leather_helmet"
+armor = { slot = "head", defense = 1 }
+durability = 60
+
+[[items]]
+name = "leather_chestplate"
+id = 211
+max_stack = 1
+texture = "leather_chestplate"
+armor = { slot = "chest", defense = 3 }
+durability = 80
+
+[[items]]
+name = "leather_leggings"
+id = 212
+max_stack = 1
+texture = "leather_leggings"
+armor = { slot = "legs", defense = 2 }
+durability = 70
+
+[[items]]
+name = "leather_boots"
+id = 213
+max_stack = 1
+texture = "leather_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 60
+
+[[items]]
+name = "copper_helmet"
+id = 214
+max_stack = 1
+texture = "copper_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 110
+
+[[items]]
+name = "copper_chestplate"
+id = 215
+max_stack = 1
+texture = "copper_chestplate"
+armor = { slot = "chest", defense = 4 }
+durability = 150
+
+[[items]]
+name = "copper_leggings"
+id = 216
+max_stack = 1
+texture = "copper_leggings"
+armor = { slot = "legs", defense = 3 }
+durability = 140
+
+[[items]]
+name = "copper_boots"
+id = 217
+max_stack = 1
+texture = "copper_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 120
+
+[[items]]
+name = "iron_helmet"
+id = 218
+max_stack = 1
+texture = "iron_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 170
+
+[[items]]
+name = "iron_chestplate"
+id = 219
+max_stack = 1
+texture = "iron_chestplate"
+armor = { slot = "chest", defense = 6 }
+durability = 240
+
+[[items]]
+name = "iron_leggings"
+id = 220
+max_stack = 1
+texture = "iron_leggings"
+armor = { slot = "legs", defense = 4 }
+durability = 220
+
+[[items]]
+name = "iron_boots"
+id = 221
+max_stack = 1
+texture = "iron_boots"
+armor = { slot = "feet", defense = 2 }
+durability = 190
+
+[[items]]
+name = "golden_helmet"
+id = 222
+max_stack = 1
+texture = "golden_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 50
+
+[[items]]
+name = "golden_chestplate"
+id = 223
+max_stack = 1
+texture = "golden_chestplate"
+armor = { slot = "chest", defense = 5 }
+durability = 70
+
+[[items]]
+name = "golden_leggings"
+id = 224
+max_stack = 1
+texture = "golden_leggings"
+armor = { slot = "legs", defense = 3 }
+durability = 65
+
+[[items]]
+name = "golden_boots"
+id = 225
+max_stack = 1
+texture = "golden_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 55
+
+[[items]]
+name = "diamond_helmet"
+id = 226
+max_stack = 1
+texture = "diamond_helmet"
+armor = { slot = "head", defense = 3 }
+durability = 380
+
+[[items]]
+name = "diamond_chestplate"
+id = 227
+max_stack = 1
+texture = "diamond_chestplate"
+armor = { slot = "chest", defense = 8 }
+durability = 540
+
+[[items]]
+name = "diamond_leggings"
+id = 228
+max_stack = 1
+texture = "diamond_leggings"
+armor = { slot = "legs", defense = 6 }
+durability = 500
+
+[[items]]
+name = "diamond_boots"
+id = 229
+max_stack = 1
+texture = "diamond_boots"
+armor = { slot = "feet", defense = 3 }
+durability = 440

@@ -21,11 +21,35 @@ impl Tool {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ArmorSlot {
+    Head,
+    Chest,
+    Legs,
+    Feet,
+}
+
+impl ArmorSlot {
+    pub const ALL: [Self; 4] = [Self::Head, Self::Chest, Self::Legs, Self::Feet];
+
+    pub fn accepts(self, item: u16) -> bool {
+        armor(item).is_some_and(|armor| armor.slot == self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Armor {
+    pub slot: ArmorSlot,
+    pub defense: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemInfo {
     pub fuel: Option<u32>,
     pub food: Option<u8>,
     pub texture: Option<&'static str>,
     pub tool: Option<Tool>,
+    pub armor: Option<Armor>,
     pub id: u16,
     pub name: &'static str,
     pub max_stack: u8,
@@ -35,6 +59,9 @@ pub struct ItemInfo {
 include!(concat!(env!("OUT_DIR"), "/items.rs"));
 pub fn info(id: u16) -> Option<&'static ItemInfo> {
     ITEMS.iter().find(|item| item.id == id)
+}
+pub fn armor(id: u16) -> Option<Armor> {
+    info(id).and_then(|item| item.armor)
 }
 pub fn food(item: u16) -> Option<u8> {
     info(item).and_then(|item| item.food)
@@ -79,6 +106,41 @@ fn explicit_mining_drop(state: BlockState) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn armor_has_stable_ids_parts_and_stats() {
+        assert_eq!(by_name("leather"), Some(206));
+        assert_eq!(info(206).unwrap().max_stack, 64);
+        let mut id = 210;
+        for (material, defenses, durabilities) in [
+            ("leather", [1, 3, 2, 1], [60, 80, 70, 60]),
+            ("copper", [2, 4, 3, 1], [110, 150, 140, 120]),
+            ("iron", [2, 6, 4, 2], [170, 240, 220, 190]),
+            ("golden", [2, 5, 3, 1], [50, 70, 65, 55]),
+            ("diamond", [3, 8, 6, 3], [380, 540, 500, 440]),
+        ] {
+            for (index, kind) in ["helmet", "chestplate", "leggings", "boots"]
+                .into_iter()
+                .enumerate()
+            {
+                let name = format!("{material}_{kind}");
+                let item = info(id).unwrap();
+                assert_eq!(by_name(&name), Some(id));
+                assert_eq!(item.texture, Some(name.as_str()));
+                assert_eq!(item.max_stack, 1);
+                assert_eq!(item.durability, Some(durabilities[index]));
+                assert_eq!(item.tool, None);
+                assert_eq!(
+                    item.armor,
+                    Some(Armor {
+                        slot: ArmorSlot::ALL[index],
+                        defense: defenses[index]
+                    })
+                );
+                id += 1;
+            }
+        }
+    }
+
     #[test]
     fn food_items_restore_their_configured_amounts() {
         assert_eq!(by_name("apple"), Some(49));

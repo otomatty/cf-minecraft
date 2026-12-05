@@ -147,6 +147,21 @@ test("swords use their material indices in the item atlas", async () => {
 	}
 });
 
+test("armor icons use the armor atlas variants and gold filename fallback", async () => {
+	const names = ["leather_helmet", "iron_chestplate", "golden_leggings", "diamond_boots", "copper_helmet"];
+	const items = {
+		helmet: { textures: ["textures/items/first", "", "", "", "", "", "textures/items/last"] },
+		chestplate: { textures: ["", "", "textures/items/iron"] },
+		boots: { textures: ["", "", "", "", "textures/items/diamond"] },
+	};
+	const images = ["first", "iron", "gold_leggings", "diamond", "last"].map((name, index) =>
+		[`textures/items/${name}.png`, solidPng([0, 0, 0], { width: index + 1, height: index + 1 })]);
+	const pack = await importTexturePack(await file(versioned([
+		["textures/item_texture.json", JSON.stringify({ texture_data: items })], ...images,
+	])), { names, spriteStart: 0 }, undefined, async (_, width) => new Uint8Array(tile.length).fill(width));
+	for (const [index, name] of names.entries()) assert.equal(pack.tiles.get(name)?.[0], index + 1, name);
+});
+
 test("chest block faces use chest_inventory variants and conventional filenames", async () => {
 	const names = ["chest_top", "chest_side", "chest_front"];
 	const paths = names.map(name => `textures/blocks/${name}`);

@@ -16,6 +16,7 @@ struct Item {
     block: Option<String>,
     texture: Option<String>,
     tool: Option<Tool>,
+    armor: Option<Armor>,
     durability: Option<u16>,
     fuel: Option<u32>,
     food: Option<u8>,
@@ -27,6 +28,43 @@ struct Tool {
     tier: u8,
     speed: Option<u8>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Armor {
+    slot: String,
+    defense: u8,
+}
+
+fn armor_definition(item: &Item, armor: &Armor) -> String {
+    let slot = match armor.slot.as_str() {
+        "head" => "Head",
+        "chest" => "Chest",
+        "legs" => "Legs",
+        "feet" => "Feet",
+        slot => panic!("items.toml: unknown armor slot {slot}"),
+    };
+    assert!(
+        (1..=20).contains(&armor.defense),
+        "items.toml: armor defense must be 1..=20"
+    );
+    assert!(
+        item.max_stack == 1,
+        "items.toml: armor requires max_stack = 1"
+    );
+    assert!(
+        item.durability.is_some(),
+        "items.toml: armor requires durability"
+    );
+    assert!(
+        item.tool.is_none(),
+        "items.toml: armor and tool cannot be combined"
+    );
+    format!(
+        "Some(Armor {{ slot: ArmorSlot::{slot}, defense: {} }})",
+        armor.defense
+    )
+}
+
 fn tool_kind(s: &str) -> &'static str {
     match s {
         "pickaxe" => "Pickaxe",
@@ -567,6 +605,10 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
                 tool.speed
             )
         });
+        let armor = item
+            .armor
+            .as_ref()
+            .map_or("None".into(), |armor| armor_definition(item, armor));
         if let Some(durability) = item.durability {
             assert!(durability != 0, "items.toml: durability must be 1..=65535");
             assert!(
@@ -588,7 +630,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, fuel: {:?}, food: {:?}, durability: {:?} }},",
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, durability: {:?} }},",
             item.id, item.name, item.max_stack, block, item.fuel, item.food, item.durability
         )
         .unwrap();
