@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio, initialFluidAudio } from "./ambient-audio.ts";
-import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, distanceGain, effectKindGain, materialFor, MAX_VOICES,
-	mobRemovalSound, playerSounds, soundGain, spatialSound, voicesToStop, type Sound, type SynthesizedSound } from "./events.ts";
+import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, distanceGain, effectKindGain, inventoryScreenSounds,
+	materialFor, MAX_VOICES, mobRemovalSound, playerSounds, shouldPlayBubblePop, soundGain, spatialSound, voicesToStop,
+	type Sound, type SynthesizedSound } from "./events.ts";
 import { GameAudio } from "./engine.ts";
 import { playEffect } from "./effects.ts";
 import { decodeFsb } from "./fsb.ts";
@@ -46,6 +47,44 @@ test("gravel and snow have distinct pack events and movement has a stone fallbac
 	assert.equal(packSoundEvent({ kind: "fallBig" }), "damage.fallbig");
 	assert.equal(packSoundEvent({ kind: "chestOpen" }), "random.chestopen");
 	assert.equal(packSoundEvent({ kind: "chestClose" }), "random.chestclosed");
+});
+
+test("HUD and screen sounds are mapped to events included in pack import", () => {
+	for (const [kind, event] of [
+		["bubblePop", "hud.bubble.pop"],
+		["screenOpen", "ui.drawer_open"],
+		["screenClose", "ui.drawer_close"],
+		["pageTurn", "item.book.page_turn"],
+	] as const) {
+		assert.equal(packSoundEvent({ kind }), event);
+		assert.ok(packSoundEvents.includes(event));
+	}
+});
+
+test("bubble pop plays on decreases while alive", () => {
+	assert.equal(shouldPlayBubblePop(10, 9, false), true);
+	assert.equal(shouldPlayBubblePop(3, 0, false), true);
+	assert.equal(shouldPlayBubblePop(5, 5, false), false);
+	assert.equal(shouldPlayBubblePop(5, 6, false), false);
+	assert.equal(shouldPlayBubblePop(5, 10, false), false);
+	assert.equal(shouldPlayBubblePop(null, 5, false), false);
+	assert.equal(shouldPlayBubblePop(5, 4, true), false);
+});
+
+test("inventory screens and chests play sounds when their group opens or closes", () => {
+	for (const kind of [0, 1, 2] as const) {
+		assert.deepEqual(inventoryScreenSounds(null, kind), [{ kind: "screenOpen" }]);
+		assert.deepEqual(inventoryScreenSounds(kind, null), [{ kind: "screenClose" }]);
+		assert.deepEqual(inventoryScreenSounds(kind, kind), []);
+		assert.deepEqual(inventoryScreenSounds(kind, 3), [{ kind: "screenClose" }, { kind: "chestOpen" }]);
+		assert.deepEqual(inventoryScreenSounds(3, kind), [{ kind: "chestClose" }, { kind: "screenOpen" }]);
+	}
+	assert.deepEqual(inventoryScreenSounds(0, 1), []);
+	assert.deepEqual(inventoryScreenSounds(1, 2), []);
+	assert.deepEqual(inventoryScreenSounds(null, 3), [{ kind: "chestOpen" }]);
+	assert.deepEqual(inventoryScreenSounds(3, null), [{ kind: "chestClose" }]);
+	assert.deepEqual(inventoryScreenSounds(3, 3), []);
+	assert.deepEqual(inventoryScreenSounds(null, null), []);
 });
 
 test("pack variants are selected in proportion to their weights", () => {

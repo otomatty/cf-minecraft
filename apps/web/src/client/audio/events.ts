@@ -1,4 +1,5 @@
 import type { ArrowEntity, MobKind } from "../client-core.ts";
+import type { InventoryScreenKind } from "../inventory-screen.ts";
 import { right, type Vec3 } from "../math.ts";
 
 export type Material = "stone" | "wood" | "earth" | "sand" | "gravel" | "snow" | "glass" | "wool" | "plant" | "water" | "lava";
@@ -24,8 +25,24 @@ export type SynthesizedSound = BlockSound | MobSound | {
 	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "click";
 } | {
 	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
+} | {
+	kind: "bubblePop" | "screenOpen" | "screenClose" | "pageTurn";
 };
 export type Sound = SynthesizedSound | AmbientSound | { kind: "fizz" };
+
+export function shouldPlayBubblePop(before: number | null, after: number, dead: boolean): boolean {
+	return !dead && before !== null && after < before;
+}
+
+export function inventoryScreenSounds(before: InventoryScreenKind | null, after: InventoryScreenKind | null): Sound[] {
+	const group = (kind: InventoryScreenKind | null) => kind === 3 ? "chest" : kind === null ? null : "inventory";
+	const previousGroup = group(before), nextGroup = group(after);
+	if (previousGroup === nextGroup) return [];
+	const sounds: Sound[] = [];
+	if (previousGroup) sounds.push({ kind: previousGroup === "chest" ? "chestClose" : "screenClose" });
+	if (nextGroup) sounds.push({ kind: nextGroup === "chest" ? "chestOpen" : "screenOpen" });
+	return sounds;
+}
 
 export function isWater(block?: string): boolean {
 	return block === "water" || block === "flowing_water";
@@ -104,11 +121,15 @@ export function effectKindGain(kind: Sound["kind"]): number {
 		case "step":
 		case "mobAmbient": return 0.55;
 		case "place": return 0.82;
+		case "bubblePop":
 		case "jump":
 		case "lavaAmbient":
 		case "fire":
 		case "cave": return 0.5;
+		case "screenOpen":
+		case "screenClose":
 		case "land": return 0.7;
+		case "pageTurn":
 		case "lavaPop": return 0.6;
 		case "waterAmbient": return 0.35;
 		default: return 1;

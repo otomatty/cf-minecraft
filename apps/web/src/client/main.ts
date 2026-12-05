@@ -1,6 +1,6 @@
 import { bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
-import { VOLUME_CONTROLS } from "./audio/events.ts";
+import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
 import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBlockUpdate, type DigOverlay } from "./dig.ts";
 // Client entry point: wires the WebAssembly mirror, the renderer, a transport
@@ -863,13 +863,15 @@ async function main(): Promise<void> {
 	function selectSettingsTab(tab: typeof settingsTabs[number]): void {
 		capturing = null;
 		$("settings-reset").hidden = tab === "textures" || tab === "skin";
-		const openSkin = tab === "skin" && $("skin-tab-panel").hidden;
+		const changed = $(tab + "-tab-panel").hidden;
+		const openSkin = tab === "skin" && changed;
 		refreshSettings();
 		for (const name of settingsTabs) {
 			$(name + "-tab").setAttribute("aria-selected", String(name === tab));
 			$(name + "-tab").tabIndex = name === tab ? 0 : -1;
 			$(name + "-tab-panel").hidden = name !== tab;
 		}
+		if (changed && !$("settings-panel").hidden) audio.play({ kind: "pageTurn" });
 		if (openSkin) void skinSettings.load();
 	}
 	for (const name of settingsTabs) {
@@ -1065,6 +1067,7 @@ async function main(): Promise<void> {
 	const furnaceScreen = furnaceView.screen;
 	const chestView = createInventoryScreen(3);
 	const chestScreen = chestView.screen;
+	const inventoryViews = [inventoryView, tableView, furnaceView, chestView];
 	const cursorIcon = document.createElement("div");
 	cursorIcon.style.cssText = "position:fixed;pointer-events:none;z-index:30;color:white;text-shadow:1px 1px black";
 	const cursorCanvas = document.createElement("canvas");
@@ -1105,26 +1108,19 @@ async function main(): Promise<void> {
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
 		clearInput();
-		inventoryScreen.hidden = kind !== 0;
-		tableScreen.hidden = kind !== 1;
-		furnaceScreen.hidden = kind !== 2;
-		setChestScreenVisible(kind === 3);
+		setInventoryScreen(kind);
 		picker.hidden = true;
 		overlay.hidden = true;
 		paintInventoryScreen();
 		if (locked()) document.exitPointerLock();
 	}
-	function setChestScreenVisible(visible: boolean): void {
-		const hidden = !visible;
-		if (chestScreen.hidden === hidden) return;
-		chestScreen.hidden = hidden;
-		audio.play({ kind: visible ? "chestOpen" : "chestClose" });
+	function setInventoryScreen(kind: InventoryScreenKind | null): void {
+		const previous = inventoryViews.find(view => !view.screen.hidden)?.kind ?? null;
+		for (const view of inventoryViews) view.screen.hidden = view.kind !== kind;
+		for (const sound of inventoryScreenSounds(previous, kind)) audio.play(sound);
 	}
 	function hideInventoryScreens(): void {
-		inventoryScreen.hidden = true;
-		tableScreen.hidden = true;
-		furnaceScreen.hidden = true;
-		setChestScreenVisible(false);
+		setInventoryScreen(null);
 		cursorIcon.hidden = true;
 	}
 	function closeInventoryScreen(send = true): void {
@@ -1771,6 +1767,7 @@ async function main(): Promise<void> {
 			airMeter.setAttribute("aria-valuenow", String(air));
 			airMeter.hidden = air === MAX_AIR;
 			const count = bubbleCount(air);
+			if (shouldPlayBubblePop(previousBubbleCount, count, dead)) audio.play({ kind: "bubblePop" });
 			const canPop = document.documentElement.hasAttribute("data-pack-bubble-pop");
 			bubbles.forEach((bubble, i) => {
 				if (i < count) {
