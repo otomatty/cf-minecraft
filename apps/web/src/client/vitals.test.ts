@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bubbleCount, deathCauses, foodStates, heartStates } from "./vitals.ts";
+import { armorStates, bubbleCount, deathCauses, foodStates, heartStates } from "./vitals.ts";
+
+test("armor fills ten icons from left to right in half steps", () => {
+	assert.deepEqual(armorStates(0), Array(10).fill("empty"));
+	assert.deepEqual(armorStates(1), ["half", ...Array(9).fill("empty")]);
+	assert.deepEqual(armorStates(10), [...Array(5).fill("full"), ...Array(5).fill("empty")]);
+	assert.deepEqual(armorStates(19), [...Array(9).fill("full"), "half"]);
+	assert.deepEqual(armorStates(20), Array(10).fill("full"));
+});
 
 test("health fills ten hearts from left to right in half-heart steps", () => {
 	assert.deepEqual(heartStates(20), Array(10).fill("full"));

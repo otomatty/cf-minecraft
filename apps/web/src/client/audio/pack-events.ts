@@ -1,5 +1,5 @@
 import { mobNames } from "../mobs/catalog.ts";
-import type { Material, Sound } from "./events.ts";
+import { armorMaterials, type Material, type Sound } from "./events.ts";
 
 const blocks: Record<Material, readonly [breakSound: string, place: string | null, dig: string | null, step: string | null]> = {
 	stone: ["dig.stone", "place.stone", "hit.stone", "step.stone"],
@@ -35,6 +35,7 @@ const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
 const effects = {
 	playerHurt: "game.player.hurt",
+	swordSwing: "game.player.attack.strong",
 	death: "game.player.die",
 	eat: "random.eat",
 	pickup: "random.pop",
@@ -59,18 +60,20 @@ const effects = {
 	cave: "ambient.cave",
 	chestOpen: "random.chestopen",
 	chestClose: "random.chestclosed",
-} satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number]>, string | null>;
+} satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number] | "armorEquip">, string | null>;
 
 export const rainPackEvent = "ambient.weather.rain";
 export const packSoundEvents: readonly string[] = [...new Set([
 	...Object.values(blocks).flat(),
 	...Object.values(mobs).flat(),
 	...Object.values(effects),
+	...[...Object.values(armorMaterials), "generic"].map(material => `armor.equip_${material}`),
 	rainPackEvent,
 	...Object.values(movementMaterials).flatMap(material => material === null ? [] : movementKinds.map(kind => `${kind}.${material}`)),
 ].filter(event => event !== null))];
 
 export function packSoundEvent(sound: Sound): string | null {
+	if (sound.kind === "armorEquip") return `armor.equip_${sound.material}`;
 	if ("material" in sound) {
 		if (sound.kind === "jump" || sound.kind === "land") {
 			const material = movementMaterials[sound.material];

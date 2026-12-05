@@ -15,6 +15,10 @@ export function heartStates(health: number) {
 	return meterStates(health, MAX_HEALTH);
 }
 
+export function armorStates(defense: number) {
+	return meterStates(defense, 20);
+}
+
 // Index 0 is the rightmost icon.
 export function foodStates(food: number) {
 	return meterStates(food, MAX_FOOD);

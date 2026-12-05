@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { entityAssetKeys, entityNames, entityPoses, skeletonBow } from "./catalog.ts";
+import { entityAssetKeys, entityNames, entityPoses, playerArmorCubes, skeletonBow } from "./catalog.ts";
+import { prepareEntityModels } from "../entities.ts";
 import { cubeFaces, geometryDefinitions, resolveGeometry, type MobCube } from "./model.ts";
 import { decodedFixturePack } from "../../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
+
+test("player armor expands body cubes and uses the armor sheet UVs", () => {
+	const { player, customSlim } = prepareEntityModels(fixture.entities, fixture.art);
+	const expected = [
+		["head", 0, [10, 10, 10], [0, 0], false],
+		["body", 1, [10.02, 14.02, 6.02], [16, 16], false],
+		["body", 2, [9, 13, 5], [16, 16], false],
+		["rightArm", 1, [6, 14, 6], [40, 16], false],
+		["leftArm", 1, [6, 14, 6], [40, 16], true],
+		["rightLeg", 2, [4.98, 12.98, 4.98], [0, 16], false],
+		["rightLeg", 3, [6, 14, 6], [0, 16], false],
+		["leftLeg", 2, [4.98, 12.98, 4.98], [0, 16], true],
+		["leftLeg", 3, [6, 14, 6], [0, 16], true],
+	] as const;
+	assert.equal(player.bones.flatMap(bone => bone.armor).length, expected.length);
+	for (const [name, slot, size, uv, mirror] of expected) {
+		const { bone, armor } = player.bones.find(({ bone }) => bone.name === name)!;
+		const { cube } = armor.find(overlay => overlay.slot === slot)!;
+		const actual = size.map((_, axis) => {
+			const coords = cube.points.map(point => point[axis]);
+			return Math.round((Math.max(...coords) - Math.min(...coords)) * 100) / 100;
+		});
+		assert.deepEqual(actual, [...size], name);
+		const source = playerArmorCubes(bone).find(overlay => overlay.slot === slot)!.cube;
+		assert.deepEqual(source.uv, uv, name);
+		assert.equal(source.mirror, mirror, name);
+	}
+	const arm = customSlim!.bones.find(({ bone }) => bone.name === "leftArm")!.armor[0].cube;
+	assert.equal(Math.max(...arm.points.map(([x]) => x)) - Math.min(...arm.points.map(([x]) => x)), 5);
+	assert.deepEqual(arm.vertices.slice(6, 12).map(({ u }) => u * 64), [48, 48, 44, 48, 44, 44]);
+});
 
 test("game entity keys resolve assets through fixture client descriptions", () => {
 	for (const name of entityAssetKeys) assert.ok(fixture.entities.get(name), name);

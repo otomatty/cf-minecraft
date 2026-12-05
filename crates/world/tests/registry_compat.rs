@@ -228,7 +228,7 @@ fn color_items_keep_sparse_ids_and_place_the_expected_cube_states() {
         assert_eq!(item.texture, Some(name.as_str()));
         assert_eq!(item.block, None);
     }
-    for gap in [108..120, 197..400] {
+    for gap in [108..120, 197..200] {
         assert!(gap.into_iter().all(|id| items::info(id).is_none()));
     }
 

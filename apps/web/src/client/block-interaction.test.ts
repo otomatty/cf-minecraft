@@ -423,8 +423,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 393);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 137, requiredLimit: undefined });
+	assert.equal(count, 420);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 164, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {

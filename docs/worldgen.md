@@ -191,7 +191,7 @@ pnpm check:determinism
 cargo run --release -p noise --example bench
 ```
 
-台本の現在の参照値 (seed=2026、600 ticks) は `a2de88d6934f3ea0`。PvP の無敵時間の残り（0）を状態ハッシュに加えたため、ベッド追加時の `22f20ce1258b182d` から変わった。チェストの件数と内容をstate_hashに追加した時点は `fb44177a49e57629`。そこから、ベッドのリスポーン地点、寝ている状態、朝までの数えをstate_hashに加えたことで変わった。この台本ではいずれも 0。
+台本の現在の参照値 (seed=2026、600 ticks) は `292e2f46e2eb1c86`。全プレイヤーの防具 4 枠を状態ハッシュに加え、台本で記録する `Inventory` にも 4 枠を追加した。チェストの件数と内容をstate_hashに追加した時点は `fb44177a49e57629`。そこから、ベッドのリスポーン地点、寝ている状態、朝までの数えをstate_hashに加えたことで変わった。この台本ではいずれも 0。
 ノイズの `fingerprint(seed)` は別の FNV-1a 値で、既定シードでは `d5166400c68a1c45`。
 2つのシード、正負と格子境界をまたぐ座標、2D/3D と fBm の f64 ビット列を little-endian で取り込む。
 `native-server noise [seed]` と WASM の `server_noise_fingerprint` が同じプローブを使う。

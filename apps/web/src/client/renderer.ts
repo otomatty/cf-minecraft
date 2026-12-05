@@ -668,7 +668,7 @@ export class Renderer {
 		for (let i = 0; i < solidEffect.length; i += 4) solidEffect.set([150, 150, 150, 255], i);
 		let mobSkins: GPUTexture | undefined, effectArt: GPUTexture | undefined;
 		this.applyTexturePack = pack => {
-			this.entityModels = prepareEntityModels(pack?.entities);
+			this.entityModels = prepareEntityModels(pack?.entities, pack?.art);
 			const { width, height, skins } = this.entityModels;
 			const nextSkins = device.createTexture({
 				size: [width, height, Math.max(2, skins.length)], format: "rgba8unorm",
@@ -1136,8 +1136,10 @@ export class Renderer {
 			if (draw.custom) customPlayers.push(player);
 			else packEntities.push(player);
 		}
-		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins);
-		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins);
+		const armorVertices: number[] = [];
+		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins, armorVertices);
+		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins, armorVertices);
+		const armorData = new Float32Array(armorVertices);
 		const itemData = itemVertices(limitRenderItems(items), eye, now, heldItems);
 		const flameData = flameVertices(visibleMobs, eye, now, ...(this.effectFrames.get("fire") ?? [0, 0] as const));
 		const { effects, fragments } = particleVertices(particles, eye, side, up, now, this.effectFrames);
@@ -1146,7 +1148,8 @@ export class Renderer {
 		const effectOffset = itemData.byteLength + fragments.byteLength;
 		if (flameData.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset, flameData);
 		if (effects.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset + flameData.byteLength, effects);
-		const entityBytes = mobData.byteLength + customData.byteLength;
+		const packEntityBytes = mobData.byteLength + armorData.byteLength;
+		const entityBytes = packEntityBytes + customData.byteLength;
 		if (entityBytes) {
 			if (!this.mobBuffer || this.mobBuffer.size < entityBytes) {
 				this.mobBuffer?.destroy();
@@ -1156,7 +1159,8 @@ export class Renderer {
 				});
 			}
 			if (mobData.length) this.device.queue.writeBuffer(this.mobBuffer, 0, mobData);
-			if (customData.length) this.device.queue.writeBuffer(this.mobBuffer, mobData.byteLength, customData);
+			if (armorData.length) this.device.queue.writeBuffer(this.mobBuffer, mobData.byteLength, armorData);
+			if (customData.length) this.device.queue.writeBuffer(this.mobBuffer, packEntityBytes, customData);
 		}
 		const encoder = this.device.createCommandEncoder();
 		const pass = encoder.beginRenderPass({
@@ -1219,16 +1223,16 @@ export class Renderer {
 					pass.setVertexBuffer(0, this.itemBuffer);
 					pass.draw((itemData.length + fragments.length) / ITEM_VERTEX_FLOATS);
 				}
-				if (this.mobBind && this.mobBuffer && mobData.length) {
+				if (this.mobBind && this.mobBuffer && packEntityBytes) {
 					pass.setPipeline(this.mobs);
 					pass.setBindGroup(0, this.mobBind);
 					pass.setVertexBuffer(0, this.mobBuffer);
-					pass.draw(mobData.length / 9);
+					pass.draw((mobData.length + armorData.length) / 9);
 				}
 				if (this.mobBuffer && customData.length) {
 					pass.setPipeline(this.customPlayers);
 					pass.setBindGroup(0, this.customSkinBind);
-					pass.setVertexBuffer(0, this.mobBuffer, mobData.byteLength);
+					pass.setVertexBuffer(0, this.mobBuffer, packEntityBytes);
 					pass.draw(customData.length / 9);
 				}
 				const effectVertices = (flameData.length + effects.length) / 9;

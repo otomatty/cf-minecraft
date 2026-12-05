@@ -1,8 +1,10 @@
 //! Deterministic player inventory. Slot order is also insertion order.
-use protocol::{PlayerVitals, CHEST_SLOT_COUNT, CHEST_SLOT_START};
+use protocol::{
+    PlayerVitals, ARMOR_SLOT_COUNT, ARMOR_SLOT_START, CHEST_SLOT_COUNT, CHEST_SLOT_START,
+};
 use world::{
     io::{DecodeError, Reader, Writer},
-    items,
+    items::{self, ArmorSlot},
 };
 pub const SLOT_COUNT: usize = 36;
 pub const HOTBAR_COUNT: u8 = 9;
@@ -13,6 +15,10 @@ pub struct Stack {
     pub damage: u16,
 }
 impl Stack {
+    fn armor_slot(self) -> Option<ArmorSlot> {
+        items::armor(self.item).map(|armor| armor.slot)
+    }
+
     fn matches_item_and_damage(self, item: u16, damage: u16) -> bool {
         self.item == item && self.damage == damage
     }
@@ -34,10 +40,21 @@ impl Stack {
         r: &mut Reader<'_>,
         with_damage: bool,
     ) -> Result<Option<Self>, DecodeError> {
+        Self::read_slot_for(r, with_damage, None)
+    }
+
+    fn read_slot_for(
+        r: &mut Reader<'_>,
+        with_damage: bool,
+        part: Option<ArmorSlot>,
+    ) -> Result<Option<Self>, DecodeError> {
         let item = r.u16()?;
         let count = r.u8()?;
         let damage = if with_damage { r.u16()? } else { 0 };
         if item == 0 && count == 0 {
+            if part.is_some() && damage != 0 {
+                return Err(DecodeError);
+            }
             return Ok(None);
         }
         let stack = Self {
@@ -45,7 +62,7 @@ impl Stack {
             count,
             damage: normalize_damage(item, damage),
         };
-        if !valid(stack) {
+        if !valid(stack) || part.is_some_and(|part| !part.accepts(item)) {
             return Err(DecodeError);
         }
         Ok(Some(stack))
@@ -76,6 +93,7 @@ pub enum Screen {
 pub struct Inventory {
     slots: [Option<Stack>; SLOT_COUNT],
     selected: u8,
+    armor: [Option<Stack>; ARMOR_SLOT_COUNT],
     pub crafting: [Option<Stack>; 4],
     pub cursor: Option<Stack>,
     pub table: [Option<Stack>; 9],
@@ -86,6 +104,7 @@ impl Default for Inventory {
         Self {
             slots: [None; SLOT_COUNT],
             selected: 0,
+            armor: [None; ARMOR_SLOT_COUNT],
             crafting: [None; 4],
             cursor: None,
             table: [None; 9],
@@ -121,6 +140,59 @@ impl Inventory {
     pub fn slots(&self) -> &[Option<Stack>; SLOT_COUNT] {
         &self.slots
     }
+    pub fn armor(&self) -> &[Option<Stack>; ARMOR_SLOT_COUNT] {
+        &self.armor
+    }
+
+    pub(crate) fn defense(&self) -> u8 {
+        self.armor
+            .iter()
+            .flatten()
+            .filter_map(|stack| items::armor(stack.item))
+            .map(|armor| armor.defense)
+            .sum::<u8>()
+            .min(20)
+    }
+
+    pub(crate) fn wear_armor(&mut self) -> usize {
+        self.armor
+            .iter_mut()
+            .filter_map(Self::wear)
+            .filter(|&broken| broken)
+            .count()
+    }
+
+    pub(crate) fn equip_selected(&mut self) -> bool {
+        self.equip(self.selected.into(), false)
+    }
+
+    fn equip(&mut self, index: usize, empty_only: bool) -> bool {
+        let Some(part) = self.slots[index].and_then(Stack::armor_slot) else {
+            return false;
+        };
+        let target = &mut self.armor[part as usize];
+        if empty_only && target.is_some() {
+            return false;
+        }
+        std::mem::swap(&mut self.slots[index], target);
+        true
+    }
+
+    fn click_armor(&mut self, part: ArmorSlot, shift: bool) {
+        let target = &mut self.armor[part as usize];
+        if shift {
+            let (hotbar, main) = self.slots.split_at_mut(usize::from(HOTBAR_COUNT));
+            if let Some(empty) = main.iter_mut().chain(hotbar).find(|slot| slot.is_none()) {
+                *empty = target.take();
+            }
+        } else if self
+            .cursor
+            .is_none_or(|stack| stack.armor_slot() == Some(part))
+        {
+            std::mem::swap(&mut self.cursor, target);
+        }
+    }
+
     pub fn selected(&self) -> u8 {
         self.selected
     }
@@ -152,9 +224,16 @@ impl Inventory {
         Some(Stack { count: 1, ..stack })
     }
 
-    /// Returns whether the selected item broke, if it had durability.
+    /// Returns whether the selected durable item broke. Armor wears when equipped.
     pub(crate) fn wear_selected(&mut self) -> Option<bool> {
         let slot = &mut self.slots[self.selected as usize];
+        if slot.and_then(Stack::armor_slot).is_some() {
+            return None;
+        }
+        Self::wear(slot)
+    }
+
+    fn wear(slot: &mut Option<Stack>) -> Option<bool> {
         let stack = slot.as_mut()?;
         let max = items::info(stack.item)?.durability?;
         stack.damage += 1;
@@ -234,6 +313,24 @@ impl Inventory {
         if matches!(self.screen, Screen::Furnace { .. } | Screen::Chest { .. }) {
             return Err(DecodeError);
         }
+        self.click_slots(slot, button, shift, self.screen == Screen::None)
+    }
+
+    fn click_slots(
+        &mut self,
+        slot: u8,
+        button: u8,
+        shift: bool,
+        allow_shift_equip: bool,
+    ) -> Result<(), DecodeError> {
+        if let Some(index) = slot.checked_sub(ARMOR_SLOT_START) {
+            let part = ArmorSlot::ALL.get(usize::from(index)).ok_or(DecodeError)?;
+            if self.screen != Screen::None || button > 1 {
+                return Err(DecodeError);
+            }
+            self.click_armor(*part, shift);
+            return Ok(());
+        }
         let base = if self.screen == Screen::None { 36 } else { 41 };
         let result_slot = if self.screen == Screen::None { 40 } else { 50 };
         if slot > result_slot || (slot >= 36 && slot < base) || button > 1 {
@@ -269,6 +366,9 @@ impl Inventory {
         }
         let index = usize::from(slot);
         if shift {
+            if allow_shift_equip && index < SLOT_COUNT && self.equip(index, true) {
+                return Ok(());
+            }
             let source = if index < 36 {
                 self.slots[index]
             } else {
@@ -450,7 +550,7 @@ impl Inventory {
         if slot >= 51 {
             self.crafting[0] = f.slots[(slot - 51) as usize];
         }
-        let result = self.click(if slot >= 51 { 36 } else { slot }, button, shift);
+        let result = self.click_slots(if slot >= 51 { 36 } else { slot }, button, shift, false);
         if slot >= 51 {
             f.slots[(slot - 51) as usize] = self.crafting[0];
         }
@@ -476,7 +576,7 @@ impl Inventory {
         }
         overflow
     }
-    /// Empty the carried slots in inventory, 2×2, 3×3, then cursor order.
+    /// Empty the carried slots in inventory, 2×2, 3×3, cursor, then armor order.
     pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Stack> {
         self.screen = Screen::None;
         std::mem::replace(&mut self.slots, [None; SLOT_COUNT])
@@ -484,12 +584,13 @@ impl Inventory {
             .chain(std::mem::take(&mut self.crafting))
             .chain(std::mem::take(&mut self.table))
             .chain([self.cursor.take()])
+            .chain(std::mem::take(&mut self.armor))
             .flatten()
     }
 
     pub fn to_bytes(&self, vitals: PlayerVitals, respawn: Option<[i32; 3]>) -> Vec<u8> {
         let mut w = Writer::new();
-        w.u8(7);
+        w.u8(8);
         w.u8(self.selected);
         for slot in self
             .slots
@@ -510,12 +611,15 @@ impl Inventory {
                 w.i32(z);
             }
         }
+        for slot in self.armor {
+            Stack::write_slot(slot, &mut w, true);
+        }
         w.finish()
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<(Self, PlayerVitals, Option<[i32; 3]>), DecodeError> {
         let mut r = Reader::new(bytes);
         let version = r.u8()?;
-        if !matches!(version, 1..=7) {
+        if !matches!(version, 1..=8) {
             return Err(DecodeError);
         }
         let mut result = Self::default();
@@ -533,7 +637,7 @@ impl Inventory {
             *slot = Stack::read_slot(&mut r, version >= 6)?;
         }
         let vitals = match version {
-            5..=7 => PlayerVitals::read(&mut r)?,
+            5..=8 => PlayerVitals::read(&mut r)?,
             4 => PlayerVitals::read_v4(&mut r)?,
             _ => PlayerVitals::default(),
         };
@@ -546,6 +650,11 @@ impl Inventory {
         } else {
             None
         };
+        if version >= 8 {
+            for (slot, part) in result.armor.iter_mut().zip(ArmorSlot::ALL) {
+                *slot = Stack::read_slot_for(&mut r, true, Some(part))?;
+            }
+        }
         if r.remaining() != 0 {
             return Err(DecodeError);
         }
@@ -631,8 +740,8 @@ mod tests {
         });
         let vitals = PlayerVitals::default();
         let bytes = inv.to_bytes(vitals, None);
-        assert_eq!(bytes.len(), 259);
-        assert_eq!(bytes[0], 7);
+        assert_eq!(bytes.len(), 279);
+        assert_eq!(bytes[0], 8);
         assert_eq!(
             Inventory::from_bytes(&bytes),
             Ok((inv.clone(), vitals, None))
@@ -709,7 +818,7 @@ mod tests {
         for cause in [DeathCause::Starvation, DeathCause::Player] {
             let vitals = PlayerVitals { cause, ..vitals };
             let bytes = inv.to_bytes(vitals, None);
-            assert_eq!(bytes[0], 7);
+            assert_eq!(bytes[0], 8);
             assert_eq!(bytes[256], cause as u8);
             assert_eq!(
                 Inventory::from_bytes(&bytes),
@@ -912,7 +1021,7 @@ mod tests {
         let vitals = PlayerVitals::default();
         let bytes = inv.to_bytes(vitals, None);
         assert_eq!(Inventory::from_bytes(&bytes), Ok((inv, vitals, None)));
-        for (at, value) in [(0, 8), (1, 9), (2, 255), (4, 0), (4, 65), (3, 0)] {
+        for (at, value) in [(0, 9), (1, 9), (2, 255), (4, 0), (4, 65), (3, 0)] {
             let mut bad = bytes.clone();
             bad[at] = value;
             assert!(Inventory::from_bytes(&bad).is_err(), "{at} {value}");
@@ -924,18 +1033,123 @@ mod tests {
     }
 
     #[test]
-    fn persistence_v7_stores_respawn_and_v6_has_none() {
+    fn armor_clicks_swap_matching_parts_and_shift_in_both_directions() {
+        let mut inv = Inventory::default();
+        let helmet = Some(Stack {
+            item: 210,
+            count: 1,
+            damage: 10,
+        });
+        let other_helmet = Some(Stack {
+            item: 214,
+            count: 1,
+            damage: 16,
+        });
+        let boots = Some(Stack {
+            item: 213,
+            count: 1,
+            damage: 20,
+        });
+        inv.cursor = helmet;
+        inv.click(81, 0, false).unwrap();
+        assert_eq!((inv.armor[0], inv.cursor), (helmet, None));
+        inv.cursor = boots;
+        inv.click(81, 1, false).unwrap();
+        assert_eq!((inv.armor[0], inv.cursor), (helmet, boots));
+        inv.cursor = other_helmet;
+        inv.click(81, 1, false).unwrap();
+        assert_eq!((inv.armor[0], inv.cursor), (other_helmet, helmet));
+        inv.cursor = None;
+        inv.click(81, 1, false).unwrap();
+        assert_eq!((inv.armor[0], inv.cursor), (None, other_helmet));
+
+        inv.slots[10] = helmet;
+        inv.click(10, 0, true).unwrap();
+        assert_eq!(inv.armor[0], helmet);
+        assert_eq!(inv.slots[10], None);
+        inv.slots[0] = other_helmet;
+        inv.click(0, 1, true).unwrap();
+        assert_eq!(inv.armor[0], helmet);
+        assert_eq!(inv.slots[9], other_helmet);
+        inv.click(81, 1, true).unwrap();
+        assert_eq!(inv.armor[0], None);
+        assert_eq!(inv.slots[10], helmet);
+        inv.slots[0] = boots;
+        inv.click(0, 0, true).unwrap();
+        assert_eq!(inv.armor[3], boots);
+        inv.slots[9..].fill(helmet);
+        inv.click(84, 0, true).unwrap();
+        assert_eq!(inv.slots[0], boots);
+        inv.click(0, 0, true).unwrap();
+        inv.slots[..9].fill(helmet);
+        inv.click(84, 0, true).unwrap();
+        assert_eq!(inv.armor[3], boots);
+        assert_eq!(inv.cursor, other_helmet);
+    }
+
+    #[test]
+    fn persistence_v8_appends_armor_to_v7_and_validates_it() {
+        let inv = Inventory {
+            armor: ArmorSlot::ALL.map(|part| {
+                Some(Stack {
+                    item: 210 + part as u16,
+                    count: 1,
+                    damage: 9,
+                })
+            }),
+            ..Inventory::default()
+        };
+        let vitals = PlayerVitals::default();
+        for (respawn, offset) in [(None, 259), (Some([13, -63, 12]), 271)] {
+            let bytes = inv.to_bytes(vitals, respawn);
+            assert_eq!(bytes.len(), offset + 20);
+            assert_eq!(&bytes[offset..offset + 5], &[0, 210, 1, 0, 9]);
+            assert_eq!(
+                Inventory::from_bytes(&bytes),
+                Ok((inv.clone(), vitals, respawn))
+            );
+            let mut legacy = bytes[..offset].to_vec();
+            legacy[0] = 7;
+            assert_eq!(
+                Inventory::from_bytes(&legacy),
+                Ok((Inventory::default(), vitals, respawn))
+            );
+            for entry in [
+                [0, 211, 1, 0, 0],
+                [0, 206, 1, 0, 0],
+                [255, 255, 1, 0, 0],
+                [0, 210, 2, 0, 0],
+                [0, 210, 0, 0, 0],
+                [0, 0, 0, 0, 1],
+            ] {
+                let mut bad = bytes.clone();
+                bad[offset..offset + 5].copy_from_slice(&entry);
+                assert!(Inventory::from_bytes(&bad).is_err());
+            }
+            let mut worn = bytes;
+            worn[offset + 3..offset + 5].fill(255);
+            assert_eq!(
+                Inventory::from_bytes(&worn).unwrap().0.armor[0]
+                    .unwrap()
+                    .damage,
+                59
+            );
+        }
+    }
+
+    #[test]
+    fn persistence_v8_stores_respawn_and_v6_has_none() {
         let inv = Inventory::default();
         let vitals = PlayerVitals::default();
         let none = inv.to_bytes(vitals, None);
-        assert_eq!((none.len(), none[0], none[258]), (259, 7, 0));
+        assert_eq!((none.len(), none[0], none[258]), (279, 8, 0));
         assert_eq!(
             Inventory::from_bytes(&none),
             Ok((inv.clone(), vitals, None))
         );
         let point = [-3, -64, 12];
         let some = inv.to_bytes(vitals, Some(point));
-        assert_eq!(some.len(), 271);
+        assert_eq!(some.len(), 291);
         assert_eq!(some[258], 1);
         assert_eq!(
             Inventory::from_bytes(&some),
@@ -943,10 +1157,10 @@ mod tests {
         );
         let mut v6 = none;
         v6[0] = 6;
-        v6.pop();
+        v6.truncate(258);
         assert_eq!(v6.len(), 258);
         assert_eq!(Inventory::from_bytes(&v6), Ok((inv, vitals, None)));
-        assert!(Inventory::from_bytes(&some[..270]).is_err());
+        assert!(Inventory::from_bytes(&some[..some.len() - 1]).is_err());
         let mut bad = some;
         bad[258] = 2;
         assert!(Inventory::from_bytes(&bad).is_err());
@@ -1062,6 +1276,47 @@ mod crafting_tests {
             damage: 0,
         })
     }
+    #[test]
+    fn armor_recipes_use_the_required_pattern_and_crafting_table() {
+        let materials = [
+            "leather",
+            "copper_ingot",
+            "iron_ingot",
+            "gold_ingot",
+            "diamond",
+        ];
+        let patterns = [
+            ["###", "# #", "   "],
+            ["# #", "###", "###"],
+            ["###", "# #", "# #"],
+            ["# #", "# #", "   "],
+        ];
+        for (material, name) in materials.into_iter().enumerate() {
+            let ingredient = stack(items::by_name(name).unwrap(), 1);
+            for (part, rows) in patterns.into_iter().enumerate() {
+                let mut inv = Inventory {
+                    screen: Screen::CraftingTable { pos: [0; 3] },
+                    ..Inventory::default()
+                };
+                for (cell, symbol) in rows.into_iter().flat_map(str::bytes).enumerate() {
+                    if symbol == b'#' {
+                        inv.table[cell] = ingredient;
+                    }
+                }
+                let item = 210 + (material * 4 + part) as u16;
+                let recipe = world::recipes::RECIPES
+                    .iter()
+                    .find(|recipe| recipe.item == item)
+                    .unwrap();
+                assert!(recipe.table_only);
+                assert_eq!(inv.result(), stack(item, 1));
+                inv.click(50, 0, false).unwrap();
+                assert_eq!(inv.cursor, stack(item, 1));
+                assert_eq!(inv.table, [None; 9]);
+            }
+        }
+    }
+
     #[test]
     fn shaped_groups_match_each_square_and_shapeless_groups_backtrack() {
         let oak = items::by_name("oak_planks").unwrap();
@@ -1553,6 +1808,42 @@ mod crafting_tests {
     }
 
     #[test]
+    fn table_crafts_swords_from_two_materials_and_a_stick() {
+        let stick = stack(items::by_name("stick").unwrap(), 1);
+        for (material, sword, table_only) in [
+            ("oak_planks", "wooden_sword", false),
+            ("cobblestone", "stone_sword", false),
+            ("copper_ingot", "copper_sword", false),
+            ("iron_ingot", "iron_sword", false),
+            ("gold_ingot", "golden_sword", true),
+            ("diamond", "diamond_sword", true),
+        ] {
+            let head = stack(items::by_name(material).unwrap(), 1);
+            let table = [None, head, None, None, head, None, None, stick, None];
+            let recipe = matching_recipe(&table, 3, 3, world::recipes::RECIPES).unwrap();
+            assert_eq!(
+                (recipe.width, recipe.height, recipe.table_only),
+                (1, 3, table_only)
+            );
+            assert!(matching_recipe(
+                &[head, None, stick, None],
+                2,
+                2,
+                std::slice::from_ref(recipe)
+            )
+            .is_none());
+            let mut inv = Inventory {
+                screen: Screen::CraftingTable { pos: [0; 3] },
+                table,
+                ..Inventory::default()
+            };
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(items::by_name(sword).unwrap(), 1));
+            assert_eq!(inv.table, [None; 9]);
+        }
+    }
+
+    #[test]
     fn table_crafts_hoes_and_bread_from_their_ingredients() {
         let stick = stack(items::by_name("stick").unwrap(), 1);
         for (material, hoe) in [
@@ -1798,6 +2089,24 @@ mod furnace_click_tests {
             damage: 0,
         })
     }
+
+    #[test]
+    fn furnace_shift_click_moves_helmet_to_hotbar() {
+        let mut inv = Inventory {
+            screen: Screen::Furnace { pos: [0; 3] },
+            ..Inventory::default()
+        };
+        let mut f = crate::furnace::Furnace::default();
+        let helmet = stack("iron_helmet", 1);
+        inv.slots[10] = helmet;
+
+        inv.click_furnace(&mut f, 10, 0, true).unwrap();
+
+        assert_eq!(inv.slots[10], None);
+        assert_eq!(inv.slots[0], helmet);
+        assert_eq!(inv.armor, [None; ARMOR_SLOT_COUNT]);
+    }
+
     #[test]
     fn furnace_pick_place_split_shift_and_output_are_conservative() {
         let mut inv = Inventory {
