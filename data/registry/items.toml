@@ -582,3 +582,69 @@ durability = 1024
 name = "diamond_ore"
 id = 96
 block = "diamond_ore"
+
+[[items]]
+name = "carrot"
+id = 97
+block = "carrots"
+texture = "carrot"
+food = 3
+
+[[items]]
+name = "potato"
+id = 98
+block = "potatoes"
+texture = "potato"
+food = 1
+
+[[items]]
+name = "baked_potato"
+id = 99
+texture = "baked_potato"
+food = 5
+
+[[items]]
+name = "beetroot"
+id = 100
+texture = "beetroot"
+food = 2
+
+[[items]]
+name = "beetroot_seeds"
+id = 101
+block = "beetroots"
+texture = "beetroot_seeds"
+
+[[items]]
+name = "melon_slice"
+id = 102
+texture = "melon_slice"
+food = 2
+
+[[items]]
+name = "melon_seeds"
+id = 103
+block = "melon_vine"
+texture = "melon_seeds"
+
+[[items]]
+name = "pumpkin_seeds"
+id = 104
+block = "pumpkin_vine"
+texture = "pumpkin_seeds"
+
+[[items]]
+name = "pumpkin_pie"
+id = 105
+texture = "pumpkin_pie"
+food = 8
+
+[[items]]
+name = "melon"
+id = 106
+block = "melon"
+
+[[items]]
+name = "pumpkin"
+id = 107
+block = "pumpkin"

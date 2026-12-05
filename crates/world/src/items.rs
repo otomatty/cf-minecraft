@@ -100,11 +100,12 @@ mod tests {
         for item in ITEMS {
             let expected = match item.id {
                 49 | 73 => Some(4),
-                56 => Some(5),
-                62 | 64 => Some(3),
-                63 | 65 => Some(8),
-                67 | 71 => Some(2),
+                56 | 99 => Some(5),
+                62 | 64 | 97 => Some(3),
+                63 | 65 | 105 => Some(8),
+                67 | 71 | 100 | 102 => Some(2),
                 68 | 72 => Some(6),
+                98 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);
@@ -148,6 +149,14 @@ mod tests {
                 blocks::OAK_LEAVES | blocks::PLACED_OAK_LEAVES => "oak_leaves",
                 state if blocks::is_farmland(state) => "dirt",
                 state if blocks::is_wheat(state) => "wheat_seeds",
+                state if blocks::is_crop(state) => match blocks::crop_base(state).unwrap() {
+                    blocks::CARROTS => "carrot",
+                    blocks::POTATOES => "potato",
+                    blocks::BEETROOTS => "beetroot_seeds",
+                    blocks::MELON_VINE => "melon_seeds",
+                    blocks::PUMPKIN_VINE => "pumpkin_seeds",
+                    _ => unreachable!(),
+                },
                 state if blocks::torch_face(state).is_some() => "torch",
                 _ => blocks::info(state).name,
             };

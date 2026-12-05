@@ -6,6 +6,8 @@ const blocks: Record<Material, readonly [breakSound: string, place: string | nul
 	wood: ["dig.wood", "place.wood", "hit.wood", "step.wood"],
 	earth: ["dig.grass", "place.grass", "hit.grass", "step.grass"],
 	sand: ["dig.sand", "place.sand", "hit.sand", "step.sand"],
+	gravel: ["dig.gravel", "place.gravel", "hit.gravel", "step.gravel"],
+	snow: ["dig.snow", "place.snow", "hit.snow", "step.snow"],
 	glass: ["random.glass", null, null, null],
 	wool: ["dig.cloth", "place.cloth", "hit.cloth", "step.cloth"],
 	plant: ["dig.grass", "place.grass", "hit.grass", "step.grass"],
@@ -13,6 +15,11 @@ const blocks: Record<Material, readonly [breakSound: string, place: string | nul
 	lava: ["bucket.fill_lava", "bucket.empty_lava", null, null],
 };
 const blockIndex = { break: 0, place: 1, dig: 2, step: 3 } as const;
+const movementMaterials = {
+	stone: "stone", wood: "wood", earth: "grass", sand: "sand", gravel: "gravel", snow: "snow",
+	glass: "stone", wool: "cloth", plant: "grass", water: null, lava: null,
+} satisfies Record<Material, string | null>;
+const movementKinds = ["jump", "land"] as const;
 
 const mobs: Record<typeof mobNames[number], readonly [ambient: string, hurt: string, death: string]> = {
 	cow: ["mob.cow.say", "mob.cow.hurt", "mob.cow.hurt"],
@@ -41,7 +48,18 @@ const effects = {
 	toolBreak: "random.break",
 	shear: "mob.sheep.shear",
 	click: "random.click",
-} satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex>, string | null>;
+	fallBig: "damage.fallbig",
+	fallSmall: "damage.fallsmall",
+	splash: "random.splash",
+	lavaPop: "liquid.lavapop",
+	lavaAmbient: "liquid.lava",
+	waterAmbient: "liquid.water",
+	fizz: "random.fizz",
+	fire: "fire.fire",
+	cave: "ambient.cave",
+	chestOpen: "random.chestopen",
+	chestClose: "random.chestclosed",
+} satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number]>, string | null>;
 
 export const rainPackEvent = "ambient.weather.rain";
 export const packSoundEvents: readonly string[] = [...new Set([
@@ -49,10 +67,17 @@ export const packSoundEvents: readonly string[] = [...new Set([
 	...Object.values(mobs).flat(),
 	...Object.values(effects),
 	rainPackEvent,
+	...Object.values(movementMaterials).flatMap(material => material === null ? [] : movementKinds.map(kind => `${kind}.${material}`)),
 ].filter(event => event !== null))];
 
 export function packSoundEvent(sound: Sound): string | null {
-	if ("material" in sound) return blocks[sound.material][blockIndex[sound.kind]];
+	if ("material" in sound) {
+		if (sound.kind === "jump" || sound.kind === "land") {
+			const material = movementMaterials[sound.material];
+			return material === null ? null : `${sound.kind}.${material}`;
+		}
+		return blocks[sound.material][blockIndex[sound.kind]];
+	}
 	if ("mob" in sound) return mobs[mobNames[sound.mob]][mobIndex[sound.kind]];
 	return effects[sound.kind];
 }

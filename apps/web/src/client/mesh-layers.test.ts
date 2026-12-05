@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { quadCenters, sortedQuadIndices, sortSections, splitMeshLayers, updateTranslucentSort } from "./mesh-layers.ts";
-import { missingTile, WATER_FRAME_COUNT, downsample, textureIconPixels } from "./textures.ts";
+import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, downsample, textureIconPixels } from "./textures.ts";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_SHORT_GRASS_TINT, CARRIED_LEAVES_TINT, WATER_TINT, type BlockItemTint } from "./block-tints.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
@@ -24,7 +24,7 @@ const packTile = (name: string): Uint8Array => {
 
 test("fire, explosion, and custom player cutouts write depth before translucent terrain can blend", async (t) => {
 	const pipelines: GPURenderPipelineDescriptor[] = [];
-	const uploads = new Map<object, Map<number, Uint8Array>>();
+	const uploads = new Map<object, Map<string, Uint8Array>>();
 	const noop = () => {};
 	const device = {
 		lost: new Promise(() => {}), addEventListener: noop,
@@ -39,7 +39,7 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 		queue: { writeBuffer: noop, writeTexture: ({ texture, origin }: GPUTexelCopyTextureInfo, pixels: Uint8Array) => {
 			if (!Array.isArray(origin)) return;
 			if (!uploads.has(texture)) uploads.set(texture, new Map());
-			uploads.get(texture)!.set(origin[2], pixels);
+			uploads.get(texture)!.set(origin.join(","), pixels);
 		} },
 	};
 	const globals = {
@@ -88,9 +88,9 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 			assert.equal(clipped.fragment!.constants!.renderLayer, 2);
 		}
 	}
-	const effectAtlas = [...uploads.values()].find(layers => layers.get(1) === missingTile);
+	const effectAtlas = [...uploads.values()].find(layers => layers.get(`${TEX_SIZE},0,0`) === missingTile);
 	assert.ok(effectAtlas);
-	assert.deepEqual(renderer["flame"], [1, 0]);
+	assert.deepEqual(renderer["effectFrames"].get("fire"), [1, 0]);
 });
 
 test("translucent sections draw on either side of the clouds and split at the cloud boundary", () => {

@@ -34,3 +34,7 @@ output = "cooked_mutton"
 [[smelting]]
 input = "gold_ore"
 output = "gold_ingot"
+
+[[smelting]]
+input = "potato"
+output = "baked_potato"

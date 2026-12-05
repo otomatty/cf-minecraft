@@ -16,6 +16,8 @@ export interface BlockStateInfo {
 	boxes: [[number, number, number], [number, number, number]][];
 }
 
+const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
+
 /**
  * Returns a concrete edit, or null if the client cannot place here.
  * Stair facing follows yaw (degrees): 0=south (+Z), 90=west (-X),
@@ -64,8 +66,8 @@ export function placementState(
 	}
 	if (block.model === "cross") {
 		const below = registry[getBlock(x, y - 1, z)];
-		if (block.name === "wheat") {
-			if (registry[current]?.name !== "air" || below?.name !== "farmland") return null;
+		if (farmlandCrops.has(block.name)) {
+			if ((block.name !== "wheat" && hit.face !== 1) || currentName !== "air" || below?.name !== "farmland") return null;
 		} else if (!below?.occludes) return null;
 	}
 	return { x, y, z, state };

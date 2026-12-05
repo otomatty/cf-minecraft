@@ -271,6 +271,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grass_seed_drop;
     use protocol::{C2S, S2C};
     use world::Chunk;
     use worldgen::Generator;
@@ -569,10 +570,10 @@ mod tests {
                             match plant {
                                 blocks::RED_FLOWER => vec![("red_flower", 1)],
                                 blocks::YELLOW_FLOWER => vec![("yellow_flower", 1)],
-                                blocks::SHORT_GRASS if random.next_int_bound(8) == 0 => {
-                                    vec![("wheat_seeds", 1)]
-                                }
-                                blocks::SHORT_GRASS => vec![],
+                                blocks::SHORT_GRASS => grass_seed_drop(random)
+                                    .map_or_else(Vec::new, |item| {
+                                        vec![(items::info(item).unwrap().name, 1)]
+                                    }),
                                 blocks::RIPE_WHEAT => vec![
                                     ("wheat", 1),
                                     ("wheat_seeds", 1 + random.next_int_bound(2) as u8),
@@ -597,7 +598,38 @@ mod tests {
         advance(&mut server, WATER_FLOW_DELAY);
 
         assert_eq!(at(&server, SOURCE), blocks::FLOWING_WATER);
-        assert_drops(&server, SOURCE, &[("wheat_seeds", 1)]);
+        let item = grass_seed_drop(server.block_drop_random(SOURCE)).unwrap();
+        assert_drops(&server, SOURCE, &[(items::info(item).unwrap().name, 1)]);
+    }
+
+    #[test]
+    fn water_drops_the_harvest_for_each_new_crop_state_and_lava_drops_nothing() {
+        for mode in [GameMode::Creative, GameMode::Survival] {
+            for fluid in [Fluid::WATER, Fluid::LAVA] {
+                for plant in blocks::CARROTS..blocks::MELON {
+                    let mut server = setup(mode);
+                    let below = offset(SOURCE, BELOW);
+                    put(&mut server, below, blocks::FARMLAND);
+                    put(&mut server, SOURCE, plant);
+                    server.change_block_naturally(offset(SOURCE, HORIZONTAL[0]), fluid.source);
+                    advance(&mut server, fluid.delay);
+                    assert_eq!(at(&server, SOURCE), fluid.first_flow);
+                    assert_eq!(at(&server, below), blocks::FARMLAND);
+
+                    let mut expected = setup(mode);
+                    if fluid.source == blocks::WATER {
+                        expected.game_time = server.game_time;
+                        expected.spawn_mining_drops(SOURCE, plant, false);
+                    }
+                    let drops: Vec<_> = expected
+                        .entities
+                        .values()
+                        .map(|drop| (items::info(drop.item).unwrap().name, drop.count))
+                        .collect();
+                    assert_drops(&server, SOURCE, &drops);
+                }
+            }
+        }
     }
 
     #[test]

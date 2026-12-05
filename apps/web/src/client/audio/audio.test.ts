@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio, initialFluidAudio } from "./ambient-audio.ts";
 import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, distanceGain, effectKindGain, materialFor, MAX_VOICES,
-	mobRemovalSound, playerSounds, soundGain, spatialSound, voicesToStop, type Sound } from "./events.ts";
+	mobRemovalSound, playerSounds, soundGain, spatialSound, voicesToStop, type Sound, type SynthesizedSound } from "./events.ts";
 import { GameAudio } from "./engine.ts";
 import { playEffect } from "./effects.ts";
 import { decodeFsb } from "./fsb.ts";
@@ -14,6 +15,7 @@ import { pcm16Fsb } from "../../../test/fsb-fixture.mjs";
 import { WorldAudio } from "./world-audio.ts";
 import { ClientCore, S2C, type ArrowEntity } from "../client-core.ts";
 import type { Vec3 } from "../math.ts";
+import { ChunkGenCore } from "../../shared/server-core.ts";
 
 test("pack events use the material and mob, and unmapped sounds have no pack event", () => {
 	assert.equal(packSoundEvent({ kind: "break", material: "glass" }), "random.glass");
@@ -22,6 +24,28 @@ test("pack events use the material and mob, and unmapped sounds have no pack eve
 	assert.equal(packSoundEvent({ kind: "eggThrow" }), null);
 	assert.equal(packSoundEvent({ kind: "dig", material: "glass" }), null);
 	assert.ok(packSoundEvents.includes(rainPackEvent));
+});
+
+test("gravel and snow have distinct pack events and movement has a stone fallback", () => {
+	for (const material of ["gravel", "snow"] as const) {
+		for (const [kind, prefix] of [["break", "dig"], ["place", "place"], ["dig", "hit"],
+			["step", "step"], ["jump", "jump"], ["land", "land"]] as const) {
+			const event = `${prefix}.${material}`;
+			assert.equal(packSoundEvent({ kind, material }), event);
+			assert.ok(packSoundEvents.includes(event));
+		}
+	}
+	for (const kind of ["jump", "land"] as const) {
+		assert.equal(packSoundEvent({ kind, material: "glass" }), `${kind}.stone`);
+		assert.equal(packSoundEvent({ kind, material: "earth" }), `${kind}.grass`);
+		assert.equal(packSoundEvent({ kind, material: "wool" }), `${kind}.cloth`);
+		assert.equal(packSoundEvent({ kind, material: "water" }), null);
+		assert.equal(packSoundEvent({ kind, material: "lava" }), null);
+	}
+	assert.equal(packSoundEvent({ kind: "fallSmall" }), "damage.fallsmall");
+	assert.equal(packSoundEvent({ kind: "fallBig" }), "damage.fallbig");
+	assert.equal(packSoundEvent({ kind: "chestOpen" }), "random.chestopen");
+	assert.equal(packSoundEvent({ kind: "chestClose" }), "random.chestclosed");
 });
 
 test("pack variants are selected in proportion to their weights", () => {
@@ -55,17 +79,26 @@ test("effect gain depends on the sound kind", () => {
 	assert.equal(effectKindGain("place"), 0.82);
 	assert.equal(effectKindGain("break"), 1);
 	assert.equal(effectKindGain("explosion"), 1);
+	assert.equal(effectKindGain("jump"), 0.5);
+	assert.equal(effectKindGain("land"), 0.7);
+	assert.equal(effectKindGain("lavaPop"), 0.6);
+	assert.equal(effectKindGain("lavaAmbient"), 0.5);
+	assert.equal(effectKindGain("waterAmbient"), 0.35);
+	assert.equal(effectKindGain("fire"), 0.5);
+	assert.equal(effectKindGain("cave"), 0.5);
 });
 
 test("material follows the block name, including the current registry variants", () => {
 	for (const [material, names] of Object.entries({
 		stone: ["stone", "cobblestone_stairs", "sandstone", "iron_ore", "obsidian"],
-		wood: ["oak_planks", "oak_log", "oak_slab", "oak_fence", "crafting_table"],
+		wood: ["oak_planks", "oak_log", "oak_slab", "oak_fence", "crafting_table", "melon", "pumpkin"],
 		earth: ["grass_block", "dirt", "coarse_dirt", "farmland"],
-		sand: ["sand", "gravel", "snow_block"],
+		sand: ["sand"],
+		gravel: ["gravel"],
+		snow: ["snow_block"],
 		glass: ["glass", "ice"],
 		wool: ["white_wool"],
-		plant: ["oak_leaves", "placed_oak_leaves", "red_flower", "short_grass", "wheat"],
+		plant: ["oak_leaves", "placed_oak_leaves", "red_flower", "short_grass", "wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"],
 		water: ["water", "flowing_water"],
 		lava: ["lava", "flowing_lava"],
 	})) {
@@ -139,6 +172,241 @@ test("vitals compare only the previous living state and emit the appropriate tra
 	assert.deepEqual(playerSounds(dead, { health: 20, food: 20, dead: false }), []);
 });
 
+function clientForAudioTest(): ClientCore {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	return new ClientCore(new WebAssembly.Instance(wasm, {}));
+}
+
+test("jump and land use their respective floors and skip short drops, flight and water", t => {
+	const core = clientForAudioTest();
+	const registry = core.blockRegistry();
+	const id = (name: string) => registry.findIndex(block => block.name === name);
+	t.mock.method(core, "getBlock", (x: number, y: number) =>
+		id(x === 2 ? "water" : y === 0 ? (x === 0 ? "gravel" : "snow_block") : "air"));
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, registry, { hasPackSound: () => false, play: sound => played.push(sound) });
+	let before: Vec3 = [0.5, 1, 0.5];
+	let now = 0;
+	const move = (x: number, y: number, onGround: boolean, jump = false, flying = false) => {
+		const position: Vec3 = [x, y, 0.5];
+		audio.move(before, { position, velocity: [0, y - before[1], 0], onGround, flying }, jump, now += 50);
+		before = position;
+	};
+	move(0.5, 1, true);
+	move(0.5, 1.4, false, true);
+	move(0.5, 2, false, true);
+	move(1.5, 1.5, false);
+	move(1.5, 1, true);
+	assert.deepEqual(played.splice(0), [{ kind: "jump", material: "gravel" }, { kind: "land", material: "snow" }]);
+
+	move(1.5, 1.99, false);
+	move(1.5, 1, true);
+	move(1.5, 1.4, false, true, true);
+	move(1.5, 5, false, false, true);
+	move(1.5, 1, true);
+	move(2.5, 1, true);
+	move(2.5, 1.4, false, true);
+	move(2.5, 3, false, true);
+	move(2.5, 1, true);
+	assert.deepEqual(played, []);
+
+	move(1.5, 4, false);
+	audio.resetMovement();
+	move(1.5, 1, true);
+	assert.deepEqual(played, []);
+});
+
+test("water entry splashes only on a descent with time spent in the air", t => {
+	const core = clientForAudioTest();
+	const registry = core.blockRegistry();
+	const water = registry.findIndex(block => block.name === "flowing_water");
+	t.mock.method(core, "getBlock", (x: number, y: number) => x === 1 && y === 1 ? water : 0);
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, registry, { hasPackSound: () => false, play: sound => played.push(sound) });
+	const dry: Vec3 = [0.5, 1.1, 0.5], wet: Vec3 = [1.5, 1, 0.5], above: Vec3 = [1.5, 2, 0.5];
+	const move = (before: Vec3, position: Vec3, onGround: boolean, flying = false) => {
+		audio.move(before, { position, velocity: [0, position[1] - before[1], 0], onGround, flying }, false, 0);
+	};
+	move(dry, dry, true);
+	move(dry, wet, true); // Walking down a shallow ledge with contact.
+	move([0.5, 0.5, 0.5], wet, false); // Entering while rising.
+	move(above, wet, false, true);
+	assert.deepEqual(played, []);
+
+	move(above, above, false);
+	move(above, wet, true); // Falling into water can also reach the bed that tick.
+	move(wet, [1.5, 0.8, 0.5], false);
+	assert.deepEqual(played, [{ kind: "splash" }]);
+});
+
+test("damage within 400 ms of a hard landing distinguishes both fall sounds", t => {
+	const core = clientForAudioTest();
+	const registry = core.blockRegistry();
+	const stone = registry.findIndex(block => block.name === "stone");
+	t.mock.method(core, "getBlock", (_x: number, y: number) => y === 0 ? stone : 0);
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, registry, { hasPackSound: () => false, play: sound => played.push(sound) });
+	const feet: Vec3 = [0.5, 1, 0.5];
+	const hurt = (health: number, now: number) => {
+		const packet = Uint8Array.of(S2C.PlayerStatus, health, 1, 44, 0, 0, 20);
+		assert.equal(audio.packet(packet, feet, new Map(), now), S2C.PlayerStatus);
+	};
+	const land = (at: number, height: number) => {
+		const ledge: Vec3 = [0.5, height + 1, 0.5], airborne: Vec3 = [0.5, height, 0.5];
+		audio.move(ledge, { position: airborne, velocity: [0, -1, 0], onGround: false, flying: false }, false, at - 50);
+		audio.move(airborne, { position: feet, velocity: [0, 0, 0], onGround: true, flying: false }, false, at);
+	};
+	land(100, 3);
+	hurt(17, 500);
+	hurt(16, 501);
+	land(1000, 4);
+	hurt(12, 1000);
+	land(2000, 4);
+	hurt(11, 2401);
+	land(2500, 4);
+	audio.resetMovement();
+	hurt(10, 2501);
+	assert.deepEqual(played.filter(sound => sound.kind !== "land").map(sound => sound.kind),
+		["fallSmall", "playerHurt", "fallBig", "playerHurt", "playerHurt"]);
+
+	land(3000, 2.99);
+	hurt(9, 3000);
+	assert.equal(played.at(-1)?.kind, "playerHurt");
+});
+
+test("fluid scans sample 24 nearby cells and require exposed lava and flowing water", () => {
+	const feet: Vec3 = [0.5, 0.5, 0.5];
+	const reads: Vec3[] = [];
+	const blocks = new Map([["0,0,0", "lava"], ["0,1,0", "stone"], ["2,0,0", "water"]]);
+	const blockAt = (x: number, y: number, z: number) => {
+		reads.push([x, y, z]);
+		return blocks.get([x, y, z].join(",")) ?? "air";
+	};
+	const scan = (previous: typeof initialFluidAudio, now: number, available = true) => {
+		let draw = 0;
+		const random = () => draw++ % 6 === 3 ? 0.6 : 0.5;
+		return fluidSounds(previous, now, feet, blockAt, random, () => available);
+	};
+	const first = scan(initialFluidAudio, 0);
+	assert.deepEqual(first.sounds, []);
+	assert.equal(reads.filter(([, y]) => y === 0).length, 24);
+	reads.length = 0;
+	assert.deepEqual(scan(first.state, 999).sounds, []);
+	assert.deepEqual(reads, []);
+	blocks.set("0,0,0", "flowing_lava");
+	blocks.delete("0,1,0");
+	blocks.set("2,0,0", "flowing_water");
+	assert.deepEqual(scan(first.state, 1000, false).sounds, []);
+	const exposed = scan(first.state, 1000);
+	assert.deepEqual(exposed.sounds, [
+		{ sound: { kind: "lavaPop" }, position: [0.5, 0.5, 0.5] },
+		{ sound: { kind: "lavaAmbient" }, position: [0.5, 0.5, 0.5] },
+		{ sound: { kind: "waterAmbient" }, position: [2.5, 0.5, 0.5] },
+	]);
+	reads.length = 0;
+	assert.deepEqual(scan(exposed.state, 2000).sounds, []);
+	assert.equal(reads.length, 24);
+	const pop = scan(exposed.state, 2500);
+	assert.deepEqual(pop.sounds.map(({ sound }) => sound.kind), ["lavaPop"]);
+	assert.equal(exposed.state.waterAmbient, 9000);
+	assert.equal(exposed.state.lavaAmbient, 12000);
+	assert.deepEqual(scan(pop.state, 8999).sounds.map(({ sound }) => sound.kind), ["lavaPop"]);
+	assert.deepEqual(scan(pop.state, 9000).sounds.map(({ sound }) => sound.kind), ["lavaPop", "waterAmbient"]);
+	assert.deepEqual(scan(pop.state, 12000).sounds.map(({ sound }) => sound.kind), ["lavaPop", "lavaAmbient", "waterAmbient"]);
+
+	let seed = 12345, samples = 0;
+	fluidSounds(initialFluidAudio, 0, [-15.8, 64.3, 0.9], (x, y, z) => {
+		assert.ok(Math.hypot(x + 0.5 + 15.8, y + 0.5 - 64.3, z + 0.5 - 0.9) <= 8);
+		samples++;
+		return "air";
+	}, () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32), () => true);
+	assert.equal(samples, 24);
+});
+
+test("lava cooling selects fizz only for a confirmed update without a local placement prediction", () => {
+	const core = clientForAudioTest();
+	const module = new WebAssembly.Module(readFileSync(new URL("../../wasm/server.wasm", import.meta.url)));
+	const bytes = ChunkGenCore.fromModule(module).generate(0n, 0, 0, 0);
+	const chunk = new Uint8Array(9 + bytes.length);
+	chunk[0] = S2C.ChunkData;
+	chunk.set(bytes, 9);
+	assert.equal(core.packet(chunk), S2C.ChunkData);
+	const registry = core.blockRegistry();
+	const state = (name: string) => registry.findIndex(block => block.name === name);
+	const played: Sound[] = [];
+	let hasFizz = true;
+	const audio = new WorldAudio(core, registry, { hasPackSound: () => hasFizz, play: sound => played.push(sound) });
+	const feet: Vec3 = [0.5, 80, 0.5], ids = new Map();
+	const update = (name: string) => {
+		const data = new Uint8Array(14);
+		data[0] = S2C.BlockUpdate;
+		new DataView(data.buffer).setInt32(5, 80);
+		data[13] = state(name);
+		assert.equal(audio.packet(data, feet, ids, 100), S2C.BlockUpdate);
+		assert.equal(core.getBlock(0, 80, 0), state(name));
+	};
+	for (const [before, after] of [["lava", "obsidian"], ["flowing_lava", "cobblestone"], ["flowing_lava", "stone"]]) {
+		update(before);
+		update(after);
+		assert.deepEqual(played.at(-1), { kind: "fizz" });
+	}
+	update("lava");
+	assert.equal(audio.predictBlock(0, 80, 0, state("stone"), 50), true);
+	update("stone");
+	assert.deepEqual(played.at(-1), { kind: "place", material: "stone" });
+	update("lava");
+	hasFizz = false;
+	update("obsidian");
+	assert.deepEqual(played.at(-1), { kind: "place", material: "stone" });
+	assert.equal(packSoundEvent({ kind: "fizz" }), "random.fizz");
+});
+
+test("burning mobs have individual cooldowns and share a rolling one-second limit", () => {
+	const mobs = [1, 2, 3, 4, 17].map(x => ({ id: x, position: [x, 0, 0] as Vec3, burning: x !== 4 }));
+	let state = initialFireAudio;
+	const fire = (now: number) => {
+		const result = fireSounds(state, now, [0, 0, 0], mobs, () => 0.5);
+		state = result.state;
+		return result.sounds.map(({ position }) => position[0]);
+	};
+	assert.deepEqual(fire(0), [1, 2]);
+	assert.deepEqual(fire(999), []);
+	assert.deepEqual(fire(1000), [3]);
+	assert.deepEqual(fire(1599), []);
+	assert.deepEqual(fire(1600), [1]);
+	assert.deepEqual(fire(1999), []);
+	assert.deepEqual(fire(2000), [2]);
+	assert.deepEqual(fire(2600), [3]);
+});
+
+test("cave audio samples both light levels once a second, restarts on exit and observes its cooldown", () => {
+	let state = initialCaveAudio;
+	let light: [number, number] = [2, 7], reads = 0;
+	const sample = (now: number, active = true) => {
+		const result = caveSound(state, now, active ? () => { reads++; return light; } : null, () => 0.5);
+		state = result.state;
+		return result.play;
+	};
+	assert.equal(sample(0), false);
+	assert.equal(sample(999), false);
+	assert.equal(reads, 1);
+	for (let now = 1000; now < 20000; now += 1000) assert.equal(sample(now), false);
+	light = [3, 7];
+	assert.equal(sample(20000), false);
+	light = [2, 7];
+	assert.equal(sample(21000), false);
+	light = [2, 8];
+	assert.equal(sample(22000), false);
+	light = [2, 7];
+	for (let now = 23000; now < 43000; now += 1000) assert.equal(sample(now), false);
+	assert.equal(sample(43000), true);
+	for (let now = 44000; now < 208000; now += 1000) assert.equal(sample(now), false);
+	assert.equal(sample(208000), true);
+	assert.equal(sample(372000, false), false);
+	for (let now = 373000; now < 393000; now += 1000) assert.equal(sample(now), false);
+	assert.equal(sample(393000), true);
+});
+
 test("creeper ignition and explosion are distinct from other mob removals", () => {
 	assert.equal(creeperIgnited(0, 1), true);
 	assert.equal(creeperIgnited(0, 18), false);
@@ -161,7 +429,7 @@ test("only nearby partial pickups count toward inventory gains and play pickup s
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
 	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
 	const played: Array<{ kind: Sound["kind"]; position?: Vec3 }> = [];
-	const audio = new WorldAudio(core, [], { play: (sound, position) => played.push({ kind: sound.kind, position }) });
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: (sound, position) => played.push({ kind: sound.kind, position }) });
 	const packet = (data: Uint8Array) => assert.equal(audio.packet(data, [0, 0, 0], new Map()), data[0]);
 
 	const drop = (id: number, position: Vec3) => {
@@ -202,7 +470,7 @@ const eggSound = (broken: boolean): number[] => {
 	return [...bytes];
 };
 
-function synthesize(sound: Sound) {
+function synthesize(sound: SynthesizedSound) {
 	const starts: string[] = [];
 	const stops: number[] = [];
 	const node = { connect: () => node, disconnect() {} };
@@ -246,14 +514,14 @@ for (const [packet, kind, filterType, title, position] of [
 		const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)), {});
 		const core = new ClientCore(instance);
 		const played: { sound: Sound; position: Vec3 | undefined }[] = [];
-		const audio = new WorldAudio(core, [], { play: (sound, position) => played.push({ sound, position }) });
+		const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: (sound, position) => played.push({ sound, position }) });
 		const feet: Vec3 = [0, 0, 0];
 		const ids = new Map();
 		assert.equal(audio.packet(Uint8Array.of(...packet, 0), feet, ids), -1);
 		assert.equal(audio.packet(Uint8Array.of(...packet), feet, ids), packet[0]);
 		assert.deepEqual(played, [{ sound: { kind }, position }]);
 
-		const effect = synthesize(played[0].sound);
+		const effect = synthesize({ kind });
 		assert.equal(effect.wave, "triangle");
 		assert.equal(effect.filter, filterType);
 	});
@@ -263,7 +531,7 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
 	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
 	const played: { sound: Sound; position?: Vec3 }[] = [];
-	const audio = new WorldAudio(core, [], { play: (sound, position) => played.push({ sound, position }) });
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: (sound, position) => played.push({ sound, position }) });
 	const hurtAt = new Map<number, number>();
 	const packet = (data: Uint8Array) => assert.equal(audio.packet(data, [0, 0, 0], hurtAt), data[0]);
 	const spawn = (id: number, kind: number) => {
@@ -293,7 +561,7 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 		{ sound: { kind: "mobHurt", mob: 7 }, position: [2, 0, 0] },
 		{ sound: { kind: "mobDeath", mob: 7 }, position: [2, 0, 0] },
 	]);
-	const [ambient, hurt, death] = played.map(({ sound }) => synthesize(sound));
+	const [ambient, hurt, death] = (["mobAmbient", "mobHurt", "mobDeath"] as const).map(kind => synthesize({ kind, mob: 7 }));
 	const zombie = synthesize({ kind: "mobHurt", mob: 4 });
 	for (const spider of [ambient, hurt, death]) {
 		assert.equal(spider.filter, "highpass");
@@ -401,7 +669,8 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	});
 	const old = sample(4000);
 	const pack: PackSounds = new Map([["random.click", [old]], [rainPackEvent, [old]], ["hit.stone", [old]],
-		["random.pop", [sample(49000)]]]);
+		["random.pop", [sample(49000)]], ["jump.stone", [old]], ["liquid.lavapop", [old]], ["place.stone", [old]],
+		["random.fizz", [sample(49000)]]]);
 	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 }, pack);
 	audio.activate(true);
 	audio.updateRain(0.35);
@@ -419,10 +688,22 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	assert.deepEqual(audio.stats().counts, { click: 1, dig: 1, pickup: 2 });
 	assert.equal(audio.stats().state, "running");
 
+	audio.play({ kind: "jump", material: "stone" });
+	audio.play({ kind: "lavaPop" });
+	audio.play({ kind: "cave" });
+	audio.play({ kind: "fallBig" });
+	audio.play({ kind: "chestClose" });
+	assert.equal(audio.hasPackSound({ kind: "fizz" }), true);
+	audio.play({ kind: "fizz" });
+	assert.equal(audio.hasPackSound({ kind: "fizz" }), false);
+	assert.equal(audio.stats().packPlayed, 6);
+	assert.equal(audio.stats().synthesizedPlayed, 4);
+	assert.deepEqual(audio.stats().counts, { click: 1, dig: 1, pickup: 2, jump: 1, lavaPop: 1, fallBig: 1, chestClose: 1, place: 1 });
+
 	audio.setPackSounds(new Map([[rainPackEvent, [sample(16000)]]]));
 	assert.equal(sources[1].stop.mock.callCount(), 1);
 	assert.equal(buffers.at(-1), 16000);
-	assert.equal(audio.stats().packPlayed, 4);
+	assert.equal(audio.stats().packPlayed, 7);
 	audio.setVisible(false);
 	assert.equal(sources[0].stop.mock.callCount(), 1);
 	assert.equal(audio.stats().state, "suspended");

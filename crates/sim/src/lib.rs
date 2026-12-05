@@ -373,6 +373,25 @@ pub struct Server {
     pub stats: Stats,
 }
 
+const RIPE_CARROTS: u16 = blocks::CARROTS + blocks::CROP_STAGES - 1;
+const RIPE_POTATOES: u16 = blocks::POTATOES + blocks::CROP_STAGES - 1;
+const RIPE_BEETROOTS: u16 = blocks::BEETROOTS + blocks::CROP_STAGES - 1;
+
+fn grass_seed_drop(mut random: jmath::JavaRandom) -> Option<u16> {
+    if random.next_int_bound(8) != 0 {
+        return None;
+    }
+    let name = match random.next_int_bound(16) {
+        0..=7 => "wheat_seeds",
+        8..=9 => "carrot",
+        10..=11 => "potato",
+        12..=13 => "beetroot_seeds",
+        14 => "melon_seeds",
+        _ => "pumpkin_seeds",
+    };
+    items::by_name(name)
+}
+
 impl Server {
     pub fn new(seed: i64, generator: Generator) -> Self {
         let terrain =
@@ -1746,7 +1765,7 @@ impl Server {
         self.broadcast_block(x, y, z, state);
         self.schedule_fluid_neighbors([x, y, z]);
         self.schedule_falling_blocks([x, y, z], state);
-        self.check_wheat_above([x, y, z], state, exploded);
+        self.check_crop_above([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
@@ -1797,25 +1816,43 @@ impl Server {
     ) {
         let mut blast_random = exploded.then(|| self.block_drop_random(pos));
         if state == blocks::SHORT_GRASS {
-            if self.block_drop_random(pos).next_int_bound(8) == 0 {
-                let seeds = items::by_name("wheat_seeds").unwrap();
-                self.spawn_block_drop_with_random(seeds, 1, pos, height, blast_random.as_mut());
+            if let Some(item) = grass_seed_drop(self.block_drop_random(pos)) {
+                self.spawn_block_drop_with_random(item, 1, pos, height, blast_random.as_mut());
             }
         } else if let Some(mut item) = items::mining_drop(state) {
-            let count = if state == blocks::RIPE_WHEAT {
-                let wheat = items::by_name("wheat").unwrap();
-                self.spawn_block_drop_with_random(wheat, 1, pos, height, blast_random.as_mut());
-                1 + self.block_drop_random(pos).next_int_bound(2) as u8
-            } else {
-                if state == blocks::OAK_LEAVES
-                    && blast_random.as_mut().map_or_else(
+            let count = match state {
+                blocks::RIPE_WHEAT | RIPE_BEETROOTS => {
+                    let produce = if state == blocks::RIPE_WHEAT {
+                        "wheat"
+                    } else {
+                        "beetroot"
+                    };
+                    self.spawn_block_drop_with_random(
+                        items::by_name(produce).unwrap(),
+                        1,
+                        pos,
+                        height,
+                        blast_random.as_mut(),
+                    );
+                    1 + self.block_drop_random(pos).next_int_bound(2) as u8
+                }
+                RIPE_CARROTS | RIPE_POTATOES => {
+                    2 + self.block_drop_random(pos).next_int_bound(3) as u8
+                }
+                blocks::MELON => {
+                    item = items::by_name("melon_slice").unwrap();
+                    3 + self.block_drop_random(pos).next_int_bound(3) as u8
+                }
+                blocks::OAK_LEAVES
+                    if blast_random.as_mut().map_or_else(
                         || self.leaf_drops_apple(),
                         |roll| roll.next_int_bound(10) == 0,
-                    )
+                    ) =>
                 {
                     item = items::by_name("apple").unwrap();
+                    1
                 }
-                1
+                _ => 1,
             };
             self.spawn_block_drop_with_random(item, count, pos, height, blast_random.as_mut());
         }

@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ClientCore, type RayHit } from "./client-core.ts";
+import { ClientCore, gameTextureLayout, type RayHit } from "./client-core.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import { missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
+import { vineTint } from "./block-tints.ts";
 import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { hotbarStates, pickBlockItem } from "./hotbar.ts";
+import { preparePackTextures, terrainShader } from "./renderer.ts";
+import { packMissingNotice, type TexturePack } from "./texture-pack.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
@@ -94,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 95);
+	assert.equal(registry.length, 117);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
 	assert.equal(id("diamond_ore"), 94);
@@ -355,6 +358,80 @@ test("wheat seeds require air above either farmland state and plant at age zero"
 	}
 });
 
+test("new crops plant at age zero on the top face of either farmland state", () => {
+	const items = core.itemRegistry();
+	for (const [name, crop] of [
+		["carrot", "carrots"], ["potato", "potatoes"], ["beetroot_seeds", "beetroots"],
+		["melon_seeds", "melon_vine"], ["pumpkin_seeds", "pumpkin_vine"],
+	]) {
+		const plant = id(`${crop}[age=0]`);
+		assert.equal(items.find(item => item.name === name)?.block, plant);
+		for (const moist of ["false", "true"]) {
+			const farmland = id(`farmland[moist=${moist}]`);
+			assert.deepEqual(placementState(registry, plant, hit(1), 0, world(farmland)), { x: 0, y: -1, z: 0, state: plant });
+			assert.equal(placementState(registry, plant + 3, hit(1), 0, world(farmland))?.state, plant);
+			for (const occupied of [id("water"), id("short_grass"), plant, -1]) {
+				assert.equal(placementState(registry, plant, hit(1), 0, world(farmland, occupied)), null);
+			}
+			assert.equal(placementState(registry, plant, hit(2), 0, world(farmland, air, farmland)), null);
+		}
+		assert.equal(placementState(registry, plant, hit(1), 0, world(id("dirt"))), null);
+	}
+});
+
+test("new crops resolve atlas stages, stem tints, fruit faces and item sprites", () => {
+	const layout = gameTextureLayout(core);
+	const shader = terrainShader(layout);
+	for (const crop of ["carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]) {
+		const tiles = Array.from({ length: 4 }, (_, age) => {
+			const info = registry[id(`${crop}[age=${age}]`)];
+			assert.equal(info.model, "cross");
+			assert.equal(info.washesAway, true);
+			assert.equal(info.texture, `${crop}_${age}`);
+			return packTile(info.texture);
+		});
+		for (let age = 1; age < 4; age++) {
+			if (crop.endsWith("_vine")) {
+				assert.deepEqual(tiles[age], tiles[0]);
+				assert.notDeepEqual(vineTint(`${crop}_${age}`), vineTint(`${crop}_${age - 1}`));
+				const layer = layout.names.indexOf(`${crop}_${age}`);
+				assert.ok(shader.includes(`case ${layer}u: { out.tintColor = vec3<f32>(`));
+			} else {
+				assert.notDeepEqual(tiles[age], tiles[age - 1]);
+			}
+		}
+	}
+	for (const fruit of ["melon", "pumpkin"]) {
+		const info = registry[id(fruit)];
+		assert.deepEqual(info.faces, [`${fruit}_top`, `${fruit}_top`, ...Array(4).fill(`${fruit}_side`)]);
+		assert.notDeepEqual(packTile(info.faces[0]), packTile(info.faces[2]));
+		assert.equal(core.itemRegistry().find(item => item.name === fruit)?.block, info.first);
+	}
+	for (const name of ["carrot", "potato", "baked_potato", "beetroot", "beetroot_seeds",
+		"melon_slice", "melon_seeds", "pumpkin_seeds", "pumpkin_pie"]) {
+		assert.equal(core.itemRegistry().find(item => item.name === name)?.texture, name);
+		assert.ok(packTile(name).some((value, i) => i % 4 === 3 && value === 255), name);
+	}
+});
+
+test("a saved pack without the new crop art uses the missing tile and offers reimport", () => {
+	const { names } = gameTextureLayout(core);
+	const existing: TexturePack = {
+		...fixture,
+		tiles: new Map(fixture.tiles),
+		requested: fixture.requested!.filter(key => !["tile:carrot", "tile:carrots_0"].includes(key)),
+	};
+	existing.tiles.delete("carrot");
+	existing.tiles.delete("carrots_0");
+	const baseNotice = packMissingNotice(fixture, names);
+	const added = "ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます";
+	assert.equal(packMissingNotice(existing, names), [baseNotice, added].filter(Boolean).join("。"));
+	const prepared = preparePackTextures(names, existing);
+	assert.equal(prepared.tiles[names.indexOf("carrot")], missingTile);
+	assert.equal(prepared.tiles[names.indexOf("carrots_0")], missingTile);
+	assert.equal(prepared.tiles[names.indexOf("wheat_ripe")], packTile("wheat_ripe"));
+});
+
 test("right-click tills uncovered grass or dirt with any hoe", () => {
 	for (const tier of ["wooden", "stone", "copper", "iron", "golden", "diamond"]) {
 		for (const ground of ["grass_block", "dirt"]) {
@@ -458,7 +535,8 @@ test("lava buckets place into air, flowing lava, or flowers", () => {
 
 test("filled buckets can target a washable block directly or next to the hit face", () => {
 	const target = hit(5);
-	const washed = ["red_flower", "yellow_flower", "short_grass", "wheat", "torch", "wall_torch"];
+	const washed = ["red_flower", "yellow_flower", "short_grass", "wheat", "torch", "wall_torch",
+		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"];
 	for (const block of registry) {
 		assert.equal(block.washesAway, washed.includes(block.name), block.stateName);
 		if (!block.washesAway) continue;

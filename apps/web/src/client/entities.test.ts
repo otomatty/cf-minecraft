@@ -1,7 +1,8 @@
+import { EXPLOSION_SMOKE_SHADE, particleVertices, type Particle } from "./particles.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_LEAVES_TINT, CARRIED_SHORT_GRASS_TINT, type BlockItemTint } from "./block-tints.ts";
-import { aimedMob, dropBlockFaces, EXPLOSION_SMOKE_SHADE, explosionVertices, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, selectPlayerSkin, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { aimedMob, dropBlockFaces, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, selectPlayerSkin, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, normalizeSkin, PlayerSkinCache } from "./mobs/player-skins.ts";
 import { entityPoses, mobNames } from "./mobs/catalog.ts";
 import { resolveGeometry } from "./mobs/model.ts";
@@ -982,10 +983,11 @@ test("per-face UVs can omit faces and flip a rectangle while cube and bone rotat
 });
 
 test("explosion particles choose the matching animation or draw an expanding solid quad", () => {
-	const particle = { position: [0, 0, 0] as const, velocity: [0, 0, 0] as const,
-		startedAt: 10, lifetime: 100, size: 2, smoke: false };
+	const particle: Particle = { position: [0, 0, 0], velocity: [0, 0, 0], gravity: 0,
+		startedAt: 10, lifetime: 100, size: 2, kind: "explosionFlash", art: { effect: "explosion" }, light: [16, 16] };
 	const render = (time: number, flash: readonly [number, number], cloud: readonly [number, number]) =>
-		explosionVertices([particle, { ...particle, smoke: true }], [0, 0, 0], [1, 0, 0], [0, 1, 0], time, flash, cloud, 0);
+		particleVertices([particle, { ...particle, kind: "explosionSmoke", art: { effect: "smoke" } }],
+			[0, 0, 0], [1, 0, 0], [0, 1, 0], time, new Map([["explosion", flash], ["smoke", cloud]])).effects;
 	assert.deepEqual([...new Set(component(render(60, [1, 3], [4, 3]), 6))], [2, 5]);
 	assert.deepEqual([...new Set(component(render(60, [1, 3], [4, 3]), 5))], [1, Math.fround(EXPLOSION_SMOKE_SHADE)]);
 	assert.equal(render(9, [1, 3], [4, 3]).length, 0);
