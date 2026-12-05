@@ -893,3 +893,89 @@ block = "white_tulip"
 name = "bone_meal"
 id = 163
 texture = "bone_meal"
+
+[[items]]
+name = "stone_bricks"
+id = 164
+block = "stone_bricks"
+
+[[items]]
+name = "mossy_stone_bricks"
+id = 165
+block = "mossy_stone_bricks"
+
+[[items]]
+name = "cracked_stone_bricks"
+id = 166
+block = "cracked_stone_bricks"
+
+[[items]]
+name = "chiseled_stone_bricks"
+id = 167
+block = "chiseled_stone_bricks"
+
+[[items]]
+name = "smooth_stone"
+id = 168
+block = "smooth_stone"
+
+[[items]]
+name = "andesite"
+id = 169
+block = "andesite"
+
+[[items]]
+name = "polished_andesite"
+id = 170
+block = "polished_andesite"
+
+[[items]]
+name = "diorite"
+id = 171
+block = "diorite"
+
+[[items]]
+name = "polished_diorite"
+id = 172
+block = "polished_diorite"
+
+[[items]]
+name = "granite"
+id = 173
+block = "granite"
+
+[[items]]
+name = "polished_granite"
+id = 174
+block = "polished_granite"
+
+[[items]]
+name = "mossy_cobblestone"
+id = 175
+block = "mossy_cobblestone"
+
+[[items]]
+name = "coal_block"
+id = 176
+block = "coal_block"
+fuel = 12800
+
+[[items]]
+name = "copper_block"
+id = 177
+block = "copper_block"
+
+[[items]]
+name = "iron_block"
+id = 178
+block = "iron_block"
+
+[[items]]
+name = "gold_block"
+id = 179
+block = "gold_block"
+
+[[items]]
+name = "diamond_block"
+id = 180
+block = "diamond_block"

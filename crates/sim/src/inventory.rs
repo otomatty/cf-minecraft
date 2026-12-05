@@ -1129,6 +1129,87 @@ mod crafting_tests {
     }
 
     #[test]
+    fn crafts_stone_variants_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        let one = |name| get(name, 1);
+        let mut cases = vec![
+            ([one("stone"); 4], get("stone_bricks", 4)),
+            (
+                [None, one("stone_bricks"), None, one("stone_bricks")],
+                one("chiseled_stone_bricks"),
+            ),
+            (
+                [one("birch_leaves"), one("stone_bricks"), None, None],
+                one("mossy_stone_bricks"),
+            ),
+        ];
+        for (first, second, output) in [
+            ("cobblestone", "gravel", "andesite"),
+            ("cobblestone", "sand", "diorite"),
+            ("diorite", "coarse_dirt", "granite"),
+        ] {
+            cases.push(([None, one(second), one(first), None], get(output, 2)));
+        }
+        for (raw, polished) in [
+            ("andesite", "polished_andesite"),
+            ("diorite", "polished_diorite"),
+            ("granite", "polished_granite"),
+        ] {
+            cases.push(([one(raw); 4], get(polished, 4)));
+        }
+        for leaf in ["oak_leaves", "spruce_leaves", "mangrove_leaves"] {
+            cases.push((
+                [one("cobblestone"), None, None, one(leaf)],
+                one("mossy_cobblestone"),
+            ));
+        }
+        for (crafting, output) in cases {
+            let mut inv = Inventory {
+                crafting,
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), output, "grid: {crafting:?}");
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, output);
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        let inv = Inventory {
+            crafting: [one("stone_bricks"), one("stone_bricks"), None, None],
+            ..Inventory::default()
+        };
+        assert_eq!(inv.result(), None);
+    }
+
+    #[test]
+    fn compresses_resources_at_the_table_and_unpacks_them_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        for (material, block) in [
+            ("coal", "coal_block"),
+            ("copper_ingot", "copper_block"),
+            ("iron_ingot", "iron_block"),
+            ("gold_ingot", "gold_block"),
+            ("diamond", "diamond_block"),
+        ] {
+            let mut inv = Inventory {
+                crafting: [get(material, 9), None, None, None],
+                table: [get(material, 1); 9],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), None);
+            inv.screen = Screen::CraftingTable { pos: [0; 3] };
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(inv.cursor, get(block, 1));
+            assert_eq!(inv.table, [None; 9]);
+
+            inv.screen = Screen::None;
+            inv.crafting = [None, None, None, inv.cursor.take()];
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, get(material, 9));
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+    }
+
+    #[test]
     fn chest_recipe_consumes_eight_planks_and_only_fits_the_table() {
         let plank = stack(items::by_name("oak_planks").unwrap(), 1);
         let chest = stack(items::by_name("chest").unwrap(), 1);

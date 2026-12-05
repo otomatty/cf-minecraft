@@ -294,3 +294,98 @@ result = { item = "bone_meal", count = 3 }
 pattern = ["LL", "LL"]
 key = { L = "oak_leaves" }
 result = { item = "oak_sapling", count = 1 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "stone" }
+result = { item = "stone_bricks", count = 4 }
+
+[[recipes]]
+ingredients = ["stone_bricks", "#leaves"]
+result = { item = "mossy_stone_bricks", count = 1 }
+
+[[recipes]]
+ingredients = ["cobblestone", "#leaves"]
+result = { item = "mossy_cobblestone", count = 1 }
+
+[[recipes]]
+pattern = ["X", "X"]
+key = { X = "stone_bricks" }
+result = { item = "chiseled_stone_bricks", count = 1 }
+
+[[recipes]]
+ingredients = ["cobblestone", "gravel"]
+result = { item = "andesite", count = 2 }
+
+[[recipes]]
+ingredients = ["cobblestone", "sand"]
+result = { item = "diorite", count = 2 }
+
+[[recipes]]
+ingredients = ["diorite", "coarse_dirt"]
+result = { item = "granite", count = 2 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "andesite" }
+result = { item = "polished_andesite", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "diorite" }
+result = { item = "polished_diorite", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "granite" }
+result = { item = "polished_granite", count = 4 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "coal" }
+table_only = true
+result = { item = "coal_block", count = 1 }
+
+[[recipes]]
+ingredients = ["coal_block"]
+result = { item = "coal", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "copper_ingot" }
+table_only = true
+result = { item = "copper_block", count = 1 }
+
+[[recipes]]
+ingredients = ["copper_block"]
+result = { item = "copper_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "iron_ingot" }
+table_only = true
+result = { item = "iron_block", count = 1 }
+
+[[recipes]]
+ingredients = ["iron_block"]
+result = { item = "iron_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "gold_ingot" }
+table_only = true
+result = { item = "gold_block", count = 1 }
+
+[[recipes]]
+ingredients = ["gold_block"]
+result = { item = "gold_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "diamond" }
+table_only = true
+result = { item = "diamond_block", count = 1 }
+
+[[recipes]]
+ingredients = ["diamond_block"]
+result = { item = "diamond", count = 9 }

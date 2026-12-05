@@ -111,6 +111,23 @@ fn registry_matches_pre_generation_snapshot() {
             PINK_TULIP,
             RED_TULIP,
             WHITE_TULIP,
+            STONE_BRICKS,
+            MOSSY_STONE_BRICKS,
+            CRACKED_STONE_BRICKS,
+            CHISELED_STONE_BRICKS,
+            SMOOTH_STONE,
+            ANDESITE,
+            POLISHED_ANDESITE,
+            DIORITE,
+            POLISHED_DIORITE,
+            GRANITE,
+            POLISHED_GRANITE,
+            MOSSY_COBBLESTONE,
+            COAL_BLOCK,
+            COPPER_BLOCK,
+            IRON_BLOCK,
+            GOLD_BLOCK,
+            DIAMOND_BLOCK,
             COUNT,
             LEGACY_COUNT
         ],
@@ -119,11 +136,66 @@ fn registry_matches_pre_generation_snapshot() {
             54, 62, 69, 70, 71, 74, 75, 76, 77, 78, 82, 83, 84, 85, 86, 94, 95, 99, 103, 107, 111,
             115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
-            165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 14
+            165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn stone_and_resource_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, (name, texture, tier, ticks)) in [
+        ("stone_bricks", "stone_bricks", 1, 70),
+        ("mossy_stone_bricks", "mossy_stone_bricks", 1, 70),
+        ("cracked_stone_bricks", "cracked_stone_bricks", 1, 70),
+        ("chiseled_stone_bricks", "chiseled_stone_bricks", 1, 70),
+        ("smooth_stone", "smooth_stone", 1, 80),
+        ("andesite", "andesite", 1, 70),
+        ("polished_andesite", "polished_andesite", 1, 70),
+        ("diorite", "diorite", 1, 70),
+        ("polished_diorite", "polished_diorite", 1, 70),
+        ("granite", "granite", 1, 70),
+        ("polished_granite", "polished_granite", 1, 70),
+        ("mossy_cobblestone", "cobblestone_mossy", 1, 70),
+        ("coal_block", "coal_block", info(COAL_ORE).min_tier, 100),
+        (
+            "copper_block",
+            "copper_block",
+            info(COPPER_ORE).min_tier,
+            100,
+        ),
+        ("iron_block", "iron_block", info(IRON_ORE).min_tier, 100),
+        ("gold_block", "gold_block", info(GOLD_ORE).min_tier, 100),
+        (
+            "diamond_block",
+            "diamond_block",
+            info(DIAMOND_ORE).min_tier,
+            120,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let state = 177 + offset as u16;
+        let id = 164 + offset as u16;
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(block.model, Model::Cube);
+        assert_eq!(block.tool, Some(world::items::ToolKind::Pickaxe));
+        assert_eq!((block.min_tier, block.dig_ticks), (tier, Some(ticks)));
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::mining_drop(state), Some(id));
     }
 }
 

@@ -32,6 +32,11 @@ textures = [
   "pale_oak_log_side", "pale_oak_log_top", "pale_oak_planks", "pale_oak_leaves", "pale_oak_leaves_dense", "pale_oak_sapling",
   "oak_sapling", "allium", "azure_bluet", "blue_orchid", "cornflower", "lily_of_the_valley",
   "oxeye_daisy", "orange_tulip", "pink_tulip", "red_tulip", "white_tulip",
+  "stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks",
+  "smooth_stone", "andesite", "polished_andesite", "diorite",
+  "polished_diorite", "granite", "polished_granite", "cobblestone_mossy",
+  "coal_block", "copper_block", "iron_block", "gold_block",
+  "diamond_block",
 ]
 legacy_count = 14
 
@@ -1122,3 +1127,139 @@ dig_ticks = 0
 model = "cross"
 layer = "cutout"
 texture = "white_tulip"
+
+[[blocks]]
+name = "stone_bricks"
+id = 177
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "stone_bricks"
+
+[[blocks]]
+name = "mossy_stone_bricks"
+id = 178
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "mossy_stone_bricks"
+
+[[blocks]]
+name = "cracked_stone_bricks"
+id = 179
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "cracked_stone_bricks"
+
+[[blocks]]
+name = "chiseled_stone_bricks"
+id = 180
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "chiseled_stone_bricks"
+
+[[blocks]]
+name = "smooth_stone"
+id = 181
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 80
+texture = "smooth_stone"
+
+[[blocks]]
+name = "andesite"
+id = 182
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "andesite"
+
+[[blocks]]
+name = "polished_andesite"
+id = 183
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "polished_andesite"
+
+[[blocks]]
+name = "diorite"
+id = 184
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "diorite"
+
+[[blocks]]
+name = "polished_diorite"
+id = 185
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "polished_diorite"
+
+[[blocks]]
+name = "granite"
+id = 186
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "granite"
+
+[[blocks]]
+name = "polished_granite"
+id = 187
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "polished_granite"
+
+[[blocks]]
+name = "mossy_cobblestone"
+id = 188
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+texture = "cobblestone_mossy"
+
+[[blocks]]
+name = "coal_block"
+id = 189
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 100
+texture = "coal_block"
+
+[[blocks]]
+name = "copper_block"
+id = 190
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+texture = "copper_block"
+
+[[blocks]]
+name = "iron_block"
+id = 191
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+texture = "iron_block"
+
+[[blocks]]
+name = "gold_block"
+id = 192
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 100
+texture = "gold_block"
+
+[[blocks]]
+name = "diamond_block"
+id = 193
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 120
+texture = "diamond_block"

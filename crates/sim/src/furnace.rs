@@ -164,6 +164,50 @@ mod tests {
     }
 
     #[test]
+    fn smelts_stone_and_stone_bricks_using_a_coal_block() {
+        for (input, output) in [
+            ("stone", "smooth_stone"),
+            ("stone_bricks", "cracked_stone_bricks"),
+        ] {
+            let mut f = Furnace {
+                slots: [stack(input, 1), stack("coal_block", 1), None],
+                ..Furnace::default()
+            };
+            for _ in 1..smelting::SMELT_TICKS {
+                f.tick();
+                assert_eq!(f.slots[2], None);
+            }
+            f.tick();
+            assert_eq!(f.slots, [None, None, stack(output, 1)]);
+            assert_eq!(
+                (f.total, f.burn),
+                (12800, 12800 - u32::from(smelting::SMELT_TICKS))
+            );
+        }
+    }
+
+    #[test]
+    fn one_coal_block_burns_for_eight_coal_durations() {
+        let coal = items::info(items::by_name("coal").unwrap()).unwrap();
+        let duration = 8 * coal.fuel.unwrap();
+        assert_eq!(duration, 12800);
+
+        let mut f = Furnace {
+            slots: [stack("stone", 1), stack("coal_block", 1), None],
+            ..Furnace::default()
+        };
+        f.tick();
+        assert_eq!(f.slots[1], None);
+        assert_eq!((f.total, f.burn), (duration, duration - 1));
+        for _ in 1..duration - 1 {
+            f.tick();
+        }
+        assert_eq!(f.burn, 1);
+        f.tick();
+        assert_eq!(f.burn, 0);
+    }
+
+    #[test]
     fn short_fuel_resets_progress_and_blocked_output_does_not_consume_fuel() {
         let mut f = Furnace {
             slots: [stack("iron_ore", 3), stack("stick", 1), None],

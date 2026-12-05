@@ -108,6 +108,31 @@ result = { item = "oak_planks", count = 4 }
 | `pumpkin`、`egg`、`wheat` 各1 | 作業台の同じ段に左からこの順で配置 | `pumpkin_pie` ×1 |
 | `potato` ×1 | かまどで 160 tick 精錬 | `baked_potato` ×1 |
 
+## 石材と資源ブロックのレシピ
+
+| 材料 | 配置 | 出力 |
+| --- | --- | --- |
+| `stone` ×4 | 2×2 | `stone_bricks` ×4 |
+| `stone_bricks` ×1 + `#leaves` ×1 | 形なし | `mossy_stone_bricks` ×1 |
+| `cobblestone` ×1 + `#leaves` ×1 | 形なし | `mossy_cobblestone` ×1 |
+| `stone_bricks` ×2 | 縦2枠 | `chiseled_stone_bricks` ×1 |
+| `cobblestone` ×1 + `gravel` ×1 | 形なし | `andesite` ×2 |
+| `cobblestone` ×1 + `sand` ×1 | 形なし | `diorite` ×2 |
+| `diorite` ×1 + `coarse_dirt` ×1 | 形なし | `granite` ×2 |
+| `andesite` ×4 | 2×2 | `polished_andesite` ×4 |
+| `diorite` ×4 | 2×2 | `polished_diorite` ×4 |
+| `granite` ×4 | 2×2 | `polished_granite` ×4 |
+| `coal` ×9 | 作業台の 3×3 | `coal_block` ×1 |
+| `copper_ingot` ×9 | 作業台の 3×3 | `copper_block` ×1 |
+| `iron_ingot` ×9 | 作業台の 3×3 | `iron_block` ×1 |
+| `gold_ingot` ×9 | 作業台の 3×3 | `gold_block` ×1 |
+| `diamond` ×9 | 作業台の 3×3 | `diamond_block` ×1 |
+| 上の資源ブロックのいずれか ×1 | 形なし | 対応する素材 ×9 |
+| `stone` ×1 | かまどで 160 tick 精錬 | `smooth_stone` ×1 |
+| `stone_bricks` ×1 | かまどで 160 tick 精錬 | `cracked_stone_bricks` ×1 |
+
+`#leaves` にはどの種類の葉でも使える。
+
 ## 閉じる、切断、保存
 
 CloseInventory・切断では、2×2、3×3、カーソルの順にaddで所持品へ戻し、screenをNoneへ戻す。余りはプレイヤー位置にアイテムエンティティとして落とす（初速 `[0, 0.1, 0]`、拾得待ち40ticks）。返却によるインベントリ変更も次の送信対象になる。
@@ -180,7 +205,7 @@ Creative、seed=2026、600ticksのシナリオは `612c9952de3a956b`。直前の
 `#` は金インゴットまたはダイヤモンド、棒は `|` で表す。
 
 `smelting.toml` は入力と出力のアイテム名を指定し、銅鉱石→銅インゴット、鉄鉱石→鉄インゴット、金鉱石→金インゴット、砂→ガラス、丸石→石を各1個ずつ精錬する。未知の名前と入力の重複はビルドエラー。
-1回は `world::smelting::SMELT_TICKS = 160` tick。`items.toml` の任意の `fuel` は正の u32 整数。石炭1600、原木・板・作業台320、棒80 tick。
+1回は `world::smelting::SMELT_TICKS = 160` tick。`items.toml` の任意の `fuel` は正の u32 整数。石炭1600、石炭ブロック12800、原木・板・作業台320、棒80 tick。
 
 読み込まれたかまどは `BTreeMap<[i32;3], Furnace>` に保持し、誰も開いていなくても、プレイヤーの読み込みを保つ範囲内のチャンクだけ座標順に進める。入力が精錬可能で出力に1個追加できるとき、燃えていなければ燃料を1個消費する。燃焼残りを1減らし、精錬可能なら進みを1増やす。160で入力を1個消費し出力を1個増やして進みを0にする。出力が満杯・異種、入力が不適合、または燃焼していないtickは進みを0にする。最後の燃焼tickでも進みは増えるが、次tickに燃料を補充できなければ0へ戻る。棒1個では完了しない。
 状態変更はチャンクをdirtyにする。保存済みで遠いチャンクはかまどを進める前に読み込み解除し、状態もメモリから消す。再読込で復元する。読み込まれたかまどの件数・座標・全状態はstate_hashに含む。設置時は空。破壊時は両モードとも入力・燃料・出力をその位置に落とす。

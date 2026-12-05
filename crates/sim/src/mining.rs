@@ -849,6 +849,47 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             50,
             Some("obsidian"),
         ),
+        (blocks::STONE_BRICKS, None, 140, None),
+        (
+            blocks::STONE_BRICKS,
+            Some("wooden_pickaxe"),
+            35,
+            Some("stone_bricks"),
+        ),
+        (
+            blocks::COAL_BLOCK,
+            Some("wooden_pickaxe"),
+            50,
+            Some("coal_block"),
+        ),
+        (blocks::COPPER_BLOCK, Some("wooden_pickaxe"), 100, None),
+        (
+            blocks::COPPER_BLOCK,
+            Some("stone_pickaxe"),
+            25,
+            Some("copper_block"),
+        ),
+        (blocks::IRON_BLOCK, Some("wooden_pickaxe"), 100, None),
+        (
+            blocks::IRON_BLOCK,
+            Some("stone_pickaxe"),
+            25,
+            Some("iron_block"),
+        ),
+        (blocks::GOLD_BLOCK, Some("stone_pickaxe"), 50, None),
+        (
+            blocks::GOLD_BLOCK,
+            Some("copper_pickaxe"),
+            20,
+            Some("gold_block"),
+        ),
+        (blocks::DIAMOND_BLOCK, Some("copper_pickaxe"), 48, None),
+        (
+            blocks::DIAMOND_BLOCK,
+            Some("iron_pickaxe"),
+            20,
+            Some("diamond_block"),
+        ),
     ] {
         let (mut s, [x, y, z]) = setup();
         if let Some(name) = held {

@@ -97,7 +97,9 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 177);
+	assert.equal(registry.length, 194);
+	assert.equal(id("stone_bricks"), 177);
+	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
 	assert.equal(id("diamond_ore"), 94);

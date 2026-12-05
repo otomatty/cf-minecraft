@@ -65,7 +65,13 @@ function report(version, names, missing) {
 
 async function checkPack(path) {
 	const { file, layout, pack } = await loadOfficialPack(path);
-	const names = [...new Set([...layout.names, "bone_meal"])];
+	const names = [...new Set([
+		...layout.names, "bone_meal",
+		"stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks",
+		"smooth_stone", "andesite", "polished_andesite", "diorite", "polished_diorite",
+		"granite", "polished_granite", "cobblestone_mossy",
+		"coal_block", "copper_block", "iron_block", "gold_block", "diamond_block",
+	])];
 	const art = [...packArtDimensions.keys()];
 	const required = [...names, ...art, ...entityNames, ...effectNames];
 	const missingEffects = effectNames.filter(name => !pack.effects.get(name)?.length);

@@ -152,6 +152,30 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 骨粉（`bone_meal`、ID 163）は 64 個まで積める。画像はアイテム atlas の `dye_powder` の variant 15（`textures/items/dye_powder_white`）。苗木の成長を進めたり、草地に短い草や花を生やしたりできる。[骨粉の使い方](farming.md#骨粉)
 
+## 石材と資源ブロック
+
+すべて 64 個まで積める。設置すると表のブロック状態になり、アイテムの表示にはブロック面のテクスチャを使う。`coal_block` の燃料値は 12800 tick（石炭 8 個分）。石炭 9 個を固めると、燃料としては石炭 1 個分を失う。
+
+| アイテム ID | 名前 | ブロック状態 ID |
+| --- | --- | --- |
+| 164 | `stone_bricks` | 177 |
+| 165 | `mossy_stone_bricks` | 178 |
+| 166 | `cracked_stone_bricks` | 179 |
+| 167 | `chiseled_stone_bricks` | 180 |
+| 168 | `smooth_stone` | 181 |
+| 169 | `andesite` | 182 |
+| 170 | `polished_andesite` | 183 |
+| 171 | `diorite` | 184 |
+| 172 | `polished_diorite` | 185 |
+| 173 | `granite` | 186 |
+| 174 | `polished_granite` | 187 |
+| 175 | `mossy_cobblestone` | 188 |
+| 176 | `coal_block` | 189 |
+| 177 | `copper_block` | 190 |
+| 178 | `iron_block` | 191 |
+| 179 | `gold_block` | 192 |
+| 180 | `diamond_block` | 193 |
+
 ## 食べ物
 
 | アイテムID | 名前 | texture | max_stack | food |
