@@ -377,12 +377,14 @@ fn omitted_defaults_match_explicit_values() {
 }
 
 #[test]
-fn only_sand_and_gravel_fall() {
+fn only_sand_gravel_and_concrete_powder_fall() {
     use world::blocks;
     let falling: Vec<_> = (0..blocks::COUNT)
         .filter(|&state| blocks::info(state).falls)
         .collect();
-    assert_eq!(falling, [blocks::SAND, blocks::GRAVEL]);
+    let mut expected = vec![blocks::SAND, blocks::GRAVEL];
+    expected.extend(blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER);
+    assert_eq!(falling, expected);
 }
 
 #[test]

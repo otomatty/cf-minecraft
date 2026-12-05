@@ -298,6 +298,7 @@ const cutoutBlockTextures = new Set([
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
 	const name = layout.names[layer];
 	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
+		|| name?.endsWith("_stained_glass")
 		|| isSapling(name ?? "")
 		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }

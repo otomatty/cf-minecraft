@@ -133,6 +133,48 @@ result = { item = "oak_planks", count = 4 }
 
 `#leaves` にはどの種類の葉でも使える。
 
+## 染料のレシピ
+
+染料はすべて形なしで、インベントリの 2×2 でも作れる。材料名を「または」で並べた行では、どれか 1 個を使う。
+
+| 材料 | 出力 |
+| --- | --- |
+| `red_flower` または `red_tulip` | `red_dye` ×2 |
+| `beetroot` | `red_dye` ×1 |
+| `yellow_flower` | `yellow_dye` ×2 |
+| `cornflower` | `blue_dye` ×2 |
+| `blue_orchid` | `light_blue_dye` ×2 |
+| `allium` | `magenta_dye` ×2 |
+| `azure_bluet`、`oxeye_daisy` または `white_tulip` | `light_gray_dye` ×2 |
+| `orange_tulip` | `orange_dye` ×2 |
+| `pink_tulip` | `pink_dye` ×2 |
+| `lily_of_the_valley` | `white_dye` ×2 |
+| `bone_meal` | `white_dye` ×1 |
+| `coal` | `black_dye` ×1 |
+| `coarse_dirt` | `brown_dye` ×1 |
+| `red_dye` + `yellow_dye` | `orange_dye` ×2 |
+| `black_dye` + `white_dye` | `gray_dye` ×2 |
+| `gray_dye` + `white_dye` | `light_gray_dye` ×2 |
+| `blue_dye` + `yellow_dye` | `green_dye` ×2 |
+| `green_dye` + `white_dye` | `lime_dye` ×2 |
+| `blue_dye` + `white_dye` | `light_blue_dye` ×2 |
+| `red_dye` + `white_dye` | `pink_dye` ×2 |
+| `blue_dye` + `green_dye` | `cyan_dye` ×2 |
+| `red_dye` + `blue_dye` | `purple_dye` ×2 |
+| `purple_dye` + `pink_dye` | `magenta_dye` ×2 |
+
+## 色ブロックのレシピ
+
+| 材料 | 作り方 | 出力 |
+| --- | --- | --- |
+| `white_wool` + 白以外の染料 | 形なし | 染料と同じ色の羊毛 ×1 |
+| `glass` ×8 + 染料 | 作業台の中央に染料、周囲にガラス | 色ガラス ×8 |
+| `coarse_dirt` | かまど | `terracotta` ×1 |
+| `terracotta` ×8 + 染料 | 作業台の中央に染料、周囲にテラコッタ | 色テラコッタ ×8 |
+| `sand` ×4 + `gravel` ×4 + 染料 | 作業台で形なし。砂と砂利はそれぞれ 4 枠に置く | コンクリートパウダー ×8 |
+
+パウダーは水に触れると、同じ色のコンクリートに固まる。[固まる条件](falling-blocks.md#コンクリートパウダー)
+
 ## 閉じる、切断、保存
 
 CloseInventory・切断では、2×2、3×3、カーソルの順にaddで所持品へ戻し、screenをNoneへ戻す。余りはプレイヤー位置にアイテムエンティティとして落とす（初速 `[0, 0.1, 0]`、拾得待ち40ticks）。返却によるインベントリ変更も次の送信対象になる。

@@ -1129,6 +1129,97 @@ mod crafting_tests {
     }
 
     #[test]
+    fn dyes_craft_from_materials_and_mixes_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        let mut inv = Inventory::default();
+        for (input, output, count) in [
+            ("red_flower", "red_dye", 2),
+            ("red_tulip", "red_dye", 2),
+            ("beetroot", "red_dye", 1),
+            ("yellow_flower", "yellow_dye", 2),
+            ("cornflower", "blue_dye", 2),
+            ("blue_orchid", "light_blue_dye", 2),
+            ("allium", "magenta_dye", 2),
+            ("azure_bluet", "light_gray_dye", 2),
+            ("oxeye_daisy", "light_gray_dye", 2),
+            ("white_tulip", "light_gray_dye", 2),
+            ("orange_tulip", "orange_dye", 2),
+            ("pink_tulip", "pink_dye", 2),
+            ("lily_of_the_valley", "white_dye", 2),
+            ("bone_meal", "white_dye", 1),
+            ("coal", "black_dye", 1),
+            ("coarse_dirt", "brown_dye", 1),
+        ] {
+            inv.crafting = [None, get(input, 1), None, None];
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor.take(), get(output, count), "{input}");
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        for (a, b, output) in [
+            ("red_dye", "yellow_dye", "orange_dye"),
+            ("black_dye", "white_dye", "gray_dye"),
+            ("gray_dye", "white_dye", "light_gray_dye"),
+            ("blue_dye", "yellow_dye", "green_dye"),
+            ("green_dye", "white_dye", "lime_dye"),
+            ("blue_dye", "white_dye", "light_blue_dye"),
+            ("red_dye", "white_dye", "pink_dye"),
+            ("blue_dye", "green_dye", "cyan_dye"),
+            ("red_dye", "blue_dye", "purple_dye"),
+            ("purple_dye", "pink_dye", "magenta_dye"),
+        ] {
+            for (first, second) in [(a, b), (b, a)] {
+                inv.crafting = [get(first, 1), None, None, get(second, 1)];
+                inv.click(40, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(output, 2), "{a} + {b}");
+                assert_eq!(inv.crafting, [None; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn colored_blocks_craft_in_the_required_grids() {
+        let get = |name: &str, count| stack(items::by_name(name).unwrap(), count);
+        let white_wool = get("white_wool", 1);
+        let sand = get("sand", 1);
+        let gravel = get("gravel", 1);
+        let mut inv = Inventory::default();
+        for id in 181..=196 {
+            let name = items::info(id).unwrap().name;
+            let color = name.strip_suffix("_dye").unwrap();
+            let dye = stack(id, 1);
+            inv.screen = Screen::None;
+            inv.crafting = [white_wool, None, None, dye];
+            if color == "white" {
+                assert_eq!(inv.result(), None);
+            } else {
+                inv.click(40, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(&format!("{color}_wool"), 1));
+                assert_eq!(inv.crafting, [None; 4]);
+            }
+            inv.crafting = [get("sand", 4), get("gravel", 4), dye, None];
+            assert_eq!(inv.result(), None);
+
+            inv.screen = Screen::CraftingTable { pos: [0; 3] };
+            for (base, material) in [("glass", "stained_glass"), ("terracotta", "terracotta")] {
+                inv.table = [get(base, 1); 9];
+                inv.table[0] = dye;
+                assert_eq!(inv.result(), None);
+                inv.table.swap(0, 4);
+                inv.click(50, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(&format!("{color}_{material}"), 8));
+                assert_eq!(inv.table, [None; 9]);
+            }
+            inv.table = [sand, gravel, dye, sand, gravel, sand, gravel, sand, gravel];
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(
+                inv.cursor.take(),
+                get(&format!("{color}_concrete_powder"), 8)
+            );
+            assert_eq!(inv.table, [None; 9]);
+        }
+    }
+
+    #[test]
     fn crafts_stone_variants_in_the_personal_grid() {
         let get = |name, count| stack(items::by_name(name).unwrap(), count);
         let one = |name| get(name, 1);
@@ -1183,19 +1274,19 @@ mod crafting_tests {
     #[test]
     fn compresses_resources_at_the_table_and_unpacks_them_in_the_personal_grid() {
         let get = |name, count| stack(items::by_name(name).unwrap(), count);
-        for (material, block) in [
-            ("coal", "coal_block"),
-            ("copper_ingot", "copper_block"),
-            ("iron_ingot", "iron_block"),
-            ("gold_ingot", "gold_block"),
-            ("diamond", "diamond_block"),
+        for (material, block, personal_result) in [
+            ("coal", "coal_block", get("black_dye", 1)),
+            ("copper_ingot", "copper_block", None),
+            ("iron_ingot", "iron_block", None),
+            ("gold_ingot", "gold_block", None),
+            ("diamond", "diamond_block", None),
         ] {
             let mut inv = Inventory {
                 crafting: [get(material, 9), None, None, None],
                 table: [get(material, 1); 9],
                 ..Inventory::default()
             };
-            assert_eq!(inv.result(), None);
+            assert_eq!(inv.result(), personal_result);
             inv.screen = Screen::CraftingTable { pos: [0; 3] };
             inv.click(50, 0, false).unwrap();
             assert_eq!(inv.cursor, get(block, 1));

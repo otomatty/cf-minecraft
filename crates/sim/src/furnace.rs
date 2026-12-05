@@ -164,10 +164,11 @@ mod tests {
     }
 
     #[test]
-    fn smelts_stone_and_stone_bricks_using_a_coal_block() {
+    fn smelts_building_blocks_using_a_coal_block() {
         for (input, output) in [
             ("stone", "smooth_stone"),
             ("stone_bricks", "cracked_stone_bricks"),
+            ("coarse_dirt", "terracotta"),
         ] {
             let mut f = Furnace {
                 slots: [stack(input, 1), stack("coal_block", 1), None],

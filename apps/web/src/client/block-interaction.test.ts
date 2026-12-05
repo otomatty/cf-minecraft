@@ -8,7 +8,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
 import { blockInteraction, bucketTarget, canFertilize, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { hotbarStates, pickBlockItem } from "./hotbar.ts";
-import { preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips } from "./renderer.ts";
+import { planTextureArrays, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips } from "./renderer.ts";
 import { packMissingNotice, type TexturePack } from "./texture-pack.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
@@ -97,9 +97,17 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 194);
+	assert.equal(registry.length, 271);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
+	assert.equal(id("orange_wool"), 194);
+	assert.equal(id("white_stained_glass"), 206);
+	assert.equal(id("terracotta"), 222);
+	assert.equal(id("white_terracotta"), 223);
+	assert.equal(id("white_concrete"), 239);
+	assert.equal(id("white_concrete_powder"), 255);
+	assert.equal(id("black_concrete_powder"), 270);
+	assert.equal(core.itemRegistry().find(item => item.name === "black_concrete_powder")?.id, 476);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
 	assert.equal(id("diamond_ore"), 94);
@@ -414,7 +422,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount([]), 11);
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
-	assert.ok(textureArrayLayerCount(gameTextureLayout(core).names) > 256);
+	const count = textureArrayLayerCount(gameTextureLayout(core).names);
+	assert.equal(count, 393);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 137, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {
@@ -523,6 +533,23 @@ test("right-click uses bone meal on either sapling stage or on uncovered grass",
 		assert.equal(canFertilize(item?.name, target, "air"), false);
 	}
 	assert.equal(canFertilize("bone", "oak_sapling", "air"), false);
+});
+
+test("color textures resolve and stained glass preserves cutout coverage in the mips", () => {
+	const layout = gameTextureLayout(core);
+	for (const item of core.itemRegistry().filter(item => item.id >= 181 && item.id <= 196)) {
+		const pixels = packTile(item.name);
+		assert.notDeepEqual(pixels, packTile("bone_meal"), item.name);
+		assert.ok(pixels.some((alpha, index) => index % 4 === 3 && alpha > 0), item.name);
+	}
+	for (const block of registry.slice(194)) {
+		const pixels = packTile(block.texture);
+		assert.notDeepEqual(pixels, missingTile, block.name);
+		if (block.name.endsWith("_stained_glass")) {
+			assert.ok(usesCutoutMips(layout, layout.names.indexOf(block.texture)), block.name);
+			assert.ok(pixels.some((alpha, index) => index % 4 === 3 && alpha === 0), block.name);
+		}
+	}
 });
 
 test("crop states and farming items use distinct pack textures", () => {

@@ -137,7 +137,7 @@ fn registry_matches_pre_generation_snapshot() {
             115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
-            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 14
+            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 14
         ]
     );
     for state in 0..COUNT {
@@ -197,6 +197,120 @@ fn stone_and_resource_items_place_the_appended_states() {
         assert_eq!(items::info(id).unwrap().block, Some(state));
         assert_eq!(items::mining_drop(state), Some(id));
     }
+}
+
+#[test]
+fn color_items_keep_sparse_ids_and_place_the_expected_cube_states() {
+    use world::items::{self, ToolKind};
+
+    let colors = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    for (offset, color) in colors.iter().enumerate() {
+        let name = format!("{color}_dye");
+        let item = items::info(181 + offset as u16).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.texture, Some(name.as_str()));
+        assert_eq!(item.block, None);
+    }
+    for gap in [108..120, 197..400] {
+        assert!(gap.into_iter().all(|id| items::info(id).is_none()));
+    }
+
+    let check = |state, name: &str, texture: &str, tool, tier, ticks, falls, layer| {
+        let expected_item = 400 + (state - 194);
+        assert_eq!(state_name(state), name);
+        assert!(properties(state).is_empty());
+        let block = info(state);
+        assert_eq!(block.model, Model::Cube);
+        assert_eq!(
+            block.tex.map(|index| TEXTURES[index as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (tool, tier, Some(ticks))
+        );
+        assert_eq!(
+            (block.solid, block.falls, block.layer),
+            (true, falls, layer)
+        );
+        assert_eq!(items::by_name(name), Some(expected_item));
+        assert_eq!(items::info(expected_item).unwrap().block, Some(state));
+        assert_eq!(items::mining_drop(state), Some(expected_item));
+    };
+    let mut wool = 194;
+    for (offset, color) in colors.into_iter().enumerate() {
+        let offset = offset as u16;
+        if !matches!(color, "white" | "gray" | "brown" | "black") {
+            let texture_color = if color == "light_gray" {
+                "silver"
+            } else {
+                color
+            };
+            check(
+                wool,
+                &format!("{color}_wool"),
+                &format!("wool_colored_{texture_color}"),
+                None,
+                0,
+                16,
+                false,
+                RenderLayer::Opaque,
+            );
+            wool += 1;
+        }
+        let glass = 206 + offset;
+        let name = format!("{color}_stained_glass");
+        check(glass, &name, &name, None, 0, 8, false, RenderLayer::Cutout);
+        let glass = info(glass);
+        assert!(glass.cull_same);
+        assert!(!glass.occludes);
+        assert_eq!(glass.opacity, 0);
+        for (first, material, tool, tier, ticks, falls) in [
+            (223, "terracotta", ToolKind::Pickaxe, 1, 60, false),
+            (239, "concrete", ToolKind::Pickaxe, 1, 70, false),
+            (255, "concrete_powder", ToolKind::Shovel, 0, 12, true),
+        ] {
+            let name = format!("{color}_{material}");
+            check(
+                first + offset,
+                &name,
+                &name,
+                Some(tool),
+                tier,
+                ticks,
+                falls,
+                RenderLayer::Opaque,
+            );
+        }
+    }
+    assert_eq!(wool, 206);
+    check(
+        222,
+        "terracotta",
+        "hardened_clay",
+        Some(ToolKind::Pickaxe),
+        1,
+        60,
+        false,
+        RenderLayer::Opaque,
+    );
 }
 
 #[test]

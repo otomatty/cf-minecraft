@@ -1716,6 +1716,7 @@ impl Server {
                     self.on_bed_removed([x, y, z], old, false);
                 }
                 self.finish_block_change([x, y, z], state, false);
+                self.harden_concrete_powder([x, y, z], state);
             }
         }
     }
@@ -1774,7 +1775,7 @@ impl Server {
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         self.stats.blocks_changed += 1;
         self.broadcast_block(x, y, z, state);
-        self.schedule_fluid_neighbors([x, y, z]);
+        self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);

@@ -127,7 +127,9 @@ function fixturePng(name, item, color) {
 			opaque = Math.abs(x - 7) + Math.abs(y - 7) <= 8;
 			if (tool && y === 12 && x === (tool === "hoe" ? 8 : 2)) opaque = true;
 		}
-		else if (name === "glass") opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
+		else if (name === "glass" || name.endsWith("_stained_glass")) {
+			opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
+		}
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
 		else if (name === "short_grass") opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
@@ -553,9 +555,16 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
-		if (item && name === "bone_meal") {
-			const path = folder + "dye_powder_white";
-			items.dye_powder = { textures: Array.from({ length: 16 }, (_, i) => i === 15 ? path : folder + "dye_powder_" + i) };
+		if (item && (name === "bone_meal" || name.endsWith("_dye"))) {
+			const variants = [
+				"black", "red", "green", "brown", "blue", "purple", "cyan", "silver", "gray", "pink", "lime",
+				"yellow", "light_blue", "magenta", "orange", "white", "black_new", "brown_new", "blue_new", "white_new",
+			];
+			const color = name.slice(0, -4);
+			const variant = name === "bone_meal" ? "white" : color === "light_gray" ? "silver"
+				: variants.includes(color + "_new") ? color + "_new" : color;
+			const path = folder + "dye_powder_" + variant;
+			items.dye_powder ??= { textures: variants.map(value => folder + "dye_powder_" + value) };
 			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}

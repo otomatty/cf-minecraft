@@ -14,7 +14,7 @@ fn offset(pos: [i32; 3], delta: [i32; 3]) -> [i32; 3] {
     std::array::from_fn(|axis| pos[axis].wrapping_add(delta[axis]))
 }
 
-fn neighbors(pos: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
+pub(super) fn neighbors(pos: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
     [ABOVE, BELOW]
         .into_iter()
         .chain(HORIZONTAL)
@@ -107,11 +107,16 @@ impl Server {
         }
     }
 
-    pub(super) fn schedule_fluid_neighbors(&mut self, pos: [i32; 3]) {
+    pub(super) fn schedule_fluid_neighbors(&mut self, pos: [i32; 3], state: u16) {
         self.cancel_scheduled_tick(pos);
         for p in std::iter::once(pos).chain(neighbors(pos)) {
-            if let Some(fluid) = self.get_block(p[0], p[1], p[2]).and_then(Fluid::for_state) {
+            let Some(neighbor) = self.get_block(p[0], p[1], p[2]) else {
+                continue;
+            };
+            if let Some(fluid) = Fluid::for_state(neighbor) {
                 self.schedule_tick(p, fluid.delay);
+            } else if blocks::is_water(state) {
+                self.harden_concrete_powder(p, neighbor);
             }
         }
     }

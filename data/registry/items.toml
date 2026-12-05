@@ -979,3 +979,468 @@ block = "gold_block"
 name = "diamond_block"
 id = 180
 block = "diamond_block"
+
+[[items]]
+name = "white_dye"
+id = 181
+texture = "white_dye"
+
+[[items]]
+name = "orange_dye"
+id = 182
+texture = "orange_dye"
+
+[[items]]
+name = "magenta_dye"
+id = 183
+texture = "magenta_dye"
+
+[[items]]
+name = "light_blue_dye"
+id = 184
+texture = "light_blue_dye"
+
+[[items]]
+name = "yellow_dye"
+id = 185
+texture = "yellow_dye"
+
+[[items]]
+name = "lime_dye"
+id = 186
+texture = "lime_dye"
+
+[[items]]
+name = "pink_dye"
+id = 187
+texture = "pink_dye"
+
+[[items]]
+name = "gray_dye"
+id = 188
+texture = "gray_dye"
+
+[[items]]
+name = "light_gray_dye"
+id = 189
+texture = "light_gray_dye"
+
+[[items]]
+name = "cyan_dye"
+id = 190
+texture = "cyan_dye"
+
+[[items]]
+name = "purple_dye"
+id = 191
+texture = "purple_dye"
+
+[[items]]
+name = "blue_dye"
+id = 192
+texture = "blue_dye"
+
+[[items]]
+name = "brown_dye"
+id = 193
+texture = "brown_dye"
+
+[[items]]
+name = "green_dye"
+id = 194
+texture = "green_dye"
+
+[[items]]
+name = "red_dye"
+id = 195
+texture = "red_dye"
+
+[[items]]
+name = "black_dye"
+id = 196
+texture = "black_dye"
+
+[[items]]
+name = "orange_wool"
+id = 400
+block = "orange_wool"
+
+[[items]]
+name = "magenta_wool"
+id = 401
+block = "magenta_wool"
+
+[[items]]
+name = "light_blue_wool"
+id = 402
+block = "light_blue_wool"
+
+[[items]]
+name = "yellow_wool"
+id = 403
+block = "yellow_wool"
+
+[[items]]
+name = "lime_wool"
+id = 404
+block = "lime_wool"
+
+[[items]]
+name = "pink_wool"
+id = 405
+block = "pink_wool"
+
+[[items]]
+name = "light_gray_wool"
+id = 406
+block = "light_gray_wool"
+
+[[items]]
+name = "cyan_wool"
+id = 407
+block = "cyan_wool"
+
+[[items]]
+name = "purple_wool"
+id = 408
+block = "purple_wool"
+
+[[items]]
+name = "blue_wool"
+id = 409
+block = "blue_wool"
+
+[[items]]
+name = "green_wool"
+id = 410
+block = "green_wool"
+
+[[items]]
+name = "red_wool"
+id = 411
+block = "red_wool"
+
+[[items]]
+name = "white_stained_glass"
+id = 412
+block = "white_stained_glass"
+
+[[items]]
+name = "orange_stained_glass"
+id = 413
+block = "orange_stained_glass"
+
+[[items]]
+name = "magenta_stained_glass"
+id = 414
+block = "magenta_stained_glass"
+
+[[items]]
+name = "light_blue_stained_glass"
+id = 415
+block = "light_blue_stained_glass"
+
+[[items]]
+name = "yellow_stained_glass"
+id = 416
+block = "yellow_stained_glass"
+
+[[items]]
+name = "lime_stained_glass"
+id = 417
+block = "lime_stained_glass"
+
+[[items]]
+name = "pink_stained_glass"
+id = 418
+block = "pink_stained_glass"
+
+[[items]]
+name = "gray_stained_glass"
+id = 419
+block = "gray_stained_glass"
+
+[[items]]
+name = "light_gray_stained_glass"
+id = 420
+block = "light_gray_stained_glass"
+
+[[items]]
+name = "cyan_stained_glass"
+id = 421
+block = "cyan_stained_glass"
+
+[[items]]
+name = "purple_stained_glass"
+id = 422
+block = "purple_stained_glass"
+
+[[items]]
+name = "blue_stained_glass"
+id = 423
+block = "blue_stained_glass"
+
+[[items]]
+name = "brown_stained_glass"
+id = 424
+block = "brown_stained_glass"
+
+[[items]]
+name = "green_stained_glass"
+id = 425
+block = "green_stained_glass"
+
+[[items]]
+name = "red_stained_glass"
+id = 426
+block = "red_stained_glass"
+
+[[items]]
+name = "black_stained_glass"
+id = 427
+block = "black_stained_glass"
+
+[[items]]
+name = "terracotta"
+id = 428
+block = "terracotta"
+
+[[items]]
+name = "white_terracotta"
+id = 429
+block = "white_terracotta"
+
+[[items]]
+name = "orange_terracotta"
+id = 430
+block = "orange_terracotta"
+
+[[items]]
+name = "magenta_terracotta"
+id = 431
+block = "magenta_terracotta"
+
+[[items]]
+name = "light_blue_terracotta"
+id = 432
+block = "light_blue_terracotta"
+
+[[items]]
+name = "yellow_terracotta"
+id = 433
+block = "yellow_terracotta"
+
+[[items]]
+name = "lime_terracotta"
+id = 434
+block = "lime_terracotta"
+
+[[items]]
+name = "pink_terracotta"
+id = 435
+block = "pink_terracotta"
+
+[[items]]
+name = "gray_terracotta"
+id = 436
+block = "gray_terracotta"
+
+[[items]]
+name = "light_gray_terracotta"
+id = 437
+block = "light_gray_terracotta"
+
+[[items]]
+name = "cyan_terracotta"
+id = 438
+block = "cyan_terracotta"
+
+[[items]]
+name = "purple_terracotta"
+id = 439
+block = "purple_terracotta"
+
+[[items]]
+name = "blue_terracotta"
+id = 440
+block = "blue_terracotta"
+
+[[items]]
+name = "brown_terracotta"
+id = 441
+block = "brown_terracotta"
+
+[[items]]
+name = "green_terracotta"
+id = 442
+block = "green_terracotta"
+
+[[items]]
+name = "red_terracotta"
+id = 443
+block = "red_terracotta"
+
+[[items]]
+name = "black_terracotta"
+id = 444
+block = "black_terracotta"
+
+[[items]]
+name = "white_concrete"
+id = 445
+block = "white_concrete"
+
+[[items]]
+name = "orange_concrete"
+id = 446
+block = "orange_concrete"
+
+[[items]]
+name = "magenta_concrete"
+id = 447
+block = "magenta_concrete"
+
+[[items]]
+name = "light_blue_concrete"
+id = 448
+block = "light_blue_concrete"
+
+[[items]]
+name = "yellow_concrete"
+id = 449
+block = "yellow_concrete"
+
+[[items]]
+name = "lime_concrete"
+id = 450
+block = "lime_concrete"
+
+[[items]]
+name = "pink_concrete"
+id = 451
+block = "pink_concrete"
+
+[[items]]
+name = "gray_concrete"
+id = 452
+block = "gray_concrete"
+
+[[items]]
+name = "light_gray_concrete"
+id = 453
+block = "light_gray_concrete"
+
+[[items]]
+name = "cyan_concrete"
+id = 454
+block = "cyan_concrete"
+
+[[items]]
+name = "purple_concrete"
+id = 455
+block = "purple_concrete"
+
+[[items]]
+name = "blue_concrete"
+id = 456
+block = "blue_concrete"
+
+[[items]]
+name = "brown_concrete"
+id = 457
+block = "brown_concrete"
+
+[[items]]
+name = "green_concrete"
+id = 458
+block = "green_concrete"
+
+[[items]]
+name = "red_concrete"
+id = 459
+block = "red_concrete"
+
+[[items]]
+name = "black_concrete"
+id = 460
+block = "black_concrete"
+
+[[items]]
+name = "white_concrete_powder"
+id = 461
+block = "white_concrete_powder"
+
+[[items]]
+name = "orange_concrete_powder"
+id = 462
+block = "orange_concrete_powder"
+
+[[items]]
+name = "magenta_concrete_powder"
+id = 463
+block = "magenta_concrete_powder"
+
+[[items]]
+name = "light_blue_concrete_powder"
+id = 464
+block = "light_blue_concrete_powder"
+
+[[items]]
+name = "yellow_concrete_powder"
+id = 465
+block = "yellow_concrete_powder"
+
+[[items]]
+name = "lime_concrete_powder"
+id = 466
+block = "lime_concrete_powder"
+
+[[items]]
+name = "pink_concrete_powder"
+id = 467
+block = "pink_concrete_powder"
+
+[[items]]
+name = "gray_concrete_powder"
+id = 468
+block = "gray_concrete_powder"
+
+[[items]]
+name = "light_gray_concrete_powder"
+id = 469
+block = "light_gray_concrete_powder"
+
+[[items]]
+name = "cyan_concrete_powder"
+id = 470
+block = "cyan_concrete_powder"
+
+[[items]]
+name = "purple_concrete_powder"
+id = 471
+block = "purple_concrete_powder"
+
+[[items]]
+name = "blue_concrete_powder"
+id = 472
+block = "blue_concrete_powder"
+
+[[items]]
+name = "brown_concrete_powder"
+id = 473
+block = "brown_concrete_powder"
+
+[[items]]
+name = "green_concrete_powder"
+id = 474
+block = "green_concrete_powder"
+
+[[items]]
+name = "red_concrete_powder"
+id = 475
+block = "red_concrete_powder"
+
+[[items]]
+name = "black_concrete_powder"
+id = 476
+block = "black_concrete_powder"

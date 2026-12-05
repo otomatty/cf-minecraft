@@ -61,6 +61,9 @@ impl Server {
             }
             Some(state) if blocks::is_farmland(state) => self.tick_farmland([x, y, z], state),
             Some(state) if blocks::is_sapling(state) => self.tick_sapling([x, y, z], state, hash),
+            Some(state @ blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER) => {
+                self.harden_concrete_powder([x, y, z], state);
+            }
             Some(state) => {
                 if let Some(base) = blocks::crop_base(state) {
                     self.tick_crop([x, y, z], state, base, hash);
@@ -260,6 +263,30 @@ mod tests {
 
     fn put(server: &mut Server, [x, y, z]: [i32; 3], state: u16) {
         server.world.set_block(x, y, z, state).unwrap();
+    }
+
+    #[test]
+    fn concrete_powder_random_tick_requires_water_on_a_face() {
+        let pos = [8, 70, 8];
+        for [dx, dy, dz] in blocks::FACE_NORMALS {
+            let mut server = empty_world(1);
+            put(&mut server, pos, blocks::PINK_CONCRETE_POWDER);
+            put(&mut server, [9, 70, 9], blocks::WATER);
+            put(&mut server, [8 + dx, 70 + dy, 8 + dz], blocks::LAVA);
+            server.random_tick_at(pos, 0);
+            assert_eq!(
+                server.get_block(8, 70, 8),
+                Some(blocks::PINK_CONCRETE_POWDER)
+            );
+
+            put(
+                &mut server,
+                [8 + dx, 70 + dy, 8 + dz],
+                blocks::FALLING_WATER,
+            );
+            server.random_tick_at(pos, 0);
+            assert_eq!(server.get_block(8, 70, 8), Some(blocks::PINK_CONCRETE));
+        }
     }
 
     #[test]

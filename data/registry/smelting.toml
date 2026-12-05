@@ -46,3 +46,7 @@ output = "smooth_stone"
 [[smelting]]
 input = "stone_bricks"
 output = "cracked_stone_bricks"
+
+[[smelting]]
+input = "coarse_dirt"
+output = "terracotta"
