@@ -251,7 +251,7 @@ async function decodeTile(bytes: Uint8Array<ArrayBuffer>, width: number, frame: 
 	const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), 0, frame * width, width, width);
 	try {
 		const canvas = new OffscreenCanvas(TEX_SIZE, TEX_SIZE);
-		const ctx = canvas.getContext("2d")!;
+		const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 		ctx.imageSmoothingEnabled = false;
 		ctx.drawImage(bitmap, 0, 0, TEX_SIZE, TEX_SIZE);
 		return new Uint8Array(ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data.buffer);
@@ -262,7 +262,7 @@ async function decodeArt(bytes: Uint8Array<ArrayBuffer>, width: number, height: 
 	const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
 	try {
 		const canvas = new OffscreenCanvas(width, height);
-		const ctx = canvas.getContext("2d")!;
+		const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 		ctx.drawImage(bitmap, 0, 0);
 		return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
 	} finally { bitmap.close(); }
