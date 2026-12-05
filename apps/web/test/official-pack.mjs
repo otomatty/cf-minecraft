@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { inflateSync } from "node:zlib";
 import { BlobReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js/lib/zip-core-custom.js";
+import { MAX_FSB_BYTES } from "../src/client/audio/fsb.ts";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
 import { importTexturePack, parseAtlas, texturePackRoot } from "../src/client/texture-pack.ts";
 import { TEX_SIZE } from "../src/client/textures.ts";
@@ -84,6 +85,24 @@ export async function readOfficialPackInventory(file) {
 		const terrain = await readAtlas("terrain_texture");
 		const items = await readAtlas("item_texture");
 		return { paths, root, terrain, items };
+	} finally {
+		await zip.close();
+	}
+}
+
+export async function* readOfficialPackSounds(file) {
+	const zip = new ZipReader(new BlobReader(file), { strictness: "strict", filenameValidation: "strict" });
+	try {
+		const entries = await zip.getEntries();
+		const files = new Map(entries.filter(entry => !entry.directory && !entry.symlink).map(entry => [entry.filename, entry]));
+		const prefix = texturePackRoot(files) + "resource_pack/sounds/";
+		for (const [path, entry] of files) {
+			if (!path.startsWith(prefix) || !path.endsWith(".fsb")) continue;
+			yield [path.slice(prefix.length), async () => {
+				if (entry.uncompressedSize > MAX_FSB_BYTES) throw new Error("FSB5 input exceeds 4 MiB");
+				return entry.getData(new Uint8ArrayWriter(), { checkSignature: true, useWebWorkers: false });
+			}];
+		}
 	} finally {
 		await zip.close();
 	}

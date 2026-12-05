@@ -1,6 +1,59 @@
-import { loadOfficialPack } from "../apps/web/test/official-pack.mjs";
+import { loadOfficialPack, readOfficialPackSounds } from "../apps/web/test/official-pack.mjs";
+import { decodeFsb } from "../apps/web/src/client/audio/fsb.ts";
 import { missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { entityNames } from "../apps/web/src/client/mobs/catalog.ts";
+import { crc32 } from "../apps/web/src/shared/world-archive.ts";
+
+const referenceCrcs = new Map([
+	["random/pop.fsb", "4ca76864"],
+	["dig/stone1.fsb", "ceef7492"],
+	["mob/cow/say1.fsb", "97c05c43"],
+	["mob/guardian/curse.fsb", "7966498f"],
+	["random/click.fsb", "28df80d6"],
+]);
+
+function pcmCrc({ channels, sampleCount }) {
+	const pcm = Buffer.alloc(sampleCount * channels.length * 2);
+	let offset = 0;
+	for (let i = 0; i < sampleCount; i++) {
+		for (const channel of channels) offset = pcm.writeInt16LE(channel[i], offset);
+	}
+	return crc32(pcm).toString(16).padStart(8, "0");
+}
+
+async function checkSounds(file) {
+	const modes = new Map([[2, 0], [16, 0]]);
+	const modeNames = new Map([[2, "2 (PCM16)"], [16, "16 (FADPCM)"]]);
+	const remaining = new Map(referenceCrcs);
+	let decoded = 0;
+	let failed = 0;
+	let matched = 0;
+	for await (const [name, read] of readOfficialPackSounds(file)) {
+		let mode = "unknown";
+		const expected = remaining.get(name);
+		remaining.delete(name);
+		try {
+			const bytes = await read();
+			if (bytes.length >= 28) mode = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(24, true);
+			const sound = decodeFsb(bytes);
+			decoded++;
+			if (expected !== undefined) {
+				const actual = pcmCrc(sound);
+				if (actual === expected) matched++;
+				else console.error(`FSB5 CRC-32 mismatch: ${name} (expected ${expected}, got ${actual})`);
+			}
+		} catch (error) {
+			failed++;
+			console.error(`FSB5 decode failed: ${name}: ${error.message}`);
+		}
+		modes.set(mode, (modes.get(mode) ?? 0) + 1);
+	}
+	for (const name of remaining.keys()) console.error(`FSB5 CRC-32 reference missing: ${name}`);
+	const counts = [...modes].map(([mode, count]) => `${modeNames.get(mode) ?? mode}: ${count}`);
+	console.log(`FSB5 decoded: ${decoded}, failed: ${failed}`);
+	console.log(`FSB5 modes: ${counts.join(", ")}. CRC-32: ${matched}/${referenceCrcs.size}`);
+	if (failed || matched !== referenceCrcs.size) process.exitCode = 1;
+}
 
 function report(version, names, missing) {
 	console.log(`Bedrock Samples v${version}`);
@@ -10,7 +63,7 @@ function report(version, names, missing) {
 }
 
 async function checkPack(path) {
-	const { layout, pack } = await loadOfficialPack(path);
+	const { file, layout, pack } = await loadOfficialPack(path);
 	const names = [...new Set(layout.names)];
 	const art = [...packArtDimensions.keys()];
 	const required = [...names, ...art, ...entityNames, "fire", "explosion"];
@@ -21,6 +74,7 @@ async function checkPack(path) {
 	for (const name of [...entityNames, "fire", "explosion"]) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
 	}
+	await checkSounds(file);
 }
 
 const [path] = process.argv.slice(2);
