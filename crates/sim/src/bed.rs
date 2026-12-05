@@ -746,7 +746,7 @@ mod tests {
         assert!(server.clients[&1].sleep.is_none());
 
         server.set_time(0, 13000);
-        for kind in [MobKind::Cow, MobKind::Squid] {
+        for kind in [MobKind::Cow, MobKind::Squid, MobKind::Bat] {
             server.spawn_mob(kind, [foot[0] as f64 + 0.5, y as f64, foot[2] as f64 + 0.5]);
         }
         use_at(&mut server, 1, foot);

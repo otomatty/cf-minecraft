@@ -15,11 +15,11 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 
 | 区分（ファイル単位） | 総数 | 使用 | 未使用 |
 | --- | ---: | ---: | ---: |
-| エンティティ定義 | 177 | 10 | 167 |
+| エンティティ定義 | 177 | 11 | 166 |
 | パーティクル定義 | 192 | 9 | 183 |
 | テクスチャ画像 / blocks | 1299 | 72 | 1227 |
 | テクスチャ画像 / colormap | 8 | 0 | 8 |
-| テクスチャ画像 / entity | 850 | 12 | 838 |
+| テクスチャ画像 / entity | 850 | 13 | 837 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
 | テクスチャ画像 / gui | 193 | 0 | 193 |
 | テクスチャ画像 / items | 917 | 64 | 853 |
@@ -67,7 +67,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / leashknot | 6 | 0 | 6 |
 | 音 / liquid | 5 | 3 | 2 |
 | 音 / minecart | 2 | 0 | 2 |
-| 音 / mob | 2358 | 56 | 2302 |
+| 音 / mob | 2358 | 65 | 2293 |
 | 音 / note | 21 | 0 | 21 |
 | 音 / particle | 13 | 0 | 13 |
 | 音 / portal | 3 | 0 | 3 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **602** | **17639** |
+| **合計** | **22323** | **613** | **17628** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -421,36 +421,36 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>エンティティ定義（167 件）</summary>
+<summary>エンティティ定義（166 件）</summary>
 
 - <code>agent.entity.json</code>, <code>allay.entity.json</code>, <code>armadillo.entity.json</code>, <code>armor_stand.entity.json</code>, <code>armor_stand.v1.0.entity.json</code>, <code>arrow.entity.json</code>
-- <code>axolotl.entity.json</code>, <code>bat.entity.json</code>, <code>bed.entity.json</code>, <code>bee.entity.json</code>, <code>blaze.entity.json</code>, <code>blaze.v1.0.entity.json</code>
-- <code>boat.entity.json</code>, <code>bogged.entity.json</code>, <code>breeze.entity.json</code>, <code>breeze_wind_charge_projectile.entity.json</code>, <code>camel.entity.json</code>, <code>camel_husk.entity.json</code>
-- <code>cat.entity.json</code>, <code>cave_spider.entity.json</code>, <code>cave_spider.v1.0.entity.json</code>, <code>chest_boat.entity.json</code>, <code>chest_minecart.entity.json</code>, <code>chest_minecart.v1.0.entity.json</code>
-- <code>chicken.v1.0.entity.json</code>, <code>cod.entity.json</code>, <code>command_block_minecart.entity.json</code>, <code>command_block_minecart.v1.0.entity.json</code>, <code>copper_golem.entity.json</code>, <code>cow.v1.0.entity.json</code>
-- <code>creaking.entity.json</code>, <code>creeper.v1.0.entity.json</code>, <code>cushion.entity.json</code>, <code>decorated_pot.entity.json</code>, <code>dolphin.entity.json</code>, <code>donkey_v1.entity.json</code>
-- <code>donkey_v2.entity.json</code>, <code>donkey_v3.entity.json</code>, <code>dragon_fireball.entity.json</code>, <code>drowned.entity.json</code>, <code>drowned.v1.0.entity.json</code>, <code>egg.entity.json</code>
-- <code>elder_guardian.entity.json</code>, <code>ender_crystal.entity.json</code>, <code>ender_dragon.entity.json</code>, <code>ender_eye.entity.json</code>, <code>ender_pearl.entity.json</code>, <code>enderman.entity.json</code>
-- <code>enderman.v1.0.entity.json</code>, <code>endermite.entity.json</code>, <code>evocation_fang.entity.json</code>, <code>evocation_illager.entity.json</code>, <code>evocation_illager.v1.0.entity.json</code>, <code>experience_bottle.entity.json</code>
-- <code>experience_orb.entity.json</code>, <code>fireball.entity.json</code>, <code>fireworks_rocket.entity.json</code>, <code>fishing_hook.entity.json</code>, <code>fox.entity.json</code>, <code>frog.entity.json</code>
-- <code>ghast.entity.json</code>, <code>glow_squid.entity.json</code>, <code>goat.entity.json</code>, <code>guardian.entity.json</code>, <code>happy_ghast.entity.json</code>, <code>hoglin.entity.json</code>
-- <code>hopper_minecart.entity.json</code>, <code>hopper_minecart.v1.0.entity.json</code>, <code>horse_v1.entity.json</code>, <code>horse_v2.entity.json</code>, <code>horse_v3.entity.json</code>, <code>husk.entity.json</code>
-- <code>husk.v1.0.entity.json</code>, <code>iron_golem.entity.json</code>, <code>leash_knot.entity.json</code>, <code>lingering_potion.entity.json</code>, <code>llama.entity.json</code>, <code>llama.v1.0.entity.json</code>
-- <code>llama_spit.entity.json</code>, <code>magma_cube.entity.json</code>, <code>minecart.entity.json</code>, <code>minecart.v1.0.entity.json</code>, <code>mooshroom.entity.json</code>, <code>mooshroom.v1.0.entity.json</code>
-- <code>mule_v1.entity.json</code>, <code>mule_v2.entity.json</code>, <code>mule_v3.entity.json</code>, <code>nautilus.entity.json</code>, <code>npc.entity.json</code>, <code>ocelot.entity.json</code>
-- <code>ocelot.v1.0.entity.json</code>, <code>panda.entity.json</code>, <code>parched.entity.json</code>, <code>parrot.entity.json</code>, <code>phantom.entity.json</code>, <code>pig.v1.0.entity.json</code>
-- <code>piglin.entity.json</code>, <code>piglin_brute.entity.json</code>, <code>pillager.entity.json</code>, <code>polar_bear.entity.json</code>, <code>pufferfish.entity.json</code>, <code>pufferfish.v1.0.entity.json</code>
-- <code>rabbit.entity.json</code>, <code>rabbit.v1.0.entity.json</code>, <code>ravager.entity.json</code>, <code>salmon.entity.json</code>, <code>sheep.v1.0.entity.json</code>, <code>shulker.entity.json</code>
-- <code>shulker.v1.0.entity.json</code>, <code>shulker_bullet.entity.json</code>, <code>silverfish.entity.json</code>, <code>skeleton.v1.0.entity.json</code>, <code>skeleton_horse_v1.entity.json</code>, <code>skeleton_horse_v2.entity.json</code>
-- <code>skeleton_horse_v3.entity.json</code>, <code>skull.entity.json</code>, <code>slime.entity.json</code>, <code>small_fireball.entity.json</code>, <code>sniffer.entity.json</code>, <code>snow_golem.entity.json</code>
-- <code>snow_golem.v1.0.entity.json</code>, <code>snowball.entity.json</code>, <code>spider.v1.0.entity.json</code>, <code>splash_potion.entity.json</code>, <code>stray.entity.json</code>, <code>stray.v1.0.entity.json</code>
-- <code>strider.entity.json</code>, <code>sulfur_cube.entity.json</code>, <code>tadpole.entity.json</code>, <code>thrown_trident.entity.json</code>, <code>tnt_minecart.entity.json</code>, <code>tnt_minecart.v1.0.entity.json</code>
-- <code>trader_llama.entity.json</code>, <code>trial_spawner.entity.json</code>, <code>tripod_camera.entity.json</code>, <code>tropicalfish.entity.json</code>, <code>turtle.entity.json</code>, <code>vex.entity.json</code>
-- <code>vex.v1.0.entity.json</code>, <code>villager.entity.json</code>, <code>villager.v1.0.entity.json</code>, <code>villager_v2.entity.json</code>, <code>vindicator.entity.json</code>, <code>vindicator.v1.0.entity.json</code>
-- <code>wandering_trader.entity.json</code>, <code>warden.entity.json</code>, <code>wind_charge_projectile.entity.json</code>, <code>witch.entity.json</code>, <code>witch.v1.0.entity.json</code>, <code>wither.entity.json</code>
-- <code>wither.v1.0.entity.json</code>, <code>wither_skeleton.entity.json</code>, <code>wither_skeleton.v1.0.entity.json</code>, <code>wither_skull.entity.json</code>, <code>wither_skull_dangerous.entity.json</code>, <code>wolf.entity.json</code>
-- <code>zoglin.entity.json</code>, <code>zombie.v1.0.entity.json</code>, <code>zombie_horse_v1.entity.json</code>, <code>zombie_horse_v2.entity.json</code>, <code>zombie_horse_v3.entity.json</code>, <code>zombie_nautilus.entity.json</code>
-- <code>zombie_pigman.entity.json</code>, <code>zombie_pigman.v1.0.entity.json</code>, <code>zombie_villager.entity.json</code>, <code>zombie_villager.v1.0.entity.json</code>, <code>zombie_villager_v2.entity.json</code>
+- <code>axolotl.entity.json</code>, <code>bed.entity.json</code>, <code>bee.entity.json</code>, <code>blaze.entity.json</code>, <code>blaze.v1.0.entity.json</code>, <code>boat.entity.json</code>
+- <code>bogged.entity.json</code>, <code>breeze.entity.json</code>, <code>breeze_wind_charge_projectile.entity.json</code>, <code>camel.entity.json</code>, <code>camel_husk.entity.json</code>, <code>cat.entity.json</code>
+- <code>cave_spider.entity.json</code>, <code>cave_spider.v1.0.entity.json</code>, <code>chest_boat.entity.json</code>, <code>chest_minecart.entity.json</code>, <code>chest_minecart.v1.0.entity.json</code>, <code>chicken.v1.0.entity.json</code>
+- <code>cod.entity.json</code>, <code>command_block_minecart.entity.json</code>, <code>command_block_minecart.v1.0.entity.json</code>, <code>copper_golem.entity.json</code>, <code>cow.v1.0.entity.json</code>, <code>creaking.entity.json</code>
+- <code>creeper.v1.0.entity.json</code>, <code>cushion.entity.json</code>, <code>decorated_pot.entity.json</code>, <code>dolphin.entity.json</code>, <code>donkey_v1.entity.json</code>, <code>donkey_v2.entity.json</code>
+- <code>donkey_v3.entity.json</code>, <code>dragon_fireball.entity.json</code>, <code>drowned.entity.json</code>, <code>drowned.v1.0.entity.json</code>, <code>egg.entity.json</code>, <code>elder_guardian.entity.json</code>
+- <code>ender_crystal.entity.json</code>, <code>ender_dragon.entity.json</code>, <code>ender_eye.entity.json</code>, <code>ender_pearl.entity.json</code>, <code>enderman.entity.json</code>, <code>enderman.v1.0.entity.json</code>
+- <code>endermite.entity.json</code>, <code>evocation_fang.entity.json</code>, <code>evocation_illager.entity.json</code>, <code>evocation_illager.v1.0.entity.json</code>, <code>experience_bottle.entity.json</code>, <code>experience_orb.entity.json</code>
+- <code>fireball.entity.json</code>, <code>fireworks_rocket.entity.json</code>, <code>fishing_hook.entity.json</code>, <code>fox.entity.json</code>, <code>frog.entity.json</code>, <code>ghast.entity.json</code>
+- <code>glow_squid.entity.json</code>, <code>goat.entity.json</code>, <code>guardian.entity.json</code>, <code>happy_ghast.entity.json</code>, <code>hoglin.entity.json</code>, <code>hopper_minecart.entity.json</code>
+- <code>hopper_minecart.v1.0.entity.json</code>, <code>horse_v1.entity.json</code>, <code>horse_v2.entity.json</code>, <code>horse_v3.entity.json</code>, <code>husk.entity.json</code>, <code>husk.v1.0.entity.json</code>
+- <code>iron_golem.entity.json</code>, <code>leash_knot.entity.json</code>, <code>lingering_potion.entity.json</code>, <code>llama.entity.json</code>, <code>llama.v1.0.entity.json</code>, <code>llama_spit.entity.json</code>
+- <code>magma_cube.entity.json</code>, <code>minecart.entity.json</code>, <code>minecart.v1.0.entity.json</code>, <code>mooshroom.entity.json</code>, <code>mooshroom.v1.0.entity.json</code>, <code>mule_v1.entity.json</code>
+- <code>mule_v2.entity.json</code>, <code>mule_v3.entity.json</code>, <code>nautilus.entity.json</code>, <code>npc.entity.json</code>, <code>ocelot.entity.json</code>, <code>ocelot.v1.0.entity.json</code>
+- <code>panda.entity.json</code>, <code>parched.entity.json</code>, <code>parrot.entity.json</code>, <code>phantom.entity.json</code>, <code>pig.v1.0.entity.json</code>, <code>piglin.entity.json</code>
+- <code>piglin_brute.entity.json</code>, <code>pillager.entity.json</code>, <code>polar_bear.entity.json</code>, <code>pufferfish.entity.json</code>, <code>pufferfish.v1.0.entity.json</code>, <code>rabbit.entity.json</code>
+- <code>rabbit.v1.0.entity.json</code>, <code>ravager.entity.json</code>, <code>salmon.entity.json</code>, <code>sheep.v1.0.entity.json</code>, <code>shulker.entity.json</code>, <code>shulker.v1.0.entity.json</code>
+- <code>shulker_bullet.entity.json</code>, <code>silverfish.entity.json</code>, <code>skeleton.v1.0.entity.json</code>, <code>skeleton_horse_v1.entity.json</code>, <code>skeleton_horse_v2.entity.json</code>, <code>skeleton_horse_v3.entity.json</code>
+- <code>skull.entity.json</code>, <code>slime.entity.json</code>, <code>small_fireball.entity.json</code>, <code>sniffer.entity.json</code>, <code>snow_golem.entity.json</code>, <code>snow_golem.v1.0.entity.json</code>
+- <code>snowball.entity.json</code>, <code>spider.v1.0.entity.json</code>, <code>splash_potion.entity.json</code>, <code>stray.entity.json</code>, <code>stray.v1.0.entity.json</code>, <code>strider.entity.json</code>
+- <code>sulfur_cube.entity.json</code>, <code>tadpole.entity.json</code>, <code>thrown_trident.entity.json</code>, <code>tnt_minecart.entity.json</code>, <code>tnt_minecart.v1.0.entity.json</code>, <code>trader_llama.entity.json</code>
+- <code>trial_spawner.entity.json</code>, <code>tripod_camera.entity.json</code>, <code>tropicalfish.entity.json</code>, <code>turtle.entity.json</code>, <code>vex.entity.json</code>, <code>vex.v1.0.entity.json</code>
+- <code>villager.entity.json</code>, <code>villager.v1.0.entity.json</code>, <code>villager_v2.entity.json</code>, <code>vindicator.entity.json</code>, <code>vindicator.v1.0.entity.json</code>, <code>wandering_trader.entity.json</code>
+- <code>warden.entity.json</code>, <code>wind_charge_projectile.entity.json</code>, <code>witch.entity.json</code>, <code>witch.v1.0.entity.json</code>, <code>wither.entity.json</code>, <code>wither.v1.0.entity.json</code>
+- <code>wither_skeleton.entity.json</code>, <code>wither_skeleton.v1.0.entity.json</code>, <code>wither_skull.entity.json</code>, <code>wither_skull_dangerous.entity.json</code>, <code>wolf.entity.json</code>, <code>zoglin.entity.json</code>
+- <code>zombie.v1.0.entity.json</code>, <code>zombie_horse_v1.entity.json</code>, <code>zombie_horse_v2.entity.json</code>, <code>zombie_horse_v3.entity.json</code>, <code>zombie_nautilus.entity.json</code>, <code>zombie_pigman.entity.json</code>
+- <code>zombie_pigman.v1.0.entity.json</code>, <code>zombie_villager.entity.json</code>, <code>zombie_villager.v1.0.entity.json</code>, <code>zombie_villager_v2.entity.json</code>
 
 </details>
 
@@ -559,10 +559,10 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>エンティティ定義（10 件）</summary>
+<summary>エンティティ定義（11 件）</summary>
 
-- <code>chicken.entity.json</code>, <code>cow.entity.json</code>, <code>creeper.entity.json</code>, <code>pig.entity.json</code>, <code>player.entity.json</code>, <code>sheep.entity.json</code>
-- <code>skeleton.entity.json</code>, <code>spider.entity.json</code>, <code>squid.entity.json</code>, <code>zombie.entity.json</code>
+- <code>bat.entity.json</code>, <code>chicken.entity.json</code>, <code>cow.entity.json</code>, <code>creeper.entity.json</code>, <code>pig.entity.json</code>, <code>player.entity.json</code>
+- <code>sheep.entity.json</code>, <code>skeleton.entity.json</code>, <code>spider.entity.json</code>, <code>squid.entity.json</code>, <code>zombie.entity.json</code>
 
 </details>
 

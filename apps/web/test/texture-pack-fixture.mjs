@@ -310,6 +310,22 @@ const fixtureModels = {
 				cubes: [{origin: [x - 1, -24, z - 1], size: [2, 17, 2], uv: [48, 0]}]};
 		}),
 	]],
+	bat: [32, 32, [
+		{name: "Head", pivot: [0, 7, 0], cubes: [{origin: [-2, 7, -2], size: [4, 4, 3], uv: [0, 0]}]},
+		{name: "rightEar", parent: "Head", pivot: [-1, 10, 0], cubes: [{origin: [-2, 10, 0], size: [1, 3, 0], uv: [0, 8]}]},
+		{name: "leftEar", parent: "Head", pivot: [1, 10, 0], cubes: [{origin: [1, 10, 0], size: [1, 3, 0], uv: [3, 8]}]},
+		{name: "body", pivot: [0, 7, 0], cubes: [{origin: [-2, 2, -1], size: [4, 5, 2], uv: [0, 12]}]},
+		{name: "feet", parent: "body", pivot: [0, 2, 0], cubes: [{origin: [-2, 0, 0], size: [4, 2, 0], uv: [0, 20]}]},
+		...[-1, 1].flatMap(side => {
+			const name = side < 0 ? "rightWing" : "leftWing";
+			return [
+				{name, parent: "body", pivot: [2 * side, 7, 0],
+					cubes: [{origin: [side < 0 ? -5 : 2, 3, 0], size: [3, 5, 0], uv: [16, 0]}]},
+				{name: name + "Tip", parent: name, pivot: [5 * side, 7, 0],
+					cubes: [{origin: [side < 0 ? -9 : 5, 2, 0], size: [4, 5, 0], uv: [16, 8]}]},
+			];
+		}),
+	]],
 	player: [64, 64, [
 		{name: "waist", pivot: [0, 12, 0]},
 		{name: "body", parent: "waist", pivot: [0, 24, 0], cubes: [{origin: [-4, 12, -2], size: [8, 12, 4], uv: [16, 16]}]},
@@ -353,7 +369,7 @@ function faceRects({ uv: [u, v], size, uvSize }) {
 export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
-	spider: [216, 54, 145], squid: [246, 78, 35], alex: [237, 127, 44],
+	spider: [216, 54, 145], squid: [246, 78, 35], bat: [75, 240, 253], alex: [237, 127, 44],
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -375,6 +391,7 @@ function fixtureSkin(name, width, height, bones) {
 			creeper: fixtureMobColors.creeper,
 			spider: fixtureMobColors.spider,
 			squid: fixtureMobColors.squid,
+			bat: fixtureMobColors.bat,
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
 			alex: bone.name === "head" ? [244, 182, 122] : bone.name.endsWith("Leg") ? [71, 82, 126] : fixtureMobColors.alex,
 		}[name];
@@ -419,8 +436,8 @@ function rleSkin(width, height, pixels) {
 export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
-		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid" }[name] ?? "geometry.fixture." + name;
-		const texture = "textures/entity/" + (name === "alex" || name === "squid" ? name : "fixture_" + name);
+		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2" }[name] ?? "geometry.fixture." + name;
+		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2" }[name] ?? "fixture_" + name);
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -431,10 +448,10 @@ export function fixtureEntityEntries() {
 		const base = name === "sheep" ? "geometry.fixture.sheared" : undefined;
 		const document = legacy
 			? { format_version: "1.8.0", [base ? id + ":" + base : id]: { texturewidth: width, textureheight: height, bones } }
-			: { format_version: "1.21.0", "minecraft:geometry": [{
+			: { format_version: name === "bat" ? "1.12.0" : "1.21.0", "minecraft:geometry": [{
 				description: { identifier: id, texture_width: width, texture_height: height }, bones,
 			}] };
-		entries.push(["resource_pack/models/entity/fixture_" + name + ".geo.json", JSON.stringify(document)]);
+		entries.push(["resource_pack/models/entity/" + (name === "bat" ? "bat_v2" : "fixture_" + name) + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
 		const geometry = base ? { default: id, sheared: base } : { default: id };
 		if (name !== "alex") entries.push(["resource_pack/entity/" + name + ".entity.json", "// Original test entity\n" + JSON.stringify({

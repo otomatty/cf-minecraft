@@ -2103,6 +2103,24 @@ mod tests {
     }
 
     #[test]
+    fn bat_kind_reaches_the_client_exports() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        let spawn = S2C::MobSpawn {
+            id: 7,
+            kind: MobKind::Bat,
+            x: 0.5,
+            y: 1.0,
+            z: 0.5,
+            yaw: 180.0,
+        }
+        .encode();
+        assert_eq!(unsafe { client_packet(spawn.as_ptr(), spawn.len()) }, 0x0d);
+        assert_eq!(client_mobs(), 65);
+        assert_eq!(state().out[4], 9);
+    }
+
+    #[test]
     fn player_knockback_packets_add_in_flight_and_compose_when_walking() {
         let _guard = CLIENT_LOCK.lock().unwrap();
         client_new();

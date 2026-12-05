@@ -25,6 +25,7 @@ const mobHitboxes = [
 	{ width: 0.6, height: 1.7 },
 	{ width: 1.4, height: 0.9 },
 	{ width: 0.8, height: 0.8 },
+	{ width: 0.5, height: 0.9 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 interface TargetPosition {
@@ -378,7 +379,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		} else if (name === "spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
-		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" });
+		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
 	const player = compile("player", playerHitbox, "player", classicAsset);
@@ -429,7 +430,9 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const [ox, oy, oz] = mob.position.map((value, axis) => value - camera[axis]);
 		const world: Transform = ([x, y, z]) => [ox + c * x + s * (z - centerZ), oy + (y - floor) * drawn, oz + s * x - c * (z - centerZ)];
 		const squid = "kind" in mob && mob.kind === 8;
-		const stride = mob.moving ? (squid ? (1 - Math.cos(timeMs / 100)) / 2 : Math.sin(timeMs / 100)) : 0;
+		const bat = "kind" in mob && mob.kind === 9;
+		const stride = bat ? Math.sin(timeMs * 2 * Math.PI / 250)
+			: mob.moving ? (squid ? (1 - Math.cos(timeMs / 100)) / 2 : Math.sin(timeMs / 100)) : 0;
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
 		const blockLight = (mob.light[1] + 0.5) / 16, skyLight = (mob.light[0] + 0.5) / 16;
 		const poses: Transform[] = [];

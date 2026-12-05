@@ -3942,6 +3942,69 @@ async function squids() {
 	} finally { await page.close(); }
 }
 
+async function bats() {
+	const { page, errors } = await open(`server=local&world=e2e-bats-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
+	try {
+		await page.waitForFunction(() => window.__mc.stats().joined, { timeout: LOAD_TIMEOUT });
+		// At tick 300 the seed's first candidate column reaches a sealed cave from here.
+		await page.evaluate(() => window.__mc.setCamera(-5.5, 74 + 1.62, -11.5, 0, 0));
+		const { gameMode, dayTime } = await settle(page, "bat", chunksInView(3));
+		check(gameMode === "creative" && dayTime < 12000, "bat: starts in creative during daylight");
+		await resumePointerLock(page, "bat: initial pointer lock");
+		const spawned = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 9),
+			{ timeout: 120000, polling: 100 });
+		const { id, position } = await spawned.jsonValue();
+		await spawned.dispose();
+		check(true, "bat: kind 9 spawned in terrain", `id ${id}`);
+
+		const moved = await page.waitForFunction((id, before) => {
+			const bat = window.__mc.stats().mobs.find(mob => mob.id === id);
+			return bat && Math.hypot(...bat.position.map((value, axis) => value - before[axis])) >= 0.2;
+		}, { timeout: 30000, polling: 50 }, id, position);
+		await moved.dispose();
+		check(true, "bat: the same bat flew", `id ${id}`);
+
+		await page.evaluate(async id => {
+			const api = window.__mc;
+			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+			const aimY = y + 0.45;
+			for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+				const eye = [x - dx * 1.6, aimY, z - dz * 1.6];
+				if (api.getBlock(...eye.map(Math.floor)) !== 0 || api.raycast(eye, [dx, 0, dz], 1.6)) continue;
+				api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, 0);
+				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				return;
+			}
+			throw new Error("bat: no clear view of the bat in the cave");
+		}, id);
+		const screenshotSession = await page.createCDPSession();
+		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
+			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
+		}, { timeout: 8000 }), 8000);
+		if (!capture || typeof capture === "string") throw new Error(`bat: screenshot failed (${capture})`);
+		writeFileSync(join(shots, "mobs-bat.png"), Buffer.from(capture.data, "base64"));
+		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+			const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+			ctx.drawImage(img, 0, 0);
+			const span = Math.round(img.height / 4);
+			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+				2 * span, 2 * span).data;
+			let matching = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+				if (b >= 5 && Math.abs(r - b * red / blue) <= 1 && Math.abs(g - b * green / blue) <= 1) matching++;
+			}
+			return matching;
+		}, capture.data, fixtureMobColors.bat);
+		check(matchingPixels > 20, "bat: the fixture skin is visible in the cave", `${matchingPixels} matching pixels`);
+		check(errors.length === 0, "bat: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "bat", err, true);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function pvp() {
 	const world = `e2e-pvp-${run}`;
 	const query = `server=ws&world=${world}&view=2`;
@@ -4197,6 +4260,7 @@ try {
 	await sleeping();
 	await spiders();
 	await squids();
+	await bats();
 	await pvp();
 	await skins();
 	await weather();

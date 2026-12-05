@@ -586,12 +586,18 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);
-	assert.equal(pack.entities.size, 12);
+	assert.equal(pack.entities.size, 13);
 	assert.ok(pack.entities.has("spider"));
 	const squid = pack.entities.get("squid")!;
 	assert.deepEqual([squid.texture.width, squid.texture.height, squid.uvWidth, squid.uvHeight], [64, 32, 64, 32]);
 	assert.equal(squid.bones.filter(bone => bone.parent === "body").length, 8);
 	assert.ok(pack.requested?.includes("entity:squid"));
+	const bat = pack.entities.get("bat")!;
+	assert.deepEqual([bat.texture.width, bat.texture.height, bat.uvWidth, bat.uvHeight], [32, 32, 32, 32]);
+	const plates = bat.bones.filter(bone => bone.cubes?.some(cube => cube.size[2] === 0));
+	assert.deepEqual(plates.map(bone => bone.name), ["rightEar", "leftEar", "feet", "rightWing", "rightWingTip", "leftWing", "leftWingTip"]);
+	assert.ok(pack.requested?.includes("entity:bat"));
+	for (const event of ["idle", "hurt", "death"]) assert.ok(pack.sounds?.has(`mob.bat.${event}`));
 	const slim = pack.entities.get("player/slim")!;
 	assert.deepEqual([slim.texture.width, slim.texture.height, slim.uvWidth, slim.uvHeight], [64, 64, 64, 64]);
 	assert.deepEqual(slim.bones.find(bone => bone.name === "rightArm")?.cubes?.[0].size, [3, 12, 4]);
@@ -677,7 +683,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	const missing = `この版のパックに無い素材が ${42 + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${43 + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -691,6 +697,7 @@ test("missing or unsupported entity definitions and particle UVs are counted onc
 		"resource_pack/models/entity/fixture_sheep.geo.json",
 		"resource_pack/entity/spider.entity.json",
 		"resource_pack/entity/squid.entity.json",
+		"resource_pack/entity/bat.entity.json",
 		"resource_pack/textures/entity/alex.png",
 		"resource_pack/particles/basic_smoke.json",
 		"resource_pack/textures/blocks/fire_0.png",
@@ -698,13 +705,14 @@ test("missing or unsupported entity definitions and particle UVs are counted onc
 	assert.ok(!pack.entities.has("cow") && !pack.entities.has("sheep"));
 	assert.ok(pack.entities.has("sheep/sheared") && pack.entities.has("player"));
 	assert.ok(pack.effects.has("explosion"));
-	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "spider", "squid", "player", "fire", "explosion"]);
-	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い素材が 7 件あります");
-	const previousKeys = pack.requested!.filter(key => !["entity:spider", "entity:squid", "entity:player/slim", "effect:smoke"].includes(key));
+	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "spider", "squid", "bat", "player", "fire", "explosion"]);
+	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い素材が 8 件あります");
+	const previousKeys = pack.requested!.filter(key => !["entity:spider", "entity:squid", "entity:bat", "entity:player/slim", "effect:smoke"].includes(key));
 	const previous = installedPack(structuredClone({ pack: { ...pack, requested: previousKeys } }), layout.names)!;
 	assert.ok(missingEntityArt(previous).includes("squid"));
+	assert.ok(missingEntityArt(previous).includes("bat"));
 	assert.equal(packMissingNotice(previous, layout.names),
-		"この版のパックに無い素材が 3 件あります。ゲームの更新で新しい素材が 4 件増えました。同じ ZIP を入れ直すと使えます");
+		"この版のパックに無い素材が 3 件あります。ゲームの更新で新しい素材が 5 件増えました。同じ ZIP を入れ直すと使えます");
 
 	const entries = fixtureEntityEntries().filter(([path]) => /fixture_cow|entity\/cow\.entity/.test(path));
 	const changed = entries.map(([path, data]) => path.endsWith(".geo.json")

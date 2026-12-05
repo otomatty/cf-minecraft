@@ -11,8 +11,8 @@ import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio,
 const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
 const DIG_INTERVAL_MS = 220;
-const SPIDER_VOICE_INTERVAL_MS = 3000;
-const SQUID_VOICE_INTERVAL_MS = 5000;
+// Moving spider, squid and bat voices, in protocol kind order.
+const MOB_VOICE_INTERVAL_MS: Readonly<Partial<Record<number, number>>> = { 7: 3000, 8: 5000, 9: 4000 };
 
 function blockCell(data: Uint8Array): Vec3 | null {
 	if (data[0] !== S2C.BlockUpdate || data.length < 13) return null;
@@ -137,18 +137,18 @@ export class WorldAudio {
 				}
 			}
 			if (core.dead) this.resetCave();
-		} else if (id === S2C.MobSpawn && (data[5] === 7 || data[5] === 8)) {
+		} else if (id === S2C.MobSpawn && MOB_VOICE_INTERVAL_MS[data[5]] !== undefined) {
 			this.nextMobVoice.set(entity, 0);
 		} else if (id === S2C.MobMove && now >= (this.nextMobVoice.get(entity) ?? Infinity)) {
 			const mob = core.mobs.find(mob => mob.id === entity);
-			if (mob?.kind === 7 || mob?.kind === 8) {
+			const interval = mob && MOB_VOICE_INTERVAL_MS[mob.kind];
+			if (mob && interval !== undefined) {
 				const [x, y, z] = mob.position;
 				const [px, py, pz] = mob.previous;
-				const squid = mob.kind === 8;
-				const distance = squid ? Math.hypot(x - px, y - py, z - pz) : Math.hypot(x - px, z - pz);
+				const distance = mob.kind === 7 ? Math.hypot(x - px, z - pz) : Math.hypot(x - px, y - py, z - pz);
 				if (distance >= 0.01) {
 					audio.play({ kind: "mobAmbient", mob: mob.kind }, mob.position);
-					this.nextMobVoice.set(entity, now + (squid ? SQUID_VOICE_INTERVAL_MS : SPIDER_VOICE_INTERVAL_MS));
+					this.nextMobVoice.set(entity, now + interval);
 				}
 			}
 		} else if (id === S2C.MobHurt) {

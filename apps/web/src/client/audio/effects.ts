@@ -21,7 +21,7 @@ const materials: Record<Material, Timbre> = {
 	lava: { duration: 0.29, tone: [125, 53, 0.23, "triangle"], noise: [330, 0.31, "lowpass"] },
 };
 
-// Cow, pig, chicken, sheep, zombie, skeleton, creeper, spider, squid in mirror kind order.
+// Cow, pig, chicken, sheep, zombie, skeleton, creeper, spider, squid, bat in mirror kind order.
 const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	{ duration: 0.34, tone: [142, 102, 0.28, "triangle"], noise: [430, 0.16, "bandpass"] },
 	{ duration: 0.23, tone: [420, 245, 0.23, "triangle"], noise: [850, 0.15, "bandpass"] },
@@ -32,6 +32,7 @@ const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	{ duration: 0.23, noise: [950, 0.35, "highpass"] },
 	{ duration: 0.14, tone: [1480, 740, 0.07, "triangle"], noise: [3200, 0.38, "highpass"] },
 	{ duration: 0.16, tone: [110, 205, 0.35, "sine"] },
+	{ duration: 0.1, tone: [2350, 1450, 0.17, "sine"] },
 ];
 
 const playerHurt: Timbre = { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] };

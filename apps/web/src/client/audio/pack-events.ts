@@ -31,6 +31,7 @@ const mobs: Record<typeof mobNames[number], readonly [ambient: string, hurt: str
 	creeper: ["mob.creeper.say", "mob.creeper.say", "mob.creeper.death"],
 	spider: ["mob.spider.say", "mob.spider.say", "mob.spider.death"],
 	squid: ["mob.squid.ambient", "mob.squid.hurt", "mob.squid.death"],
+	bat: ["mob.bat.idle", "mob.bat.hurt", "mob.bat.death"],
 };
 const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
