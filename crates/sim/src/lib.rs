@@ -266,6 +266,7 @@ impl Client {
         tool.map_or(1, |tool| {
             tool.tier
                 + match tool.kind {
+                    items::ToolKind::Sword => 3,
                     items::ToolKind::Axe => 2,
                     items::ToolKind::Pickaxe => 1,
                     items::ToolKind::Shovel | items::ToolKind::Hoe => 0,

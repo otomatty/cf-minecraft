@@ -114,10 +114,18 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 93 | diamond_axe | axe | 5 |
 | 94 | diamond_shovel | shovel | 5 |
 | 95 | diamond_hoe | hoe | 5 |
+| 200 | wooden_sword | sword | 1 |
+| 201 | stone_sword | sword | 2 |
+| 202 | copper_sword | sword | 3 |
+| 203 | iron_sword | sword | 4 |
+| 204 | golden_sword | sword | 3 |
+| 205 | diamond_sword | sword | 5 |
 
 道具はすべて `block = None`、`max_stack = 1`。`items::info` から `tool.kind`、`tool.tier`、`tool.speed()` と `texture` を取得できる。Creative の選択画面で選んでホットバーへ入れ、Qで捨てられる。採掘速度とドロップ条件は [mining.md](mining.md#道具とドロップ条件) を参照。最大使用回数と消費条件は [耐久値](#耐久値) を参照。鍬の使い方とレシピは [farming.md](farming.md) を参照。
 
 金インゴット（`gold_ingot`、ID 86）とダイヤモンド（`diamond`、ID 87）は64個まで積める素材。ダイヤモンド鉱石のブロックアイテム（ID 96）はクリエイティブで取得できる。
+
+剣での採掘は、素手と同じ時間とドロップ条件で処理する。サバイバルでは掘り終えるたびに耐久値を 1 消費する。
 
 ## 2×2 クラフトで追加したアイテム
 
@@ -244,6 +252,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 鉄のつるはし・斧・シャベル・鍬 | 256 |
 | 金のつるはし・斧・シャベル・鍬 | 32 |
 | ダイヤモンドのつるはし・斧・シャベル・鍬 | 1024 |
+| 剣 | 木 60、石 120、銅 200、鉄 320、金 40、ダイヤモンド 1280 |
 | 弓 | 128 |
 | はさみ | 120 |
 

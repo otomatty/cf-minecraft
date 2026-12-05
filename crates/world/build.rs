@@ -33,6 +33,7 @@ fn tool_kind(s: &str) -> &'static str {
         "axe" => "Axe",
         "shovel" => "Shovel",
         "hoe" => "Hoe",
+        "sword" => "Sword",
         _ => panic!("registry: unknown tool kind {s}"),
     }
 }

@@ -126,6 +126,27 @@ test("item variants, including material-specific indices and safe local referenc
 	assert.deepEqual([...pack.tiles.keys()], ["iron_pickaxe"]);
 });
 
+test("swords use their material indices in the item atlas", async () => {
+	const materials = ["wooden", "stone", "iron", "golden", "diamond", null, "copper"];
+	const textures = materials.map((_, index) => `textures/items/sword_variant_${index}`);
+	const names = materials.flatMap(material => material ? [`${material}_sword`] : []);
+	const json = { texture_data: { sword: { textures } } };
+	const images = textures.map((path, index) => {
+		const size = index + 1;
+		return [`${path}.png`, solidPng([0, 0, 0], { width: size, height: size })];
+	});
+	const pack = await importTexturePack(await file(versioned([
+		["textures/item_texture.json", JSON.stringify(json)], ...images,
+	])), { names, spriteStart: 0 }, undefined,
+		async (_, width) => new Uint8Array(tile.length).fill(width));
+	for (const [index, material] of materials.entries()) {
+		if (material) {
+			const name = `${material}_sword`;
+			assert.equal(pack.tiles.get(name)?.[0], index + 1, name);
+		}
+	}
+});
+
 test("chest block faces use chest_inventory variants and conventional filenames", async () => {
 	const names = ["chest_top", "chest_side", "chest_front"];
 	const paths = names.map(name => `textures/blocks/${name}`);

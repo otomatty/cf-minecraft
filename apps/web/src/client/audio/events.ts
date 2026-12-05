@@ -21,7 +21,7 @@ type BlockSound = { kind: "break" | "place" | "dig" | "step" | "jump" | "land"; 
 type MobSound = { kind: "mobAmbient" | "mobHurt" | "mobDeath"; mob: MobKind };
 export type AmbientSound = { kind: "lavaPop" | "lavaAmbient" | "waterAmbient" | "fire" | "cave" };
 export type SynthesizedSound = BlockSound | MobSound | {
-	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "click";
+	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "swordSwing" | "click";
 } | {
 	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
 };

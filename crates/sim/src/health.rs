@@ -555,7 +555,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(knockbacks, [(2, [0.4, 0.36, 0.0])]);
 
-        let item = items::by_name("stone_axe").unwrap();
+        let item = items::by_name("stone_sword").unwrap();
         s.clients
             .get_mut(&1)
             .unwrap()
@@ -578,10 +578,10 @@ mod tests {
 
         send(&mut s, attack.clone());
         s.tick();
-        assert_eq!(s.clients[&2].health.vitals.health, 15);
+        assert_eq!(s.clients[&2].health.vitals.health, 14);
         assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().damage, 1);
         let victim = s.clients.get_mut(&2).unwrap();
-        victim.health.damage(12, DeathCause::Fall);
+        victim.health.damage(11, DeathCause::Fall);
         assert_eq!(victim.health.vitals.health, 3);
 
         advance(&mut s, 9);

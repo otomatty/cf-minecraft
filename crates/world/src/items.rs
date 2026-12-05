@@ -6,6 +6,7 @@ pub enum ToolKind {
     Axe,
     Shovel,
     Hoe,
+    Sword,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tool {

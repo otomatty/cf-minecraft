@@ -216,3 +216,35 @@ pattern = ["PEW"]
 key = { P = "pumpkin", E = "egg", W = "wheat" }
 table_only = true
 result = { item = "pumpkin_pie", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "oak_planks", "|" = "stick" }
+result = { item = "wooden_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "cobblestone", "|" = "stick" }
+result = { item = "stone_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "copper_ingot", "|" = "stick" }
+result = { item = "copper_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "iron_ingot", "|" = "stick" }
+result = { item = "iron_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_sword", count = 1 }

@@ -817,6 +817,7 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             Some("cobblestone"),
         ),
         (blocks::STONE, None, 140, None),
+        (blocks::STONE, Some("diamond_sword"), 140, None),
         (blocks::GOLD_ORE, Some("stone_pickaxe"), 46, None),
         (
             blocks::GOLD_ORE,
@@ -876,6 +877,16 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
                 .map(|entity| (entity.item, entity.count)),
             drop.map(|name| (items::by_name(name).unwrap(), 1))
         );
+        if let Some(name) = held {
+            assert_eq!(
+                s.clients[&1].inventory.selected_stack(),
+                Some(Stack {
+                    item: items::by_name(name).unwrap(),
+                    count: 1,
+                    damage: 1,
+                })
+            );
+        }
     }
 }
 

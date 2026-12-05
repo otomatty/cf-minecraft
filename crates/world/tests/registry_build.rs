@@ -329,6 +329,43 @@ fn crop_states_resolve_their_overrides_and_hoes_build_as_tools() {
 }
 
 #[test]
+fn swords_have_stable_item_definitions_and_mine_like_bare_hands() {
+    use world::{blocks, items};
+
+    for (id, name, tier, durability) in [
+        (200, "wooden_sword", 1, 60),
+        (201, "stone_sword", 2, 120),
+        (202, "copper_sword", 3, 200),
+        (203, "iron_sword", 4, 320),
+        (204, "golden_sword", 3, 40),
+        (205, "diamond_sword", 5, 1280),
+    ] {
+        assert_eq!(items::by_name(name), Some(id));
+        let item = items::info(id).unwrap();
+        assert_eq!(item.texture, Some(name));
+        assert_eq!(item.block, None);
+        assert_eq!(item.max_stack, 1);
+        assert_eq!(item.durability, Some(durability));
+        assert_eq!(
+            item.tool,
+            Some(items::Tool {
+                kind: items::ToolKind::Sword,
+                tier,
+                speed_override: None,
+            })
+        );
+        for state in 0..blocks::COUNT {
+            assert_ne!(blocks::info(state).tool, Some(items::ToolKind::Sword));
+            assert_eq!(
+                items::mining(state, Some(id)),
+                items::mining(state, None),
+                "{name} on state {state}"
+            );
+        }
+    }
+}
+
+#[test]
 fn farming_preserves_existing_generated_block_entries() {
     let output = generate_fixture(BLOCKS, BIOMES).unwrap();
     let mut lines = output.lines();

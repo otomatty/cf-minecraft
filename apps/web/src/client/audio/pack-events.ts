@@ -35,6 +35,7 @@ const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
 const effects = {
 	playerHurt: "game.player.hurt",
+	swordSwing: "game.player.attack.strong",
 	death: "game.player.die",
 	eat: "random.eat",
 	pickup: "random.pop",

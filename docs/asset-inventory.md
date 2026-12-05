@@ -22,7 +22,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | テクスチャ画像 / entity | 850 | 11 | 839 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
 | テクスチャ画像 / gui | 193 | 0 | 193 |
-| テクスチャ画像 / items | 917 | 63 | 854 |
+| テクスチャ画像 / items | 917 | 69 | 848 |
 | テクスチャ画像 / map | 16 | 0 | 16 |
 | テクスチャ画像 / misc | 5 | 0 | 5 |
 | テクスチャ画像 / models | 26 | 0 | 26 |
@@ -67,7 +67,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / leashknot | 6 | 0 | 6 |
 | 音 / liquid | 5 | 3 | 2 |
 | 音 / minecart | 2 | 0 | 2 |
-| 音 / mob | 2358 | 44 | 2314 |
+| 音 / mob | 2358 | 50 | 2308 |
 | 音 / note | 21 | 0 | 21 |
 | 音 / particle | 13 | 0 | 13 |
 | 音 / portal | 3 | 0 | 3 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **587** | **17654** |
+| **合計** | **22323** | **599** | **17642** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -119,7 +119,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 区分（画像キー単位） | 総数 | 使用 | 一部使用 | 未使用 |
 | --- | ---: | ---: | ---: | ---: |
 | ブロックの画像キー | 1367 | 109 | 28 | 1230 |
-| アイテムの画像キー | 504 | 36 | 5 | 463 |
+| アイテムの画像キー | 504 | 36 | 6 | 462 |
 
 画像キーが参照する画像をすべて読み出した場合は使用、一部を読み出した場合は一部使用と数える。どの画像も読み出していないキーや画像パスのないキーは未使用とする。
 同じ画像パスへの参照は 1 枚と数え、PNG と TGA は同じパスの代替形式として扱う。画像キーの件数は ZIP の合計に足さない。
@@ -338,7 +338,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>アイテムの画像キー（463 件）</summary>
+<summary>アイテムの画像キー（462 件）</summary>
 
 - <code>acacia_door</code>, <code>amethyst_shard</code>, <code>angler_pottery_sherd</code>, <code>apple_golden</code>, <code>archer_pottery_sherd</code>, <code>armadillo_scute</code>
 - <code>armor_stand</code>, <code>arms_up_pottery_sherd</code>, <code>bamboo_door</code>, <code>bamboo_sign</code>, <code>banner_pattern</code>, <code>bed</code>
@@ -413,11 +413,10 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 - <code>spawn_egg_wandering_trader</code>, <code>spawn_egg_warden</code>, <code>spawn_egg_witch</code>, <code>spawn_egg_wither</code>, <code>spawn_egg_wither_skeleton</code>, <code>spawn_egg_wolf</code>
 - <code>spawn_egg_zoglin</code>, <code>spawn_egg_zombie</code>, <code>spawn_egg_zombie_horse</code>, <code>spawn_egg_zombie_nautilus</code>, <code>spawn_egg_zombie_villager</code>, <code>spawn_egg_zombified_piglin</code>
 - <code>spider_eye</code>, <code>spider_eye_fermented</code>, <code>spire_armor_trim_smithing_template</code>, <code>spruce_door</code>, <code>spyglass</code>, <code>stone_spear</code>
-- <code>straw_bed</code>, <code>sugar</code>, <code>suspicious_stew</code>, <code>sweet_berries</code>, <code>sword</code>, <code>tide_armor_trim_smithing_template</code>
-- <code>tipped_arrow</code>, <code>torchflower_seeds</code>, <code>totem</code>, <code>trial_key</code>, <code>trident</code>, <code>turtle_helmet</code>
-- <code>turtle_shell_piece</code>, <code>vex_armor_trim_smithing_template</code>, <code>ward_armor_trim_smithing_template</code>, <code>warped_door</code>, <code>warped_fungus_on_a_stick</code>, <code>warped_sign_item</code>
-- <code>wayfinder_armor_trim_smithing_template</code>, <code>weathered_copper_door</code>, <code>wild_armor_trim_smithing_template</code>, <code>wind_charge</code>, <code>wolf_armor</code>, <code>wood_spear</code>
-- <code>wooden_door</code>
+- <code>straw_bed</code>, <code>sugar</code>, <code>suspicious_stew</code>, <code>sweet_berries</code>, <code>tide_armor_trim_smithing_template</code>, <code>tipped_arrow</code>
+- <code>torchflower_seeds</code>, <code>totem</code>, <code>trial_key</code>, <code>trident</code>, <code>turtle_helmet</code>, <code>turtle_shell_piece</code>
+- <code>vex_armor_trim_smithing_template</code>, <code>ward_armor_trim_smithing_template</code>, <code>warped_door</code>, <code>warped_fungus_on_a_stick</code>, <code>warped_sign_item</code>, <code>wayfinder_armor_trim_smithing_template</code>
+- <code>weathered_copper_door</code>, <code>wild_armor_trim_smithing_template</code>, <code>wind_charge</code>, <code>wolf_armor</code>, <code>wood_spear</code>, <code>wooden_door</code>
 
 </details>
 
@@ -514,9 +513,9 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>アイテムの画像キー（5 件）</summary>
+<summary>アイテムの画像キー（6 件）</summary>
 
-- <code>axe (6/7)</code>, <code>bucket (3/12)</code>, <code>hoe (6/7)</code>, <code>pickaxe (6/7)</code>, <code>shovel (6/7)</code>
+- <code>axe (6/7)</code>, <code>bucket (3/12)</code>, <code>hoe (6/7)</code>, <code>pickaxe (6/7)</code>, <code>shovel (6/7)</code>, <code>sword (6/7)</code>
 
 </details>
 

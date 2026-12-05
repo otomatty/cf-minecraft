@@ -38,6 +38,7 @@ const click: Timbre = { duration: 0.055, tone: [850, 570, 0.13, "sine"] };
 type OtherSound = Exclude<SynthesizedSound, { material: Material } | { mob: MobKind }>["kind"];
 const effects: Record<OtherSound, Timbre> = {
 	playerHurt,
+	swordSwing: { duration: 0.14, noise: [1850, 0.28, "bandpass"] },
 	fallBig: playerHurt,
 	fallSmall: playerHurt,
 	splash: materials.water,

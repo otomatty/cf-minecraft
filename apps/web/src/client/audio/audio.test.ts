@@ -22,6 +22,8 @@ test("pack events use the material and mob, and unmapped sounds have no pack eve
 	assert.equal(packSoundEvent({ kind: "step", material: "water" }), "random.swim");
 	assert.equal(packSoundEvent({ kind: "mobDeath", mob: 0 }), "mob.cow.hurt");
 	assert.equal(packSoundEvent({ kind: "eggThrow" }), null);
+	assert.equal(packSoundEvent({ kind: "swordSwing" }), "game.player.attack.strong");
+	assert.ok(packSoundEvents.includes("game.player.attack.strong"));
 	assert.equal(packSoundEvent({ kind: "dig", material: "glass" }), null);
 	assert.ok(packSoundEvents.includes(rainPackEvent));
 });
@@ -670,7 +672,7 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	const old = sample(4000);
 	const pack: PackSounds = new Map([["random.click", [old]], [rainPackEvent, [old]], ["hit.stone", [old]],
 		["random.pop", [sample(49000)]], ["jump.stone", [old]], ["liquid.lavapop", [old]], ["place.stone", [old]],
-		["random.fizz", [sample(49000)]]]);
+		["random.fizz", [sample(49000)]], ["game.player.attack.strong", [old]]]);
 	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 }, pack);
 	audio.activate(true);
 	audio.updateRain(0.35);
@@ -700,10 +702,15 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	assert.equal(audio.stats().synthesizedPlayed, 4);
 	assert.deepEqual(audio.stats().counts, { click: 1, dig: 1, pickup: 2, jump: 1, lavaPop: 1, fallBig: 1, chestClose: 1, place: 1 });
 
+	audio.play({ kind: "swordSwing" });
+	assert.equal(audio.stats().packPlayed, 7);
 	audio.setPackSounds(new Map([[rainPackEvent, [sample(16000)]]]));
 	assert.equal(sources[1].stop.mock.callCount(), 1);
 	assert.equal(buffers.at(-1), 16000);
-	assert.equal(audio.stats().packPlayed, 7);
+	assert.equal(audio.stats().packPlayed, 8);
+	audio.play({ kind: "swordSwing" });
+	assert.equal(audio.stats().synthesizedPlayed, 5);
+	assert.equal(audio.stats().counts.swordSwing, 2);
 	audio.setVisible(false);
 	assert.equal(sources[0].stop.mock.callCount(), 1);
 	assert.equal(audio.stats().state, "suspended");

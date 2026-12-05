@@ -648,3 +648,51 @@ block = "melon"
 name = "pumpkin"
 id = 107
 block = "pumpkin"
+
+[[items]]
+name = "wooden_sword"
+id = 200
+max_stack = 1
+texture = "wooden_sword"
+tool = { kind = "sword", tier = 1 }
+durability = 60
+
+[[items]]
+name = "stone_sword"
+id = 201
+max_stack = 1
+texture = "stone_sword"
+tool = { kind = "sword", tier = 2 }
+durability = 120
+
+[[items]]
+name = "copper_sword"
+id = 202
+max_stack = 1
+texture = "copper_sword"
+tool = { kind = "sword", tier = 3 }
+durability = 200
+
+[[items]]
+name = "iron_sword"
+id = 203
+max_stack = 1
+texture = "iron_sword"
+tool = { kind = "sword", tier = 4 }
+durability = 320
+
+[[items]]
+name = "golden_sword"
+id = 204
+max_stack = 1
+texture = "golden_sword"
+tool = { kind = "sword", tier = 3 }
+durability = 40
+
+[[items]]
+name = "diamond_sword"
+id = 205
+max_stack = 1
+texture = "diamond_sword"
+tool = { kind = "sword", tier = 5 }
+durability = 1280

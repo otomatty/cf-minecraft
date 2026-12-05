@@ -1448,6 +1448,10 @@ async function main(): Promise<void> {
 			} else if (mob !== null) {
 				transport.send(core.encodeAttack(mob));
 			}
+			const held = core.inventory[selectedSlot];
+			if (held && items.find(item => item.id === held.item)?.name.endsWith("_sword")) {
+				audio.play({ kind: "swordSwing" });
+			}
 		} else if (block && core.gameMode === "creative") {
 			setBlock(block.x, block.y, block.z, 0);
 		}

@@ -71,7 +71,7 @@ for (const [prefix, material, index] of [
 	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
 	["golden", "gold", 3], ["diamond", "diamond", 4],
 ] as const) {
-	for (const tool of ["pickaxe", "axe", "shovel", "hoe"]) {
+	for (const tool of ["pickaxe", "axe", "shovel", "hoe", "sword"]) {
 		bindings.set(`${prefix}_${tool}`, [tool, `${material}_${tool}`, index]);
 	}
 }

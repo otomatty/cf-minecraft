@@ -2487,6 +2487,7 @@ mod tests {
         for mode in [GameMode::Survival, GameMode::Creative] {
             let (mut server, id) = combat(mode);
             for (kind, damages) in [
+                ("sword", [4, 5, 6, 7, 6, 8]),
                 ("axe", [3, 4, 5, 6, 5, 7]),
                 ("pickaxe", [2, 3, 4, 5, 4, 6]),
                 ("shovel", [1, 2, 3, 4, 3, 5]),

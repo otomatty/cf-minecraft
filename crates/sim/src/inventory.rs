@@ -1291,6 +1291,42 @@ mod crafting_tests {
     }
 
     #[test]
+    fn table_crafts_swords_from_two_materials_and_a_stick() {
+        let stick = stack(items::by_name("stick").unwrap(), 1);
+        for (material, sword, table_only) in [
+            ("oak_planks", "wooden_sword", false),
+            ("cobblestone", "stone_sword", false),
+            ("copper_ingot", "copper_sword", false),
+            ("iron_ingot", "iron_sword", false),
+            ("gold_ingot", "golden_sword", true),
+            ("diamond", "diamond_sword", true),
+        ] {
+            let head = stack(items::by_name(material).unwrap(), 1);
+            let table = [None, head, None, None, head, None, None, stick, None];
+            let recipe = matching_recipe(&table, 3, 3, world::recipes::RECIPES).unwrap();
+            assert_eq!(
+                (recipe.width, recipe.height, recipe.table_only),
+                (1, 3, table_only)
+            );
+            assert!(matching_recipe(
+                &[head, None, stick, None],
+                2,
+                2,
+                std::slice::from_ref(recipe)
+            )
+            .is_none());
+            let mut inv = Inventory {
+                screen: Screen::CraftingTable { pos: [0; 3] },
+                table,
+                ..Inventory::default()
+            };
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(items::by_name(sword).unwrap(), 1));
+            assert_eq!(inv.table, [None; 9]);
+        }
+    }
+
+    #[test]
     fn table_crafts_hoes_and_bread_from_their_ingredients() {
         let stick = stack(items::by_name("stick").unwrap(), 1);
         for (material, hoe) in [
