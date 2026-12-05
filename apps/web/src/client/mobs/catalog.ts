@@ -1,9 +1,9 @@
 import type { Vec3 } from "./model.ts";
 
-/** MobKind follows protocol order. Players and sheared sheep have their own pack assets. */
-export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"] as const;
+/** MobKind follows protocol order. */
+export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid"] as const;
 export const entityNames = [...mobNames, "player"] as const;
-export type EntityName = typeof entityNames[number];
+export type EntityName = typeof mobNames[number] | "player";
 export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim"] as const;
 export type EntityAssetKey = typeof entityAssetKeys[number];
 
@@ -15,6 +15,7 @@ interface Pose {
 	walkPitch: Readonly<Partial<Record<string, number>>>;
 	walkYaw?: Readonly<Partial<Record<string, number>>>;
 	restRotation?: Readonly<Partial<Record<string, Vec3>>>;
+	feetY?: number;
 }
 
 export const entityPoses: Readonly<Record<EntityName, Pose>> = {
@@ -38,6 +39,11 @@ export const entityPoses: Readonly<Record<EntityName, Pose>> = {
 			leg4: [0, 22.5, 33.3], leg5: [0, -22.5, -33.3],
 			leg6: [0, 45, 45], leg7: [0, -45, -45],
 		},
+	},
+	squid: {
+		// The model origin is the center of the body, 0.4 blocks above the hitbox floor.
+		feetY: -6.4,
+		walkPitch: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`tentacle${i + 1}`, 30])),
 	},
 	player: { walkPitch: humanoidWalk(25, 20) },
 };

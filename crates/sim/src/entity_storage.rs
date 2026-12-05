@@ -280,12 +280,13 @@ mod tests {
             MobKind::Skeleton,
             MobKind::Creeper,
             MobKind::Spider,
+            MobKind::Squid,
         ] {
             source.spawn_mob(kind, pos);
         }
         source
             .arrows
-            .insert(10, crate::arrow::Arrow::aimed(pos, pos));
+            .insert(11, crate::arrow::Arrow::aimed(pos, pos));
         let bytes = save(&mut source);
 
         let restore = || {

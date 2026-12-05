@@ -137,6 +137,19 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             burns_in_sunlight: false,
             loot: items::SPIDER_LOOT,
         },
+        MobKind::Squid => &MobSpec {
+            width: 0.8,
+            height: 0.8,
+            head_offset: 0.4,
+            health: 10,
+            walk_forward: 0.0,
+            flee_forward: 0.0,
+            chase_forward: None,
+            max_fall_speed: None,
+            takes_fall_damage: false,
+            burns_in_sunlight: false,
+            loot: items::SQUID_LOOT,
+        },
     }
 }
 
@@ -197,6 +210,15 @@ const EXPLOSION_PUSH_HORIZONTAL: f64 = 1.0;
 const EXPLOSION_PUSH_VERTICAL: f64 = 0.5;
 const EXPLOSION_DROP_SALT: u64 = 25;
 const EXPLOSION_TOUGH_DIG_TICKS: u16 = 250;
+const SQUID_SWIM_CHANCE_SALT: u64 = 40;
+const SQUID_SWIM_DIRECTION_SALT: u64 = 41;
+const SQUID_SWIM_DISTANCE_SALT: u64 = 42;
+const SQUID_SWIM_VERTICAL_SALT: u64 = 43;
+const SQUID_SPAWN_COLUMN_SALT: u64 = 44;
+const SQUID_SPAWN_COUNT_SALT: u64 = 45;
+const SQUID_SPAWN_DEPTH_SALT: u64 = 46;
+const SQUID_FLEE_DIRECTION_SALT: u64 = 47;
+const SQUID_LOCAL_LIMIT: usize = 4;
 
 /// Horizontal unit from the attacker toward the player, scaled to the
 /// knockback speed. A zero horizontal distance leaves only the upward component.
@@ -238,6 +260,12 @@ enum Wander {
         ticks_left: u8,
         blocked: u8,
     },
+    Swimming {
+        target: [f64; 3],
+        ticks_left: u8,
+        fleeing: bool,
+        blocked: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,6 +280,7 @@ pub struct Mob {
     fall_start_y: Option<f64>,
     suffocation_ticks: u8,
     lava_ticks: u8,
+    dry_ticks: u8,
     last_dry_pos: [f64; 3],
     egg_ticks: Option<u16>,
     egg_knockback: bool,
@@ -276,6 +305,7 @@ impl Mob {
             fall_start_y: None,
             suffocation_ticks: 0,
             lava_ticks: 0,
+            dry_ticks: 0,
             last_dry_pos: pos,
             egg_ticks: None,
             egg_knockback: false,
@@ -300,7 +330,15 @@ impl Mob {
     }
 
     pub(super) fn is_animal(&self) -> bool {
-        self.hostile.is_none()
+        HERD_KINDS.contains(&self.kind)
+    }
+
+    pub(super) fn is_hostile(&self) -> bool {
+        self.hostile.is_some()
+    }
+
+    pub(super) fn is_ambient(&self) -> bool {
+        self.kind == MobKind::Squid
     }
 
     pub(super) fn velocity(&self) -> [f64; 3] {
@@ -451,9 +489,9 @@ impl Mob {
             (dx / largest, dz / largest)
         };
         let length = (dx * dx + dz * dz).sqrt().max(1.0);
-        if self.hostile.is_none() {
+        if self.is_animal() || self.is_ambient() {
             let away = (flee_along_hit && largest != 0.0).then(|| [dx / length, dz / length]);
-            self.start_fleeing(seed, id, time, away);
+            self.start_fleeing(world, seed, id, time, away);
         }
 
         let scale = 0.4 / length;
@@ -471,7 +509,11 @@ impl Mob {
         self.body.velocity = [x * 0.3, 0.2, z * 0.3];
         self.egg_knockback = true;
         if self.is_animal() {
-            self.start_fleeing(seed, id, time, away);
+            self.ai = Wander::Fleeing {
+                target: flee_target(self.pos(), seed, id, time, away),
+                ticks_left: FLEE_TICKS,
+                blocked: 0,
+            };
         }
     }
 
@@ -487,11 +529,27 @@ impl Mob {
         true
     }
 
-    fn start_fleeing(&mut self, seed: i64, id: u32, time: i64, away: Option<[f64; 2]>) {
-        self.ai = Wander::Fleeing {
-            target: flee_target(self.pos(), seed, id, time, away),
-            ticks_left: FLEE_TICKS,
-            blocked: 0,
+    fn start_fleeing(
+        &mut self,
+        world: &World,
+        seed: i64,
+        id: u32,
+        time: i64,
+        away: Option<[f64; 2]>,
+    ) {
+        self.ai = if self.kind == MobKind::Squid {
+            Wander::Swimming {
+                target: squid_flee_target(world, self.pos(), seed, id, time, away),
+                ticks_left: FLEE_TICKS,
+                fleeing: true,
+                blocked: 0,
+            }
+        } else {
+            Wander::Fleeing {
+                target: flee_target(self.pos(), seed, id, time, away),
+                ticks_left: FLEE_TICKS,
+                blocked: 0,
+            }
         };
     }
 
@@ -572,8 +630,8 @@ impl Mob {
 
         let damage = self.environment_damage(world, before);
         if damage.is_some() {
-            if self.health != 0 && self.hostile.is_none() {
-                self.start_fleeing(seed, id, time, None);
+            if self.health != 0 && (self.is_animal() || self.is_ambient()) {
+                self.start_fleeing(world, seed, id, time, None);
             }
         } else if turn {
             let new_target = flee_target(self.pos(), seed, id, time, None);
@@ -711,6 +769,12 @@ impl Mob {
         if interval(&mut self.lava_ticks, in_lava, LAVA_INTERVAL) && self.take_damage(LAVA_DAMAGE) {
             cause = Some(DeathCause::Lava);
         }
+        if self.kind == MobKind::Squid
+            && interval(&mut self.dry_ticks, !squid_in_water(world, pos), 20)
+            && self.take_damage(1)
+        {
+            cause = Some(DeathCause::Suffocation);
+        }
         cause
     }
 
@@ -724,6 +788,10 @@ impl Mob {
         chase: Option<[f64; 3]>,
         hold: bool,
     ) -> bool {
+        if self.kind == MobKind::Squid {
+            self.move_squid(world, seed, id, time);
+            return false;
+        }
         let before = self.pos();
         let [x, y, z] = before;
         let collisions = mob_collisions(world);
@@ -777,7 +845,7 @@ impl Mob {
             match self.ai {
                 Wander::Walking { target, .. } => Some((target, spec.walk_forward)),
                 Wander::Fleeing { target, .. } => Some((target, spec.flee_forward)),
-                Wander::Idle => None,
+                Wander::Idle | Wander::Swimming { .. } => None,
             }
         };
         let mut turn = false;
@@ -836,7 +904,7 @@ impl Mob {
             return false;
         }
         let (target, ticks_left, blocked) = match self.ai {
-            Wander::Idle => return false,
+            Wander::Idle | Wander::Swimming { .. } => return false,
             Wander::Walking {
                 target,
                 ticks_left,
@@ -882,6 +950,100 @@ impl Mob {
         turn
     }
 
+    fn move_squid(&mut self, world: &World, seed: i64, id: u32, time: i64) {
+        let before = self.pos();
+        let collisions = mob_collisions(world);
+        self.egg_knockback = false;
+        if !squid_in_water(world, before) {
+            self.body.tick(Input::default(), &collisions);
+            if let Wander::Swimming {
+                ticks_left: ticks_left @ 2..,
+                fleeing: true,
+                ..
+            } = &mut self.ai
+            {
+                *ticks_left -= 1;
+            } else {
+                self.ai = Wander::Idle;
+            }
+            return;
+        }
+
+        self.body.in_water = true;
+        self.body.on_ground = false;
+        self.body.velocity = [0.0; 3];
+        if self.ai == Wander::Idle
+            && sample(seed, id, time, SQUID_SWIM_CHANCE_SALT).is_multiple_of(40)
+        {
+            let [x, y, z] = before;
+            let [dx, dz] = direction(sample(seed, id, time, SQUID_SWIM_DIRECTION_SALT));
+            let distance =
+                2.0 + (sample(seed, id, time, SQUID_SWIM_DISTANCE_SALT) % 401) as f64 / 100.0;
+            let dy = (sample(seed, id, time, SQUID_SWIM_VERTICAL_SALT) % 301) as f64 / 100.0 - 1.5;
+            let target = [x + dx * distance, y + dy, z + dz * distance];
+            if squid_in_water(world, target) {
+                self.ai = Wander::Swimming {
+                    target,
+                    ticks_left: 100,
+                    fleeing: false,
+                    blocked: 0,
+                };
+            }
+        }
+        let Wander::Swimming {
+            mut target,
+            ticks_left,
+            fleeing,
+            mut blocked,
+        } = self.ai
+        else {
+            return;
+        };
+
+        let offset: [f64; 3] = std::array::from_fn(|axis| target[axis] - before[axis]);
+        let distance = spatial_distance(before, target);
+        let mut outside_water = false;
+        if distance > 0.5 {
+            let speed = if fleeing { 0.12 } else { 0.06 };
+            let requested = offset.map(|component| component * speed / distance);
+            let [dx, _, dz] = requested;
+            if dx != 0.0 || dz != 0.0 {
+                self.yaw = heading(dx, dz);
+            }
+            let mut delta = physics::resolve(&collisions, self.bounds(), requested);
+            let mut next = std::array::from_fn(|axis| before[axis] + delta[axis]);
+            if !squid_in_water(world, next) {
+                delta = physics::resolve(&collisions, self.bounds(), [dx, 0.0, dz]);
+                next = std::array::from_fn(|axis| before[axis] + delta[axis]);
+            }
+            outside_water = !squid_in_water(world, next);
+            if !outside_water {
+                self.body.position = next;
+                self.body.velocity = delta;
+            }
+            blocked = if spatial_distance(before, self.pos()) < 0.01 {
+                blocked + 1
+            } else {
+                0
+            };
+        }
+        let finished = outside_water || blocked == 2 || spatial_distance(self.pos(), target) <= 0.5;
+        if ticks_left <= 1 || (finished && !fleeing) {
+            self.ai = Wander::Idle;
+        } else {
+            if finished {
+                target = squid_flee_target(world, self.pos(), seed, id, time, None);
+                blocked = 0;
+            }
+            self.ai = Wander::Swimming {
+                target,
+                ticks_left: ticks_left - 1,
+                fleeing,
+                blocked,
+            };
+        }
+    }
+
     fn hash_into(&self, h: &mut Fnv64) {
         h.u8(self.kind.wire_id());
         h.u8(self.health);
@@ -896,6 +1058,20 @@ impl Mob {
         h.u8(self.body.jump_cooldown());
         match self.ai {
             Wander::Idle => h.u8(0),
+            Wander::Swimming {
+                target,
+                ticks_left,
+                fleeing,
+                blocked,
+            } => {
+                h.u8(3);
+                for v in target {
+                    h.bytes(&v.to_bits().to_be_bytes());
+                }
+                h.u8(ticks_left);
+                h.u8(u8::from(fleeing));
+                h.u8(blocked);
+            }
             Wander::Walking {
                 target,
                 ticks_left,
@@ -921,6 +1097,9 @@ impl Mob {
         hash_height(h, self.fall_start_y);
         h.u8(self.suffocation_ticks);
         h.u8(self.lava_ticks);
+        if self.kind == MobKind::Squid {
+            h.u8(self.dry_ticks);
+        }
         for v in self.last_dry_pos {
             h.bytes(&v.to_bits().to_be_bytes());
         }
@@ -1116,6 +1295,36 @@ fn flee_target(pos: [f64; 3], seed: i64, id: u32, time: i64, away: Option<[f64; 
     let [dx, dz] = away.unwrap_or_else(|| direction(sample(seed, id, time, FLEE_DIRECTION_SALT)));
     let range = 5.0 + (sample(seed, id, time, FLEE_DISTANCE_SALT) % 301) as f64 / 100.0;
     [pos[0] + dx * range, pos[2] + dz * range]
+}
+
+fn squid_in_water(world: &World, feet: [f64; 3]) -> bool {
+    block_at(world, feet, spec(MobKind::Squid).head_offset).is_some_and(blocks::is_water)
+}
+
+fn squid_flee_target(
+    world: &World,
+    pos: [f64; 3],
+    seed: i64,
+    id: u32,
+    time: i64,
+    away: Option<[f64; 2]>,
+) -> [f64; 3] {
+    let away = away.unwrap_or_else(|| direction(sample(seed, id, time, SQUID_FLEE_DIRECTION_SALT)));
+    let [x, y, z] = pos;
+    let [tx, tz] = flee_target(pos, seed, id, time, Some(away));
+    let target = [tx, y, tz];
+    if squid_in_water(world, target) {
+        return target;
+    }
+
+    let [dx, dz] = away;
+    let length = (dx * dx + dz * dz).sqrt();
+    let nearby = [x + dx / length, y, z + dz / length];
+    if squid_in_water(world, nearby) {
+        nearby
+    } else {
+        pos
+    }
 }
 
 /// Approximate atan in the first octant, then reflect to the physics yaw convention.
@@ -1354,6 +1563,24 @@ fn grass_surface(world: &World, x: i32, z: i32) -> Option<[f64; 3]> {
     } else {
         None
     }
+}
+
+fn squid_spawn_feet(world: &World, x: i32, z: i32, depth_roll: u64) -> Option<[f64; 3]> {
+    let chunk = world.chunks.get(&(x >> 4, z >> 4))?;
+    let get = |y| chunk.get((x & 15) as usize, y, (z & 15) as usize);
+    let surface = (MIN_Y..MIN_Y + HEIGHT)
+        .rev()
+        .find(|&y| get(y) != blocks::AIR)?;
+    let depth = (MIN_Y..=surface)
+        .rev()
+        .take_while(|&y| blocks::is_water(get(y)))
+        .count();
+    if depth < 3 {
+        return None;
+    }
+    // Both the selected cell and the cell above it are within the water column.
+    let y = surface - 1 - (depth_roll % (depth - 2) as u64) as i32;
+    Some([f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5])
 }
 
 fn hostile_surface(world: &World, kind: MobKind, x: i32, z: i32) -> Option<[f64; 3]> {
@@ -1687,6 +1914,52 @@ impl Server {
         self.spawn_mob(kind, candidate);
     }
 
+    fn spawn_squid(&mut self, id: u32, pos: [f64; 3], players: &[(u32, [f64; 3])]) {
+        let nearby = self
+            .mobs
+            .values()
+            .filter(|mob| {
+                mob.kind == MobKind::Squid && distance_squared(mob.pos(), pos) <= 64.0 * 64.0
+            })
+            .take(SQUID_LOCAL_LIMIT)
+            .count();
+        if nearby == SQUID_LOCAL_LIMIT {
+            return;
+        }
+        let roll = sample(self.seed, id, self.game_time, SQUID_SPAWN_COLUMN_SALT);
+        let [dx, dz] = direction(roll);
+        // Leave room for rounding to the center of a column.
+        let radius = 16.75 + ((roll >> 16) % 2251) as f64 / 100.0;
+        let x = (pos[0] + dx * radius).floor() as i32;
+        let z = (pos[2] + dz * radius).floor() as i32;
+        let depth_roll = sample(self.seed, id, self.game_time, SQUID_SPAWN_DEPTH_SALT);
+        let valid_column = |world: &World, x, z| {
+            let candidate = [f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5];
+            if !(16.0 * 16.0..=40.0 * 40.0).contains(&distance_squared(pos, candidate))
+                || players
+                    .iter()
+                    .any(|&(other, p)| other != id && distance_squared(p, candidate) <= 16.0 * 16.0)
+            {
+                return None;
+            }
+            squid_spawn_feet(world, x, z, depth_roll)
+        };
+        let Some(center) = valid_column(&self.world, x, z) else {
+            return;
+        };
+        self.spawn_mob(MobKind::Squid, center);
+        if nearby + 1 < SQUID_LOCAL_LIMIT
+            && sample(self.seed, id, self.game_time, SQUID_SPAWN_COUNT_SALT) % 2 == 1
+        {
+            let neighbor = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+                .into_iter()
+                .find_map(|(dx, dz)| valid_column(&self.world, x + dx, z + dz));
+            if let Some(neighbor) = neighbor {
+                self.spawn_mob(MobKind::Squid, neighbor);
+            }
+        }
+    }
+
     pub(crate) fn tick_mobs(&mut self) {
         let players: Vec<_> = self
             .clients
@@ -1709,6 +1982,11 @@ impl Server {
         if self.game_time % HOSTILE_SPAWN_INTERVAL == 0 {
             for &(id, pos) in &players {
                 self.spawn_hostile_dark(id, pos, &players);
+            }
+        }
+        if self.game_time % SPAWN_INTERVAL == 200 {
+            for &(id, pos) in &players {
+                self.spawn_squid(id, pos, &players);
             }
         }
         let mut hits = Vec::new();
@@ -2142,6 +2420,225 @@ mod tests {
             }
         }
         world
+    }
+
+    #[test]
+    fn squid_has_its_own_body_and_is_ambient() {
+        let pos = [8.5, 2.0, 8.5];
+        let squid = Mob::new(MobKind::Squid, pos);
+        let bounds = squid.bounds();
+        assert_eq!(bounds.min, [8.1, 2.0, 8.1]);
+        assert_eq!(bounds.max, [8.9, 2.8, 8.9]);
+        assert_eq!(squid.eye(), [8.5, 2.4, 8.5]);
+        assert_eq!(squid.health, 10);
+        assert!(squid.is_ambient());
+        assert!(!squid.is_animal());
+        assert!(!squid.is_hostile());
+        assert!(!squid.can_target(&arena(16), true));
+        assert!(!squid.sun_exposed(&arena(16), true, |_, _, _| false));
+    }
+
+    #[test]
+    fn squid_starts_swimming_and_stays_underwater_without_gravity() {
+        let mut world = arena(16);
+        for x in 1..15 {
+            for z in 1..15 {
+                for y in 1..6 {
+                    world.set_block(x, y, z, blocks::WATER);
+                }
+            }
+        }
+        let start = [8.5, 3.0, 8.5];
+        let mut squid = Mob::new(MobKind::Squid, start);
+        let swim_start = (1..1000)
+            .find(|&t| sample(5, 7, t, SQUID_SWIM_CHANCE_SALT).is_multiple_of(40))
+            .unwrap();
+        for time in 1..swim_start {
+            assert_eq!(squid.tick(&world, 5, 7, time, None), None);
+            assert_eq!(squid.pos(), start);
+            assert_eq!(squid.velocity(), [0.0; 3]);
+            assert!(!squid.body.on_ground);
+        }
+        assert_eq!(squid.tick(&world, 5, 7, swim_start, None), None);
+        assert!(matches!(
+            squid.ai,
+            Wander::Swimming {
+                fleeing: false,
+                ticks_left: 99,
+                ..
+            }
+        ));
+        assert!((spatial_distance(start, squid.pos()) - 0.06).abs() < 1e-12);
+        for time in swim_start + 1..swim_start + 601 {
+            assert_eq!(squid.tick(&world, 5, 7, time, None), None);
+            assert!(squid_in_water(&world, squid.pos()));
+            assert!(squid.body.in_water);
+            assert!(!squid.body.on_ground);
+        }
+        assert_eq!(squid.health, 10);
+    }
+
+    #[test]
+    fn squid_retries_horizontally_at_the_surface_and_stops_at_the_shore() {
+        let mut world = arena(16);
+        world.set_block(5, 2, 5, blocks::WATER);
+        let start = [5.5, 2.58, 5.5];
+        let mut squid = Mob::new(MobKind::Squid, start);
+        let swim = |target| Wander::Swimming {
+            target,
+            ticks_left: 100,
+            fleeing: false,
+            blocked: 0,
+        };
+        squid.ai = swim([7.5, 4.58, 5.5]);
+        squid.tick(&world, 5, 7, 1, None);
+        assert!(squid.pos()[0] > start[0]);
+        assert_eq!(squid.pos()[1], start[1]);
+        assert_eq!(squid.velocity()[1], 0.0);
+
+        squid.body.position = [5.98, 2.58, 5.5];
+        squid.ai = swim([7.98, 2.58, 5.5]);
+        let before = squid.pos();
+        squid.tick(&world, 5, 7, 2, None);
+        assert_eq!(squid.pos(), before);
+        assert_eq!(squid.ai, Wander::Idle);
+    }
+
+    #[test]
+    fn squid_falls_and_takes_dry_damage_every_twenty_ticks() {
+        let mut world = arena(16);
+        let mut squid = Mob::new(MobKind::Squid, [5.5, 7.0, 5.5]);
+        for time in 1..=45 {
+            squid.hurt_ticks = squid.hurt_ticks.saturating_sub(1);
+            let cause = squid.tick(&world, 5, 7, time, None);
+            assert_eq!(cause, (time % 20 == 0).then_some(DeathCause::Suffocation));
+            assert_eq!(squid.health, 10 - (time / 20) as u8);
+        }
+        assert_eq!(squid.pos(), [5.5, 1.0, 5.5]);
+        assert!(squid.body.on_ground);
+        assert_eq!(squid.dry_ticks, 5);
+        world.set_block(5, 1, 5, blocks::FLOWING_WATER);
+        assert_eq!(squid.tick(&world, 5, 7, 46, None), None);
+        assert_eq!(squid.dry_ticks, 0);
+    }
+
+    #[test]
+    fn squid_hit_flees_for_sixty_ticks_and_shortens_its_target_at_the_shore() {
+        let mut world = arena(16);
+        for x in 5..=6 {
+            world.set_block(x, 2, 5, blocks::WATER);
+        }
+        let start = [5.5, 2.0, 5.5];
+        let mut squid = Mob::new(MobKind::Squid, start);
+        squid.hurt(&world, 1, ([4.5, 2.0, 5.5], 0.0), 5, 7, 1);
+        assert_eq!(squid.health, 9);
+        assert_eq!(squid.velocity(), [0.4, 0.0, 0.0]);
+        assert_eq!(
+            squid.ai,
+            Wander::Swimming {
+                target: [6.5, 2.0, 5.5],
+                ticks_left: 60,
+                fleeing: true,
+                blocked: 0,
+            }
+        );
+        for elapsed in 1..=60 {
+            squid.tick(&world, 5, 7, elapsed + 1, None);
+            assert!(squid_in_water(&world, squid.pos()));
+            if elapsed == 1 {
+                assert_eq!(squid.velocity(), [0.12, 0.0, 0.0]);
+            }
+            if elapsed < 60 {
+                assert!(
+                    matches!(squid.ai, Wander::Swimming { fleeing: true, ticks_left, .. }
+                    if i64::from(ticks_left) == 60 - elapsed)
+                );
+            }
+        }
+        assert_eq!(squid.ai, Wander::Idle);
+    }
+
+    #[test]
+    fn squid_spawn_requires_deep_surface_water_on_its_own_tick_and_respects_the_cap() {
+        for (mode, day) in [(GameMode::Creative, 6000), (GameMode::Survival, 14000)] {
+            let mut server = joined(mode);
+            let pos = server.clients[&1].pos;
+            let (time, x, z) = (200..4000)
+                .step_by(400)
+                .find_map(|time| {
+                    let roll = sample(server.seed, 1, time, SQUID_SPAWN_COLUMN_SALT);
+                    let [dx, dz] = direction(roll);
+                    let radius = 16.75 + ((roll >> 16) % 2251) as f64 / 100.0;
+                    let x = (pos[0] + dx * radius).floor() as i32;
+                    let z = (pos[2] + dz * radius).floor() as i32;
+                    let d = distance_squared(pos, [f64::from(x) + 0.5, 0.0, f64::from(z) + 1.5]);
+                    ((16.0 * 16.0..=40.0 * 40.0).contains(&d)
+                        && sample(server.seed, 1, time, SQUID_SPAWN_COUNT_SALT) % 2 == 1)
+                        .then_some((time, x, z))
+                })
+                .unwrap();
+            let squid_positions = |server: &Server| {
+                server
+                    .mobs
+                    .values()
+                    .filter(|mob| mob.is_ambient())
+                    .map(Mob::pos)
+                    .collect::<Vec<_>>()
+            };
+            server.set_time(time, day);
+            server.tick_mobs();
+            assert!(squid_positions(&server).is_empty());
+
+            let y = pos[1].floor() as i32 + 4;
+            for cz in [z, z + 1] {
+                for cy in y..y + 4 {
+                    server.world.set_block(x, cy, cz, blocks::FLOWING_WATER);
+                }
+            }
+            server.set_time(time - 1, day);
+            server.tick_mobs();
+            assert!(squid_positions(&server).is_empty());
+            server.set_time(time, day);
+            server.tick_mobs();
+            let spawned = squid_positions(&server);
+            assert_eq!(spawned.len(), 2);
+            for (i, feet) in spawned.into_iter().enumerate() {
+                assert!((f64::from(y + 1) - 0.06..=f64::from(y + 2) + 0.06).contains(&feet[1]));
+                assert!((feet[0] - (f64::from(x) + 0.5)).abs() <= 0.06);
+                assert!((feet[2] - (f64::from(z) + 0.5 + i as f64)).abs() <= 0.06);
+                assert!(squid_in_water(&server.world, feet));
+            }
+
+            server.spawn_mob(
+                MobKind::Squid,
+                [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
+            );
+            server.tick_mobs();
+            assert_eq!(squid_positions(&server).len(), 4);
+            server.tick_mobs();
+            assert_eq!(squid_positions(&server).len(), 4);
+        }
+    }
+
+    #[test]
+    fn squid_drops_one_to_three_ink_sacs() {
+        let mut server = joined(GameMode::Creative);
+        let ink = items::by_name("ink_sac").unwrap();
+        assert_eq!(ink, 240);
+        let mut counts = Vec::new();
+        for id in 1..=32 {
+            let mut squid = Mob::new(MobKind::Squid, server.spawn());
+            assert!(squid.take_damage(10));
+            server.drop_mob_loot(id, squid, false);
+            assert_eq!(server.entities.len(), 1);
+            let item = server.entities.values().next().unwrap();
+            assert_eq!(item.item, ink);
+            counts.push(item.count);
+            server.entities.clear();
+        }
+        counts.sort_unstable();
+        counts.dedup();
+        assert_eq!(counts, [1, 2, 3]);
     }
 
     fn walking() -> Mob {

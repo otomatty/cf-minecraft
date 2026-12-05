@@ -216,3 +216,7 @@ pattern = ["PEW"]
 key = { P = "pumpkin", E = "egg", W = "wheat" }
 table_only = true
 result = { item = "pumpkin_pie", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "ink_sac"]
+result = { item = "black_wool", count = 1 }

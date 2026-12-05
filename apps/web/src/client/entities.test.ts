@@ -463,7 +463,7 @@ test("mob frustum culling keeps the extended leg of a walking cow", () => {
 });
 
 test("mobs stand on the ground at model scale and use the skin for their protocol kind", () => {
-	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider"]);
+	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid"]);
 	for (const kind of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
 		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
 		const asset = fixtureMobs[kind];
@@ -540,6 +540,41 @@ test("the spider faces its yaw, sweeps eight legs in alternating directions, and
 	assert.deepEqual([...skin.pixels.subarray(eye, eye + 4)], [240, 22, 31, 3]);
 	assert.deepEqual([...drawn.subarray(eye, eye + 4)], [240, 22, 31, 255]);
 	assert.equal(drawn[drawn.length - 1], 0);
+});
+
+test("the squid uses its kind 8 skin and opens all eight tentacles with its yaw", () => {
+	const squid: RenderMob = { kind: 8, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
+	const closed = mobVertices([squid], squid.position, 0);
+	const opened = mobVertices([{ ...squid, moving: true }], squid.position, 2 * quarterStride);
+	const turned = mobVertices([{ ...squid, moving: true, yaw: 90 }], squid.position, 2 * quarterStride);
+	const { layer } = models.mobs[8];
+	assert.ok(layer > 0);
+	assert.equal(models.skins[layer], fixtureMobs[8].texture);
+	assert.ok(component(closed, 6).every(value => value === layer));
+	assert.equal(closed.length, 9 * boxFloats);
+	const body = opened.subarray(0, boxFloats);
+	assert.deepEqual(body, closed.subarray(0, boxFloats));
+	const bodyY = component(body, 1);
+	assert.ok(Math.abs((Math.min(...bodyY) + Math.max(...bodyY)) / 2 - 0.4) < 1e-6);
+	const reach = (vertices: Float32Array, tentacle: number) => {
+		const start = tentacle * boxFloats;
+		const xs = component(vertices.subarray(start, start + boxFloats), 0);
+		const zs = component(vertices.subarray(start, start + boxFloats), 2);
+		return Math.max(...xs.map((x, i) => Math.hypot(x, zs[i])));
+	};
+	for (let tentacle = 1; tentacle <= 8; tentacle++) {
+		assert.ok(reach(opened, tentacle) > reach(closed, tentacle) + 0.4);
+	}
+	for (let i = 0; i < opened.length; i += 9) {
+		assert.ok(Math.abs(turned[i] + opened[i + 2]) < 1e-6);
+		assert.equal(turned[i + 1], opened[i + 1]);
+		assert.ok(Math.abs(turned[i + 2] - opened[i]) < 1e-6);
+	}
+	const tip = Math.min(...component(closed, 1));
+	assert.ok(tip < -1);
+	const planes = new Float32Array(24);
+	planes.set([0, -1, 0, tip + 0.01]);
+	assert.equal(mobInFrustum(squid, squid.position, planes), true);
 });
 
 test("burning mobs draw two hitbox-sized planes with independently staggered cutout frames", () => {

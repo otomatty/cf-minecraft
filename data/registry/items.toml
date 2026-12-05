@@ -648,3 +648,8 @@ block = "melon"
 name = "pumpkin"
 id = 107
 block = "pumpkin"
+
+[[items]]
+name = "ink_sac"
+id = 240
+texture = "ink_sac"

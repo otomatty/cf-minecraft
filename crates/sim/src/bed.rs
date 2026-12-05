@@ -181,7 +181,7 @@ impl Server {
         let center_z = foot[2] as f64 + 0.5;
         let floor_y = foot[1] as f64;
         self.mobs.values().any(|mob| {
-            !mob.is_animal()
+            mob.is_hostile()
                 && mob.health > 0
                 && (mob.pos()[0] - center_x).abs() <= 8.0
                 && (mob.pos()[2] - center_z).abs() <= 8.0
@@ -746,10 +746,9 @@ mod tests {
         assert!(server.clients[&1].sleep.is_none());
 
         server.set_time(0, 13000);
-        server.spawn_mob(
-            MobKind::Cow,
-            [foot[0] as f64 + 0.5, y as f64, foot[2] as f64 + 0.5],
-        );
+        for kind in [MobKind::Cow, MobKind::Squid] {
+            server.spawn_mob(kind, [foot[0] as f64 + 0.5, y as f64, foot[2] as f64 + 0.5]);
+        }
         use_at(&mut server, 1, foot);
         assert!(server.clients[&1].sleep.is_some());
         assert_eq!(sleeping_flags(&mut server), [(1, true)]);

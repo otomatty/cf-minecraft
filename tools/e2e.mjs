@@ -3886,6 +3886,62 @@ async function spiders() {
 	} finally { await page.close(); }
 }
 
+async function squids() {
+	const { page, errors } = await open(`server=local&world=e2e-squids-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
+	try {
+		const { spawn, gameMode, dayTime } = await settle(page, "squid", chunksInView(3));
+		check(gameMode === "creative" && dayTime >= 0 && dayTime < 12000, "squid: starts in creative during daylight");
+		await resumePointerLock(page, "squid: initial pointer lock");
+		// Seed 2026 has deep water north of the initial view.
+		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 12, z - 64, 0, 0), spawn);
+		const spawned = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 8),
+			{ timeout: 120000, polling: 100 });
+		const { id } = await spawned.jsonValue();
+		await spawned.dispose();
+		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
+
+		await page.evaluate(async id => {
+			const api = window.__mc;
+			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+			const water = api.stateId("water");
+			const bx = Math.floor(x), bz = Math.floor(z);
+			let surface = Math.floor(y + 0.4);
+			if (api.getBlock(bx, surface, bz) !== water) throw new Error("squid: body is outside the water column");
+			while (api.getBlock(bx, surface, bz) === water) surface++;
+			if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
+			api.setCamera(x, surface + 2, z, 0, 90);
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		}, id);
+		const screenshotSession = await page.createCDPSession();
+		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
+			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
+		}, { timeout: 8000 }), 8000);
+		if (!capture || typeof capture === "string") throw new Error(`squid: screenshot failed (${capture})`);
+		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(capture.data, "base64"));
+		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+			const canvas = new OffscreenCanvas(img.width, img.height);
+			const ctx = canvas.getContext("2d");
+			ctx.drawImage(img, 0, 0);
+			const span = Math.round(img.height / 6);
+			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+				2 * span, 2 * span).data;
+			let matching = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+				// The surface has low red relative to green and blue, even over the seabed.
+				if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
+			}
+			return matching;
+		}, capture.data, fixtureMobColors.squid);
+		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
+		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "squid", err, true);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function pvp() {
 	const world = `e2e-pvp-${run}`;
 	const query = `server=ws&world=${world}&view=2`;
@@ -4140,6 +4196,7 @@ try {
 	await chestStorage();
 	await sleeping();
 	await spiders();
+	await squids();
 	await pvp();
 	await skins();
 	await weather();

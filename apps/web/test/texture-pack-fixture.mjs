@@ -58,6 +58,7 @@ const featuredColors = {
 	red_flower: [242, 29, 36], yellow_flower: [238, 206, 35], short_grass: [168, 184, 84],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
+	ink_sac: [43, 37, 56],
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
@@ -300,6 +301,15 @@ const fixtureModels = {
 				cubes: [{origin: [right ? 3 : -17, 8, z - 1], size: [14, 2, 2], uv: [18, 0], mirror: right}]};
 		}),
 	]],
+	squid: [64, 32, [
+		{name: "body", pivot: [0, 0, 0], cubes: [{origin: [-6, -8, -6], size: [12, 16, 12], uv: [0, 0]}]},
+		...Array.from({ length: 8 }, (_, i) => {
+			const angle = i * Math.PI / 4;
+			const x = Math.round(4 * Math.cos(angle)), z = Math.round(4 * Math.sin(angle));
+			return {name: "tentacle" + (i + 1), parent: "body", pivot: [x, -7, z], rotation: [0, 90 - i * 45, 0],
+				cubes: [{origin: [x - 1, -24, z - 1], size: [2, 17, 2], uv: [48, 0]}]};
+		}),
+	]],
 	player: [64, 64, [
 		{name: "waist", pivot: [0, 12, 0]},
 		{name: "body", parent: "waist", pivot: [0, 24, 0], cubes: [{origin: [-4, 12, -2], size: [8, 12, 4], uv: [16, 16]}]},
@@ -343,7 +353,7 @@ function faceRects({ uv: [u, v], size, uvSize }) {
 export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
-	spider: [216, 54, 145], alex: [237, 127, 44],
+	spider: [216, 54, 145], squid: [246, 78, 35], alex: [237, 127, 44],
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -364,6 +374,7 @@ function fixtureSkin(name, width, height, bones) {
 			skeleton: fixtureMobColors.skeleton,
 			creeper: fixtureMobColors.creeper,
 			spider: fixtureMobColors.spider,
+			squid: fixtureMobColors.squid,
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
 			alex: bone.name === "head" ? [244, 182, 122] : bone.name.endsWith("Leg") ? [71, 82, 126] : fixtureMobColors.alex,
 		}[name];
@@ -408,8 +419,8 @@ function rleSkin(width, height, pixels) {
 export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
-		const id = name === "alex" ? "geometry.humanoid.customSlim" : "geometry.fixture." + name;
-		const texture = name === "alex" ? "textures/entity/alex" : "textures/entity/fixture_" + name;
+		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid" }[name] ?? "geometry.fixture." + name;
+		const texture = "textures/entity/" + (name === "alex" || name === "squid" ? name : "fixture_" + name);
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -516,6 +527,12 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
 		const crop = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name);
 		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);
+		if (item && name === "ink_sac") {
+			const path = folder + "dye_powder_black";
+			items.dye_powder = { textures: [path] };
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		if (crop) {
 			const [, block, age] = crop;
 			const key = block === "beetroots" ? "beetroot" : block;

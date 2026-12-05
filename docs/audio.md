@@ -48,6 +48,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | スケルトン | `mob.skeleton.say` | `mob.skeleton.hurt` | `mob.skeleton.death` |
 | クリーパー | `mob.creeper.say` | `mob.creeper.say` | `mob.creeper.death` |
 | クモ | `mob.spider.say` | `mob.spider.say` | `mob.spider.death` |
+| イカ | `mob.squid.ambient` | `mob.squid.hurt` | `mob.squid.death` |
 
 | ゲームの音 | パックのイベント |
 | --- | --- |
@@ -99,6 +100,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | プレイヤー | `PlayerStatus` の体力低下で被弾音または上表の落下ダメージ音、満腹度上昇で咀嚼音、死亡への遷移で低く長い音を鳴らします。 |
 | Mob | `MobHurt` は種類ごとに異なる周波数、波形、ノイズで表現します。最近被弾した Mob の `EntityRemove` ではさらに低く長い音を使います。 |
 | クモ | 水平に移動した `MobMove` を受けると、個体ごとに最短 3 秒間隔で小さな声を鳴らします。高域のノイズと三角波で短い「シュッ」という声を合成し、被弾と死亡にも同じ音色を使います。 |
+| イカ | 移動した `MobMove` を受けると、個体ごとに最短 5 秒間隔で声を鳴らします。パックに該当する音がない場合は、通常・被弾・死亡に低いサイン波の短い泡の音を使います。 |
 | アイテム | 近くで消えたアイテムや個数が減ったアイテムを、直後の持ち物の同種アイテムの増加と突き合わせ、短く上昇する音を鳴らします。 |
 | 羊の毛を刈る | `Shear` を受け取ると、短い三角波と帯域を絞ったノイズを重ね、刈り取ったプレイヤーの中央で鳴らします。 |
 | 道具の破損 | `ToolBreak` を受け取ると、下降する三角波と高域のノイズを重ねた短い音をプレイヤーの中央で鳴らします。 |

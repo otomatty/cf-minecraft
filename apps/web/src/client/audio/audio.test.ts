@@ -470,7 +470,7 @@ const eggSound = (broken: boolean): number[] => {
 	return [...bytes];
 };
 
-function synthesize(sound: SynthesizedSound) {
+function synthesize(sound: SynthesizedSound, expectedSources = ["tone", "noise"]) {
 	const starts: string[] = [];
 	const stops: number[] = [];
 	const node = { connect: () => node, disconnect() {} };
@@ -495,9 +495,9 @@ function synthesize(sound: SynthesizedSound) {
 	let ended = false;
 	playEffect(context as unknown as AudioContext, node as unknown as AudioNode,
 		{ duration: 2 } as AudioBuffer, sound, 0.8, 0, () => { ended = true; });
-	assert.deepEqual(starts, ["tone", "noise"]);
-	assert.equal(stops.length, 2);
-	assert.equal(stops[0], stops[1]);
+	assert.deepEqual(starts, expectedSources);
+	assert.equal(stops.length, expectedSources.length);
+	assert.ok(stops.every(time => time === stops[0]));
 	assert.ok(stops[0] > 1);
 	oscillator.onended?.();
 	assert.ok(ended);
@@ -569,6 +569,52 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 		assert.ok(spider.duration < zombie.duration);
 	}
 	assert.ok(death.duration > hurt.duration && death.pitch < hurt.pitch);
+});
+
+test("squid voices play at most once per five seconds per moving squid, with separate hurt and death events", () => {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
+	const played: { sound: Sound; position?: Vec3 }[] = [];
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: (sound, position) => played.push({ sound, position }) });
+	const hurtAt = new Map<number, number>();
+	const packet = (data: Uint8Array, now: number) => assert.equal(audio.packet(data, [0, 0, 0], hurtAt, now), data[0]);
+	for (const id of [1, 2]) {
+		const data = new Uint8Array(34);
+		data.set([S2C.MobSpawn, 0, 0, 0, id, 8]);
+		packet(data, 0);
+	}
+	const move = (id: number, y: number, now: number) => {
+		const data = new Uint8Array(33);
+		data.set([S2C.MobMove, 0, 0, 0, id]);
+		new DataView(data.buffer).setFloat64(13, y);
+		packet(data, now);
+	};
+	move(1, 0, 50);
+	assert.deepEqual(played, []);
+	move(1, 1, 100);
+	move(2, 4, 150);
+	move(1, 2, 5099);
+	assert.equal(played.length, 2);
+	move(1, 3, 5100);
+	packet(Uint8Array.of(S2C.MobHurt, 0, 0, 0, 1), 5150);
+	hurtAt.set(1, 5150);
+	packet(Uint8Array.of(S2C.EntityRemove, 0, 0, 0, 1), 5200);
+	assert.deepEqual(played, [
+		{ sound: { kind: "mobAmbient", mob: 8 }, position: [0, 1, 0] },
+		{ sound: { kind: "mobAmbient", mob: 8 }, position: [0, 4, 0] },
+		{ sound: { kind: "mobAmbient", mob: 8 }, position: [0, 3, 0] },
+		{ sound: { kind: "mobHurt", mob: 8 }, position: [0, 3, 0] },
+		{ sound: { kind: "mobDeath", mob: 8 }, position: [0, 3, 0] },
+	]);
+	for (const [kind, name] of [["mobAmbient", "ambient"], ["mobHurt", "hurt"], ["mobDeath", "death"]] as const) {
+		const sound = { kind, mob: 8 } as const;
+		const event = `mob.squid.${name}`;
+		assert.equal(packSoundEvent(sound), event);
+		assert.ok(packSoundEvents.includes(event));
+		const bubble = synthesize(sound, ["tone"]);
+		assert.equal(bubble.wave, "sine");
+		assert.ok(bubble.pitch < 125 && bubble.duration < 0.32);
+	}
 });
 
 test("rain reports its target while sound is unavailable, muted or suspended", async t => {
