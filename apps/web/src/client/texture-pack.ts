@@ -308,14 +308,29 @@ function sampleBedFace(image: NativeImage, x0: number, y0: number, face: typeof 
 	return tile;
 }
 
-type EffectName = "fire" | "explosion" | "smoke";
-export const effectNames = ["fire", "explosion", "smoke"] as const;
+const effectSources = {
+	fire: "textures/blocks/fire_0",
+	explosion: "particles/large_explosion_level.json",
+	smoke: "particles/basic_smoke.json",
+	waterSplash: "particles/water_splash.json",
+	rainSplash: "particles/rain_splash.json",
+	flame: "particles/basic_flame.json",
+	crit: "particles/critical_hit.json",
+	lavaSpark: "particles/lava_particle.json",
+	deathPuff: "particles/explosion_death.json",
+	bubble: "particles/basic_bubble.json",
+} as const;
+export type EffectName = keyof typeof effectSources;
+export const effectNames = Object.keys(effectSources) as EffectName[];
 export const MAX_EFFECT_FRAMES = 64;
 
 const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const
 	: name === "player" ? [name, "player/slim"] as const : [name] as const);
 const alexTexturePath = "textures/entity/alex";
-const effectArtGroups = [["fire"], ["explosion", "smoke"]] as const;
+const effectArtGroups = [
+	["fire"], ["explosion", "smoke"],
+	...effectNames.slice(3).map(name => [name]),
+] as const satisfies readonly (readonly EffectName[])[];
 
 function missingEntityArtGroups(pack: TexturePack) {
 	return [
@@ -344,10 +359,15 @@ function particleArt(document: unknown) {
 	const { texture_width: width, texture_height: height, flipbook, uv, uv_size } = billboard.uv;
 	if (typeof width !== "number" || typeof height !== "number" || !imageDimensions(width, height) ||
 		(flipbook !== undefined && !record(flipbook))) return;
-	const base = flipbook ? flipbook.base_UV : uv;
+	// Splash UVs select equally spaced frames from one row. Only accept this expression shape.
+	const uvPair = Array.isArray(uv) && uv.length === 2 ? uv : undefined;
+	const randomUV = !flipbook && typeof uvPair?.[0] === "string"
+		? /^\s*(\d+)\s*\+\s*Math\.Round\(\s*variable\.particle_random_1\s*\*\s*(\d+)(?:\.0+)?\s*\)\s*\*\s*(\d+)\s*$/.exec(uvPair[0])
+		: null;
+	const base = flipbook ? flipbook.base_UV : randomUV ? [Number(randomUV[1]), uvPair?.[1]] : uv;
 	const size = flipbook ? flipbook.size_UV : uv_size;
-	const step = flipbook ? flipbook.step_UV : [0, 0];
-	const count = flipbook ? flipbook.max_frame : 1;
+	const step = flipbook ? flipbook.step_UV : [Number(randomUV?.[3] ?? 0), 0];
+	const count = flipbook ? flipbook.max_frame : 1 + Number(randomUV?.[2] ?? 0);
 	if (!vector(base, 2) || !vector(size, 2) || !vector(step, 2) ||
 		![...base, ...size, ...step].every(Number.isInteger) || size.some(n => n <= 0) ||
 		typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_EFFECT_FRAMES) return;
@@ -503,10 +523,7 @@ export async function importTexturePack(
 			const entry = files.get(resource + `entity/${name}.entity.json`);
 			return entry ? [{ name, entry }] : [];
 		});
-		const effectSources = [
-			["fire", "textures/blocks/fire_0"], ["explosion", "particles/large_explosion_level.json"], ["smoke", "particles/basic_smoke.json"],
-		] as const;
-		const effectEntries = effectSources.filter(([name, path]) => name === "fire"
+		const effectEntries = effectNames.map(name => [name, effectSources[name]] as const).filter(([name, path]) => name === "fire"
 			? files.has(resource + path + ".png") || files.has(resource + path + ".tga") : files.has(resource + path));
 		const wantedBedFaces = bedFaces.filter(([name]) => wanted.has(name));
 		const hasBedSheet = wantedBedFaces.length > 0

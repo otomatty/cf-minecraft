@@ -25,7 +25,7 @@ import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
 import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
-import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/entities.ts";
+import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
 import { ServerCore } from "../apps/web/src/shared/server-core.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -844,6 +844,8 @@ async function inputs() {
 	await page.mouse.up({ button: "left" });
 	await new Promise((r) => setTimeout(r, 300));
 	check((await page.evaluate(([x, y, z]) => window.__mc.getBlock(x, y, z), [sx, top, sz])) === 0, "input: left click breaks the targeted block");
+	check(await page.evaluate(() => window.__mc.stats().particlesSpawned.fragment >= 1),
+		"input: breaking the block emits fragments");
 	await checkTarget(`Target: ${sx} ${top - 1} ${sz}  ${underName}`, "input: the block underneath is targeted next");
 
 	await page.keyboard.press("Digit3");
@@ -3660,9 +3662,12 @@ async function creepers() {
 			const { mobs, health, explosionsReceived } = api.stats();
 			const { position: [x, y, z] } = mobs.find(mob => mob.id === id);
 			const block = [Math.floor(x), Math.floor(y) - 1, Math.floor(z)];
+			// Read the smoke's fixture colors in full skylight after the nighttime spawn check.
+			const daylight = api.setDayTime(6000);
 			api.setCamera(x + 1.5, y + 1.62, z, 90, 0);
-			return { block, before: api.getBlock(...block), healthBefore: health, explosionsReceived };
+			return { block, before: api.getBlock(...block), healthBefore: health, explosionsReceived, daylight };
 		}, creeper.id);
+		check(ground.daylight, "creepers: switched to daylight for smoke color capture");
 		check(ground.before !== 0, "creepers: the ground under the creeper starts solid", `block ${ground.before} at ${ground.block.join(", ")}`);
 		const ignited = await page.waitForFunction(id => {
 			const { mobs, positionsCorrected, knockbacksReceived, lastKnockback } = window.__mc.stats();

@@ -1,5 +1,6 @@
 import { S2C, type ClientCore, type InventorySlot, type PlayerState } from "../client-core.ts";
 import type { DigState } from "../dig.ts";
+import type { ParticleEvent } from "../particles.ts";
 import type { Vec3 } from "../math.ts";
 import type { BlockStateInfo } from "../placement.ts";
 import type { GameAudio } from "./engine.ts";
@@ -44,11 +45,14 @@ export class WorldAudio {
 	private core: ClientCore;
 	private registry: readonly BlockStateInfo[];
 	private audio: Pick<GameAudio, "play" | "hasPackSound">;
+	private readonly emitParticle?: (event: ParticleEvent, now: number) => void;
 
-	constructor(core: ClientCore, registry: readonly BlockStateInfo[], audio: Pick<GameAudio, "play" | "hasPackSound">) {
+	constructor(core: ClientCore, registry: readonly BlockStateInfo[], audio: Pick<GameAudio, "play" | "hasPackSound">,
+		emitParticle?: (event: ParticleEvent, now: number) => void) {
 		this.core = core;
 		this.registry = registry;
 		this.audio = audio;
+		this.emitParticle = emitParticle;
 	}
 
 	reset(): void {
@@ -107,8 +111,12 @@ export class WorldAudio {
 			const before = this.registry[priorBlock], after = this.registry[state];
 			const sound = blockSound(before?.name, after?.name, !pending && audio.hasPackSound({ kind: "fizz" }));
 			const source: Vec3 = [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5];
-			if (sound) audio.play(sound, source);
-			else if (before?.name.endsWith("_slab") && before.stateName !== after?.stateName
+			if (sound) {
+				audio.play(sound, source);
+				if (sound.kind === "break" && sound.material !== "water" && sound.material !== "lava") {
+					this.emitParticle?.({ kind: "fragment", position: source, state: priorBlock }, now);
+				}
+			} else if (before?.name.endsWith("_slab") && before.stateName !== after?.stateName
 				&& before.first === after?.first && state === before.first + 2) {
 				audio.play({ kind: "place", material: materialFor(before.name) }, source);
 			}
@@ -140,7 +148,9 @@ export class WorldAudio {
 			const mob = core.mobs.find(mob => mob.id === entity);
 			if (mob) {
 				audio.play({ kind: "mobHurt", mob: mob.kind }, mob.position);
-				this.rememberHit([mob.position[0], mob.position[1] + 0.65, mob.position[2]], now);
+				const hit: Vec3 = [mob.position[0], mob.position[1] + 0.65, mob.position[2]];
+				this.rememberHit(hit, now);
+				this.emitParticle?.({ kind: "crit", position: hit }, now);
 			}
 		} else if (id === S2C.MobFuse && priorMob?.kind === 6 && creeperIgnited(priorMob.fuse, data[5])) {
 			audio.play({ kind: "fuse" }, priorMob.position);
@@ -164,6 +174,7 @@ export class WorldAudio {
 				this.nextSpiderVoice.delete(entity);
 				const sound = mobRemovalSound(priorMob, now - (mobHurtAt.get(entity) ?? -Infinity));
 				if (sound) audio.play(sound, priorMob.position);
+				if (sound?.kind === "mobDeath") this.emitParticle?.({ kind: "deathPuff", position: priorMob.position }, now);
 				// A lethal arrow can remove a mob without a final MobHurt packet.
 				if (sound?.kind !== "explosion") this.rememberHit([priorMob.position[0], priorMob.position[1] + 0.65, priorMob.position[2]], now);
 			} else if (priorArrow && !this.stuckArrows.delete(entity)) {
@@ -206,7 +217,10 @@ export class WorldAudio {
 		const wasInWater = isWater(this.blockAt(before[0], before[1] + 0.4, before[2]));
 		const result = movementSounds(this.movement, before[1], y, player.onGround, player.flying, jump, wasInWater, inWater);
 		this.movement = result.state;
-		if (result.splash) this.audio.play({ kind: "splash" }, player.position);
+		if (result.splash) {
+			this.audio.play({ kind: "splash" }, player.position);
+			this.emitParticle?.({ kind: "waterSplash", position: player.position }, now);
+		}
 		if (result.drop >= 3) this.hardLandingAt = now;
 		if (result.jump || result.drop >= 1) {
 			const material = this.floorMaterial(result.jump ? before : player.position);
@@ -242,15 +256,17 @@ export class WorldAudio {
 	}
 
 	ambient(now: number, feet: Vec3, camera: Vec3, mobs: Parameters<typeof fireSounds>[3],
-		active: boolean, random: () => number): Vec3 | undefined {
+		active: boolean, random: () => number, lavaParticles = false): Vec3 | undefined {
 		if (!active) {
 			this.resetCave();
 			return;
 		}
 		const fluids = fluidSounds(this.fluids, now, feet, (x, y, z) => this.blockAt(x, y, z), random,
-			sound => this.audio.hasPackSound(sound));
+			sound => (lavaParticles && sound.kind === "lavaPop") || this.audio.hasPackSound(sound));
 		this.fluids = fluids.state;
-		for (const { sound, position } of fluids.sounds) this.audio.play(sound, position);
+		for (const { sound, position } of fluids.sounds) {
+			if (sound.kind !== "lavaPop" || this.audio.hasPackSound(sound)) this.audio.play(sound, position);
+		}
 
 		if (this.audio.hasPackSound({ kind: "fire" })) {
 			const fire = fireSounds(this.fire, now, feet, mobs, random);
@@ -264,18 +280,21 @@ export class WorldAudio {
 		return fluids.sounds.find(({ sound }) => sound.kind === "lavaPop")?.position;
 	}
 
-	dig(active: DigState["active"], now: number): void {
+	dig(active: DigState["active"], now: number): boolean {
 		if (!active) {
 			this.digStarted = -Infinity;
-			return;
+			return false;
 		}
 		if (active.started !== this.digStarted) {
 			this.digStarted = active.started;
 			this.nextDig = active.started + 100;
 		}
-		if (now < this.nextDig) return;
+		if (now < this.nextDig) return false;
 		this.nextDig = now + DIG_INTERVAL_MS;
 		const block = this.registry[active.state];
-		if (block) this.audio.play({ kind: "dig", material: materialFor(block.name) }, [active.x + 0.5, active.y + 0.5, active.z + 0.5]);
+		if (!block) return false;
+		const material = materialFor(block.name);
+		this.audio.play({ kind: "dig", material }, [active.x + 0.5, active.y + 0.5, active.z + 0.5]);
+		return material !== "water" && material !== "lava";
 	}
 }
