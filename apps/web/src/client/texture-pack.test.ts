@@ -702,7 +702,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	const missing = `この版のパックに無い素材が ${41 + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${48 + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);

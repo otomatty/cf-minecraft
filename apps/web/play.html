@@ -165,6 +165,8 @@
 			.vital-row { display: flex; gap: 4px; }
 			.vital-row[hidden], .vital-row span[hidden] { display: none; }
 			#air { width: 216px; margin: 0 auto 4px; }
+			#armor { margin-bottom: 4px; }
+			#armor span:not([data-pack-icon]) { clip-path: polygon(5% 0, 95% 0, 95% 60%, 50% 100%, 5% 60%); }
 			#vital-meters { display: flex; gap: 12px; }
 			#food { flex-direction: row-reverse; }
 			.vital-row span {
@@ -247,6 +249,8 @@
 			.inventory-slots { display: grid; grid-template-columns: repeat(9, 48px); gap: 4px; margin: 8px 0 14px; }
 			.inventory-crafting { display: flex; align-items: center; gap: 20px; }
 			.inventory-crafting-grid { grid-template-columns: repeat(2, 48px); }
+			.inventory-armor { grid-template-columns: 48px; }
+			.inventory-armor canvas[data-count="0"] { opacity: .55; background-size: 100% 100%; }
 			.inventory-table-grid { grid-template-columns: repeat(3, 48px); }
 			.inventory-furnace-grid { grid-template-columns: 48px; }
 			.inventory-chest-grid { margin-bottom: 20px; }
@@ -283,6 +287,7 @@
 		<div id="hotbar"></div>
 		<div id="vitals" hidden>
 			<div id="air" class="vital-row" role="meter" aria-label="空気" aria-valuenow="300" aria-valuemin="0" aria-valuemax="300" hidden></div>
+			<div id="armor" class="vital-row" role="meter" aria-label="防御値" aria-valuenow="0" aria-valuemin="0" aria-valuemax="20" hidden></div>
 			<div id="vital-meters">
 				<div id="health" class="vital-row" role="meter" aria-label="体力" aria-valuenow="20" aria-valuemin="0" aria-valuemax="20"></div>
 				<div id="food" class="vital-row" role="meter" aria-label="満腹度" aria-valuenow="20" aria-valuemin="0" aria-valuemax="20"></div>

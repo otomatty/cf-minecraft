@@ -529,6 +529,54 @@ for (const [packet, kind, filterType, title, position] of [
 	});
 }
 
+test("armor events are requested from the pack and synthesize when absent", () => {
+	for (const material of ["leather", "copper", "iron", "gold", "diamond", "generic"] as const) {
+		const sound = { kind: "armorEquip", material } as const;
+		const event = `armor.equip_${material}`;
+		assert.equal(packSoundEvent(sound), event);
+		assert.ok(packSoundEvents.includes(event));
+		assert.equal(synthesize(sound).filter, "bandpass");
+	}
+});
+
+test("Inventory plays armor changes after the first snapshot and ToolBreak suppresses removal once", () => {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: sound => played.push(sound) });
+	const packet = (data: Uint8Array) => assert.equal(audio.packet(data, [0, 0, 0], new Map()), data[0]);
+	const inventory = (helmet: number, chestplate: number, damage = 0) => {
+		const data = new Uint8Array(435);
+		data.set([S2C.Inventory, 0, 36]);
+		const view = new DataView(data.buffer);
+		for (const [slot, item] of [helmet, chestplate].entries()) {
+			if (!item) continue;
+			const offset = data.length - 20 + slot * 5;
+			view.setUint16(offset, item);
+			view.setUint8(offset + 2, 1);
+			view.setUint16(offset + 3, damage);
+		}
+		packet(data);
+	};
+
+	inventory(210, 0);
+	inventory(210, 0, 1);
+	assert.deepEqual(played, []);
+	inventory(222, 211);
+	packet(Uint8Array.of(S2C.ToolBreak));
+	inventory(0, 211);
+	inventory(0, 0);
+	assert.deepEqual(played.splice(0), [
+		{ kind: "armorEquip", material: "gold" },
+		{ kind: "armorEquip", material: "leather" },
+		{ kind: "toolBreak" },
+		{ kind: "armorEquip", material: "generic" },
+	]);
+	audio.reset();
+	inventory(210, 0);
+	assert.deepEqual(played, []);
+});
+
 test("moving spiders hiss on a cooldown and use the shared hurt and death effects", () => {
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
 	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));

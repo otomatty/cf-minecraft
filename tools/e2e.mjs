@@ -25,8 +25,10 @@ import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
 import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
+import { ClientCore } from "../apps/web/src/client/client-core.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
-import { ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { encodeArchive } from "../apps/web/src/shared/world-archive.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, fallback) => {
@@ -2159,6 +2161,74 @@ async function chestStorage() {
 	} finally { await page.close(); }
 }
 
+async function armor() {
+	const { page, errors } = await open(`server=local&world=e2e-armor-source-${run}&mode=creative&gen=flat&view=2`);
+	try {
+		await settle(page, "armor: import source", chunksInView(2));
+		const wasm = name => new WebAssembly.Module(readFileSync(join(root, `apps/web/src/wasm/${name}.wasm`)));
+		const client = new ClientCore(new WebAssembly.Instance(wasm("client"), {}));
+		const server = ServerCore.fromModule(wasm("server"));
+		const helmet = client.itemRegistry().find(item => item.name === "leather_helmet");
+		server.start(2026n, Generator.Flat);
+		server.setGameMode("creative");
+		server.connect(1);
+		server.packet(1, client.encodeHello(2));
+		server.packet(1, client.encodeCreativeSetSlot(0, helmet.id, 1));
+		server.tick();
+		const metadata = { seed: "2026", generator: Generator.Flat, gameMode: "survival", dayTime: "6000" };
+		const archive = encodeArchive([
+			{ name: "meta.json", data: new TextEncoder().encode(JSON.stringify(metadata)) },
+			{ name: "player.dat", data: server.inventoryData(1) },
+		]);
+		const world = `e2e-armor-${run}`;
+		await page.evaluate((world, bytes) => window.__mc.importWorld(world, Uint8Array.from(bytes)), world, [...archive]);
+		await page.goto(`${edge}/play.html?server=local&world=${world}&view=2`, { waitUntil: "load" });
+		const { gameMode } = await settle(page, "armor: survival fixture", chunksInView(2));
+		check(gameMode === "survival", "armor: imported world uses survival mode");
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "leather_helmet");
+		check(await page.$eval("#armor", bar => bar.hidden), "armor: zero defense hides the HUD");
+		await resumePointerLock(page, "armor: initial pointer lock");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen:not([hidden])");
+		check(await page.$$eval("#inventory-screen .inventory-armor [data-slot] canvas", slots =>
+			slots.length === 4 && slots.every((slot, i) => slot.parentElement.dataset.slot === String(81 + i)
+				&& slot.dataset.count === "0" && slot.style.backgroundImage.startsWith("url(")
+				&& (i === 0 || slot.getBoundingClientRect().top > slots[i - 1].getBoundingClientRect().top))),
+			"armor: all four empty equipment slots show pack images");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen[hidden]");
+		await resumePointerLock(page, "armor: close inventory");
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(() => {
+			const bar = document.querySelector("#armor");
+			return !bar.hidden && bar.getAttribute("aria-valuenow") === "1";
+		});
+		check(await page.$eval("#armor", bar => {
+			const icons = [...bar.querySelectorAll("span")];
+			return bar.getBoundingClientRect().bottom <= document.querySelector("#health").getBoundingClientRect().top
+				&& icons.length === 10 && icons.every((icon, i) =>
+					icon.hasAttribute("data-pack-icon") && icon.dataset.state === (i === 0 ? "half" : "empty"));
+		}),
+			"armor: right click equips the helmet and shows half an icon above health");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen:not([hidden])");
+		const headSlot = '#inventory-screen [data-slot="81"]';
+		check(await page.$eval(`${headSlot} canvas`, canvas => canvas.title === "leather_helmet"
+			&& canvas.dataset.durability === "60/60" && canvas.style.backgroundImage === ""),
+			"armor: helmet and durability appear in equipment slot 81");
+		await page.keyboard.down("ShiftLeft");
+		try { await page.click(headSlot); }
+		finally { await page.keyboard.up("ShiftLeft"); }
+		await page.waitForFunction(selector =>
+			document.querySelector(`${selector} canvas`)?.dataset.count === "0" && document.querySelector("#armor").hidden, {}, headSlot);
+		check(true, "armor: shift-click removes the helmet and hides the HUD");
+		check(errors.length === 0, "armor: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "armor", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function sleeping() {
 	const { page, errors } = await open(`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`);
 	try {
@@ -4138,6 +4208,7 @@ try {
 	await farming();
 	await furnaceSmelting();
 	await chestStorage();
+	await armor();
 	await sleeping();
 	await spiders();
 	await pvp();

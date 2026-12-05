@@ -27,11 +27,15 @@ export const crackPaths = Array.from({ length: 10 }, (_, stage) => "environment/
 const hudImages = [
 	"heart", "heart_half", "heart_background", "heart_blink",
 	"hunger_full", "hunger_half", "hunger_background", "hunger_blink", "bubble", "bubble_empty",
+	"armor_full", "armor_half", "armor_empty",
 ] as const;
+export const emptyArmorSlotImages = ["helmet", "chestplate", "leggings", "boots"]
+	.map(part => `empty_armor_slot_${part}`);
 export const packArtDimensions: ReadonlyMap<string, readonly [number, number]> = new Map<string, readonly [number, number]>([
 	...crackPaths.map(path => [path, [TEX_SIZE, TEX_SIZE]] as const),
 	["environment/sun", [32, 32]], ["environment/moon_phases", [128, 64]], ["environment/clouds", [256, 256]],
 	...hudImages.map(name => ["ui/" + name, [9, 9]] as const),
+	...emptyArmorSlotImages.map(name => ["ui/" + name, [16, 16]] as const),
 ]);
 
 /** The sheet wanes on the left first. In-game phases illuminate the right first. */

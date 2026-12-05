@@ -28,7 +28,7 @@ import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effecti
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
 import { setupSkinSettings } from "./skin-settings.ts";
-import type { EffectName, TexturePack } from "./texture-pack.ts";
+import { emptyArmorSlotImages, packArtDimensions, type EffectName, type TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
 import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
@@ -47,7 +47,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, GRASS_TINT, LEAVES_TINT, type BlockItemTint } from "./block-tints.ts";
 import { LocalTransport, type ServerStats, type Transport, type TransportHandlers, WebSocketTransport } from "./transport.ts";
 import { pageCacheActions, type PageCacheAction } from "./page-cache.ts";
-import { bubbleCount, deathCauses, foodStates, heartStates, MAX_AIR, MAX_FOOD } from "./vitals.ts";
+import { armorStates, bubbleCount, deathCauses, foodStates, heartStates, MAX_AIR, MAX_FOOD } from "./vitals.ts";
 
 const EYE_HEIGHT = 1.62;
 /** Block interaction and mob attack range. */
@@ -408,6 +408,7 @@ async function main(): Promise<void> {
 			removeUnloaded();
 			if (id === S2C.Inventory) {
 				syncInventory();
+				syncArmor();
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
 				const kind = !core.dead && ([1, 2, 3] as const).find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
 				if (kind) {
@@ -974,7 +975,7 @@ async function main(): Promise<void> {
 		screen.append(heading);
 		const buttons = new Map<number, { canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
 		const labels = kind === 3 ? ["チェスト", "所持品", "ホットバー"]
-			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果"];
+			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", "防具"];
 		const craftingRow = document.createElement("div");
 		craftingRow.className = "inventory-crafting";
 		for (const [index, row] of SCREEN_ROWS[kind].entries()) {
@@ -983,6 +984,7 @@ async function main(): Promise<void> {
 			const chestSlots = kind === 3 && index === 0;
 			const inputs = kind !== 3 && index === 2;
 			const result = kind !== 3 && index === 3;
+			const armorSlots = kind === 0 && index === 4;
 			group.setAttribute("aria-label", label);
 			group.className = "inventory-slots";
 			if (chestSlots) group.classList.add("inventory-chest-grid");
@@ -992,7 +994,8 @@ async function main(): Promise<void> {
 				if (kind === 1) group.classList.add("inventory-table-grid");
 			}
 			if (result) group.classList.add("inventory-result");
-			if (!result && !chestSlots) {
+			if (armorSlots) group.classList.add("inventory-armor");
+			if (!result && !chestSlots && !armorSlots) {
 				const title = document.createElement("h3");
 				title.textContent = label;
 				screen.append(title);
@@ -1002,6 +1005,7 @@ async function main(): Promise<void> {
 				button.type = "button";
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
+				if (armorSlots) button.setAttribute("aria-label", `防具・${["頭", "胴", "脚", "足"][slot - 81]}`);
 				button.style.cssText = "position:relative;width:48px;height:48px;background:#525960;border:1px solid #aab2ba;color:white";
 				const canvas = document.createElement("canvas");
 				canvas.style.cssText = "width:32px;height:32px;image-rendering:pixelated";
@@ -1022,6 +1026,8 @@ async function main(): Promise<void> {
 				arrow.textContent = "→";
 				arrow.setAttribute("aria-hidden", "true");
 				craftingRow.append(arrow, group);
+			} else if (armorSlots) {
+				craftingRow.append(group);
 			} else {
 				screen.append(group);
 			}
@@ -1079,6 +1085,9 @@ async function main(): Promise<void> {
 			paintItemIcon(view.canvas, stack?.item, stack?.damage, iconTint);
 			view.count.textContent = stack && stack.count >= 2 ? String(stack.count) : "";
 			view.canvas.dataset.count = String(stack?.count ?? 0);
+			if (slot >= 81) {
+				view.canvas.style.backgroundImage = stack ? "" : hudArt.get(emptyArmorSlotImages[slot - 81]) ?? "";
+			}
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
 		for (const [index, gauge] of furnaceView.gauges.entries()) {
@@ -1473,7 +1482,7 @@ async function main(): Promise<void> {
 				return;
 			}
 			const targetBlock = hit ? registry[core.getBlock(hit.x, hit.y, hit.z)] : undefined;
-			if (held?.name === "egg" && blockInteraction(targetBlock?.name, shift) !== "open") {
+			if ((held?.name === "egg" || held?.armor) && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1629,6 +1638,7 @@ async function main(): Promise<void> {
 	// ---- HUD ---------------------------------------------------------------
 	const vitals = $("vitals");
 	const healthMeter = $("health");
+	const armorMeter = $("armor");
 	const airMeter = $("air");
 	const foodMeter = $("food");
 	const damageFlash = $("damage-flash");
@@ -1636,6 +1646,8 @@ async function main(): Promise<void> {
 	const hearts = heartStates(core.health).map(() => document.createElement("span"));
 	for (const heart of hearts) heart.className = "heart";
 	healthMeter.append(...hearts);
+	const armorIcons = armorStates(0).map(() => document.createElement("span"));
+	armorMeter.append(...armorIcons);
 	const foodIcons = foodStates(core.food).map(() => document.createElement("span"));
 	for (const icon of foodIcons) icon.className = "food";
 	foodMeter.append(...foodIcons);
@@ -1646,7 +1658,8 @@ async function main(): Promise<void> {
 	type MeterState = ReturnType<typeof heartStates>[number];
 	let hudArt = new Map<string, string>();
 
-	function meterImage(meter: "heart" | "hunger", state: MeterState, blink = false): string {
+	function meterImage(meter: "heart" | "hunger" | "armor", state: MeterState, blink = false): string {
+		if (meter === "armor") return hudArt.get("armor_" + state) ?? "";
 		const base = hudArt.get(meter + (blink ? "_blink" : "_background"));
 		if ((blink && !base) || state === "empty") return base ?? "";
 		const fill = hudArt.get(state === "full" && meter === "heart" ? "heart" : meter + "_" + state);
@@ -1661,14 +1674,18 @@ async function main(): Promise<void> {
 	function applyHudPack(next: TexturePack): void {
 		hudArt = new Map();
 		const tile = document.createElement("canvas");
-		tile.width = tile.height = 9;
 		const ctx = tile.getContext("2d")!;
 		for (const [path, pixels] of next.art) {
 			if (!path.startsWith("ui/")) continue;
-			ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), 9, 9), 0, 0);
+			const size = packArtDimensions.get(path);
+			if (!size) continue;
+			const [width, height] = size;
+			tile.width = width;
+			tile.height = height;
+			ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
 			hudArt.set(path.slice(3), `url("${tile.toDataURL()}")`);
 		}
-		for (const [meter, icons] of [["heart", hearts], ["hunger", foodIcons]] as const) {
+		for (const [meter, icons] of [["heart", hearts], ["hunger", foodIcons], ["armor", armorIcons]] as const) {
 			for (const icon of icons) {
 				icon.getAnimations().forEach(animation => animation.cancel());
 				setHudImage(icon, meterImage(meter, (icon.dataset.state ?? "empty") as MeterState));
@@ -1678,7 +1695,7 @@ async function main(): Promise<void> {
 	}
 	applyHudPack(pack);
 
-	function syncMeter(meter: "heart" | "hunger", icons: HTMLElement[], states: MeterState[], decreased: boolean): void {
+	function syncMeter(meter: "heart" | "hunger" | "armor", icons: HTMLElement[], states: MeterState[], decreased = false): void {
 		states.forEach((state, i) => {
 			const icon = icons[i];
 			if (icon.dataset.state === state) return;
@@ -1702,10 +1719,19 @@ async function main(): Promise<void> {
 	});
 	deathScreen.addEventListener("cancel", event => event.preventDefault());
 
+	function syncArmor(): void {
+		const defense = core.armor.reduce((sum, stack) =>
+			sum + (items.find(item => item.id === stack?.item)?.armor?.defense ?? 0), 0);
+		armorMeter.hidden = defense === 0 || core.gameMode !== "survival";
+		armorMeter.setAttribute("aria-valuenow", String(defense));
+		syncMeter("armor", armorIcons, armorStates(defense));
+	}
+
 	function syncVitals(): void {
 		const { health, air, food, dead, deathCause, gameMode } = core;
 		if (dead || (usingItem?.kind === "food" && (food === MAX_FOOD || gameMode !== "survival"))) endUsingItem();
 		vitals.hidden = gameMode !== "survival";
+		syncArmor();
 		if (!vitals.hidden) {
 			healthMeter.setAttribute("aria-valuenow", String(health));
 			syncMeter("heart", hearts, heartStates(health), previousHealth !== null && health < previousHealth);
