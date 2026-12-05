@@ -16,7 +16,8 @@ import { digVertices, type RenderDig } from "./dig.ts";
 import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
-import { vineTint } from "./block-tints.ts";
+import { leafTextures, tintedLeafTextures, vineTint } from "./block-tints.ts";
+import { flowerNames, isSapling } from "./placement.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
 import { skyState, lightmap } from "./sky.ts";
@@ -83,6 +84,7 @@ struct Globals {
 @group(0) @binding(6) var tintTex: texture_2d_array<f32>;
 @group(0) @binding(7) var tintSampler: sampler;
 @group(0) @binding(8) var<storage, read> materialLayers: array<u32>;
+@group(0) @binding(9) var texOverflow: texture_2d_array<f32>;
 
 fn materialLayer(layer: u32) -> u32 {
 	if (layer < arrayLength(&materialLayers)) { return materialLayers[layer]; }
@@ -206,6 +208,16 @@ fn vsDrop(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) 
 	return out;
 }
 
+fn sampleAtlas(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+	let firstLayers = textureNumLayers(tex);
+	let firstLayer = min(layer, firstLayers - 1u);
+	let secondLayer = min(max(layer, firstLayers) - firstLayers, textureNumLayers(texOverflow) - 1u);
+	// Sample both arrays in uniform control flow for implicit mip selection.
+	let first = textureSample(tex, samp, uv, firstLayer);
+	let second = textureSample(texOverflow, samp, uv, secondLayer);
+	return select(first, second, layer >= firstLayers);
+}
+
 @fragment
 fn fs(in: VOut) -> @location(0) vec4<f32> {
 	var pixel: vec4<f32>;
@@ -216,7 +228,7 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 		let texel = min(vec2<u32>(in.uv * vec2<f32>(frameSize)), frameSize - 1u);
 		pixel = textureLoad(tex, vec2<i32>(cell * frameSize + texel), i32(in.layer / 64u), 0);
 	} else {
-		pixel = textureSample(tex, samp, in.uv, in.layer);
+		pixel = sampleAtlas(in.uv, in.layer);
 	}
 	var color = pixel.rgb;
 	var shade = in.shade;
@@ -260,8 +272,7 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 		names.includes(name) ? [`out.layer == ${layer}u`] : []).join(" || ") || "false";
 	// Bedrock's blocks.json marks these cube faces as isotropic.
 	const allFaces = matches(["dirt", "coarse_dirt", "sand", "snow_block"]);
-	const leaves = ["oak_leaves", "oak_leaves_dense"];
-	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leaves]);
+	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leafTextures]);
 	const vineCases = textureNames.flatMap((name, layer) => {
 		const tint = vineTint(name);
 		if (!tint) return [];
@@ -273,20 +284,22 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 		.replace("__ISOTROPIC_FACE__", `${allFaces} || (face <= 1u && (${caps}))`)
 		.replace("__GRASS_SIDE_LAYER__", String(textureNames.indexOf("grass_block_side") >>> 0))
 		.replace("__DROP_ALPHA_TEST__", dropAlphaTest({ names: textureNames, spriteStart }))
-		.replace("__LEAVES_LAYERS__", matches(leaves))
+		.replace("__LEAVES_LAYERS__", matches(tintedLeafTextures))
 		.replace("__VINE_TINT_CASES__", vineCases)
 		.replaceAll("__FLOW_LAYER__", String(textureNames.indexOf("water_flow") >>> 0))
 		.replace("__WATER_LAYER__", String(textureNames.indexOf("water") >>> 0));
 }
 
 const cutoutBlockTextures = new Set([
-	"glass", "oak_leaves", "oak_leaves_dense", "red_flower", "yellow_flower", "short_grass",
+	"glass", ...leafTextures, ...flowerNames, "short_grass",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
 	const name = layout.names[layer];
 	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
+		|| name?.endsWith("_stained_glass")
+		|| isSapling(name ?? "")
 		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }
 
@@ -297,6 +310,25 @@ export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {
 }
 
 const waterNames = ["water", "water_flow"];
+const DEFAULT_MAX_TEXTURE_ARRAY_LAYERS = 256;
+export const BLOCK_ATLAS_LABELS = ["block atlas", "block atlas overflow"] as const;
+
+export function textureArrayLayerCount(names: readonly string[]): number {
+	const waterLayers = waterNames.some(name => names.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
+	return names.length + crackPaths.length + waterLayers + 1;
+}
+
+export function planTextureArrays(needed: number, adapterLimit: number) {
+	if (needed > 2 * adapterLimit) {
+		throw new Error(`ブロック用テクスチャに ${needed} 層必要ですが、この WebGPU アダプターの上限は ${adapterLimit} 層です。`);
+	}
+	const firstLayers = Math.min(needed, adapterLimit);
+	return {
+		firstLayers,
+		secondLayers: Math.max(1, needed - firstLayers),
+		requiredLimit: firstLayers > DEFAULT_MAX_TEXTURE_ARRAY_LAYERS ? firstLayers : undefined,
+	};
+}
 
 /** Resolve all pack-dependent renderer input before it is uploaded to WebGPU. */
 export function preparePackTextures(names: readonly string[], pack?: TexturePack) {
@@ -560,7 +592,8 @@ export class Renderer {
 
 	private readonly heldItemTextures: ReadonlyMap<string, number>;
 
-	private constructor(canvas: HTMLCanvasElement, device: GPUDevice, adapterInfo: string, layout: TextureLayout, playerNames: PlayerNames, pack?: TexturePack, options?: RendererOptions) {
+	private constructor(canvas: HTMLCanvasElement, device: GPUDevice, adapterInfo: string, layout: TextureLayout,
+		{ firstLayers, secondLayers }: ReturnType<typeof planTextureArrays>, playerNames: PlayerNames, pack?: TexturePack, options?: RendererOptions) {
 		const { names: textureNames } = layout;
 		this.playerNames = playerNames;
 		this.heldItemTextures = new Map(textureNames.map((name, index) => [name, index]));
@@ -597,24 +630,45 @@ export class Renderer {
 		device.queue.writeBuffer(this.quadIndices, 0, indices);
 
 		this.firstWaterFrame = this.crackTextureBase + crackPaths.length;
-		const waterLayers = waterNames.some(name => textureNames.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
-		const missingLayer = this.firstWaterFrame + waterLayers;
+		const layerCount = textureArrayLayerCount(textureNames);
+		const missingLayer = layerCount - 1;
 		const materialLayers = device.createBuffer({
 			size: Math.max(1, textureNames.length) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
 		});
-		const texture = device.createTexture({
-			size: [TEX_SIZE, TEX_SIZE, missingLayer + 1],
+		const createBlockArray = (layers: number, label: string) => device.createTexture({
+			label,
+			size: [TEX_SIZE, TEX_SIZE, layers],
 			format: "rgba8unorm",
 			mipLevelCount: MIP_LEVELS,
+			textureBindingViewDimension: "2d-array",
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 		});
+		const texture = createBlockArray(firstLayers, BLOCK_ATLAS_LABELS[0]);
+		const textureOverflow = layerCount > firstLayers ? createBlockArray(secondLayers, BLOCK_ATLAS_LABELS[1]) : undefined;
+		const dummyAtlas = device.createTexture({
+			size: [1, 1, 1], format: "rgba8unorm", textureBindingViewDimension: "2d-array",
+			usage: GPUTextureUsage.TEXTURE_BINDING,
+		}).createView({ dimension: "2d-array" });
+		const uploadAtlas = (texture: GPUTexture, layers: Uint8Array[], start: number) => {
+			const cutouts = layers.map((_, layer) => usesCutoutMips(layout, start + layer));
+			for (let level = 0, size = TEX_SIZE; level < MIP_LEVELS; level++, size >>= 1) {
+				const tileBytes = size * size * 4;
+				const mip = new Uint8Array(layers.length * tileBytes);
+				layers.forEach((pixels, layer) => {
+					mip.set(pixels, layer * tileBytes);
+					if (size > 1) layers[layer] = downsample(pixels, size, cutouts[layer]);
+				});
+				device.queue.writeTexture({ texture, mipLevel: level }, mip,
+					{ bytesPerRow: size * 4, rowsPerImage: size }, [size, size, layers.length]);
+			}
+		};
 		const skyArt = device.createTexture({ size: [32, 32, 9], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		const transparent = new Uint8Array(TEX_SIZE ** 2 * 4);
 		const solidEffect = new Uint8Array(TEX_SIZE ** 2 * 4);
 		for (let i = 0; i < solidEffect.length; i += 4) solidEffect.set([150, 150, 150, 255], i);
 		let mobSkins: GPUTexture | undefined, effectArt: GPUTexture | undefined;
 		this.applyTexturePack = pack => {
-			this.entityModels = prepareEntityModels(pack?.entities);
+			this.entityModels = prepareEntityModels(pack?.entities, pack?.art);
 			const { width, height, skins } = this.entityModels;
 			const nextSkins = device.createTexture({
 				size: [width, height, Math.max(2, skins.length)], format: "rgba8unorm",
@@ -657,18 +711,8 @@ export class Renderer {
 			effectArt = nextEffects;
 
 			const layers = [...tiles, ...cracks.map(pixels => pixels ?? transparent), ...water, missingTile];
-			const cutouts = layers.map((_, layer) => usesCutoutMips(layout, layer));
-			// Upload the entire array in five writes, including the animation frames.
-			for (let level = 0, size = TEX_SIZE; level < MIP_LEVELS; level++, size >>= 1) {
-				const tileBytes = size * size * 4;
-				const mip = new Uint8Array(layers.length * tileBytes);
-				layers.forEach((pixels, layer) => {
-					mip.set(pixels, layer * tileBytes);
-					if (size > 1) layers[layer] = downsample(pixels, size, cutouts[layer]);
-				});
-				device.queue.writeTexture({ texture, mipLevel: level }, mip,
-					{ bytesPerRow: size * 4, rowsPerImage: size }, [size, size, layers.length]);
-			}
+			uploadAtlas(texture, layers.slice(0, firstLayers), 0);
+			if (textureOverflow) uploadAtlas(textureOverflow, layers.slice(firstLayers), firstLayers);
 			// The luminous core occupies roughly 10 of the 32 source pixels.
 			this.sunSize = sun ? 0.13 * 3 : 0;
 			this.moonSize = moon ? 0.10 * 3 : 0;
@@ -749,6 +793,7 @@ export class Renderer {
 			{ binding: 6, visibility: GPUShaderStage.VERTEX, texture: { viewDimension: "2d-array" } },
 			{ binding: 7, visibility: GPUShaderStage.VERTEX, sampler: {} },
 			{ binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+			{ binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
 		] });
 		const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [terrainLayout] });
 		const terrainPipeline = (layer: number, constants: Record<string, number> = { renderLayer: layer }) => device.createRenderPipeline({
@@ -817,7 +862,7 @@ export class Renderer {
 		this.tintTexture = device.createTexture({ size: [256, 256, 3], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		const lightSampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
 		const tintSampler = device.createSampler({ addressModeU: "repeat", addressModeV: "repeat", minFilter: "linear", magFilter: "linear" });
-		const bindAtlas = (atlas: GPUTexture) => device.createBindGroup({
+		const bindAtlas = (atlas: GPUTexture, overflow = dummyAtlas) => device.createBindGroup({
 			layout: terrainLayout,
 			entries: [
 				{ binding: 0, resource: { buffer: this.globals } },
@@ -829,9 +874,10 @@ export class Renderer {
 				{ binding: 6, resource: this.tintTexture.createView({ dimension: "2d-array" }) },
 				{ binding: 7, resource: tintSampler },
 				{ binding: 8, resource: { buffer: materialLayers } },
+				{ binding: 9, resource: overflow },
 			],
 		});
-		this.terrainBind = bindAtlas(texture);
+		this.terrainBind = bindAtlas(texture, textureOverflow?.createView({ dimension: "2d-array" }));
 		const customSkins = device.createTexture({
 			size: [SKIN_SIZE, SKIN_SIZE, MAX_CUSTOM_SKINS], format: "rgba8unorm",
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
@@ -913,14 +959,17 @@ export class Renderer {
 		const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
 		options?.signal.throwIfAborted();
 		if (!adapter) throw new Error("WebGPUアダプターを取得できませんでした。");
-		const device = await adapter.requestDevice();
+		const plan = planTextureArrays(textureArrayLayerCount(layout.names), adapter.limits.maxTextureArrayLayers);
+		const device = await adapter.requestDevice(plan.requiredLimit !== undefined
+			? { requiredLimits: { maxTextureArrayLayers: plan.requiredLimit } }
+			: undefined);
 		const info = adapter.info;
 		const label = [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") || "unknown adapter";
 		let renderer: Renderer | undefined;
 		try {
 			options?.signal.throwIfAborted();
 			if (options) device.pushErrorScope("validation");
-			renderer = new Renderer(canvas, device, label, layout, playerNames, pack, options);
+			renderer = new Renderer(canvas, device, label, layout, plan, playerNames, pack, options);
 			if (options) {
 				const current = renderer;
 				options.signal.addEventListener("abort", () => current.dispose(), { once: true });
@@ -1087,8 +1136,10 @@ export class Renderer {
 			if (draw.custom) customPlayers.push(player);
 			else packEntities.push(player);
 		}
-		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins);
-		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins);
+		const armorVertices: number[] = [];
+		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins, armorVertices);
+		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins, armorVertices);
+		const armorData = new Float32Array(armorVertices);
 		const itemData = itemVertices(limitRenderItems(items), eye, now, heldItems);
 		const flameData = flameVertices(visibleMobs, eye, now, ...(this.effectFrames.get("fire") ?? [0, 0] as const));
 		const { effects, fragments } = particleVertices(particles, eye, side, up, now, this.effectFrames);
@@ -1097,7 +1148,8 @@ export class Renderer {
 		const effectOffset = itemData.byteLength + fragments.byteLength;
 		if (flameData.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset, flameData);
 		if (effects.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset + flameData.byteLength, effects);
-		const entityBytes = mobData.byteLength + customData.byteLength;
+		const packEntityBytes = mobData.byteLength + armorData.byteLength;
+		const entityBytes = packEntityBytes + customData.byteLength;
 		if (entityBytes) {
 			if (!this.mobBuffer || this.mobBuffer.size < entityBytes) {
 				this.mobBuffer?.destroy();
@@ -1107,7 +1159,8 @@ export class Renderer {
 				});
 			}
 			if (mobData.length) this.device.queue.writeBuffer(this.mobBuffer, 0, mobData);
-			if (customData.length) this.device.queue.writeBuffer(this.mobBuffer, mobData.byteLength, customData);
+			if (armorData.length) this.device.queue.writeBuffer(this.mobBuffer, mobData.byteLength, armorData);
+			if (customData.length) this.device.queue.writeBuffer(this.mobBuffer, packEntityBytes, customData);
 		}
 		const encoder = this.device.createCommandEncoder();
 		const pass = encoder.beginRenderPass({
@@ -1170,16 +1223,16 @@ export class Renderer {
 					pass.setVertexBuffer(0, this.itemBuffer);
 					pass.draw((itemData.length + fragments.length) / ITEM_VERTEX_FLOATS);
 				}
-				if (this.mobBind && this.mobBuffer && mobData.length) {
+				if (this.mobBind && this.mobBuffer && packEntityBytes) {
 					pass.setPipeline(this.mobs);
 					pass.setBindGroup(0, this.mobBind);
 					pass.setVertexBuffer(0, this.mobBuffer);
-					pass.draw(mobData.length / 9);
+					pass.draw((mobData.length + armorData.length) / 9);
 				}
 				if (this.mobBuffer && customData.length) {
 					pass.setPipeline(this.customPlayers);
 					pass.setBindGroup(0, this.customSkinBind);
-					pass.setVertexBuffer(0, this.mobBuffer, mobData.byteLength);
+					pass.setVertexBuffer(0, this.mobBuffer, packEntityBytes);
 					pass.draw(customData.length / 9);
 				}
 				const effectVertices = (flameData.length + effects.length) / 9;

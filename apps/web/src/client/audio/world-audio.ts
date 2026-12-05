@@ -4,7 +4,7 @@ import type { ParticleEvent } from "../particles.ts";
 import type { Vec3 } from "../math.ts";
 import type { BlockStateInfo } from "../placement.ts";
 import type { GameAudio } from "./engine.ts";
-import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, isWater, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
+import { armorMaterials, arrowHitPosition, arrowStopped, blockSound, creeperIgnited, isWater, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
 import { initialMovementAudio, movementSounds } from "./movement-audio.ts";
 import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio, initialFluidAudio } from "./ambient-audio.ts";
 
@@ -35,6 +35,9 @@ export class WorldAudio {
 	private nextMobVoice = new Map<number, number>();
 	private hits: { position: Vec3; at: number }[] = [];
 	private pickups: { item: number; count: number; position: Vec3; at: number }[] = [];
+	private receivedInventory = false;
+	private toolBroke = false;
+	private readonly armorMaterialByItem: ReadonlyMap<number, typeof armorMaterials[keyof typeof armorMaterials]>;
 	private stepDistance = 0;
 	private movement = initialMovementAudio;
 	private hardLandingAt = -Infinity;
@@ -54,6 +57,9 @@ export class WorldAudio {
 		this.registry = registry;
 		this.audio = audio;
 		this.emitParticle = emitParticle;
+		this.armorMaterialByItem = new Map(core.itemRegistry().filter(item => item.armor).map(item => [
+			item.id, armorMaterials[item.name.split("_")[0] as keyof typeof armorMaterials],
+		]));
 	}
 
 	reset(): void {
@@ -62,6 +68,8 @@ export class WorldAudio {
 		this.nextMobVoice.clear();
 		this.hits = [];
 		this.pickups = [];
+		this.receivedInventory = false;
+		this.toolBroke = false;
 		this.fluids = initialFluidAudio;
 		this.fire = initialFireAudio;
 		this.cave = initialCaveAudio;
@@ -104,6 +112,7 @@ export class WorldAudio {
 			? core.arrows.find(arrow => arrow.id === entity) : undefined;
 		const priorVitals = type === S2C.PlayerStatus ? { health: core.health, food: core.food, dead: core.dead } : null;
 		const priorInventory = type === S2C.Inventory && this.pickups.length ? core.inventory : null;
+		const priorArmor = type === S2C.Inventory && this.receivedInventory ? core.armor : null;
 
 		const id = core.packet(data);
 		if (id === S2C.BlockUpdate && cell && key !== undefined) {
@@ -128,6 +137,8 @@ export class WorldAudio {
 		} else if (id === S2C.Shear) {
 			audio.play({ kind: "shear" });
 		} else if (id === S2C.ToolBreak) {
+			// The break packet precedes the Inventory snapshot that removes the item.
+			this.toolBroke = true;
 			audio.play({ kind: "toolBreak" });
 		} else if (id === S2C.PlayerStatus && priorVitals) {
 			for (const sound of playerSounds(priorVitals, core, now - this.hardLandingAt)) {
@@ -189,7 +200,20 @@ export class WorldAudio {
 				const point = arrowHitPosition(priorArrow, nearbyHits.map(hit => hit.position));
 				if (point) audio.play({ kind: "arrowHit" }, point);
 			}
-		} else if (id === S2C.Inventory && priorInventory) {
+		} else if (id === S2C.Inventory) {
+			if (priorArmor) {
+				for (const [slot, stack] of core.armor.entries()) {
+					if (stack?.item === priorArmor[slot]?.item) continue;
+					if (stack) {
+						audio.play({ kind: "armorEquip", material: this.armorMaterialByItem.get(stack.item) ?? "generic" });
+					} else if (!this.toolBroke) {
+						audio.play({ kind: "armorEquip", material: "generic" });
+					}
+				}
+			}
+			this.receivedInventory = true;
+			this.toolBroke = false;
+			if (!priorInventory) return id;
 			const before = itemCounts(priorInventory), after = itemCounts(core.inventory);
 			for (const pickup of this.pickups) {
 				if (now - pickup.at > CORRELATION_MS) continue;

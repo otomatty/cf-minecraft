@@ -15,6 +15,8 @@ import { packSoundEvents } from "./audio/pack-events.ts";
 import { crackPaths, importTexturePack, isPackVersion, missingEntityArt, moonSheetOrder, packArtDimensions, packMissingNotice, pngTileWidth } from "./texture-pack.ts";
 import { installedPack } from "./texture-pack-settings.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
+import { mobVertices, prepareEntityModels, type RenderPlayer } from "./entities.ts";
+import { armorSkins } from "./mobs/catalog.ts";
 import { missingTile, textureIconPixels } from "./textures.ts";
 import { preparePackTextures } from "./renderer.ts";
 import { crc32 } from "../shared/world-archive.ts";
@@ -124,6 +126,42 @@ test("item variants, including material-specific indices and safe local referenc
 		["textures/items/test.png", solidPng([5, 10, 15])], ["textures/items/apple.png", solidPng([0, 1, 2])]])),
 		["stone_pickaxe", "iron_pickaxe", "apple", "stick"], 0);
 	assert.deepEqual([...pack.tiles.keys()], ["iron_pickaxe"]);
+});
+
+test("swords use their material indices in the item atlas", async () => {
+	const materials = ["wooden", "stone", "iron", "golden", "diamond", null, "copper"];
+	const textures = materials.map((_, index) => `textures/items/sword_variant_${index}`);
+	const names = materials.flatMap(material => material ? [`${material}_sword`] : []);
+	const json = { texture_data: { sword: { textures } } };
+	const images = textures.map((path, index) => {
+		const size = index + 1;
+		return [`${path}.png`, solidPng([0, 0, 0], { width: size, height: size })];
+	});
+	const pack = await importTexturePack(await file(versioned([
+		["textures/item_texture.json", JSON.stringify(json)], ...images,
+	])), { names, spriteStart: 0 }, undefined,
+		async (_, width) => new Uint8Array(tile.length).fill(width));
+	for (const [index, material] of materials.entries()) {
+		if (material) {
+			const name = `${material}_sword`;
+			assert.equal(pack.tiles.get(name)?.[0], index + 1, name);
+		}
+	}
+});
+
+test("armor icons use the armor atlas variants and gold filename fallback", async () => {
+	const names = ["leather_helmet", "iron_chestplate", "golden_leggings", "diamond_boots", "copper_helmet"];
+	const items = {
+		helmet: { textures: ["textures/items/first", "", "", "", "", "", "textures/items/last"] },
+		chestplate: { textures: ["", "", "textures/items/iron"] },
+		boots: { textures: ["", "", "", "", "textures/items/diamond"] },
+	};
+	const images = ["first", "iron", "gold_leggings", "diamond", "last"].map((name, index) =>
+		[`textures/items/${name}.png`, solidPng([0, 0, 0], { width: index + 1, height: index + 1 })]);
+	const pack = await importTexturePack(await file(versioned([
+		["textures/item_texture.json", JSON.stringify({ texture_data: items })], ...images,
+	])), { names, spriteStart: 0 }, undefined, async (_, width) => new Uint8Array(tile.length).fill(width));
+	for (const [index, name] of names.entries()) assert.equal(pack.tiles.get(name)?.[0], index + 1, name);
 });
 
 test("chest block faces use chest_inventory variants and conventional filenames", async () => {
@@ -529,6 +567,44 @@ test("native-size environment and HUD art, black celestial backgrounds and crack
 	}
 });
 
+test("armor uses native PNG and TGA skin layers, and missing sheets emit no armor vertices", async () => {
+	const sheets = fixtureArtEntries().filter(([path]) => path.includes("/models/armor/"));
+	const entity = fixtureEntityEntries().filter(([path]) => /fixture_player|entity\/player\.entity/.test(path));
+	const loadPack = async (images: typeof testEntries) => {
+		const progress: [number, number][] = [];
+		const entries = [...testEntries, ...[...entity, ...images].map(([path, data]) => ["sample/" + path, data])];
+		const pack = await importTexturePack(await file(entries), blocksOnly(["stone"]),
+			(done, total) => progress.push([done, total]), async () => tile, decodeFixtureArt);
+		assert.deepEqual(progress.at(-1), [progress[0][1], progress[0][1]]);
+		return { pack, total: progress[0][1] };
+	};
+	const { pack, total } = await loadPack(sheets);
+	const { pack: partial, total: partialTotal } = await loadPack(sheets.filter(([path]) => !path.endsWith("leather_1.tga")));
+	assert.equal(total - partialTotal, 1);
+	assert.deepEqual([...pack.art.keys()], armorSkins);
+	assert.deepEqual([...pack.tiles.keys()], ["stone"]);
+	const skin = "models/armor/leather_1";
+	const model = prepareEntityModels(pack.entities, pack.art);
+	const layer = model.armorLayers.get(skin)!;
+	assert.deepEqual([model.skins[layer].width, model.skins[layer].height], [64, 32]);
+	assert.deepEqual([...pack.art.get(skin)!.subarray(0, 8)], [0, 0, 0, 0, 204, 204, 204, 255]);
+	assert.deepEqual([...model.skins[layer].pixels.subarray(0, 8)], [0, 0, 0, 0, 111, 72, 34, 255]);
+	const player: RenderPlayer = {
+		id: 1, name: "Player", position: [0, 0, 0], moving: false, yaw: 0, pitch: 0,
+		light: [15, 0], skin: { kind: "steve", model: "classic" }, armor: [skin],
+	};
+	const drawArmor = (models: typeof model) => {
+		const armor: number[] = [];
+		mobVertices(models, [player], [0, 0, 0], 0, undefined, undefined, armor);
+		return armor;
+	};
+	const vertices = drawArmor(model);
+	assert.equal(vertices.length, 36 * 9);
+	assert.ok(vertices.filter((_, i) => i % 9 === 6).every(value => value === layer));
+	assert.deepEqual(drawArmor(prepareEntityModels(partial.entities, partial.art)), []);
+	assert.deepEqual(drawArmor(prepareEntityModels()), []);
+});
+
 test("missing, malformed, wrong-size and undecodable art fall back independently", async () => {
 	const artEntries = fixtureArtEntries().map(([path, png]) => ["sample/" + path, png]);
 	const moon = "environment/moon_phases", sun = "environment/sun";
@@ -542,7 +618,7 @@ test("missing, malformed, wrong-size and undecodable art fall back independently
 		});
 	assert.deepEqual([...tiles.keys()], ["stone", "apple"]);
 	assert.deepEqual([...art.keys()], [...packArtDimensions.keys()].filter(path =>
-		![sun, moon, "ui/heart", "environment/clouds"].includes(path)));
+		![sun, moon, "ui/heart", "environment/clouds", "gui/icons"].includes(path)));
 });
 
 test("generated browser fixture covers every registry name through the importer", async () => {
@@ -683,7 +759,8 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	const missing = `この版のパックに無い素材が ${43 + packSoundEvents.length} 件あります`;
+	const missingArt = packArtDimensions.size - pack.art.size;
+	const missing = `この版のパックに無い素材が ${22 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);

@@ -36,6 +36,11 @@
 | iron_ore | 90 |
 | gold_ore | 90 |
 | diamond_ore | 100 |
+| stone_bricks, mossy_stone_bricks, cracked_stone_bricks, chiseled_stone_bricks | 70 |
+| andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone | 70 |
+| smooth_stone | 80 |
+| coal_block, copper_block, iron_block, gold_block | 100 |
+| diamond_block | 120 |
 | crafting_table | 40 |
 | furnace | 70 |
 | placed_oak_leaves | 6 |
@@ -109,9 +114,11 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | ブロック | 適した tool | min_tier |
 | --- | --- | --- |
 | stone, cobblestone, cobblestone_slab, cobblestone_stairs, bricks, sandstone, coal_ore, furnace | pickaxe | 1 |
-| copper_ore, iron_ore | pickaxe | 2 |
-| gold_ore | pickaxe | 3 |
-| diamond_ore, obsidian | pickaxe | 4 |
+| stone_bricks, mossy_stone_bricks, cracked_stone_bricks, chiseled_stone_bricks, smooth_stone | pickaxe | 1 |
+| andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone, coal_block | pickaxe | 1 |
+| copper_ore, iron_ore, copper_block, iron_block | pickaxe | 2 |
+| gold_ore, gold_block | pickaxe | 3 |
+| diamond_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
@@ -123,7 +130,7 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 
 ダイヤモンド鉱石は鉄かダイヤモンドのつるはしで掘るとダイヤモンドを1個落とす。石・銅・金のつるはしではドロップが発生しない。金鉱石は段階3以上のつるはしで掘ると金鉱石を1個落とす。
 
-`blocks.toml` の省略可能な `drop = "アイテム名"` で採掘時のドロップを指定できる。未知のアイテム名はビルドエラー。省略時は従来どおり同名のアイテムになり、`world::items::mining_drop(state)` が対応を返す。stone は `drop = "cobblestone"` を指定し、木のつるはしで石を掘ると丸石が落ちる。素手では段階条件を満たさず何も落ちない。配置時の対応は変わらず、stone アイテムを置くと stone ブロックになる。
+`blocks.toml` の省略可能な `drop = "アイテム名"` で採掘時のドロップを指定できる。未知のアイテム名はビルドエラー。省略時は従来どおり同名のアイテムになり、`world::items::mining_drop(state)` が対応を返す。stone は `drop = "cobblestone"` を指定し、木のつるはしで石を掘ると丸石が落ちる。素手では段階条件を満たさず何も落ちない。配置時の対応は変わらず、stone アイテムを置くと stone ブロックになる。追加の石材と資源ブロックは、表の段階を満たすつるはしで掘ると同名のアイテムを1個落とす。
 
 DigStart 処理時に選択中のアイテムで時間とドロップ可否を確定する。SelectSlot による選択枠の番号の変更、または捨てる・拾得・配置による選択中のアイテム ID の変更（空の枠への変化・空の枠からの変化を含む）は DigAbort と同じ中断。同じアイテムの個数だけの変化では中断しない。1 tick 内で持ち替えて元に戻しても中断する。クライアントも持ち替えで中断し、左ボタンを押し続けていれば新しい道具でやり直す。Creative の即時破壊とドロップなしの挙動は変わらない。
 

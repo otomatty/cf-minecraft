@@ -1,4 +1,5 @@
-import type { Vec3 } from "./model.ts";
+import type { ArmorSlot, ItemInfo } from "../client-core.ts";
+import type { MobBone, MobCube, Vec3 } from "./model.ts";
 
 /** MobKind follows protocol order. */
 export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat"] as const;
@@ -6,6 +7,38 @@ export const entityNames = [...mobNames, "player"] as const;
 export type EntityName = typeof mobNames[number] | "player";
 export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim"] as const;
 export type EntityAssetKey = typeof entityAssetKeys[number];
+
+const armorMaterials = ["leather", "copper", "iron", "gold", "diamond"] as const;
+type ArmorMaterial = typeof armorMaterials[number];
+export type ArmorSkin = `models/armor/${ArmorMaterial}_${1 | 2}`;
+export const armorSkinSize = [64, 32] as const;
+const armorSkin = (material: ArmorMaterial, sheet: 1 | 2): ArmorSkin => `models/armor/${material}_${sheet}`;
+export const armorSkins = armorMaterials.flatMap(material => [armorSkin(material, 1), armorSkin(material, 2)]);
+
+export function itemArmorSkin({ name, armor }: ItemInfo): ArmorSkin | undefined {
+	if (!armor) return;
+	const prefix = name.split("_", 1)[0];
+	const material = armorMaterials.find(material => material === (prefix === "golden" ? "gold" : prefix));
+	if (material) return armorSkin(material, armor.slot === 2 ? 2 : 1);
+}
+
+const headUv = [0, 0] as const, bodyUv = [16, 16] as const;
+const armUv = [40, 16] as const, legUv = [0, 16] as const;
+const armorParts: ReadonlyMap<string, readonly (readonly [ArmorSlot, number, readonly [number, number]])[]> = new Map([
+	["head", [[0, 1, headUv]]],
+	["body", [[1, 1.01, bodyUv], [2, 0.5, bodyUv]]],
+	["rightArm", [[1, 1, armUv]]], ["leftArm", [[1, 1, armUv]]],
+	["rightLeg", [[2, 0.49, legUv], [3, 1, legUv]]],
+	["leftLeg", [[2, 0.49, legUv], [3, 1, legUv]]],
+]);
+
+export function playerArmorCubes(bone: MobBone): { slot: ArmorSlot; cube: MobCube }[] {
+	const parts = armorParts.get(bone.name);
+	if (!parts || bone.neverRender) return [];
+	return (bone.cubes ?? []).flatMap(cube => parts.map(([slot, inflate, uv]) => ({
+		slot, cube: { ...cube, inflate, uv, mirror: bone.name.startsWith("left") },
+	})));
+}
 
 const quadrupedWalk = (pitch: number) => ({ leg0: pitch, leg1: -pitch, leg2: -pitch, leg3: pitch });
 const humanoidWalk = (leg: number, arm: number) =>

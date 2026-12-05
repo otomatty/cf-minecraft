@@ -24,9 +24,11 @@ import { LOAD_TIMEOUT, testTitleBackground } from "./e2e-title.mjs";
 import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
-import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
+import { fixtureArmorColor, fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
+import { ClientCore } from "../apps/web/src/client/client-core.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
-import { ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { encodeArchive } from "../apps/web/src/shared/world-archive.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name, fallback) => {
@@ -2159,6 +2161,74 @@ async function chestStorage() {
 	} finally { await page.close(); }
 }
 
+async function armor() {
+	const { page, errors } = await open(`server=local&world=e2e-armor-source-${run}&mode=creative&gen=flat&view=2`);
+	try {
+		await settle(page, "armor: import source", chunksInView(2));
+		const wasm = name => new WebAssembly.Module(readFileSync(join(root, `apps/web/src/wasm/${name}.wasm`)));
+		const client = new ClientCore(new WebAssembly.Instance(wasm("client"), {}));
+		const server = ServerCore.fromModule(wasm("server"));
+		const helmet = client.itemRegistry().find(item => item.name === "leather_helmet");
+		server.start(2026n, Generator.Flat);
+		server.setGameMode("creative");
+		server.connect(1);
+		server.packet(1, client.encodeHello(2));
+		server.packet(1, client.encodeCreativeSetSlot(0, helmet.id, 1));
+		server.tick();
+		const metadata = { seed: "2026", generator: Generator.Flat, gameMode: "survival", dayTime: "6000" };
+		const archive = encodeArchive([
+			{ name: "meta.json", data: new TextEncoder().encode(JSON.stringify(metadata)) },
+			{ name: "player.dat", data: server.inventoryData(1) },
+		]);
+		const world = `e2e-armor-${run}`;
+		await page.evaluate((world, bytes) => window.__mc.importWorld(world, Uint8Array.from(bytes)), world, [...archive]);
+		await page.goto(`${edge}/play.html?server=local&world=${world}&view=2`, { waitUntil: "load" });
+		const { gameMode } = await settle(page, "armor: survival fixture", chunksInView(2));
+		check(gameMode === "survival", "armor: imported world uses survival mode");
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "leather_helmet");
+		check(await page.$eval("#armor", bar => bar.hidden), "armor: zero defense hides the HUD");
+		await resumePointerLock(page, "armor: initial pointer lock");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen:not([hidden])");
+		check(await page.$$eval("#inventory-screen .inventory-armor [data-slot] canvas", slots =>
+			slots.length === 4 && slots.every((slot, i) => slot.parentElement.dataset.slot === String(81 + i)
+				&& slot.dataset.count === "0" && slot.style.backgroundImage.startsWith("url(")
+				&& (i === 0 || slot.getBoundingClientRect().top > slots[i - 1].getBoundingClientRect().top))),
+			"armor: all four empty equipment slots show pack images");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen[hidden]");
+		await resumePointerLock(page, "armor: close inventory");
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(() => {
+			const bar = document.querySelector("#armor");
+			return !bar.hidden && bar.getAttribute("aria-valuenow") === "1";
+		});
+		check(await page.$eval("#armor", bar => {
+			const icons = [...bar.querySelectorAll("span")];
+			return bar.getBoundingClientRect().bottom <= document.querySelector("#health").getBoundingClientRect().top
+				&& icons.length === 10 && icons.every((icon, i) =>
+					icon.hasAttribute("data-pack-icon") && icon.dataset.state === (i === 0 ? "half" : "empty"));
+		}),
+			"armor: right click equips the helmet and shows half an icon above health");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#inventory-screen:not([hidden])");
+		const headSlot = '#inventory-screen [data-slot="81"]';
+		check(await page.$eval(`${headSlot} canvas`, canvas => canvas.title === "leather_helmet"
+			&& canvas.dataset.durability === "60/60" && canvas.style.backgroundImage === ""),
+			"armor: helmet and durability appear in equipment slot 81");
+		await page.keyboard.down("ShiftLeft");
+		try { await page.click(headSlot); }
+		finally { await page.keyboard.up("ShiftLeft"); }
+		await page.waitForFunction(selector =>
+			document.querySelector(`${selector} canvas`)?.dataset.count === "0" && document.querySelector("#armor").hidden, {}, headSlot);
+		check(true, "armor: shift-click removes the helmet and hides the HUD");
+		check(errors.length === 0, "armor: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "armor", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function sleeping() {
 	const { page, errors } = await open(`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`);
 	try {
@@ -4095,6 +4165,81 @@ async function pvp() {
 	}
 }
 
+async function armorRender() {
+	const query = `server=ws&world=e2e-armor-render-${run}&view=2`;
+	const wearer = await open(query);
+	let observer;
+	try {
+		const { spawn } = await settle(wearer.page, "armor-render: wearer", chunksInView(2));
+		const [x, y, z] = [Math.floor(spawn[0]), Math.floor(spawn[1]) + 24, Math.floor(spawn[2])];
+		await wearer.page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			const stone = api.stateId("stone");
+			api.setCamera(x + 0.5, y + 2.62, z + 4.5, 180, 0);
+			for (let dz = 0; dz <= 4; dz++) {
+				if (!api.setBlock(x, y, z + dz, stone)) throw new Error("armor-render: could not place the platform");
+			}
+		}, [x, y, z]);
+		observer = await open(query);
+		await settle(observer.page, "armor-render: observer", chunksInView(2));
+		const position = [x + 0.5, y + 1, z + 4.5];
+		await observer.page.waitForFunction(position => window.__mc.stats().players.some(player =>
+			player.position.every((coordinate, axis) => Math.abs(coordinate - position[axis]) < 0.05)
+		), { timeout: 15000, polling: 50 }, position);
+		await resumePointerLock(observer.page, "armor-render: observer camera");
+		const aim = () => observer.page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x + 0.5, y + 2.62, z + 0.5, 0, 0);
+			return window.__mc.frames;
+		}, [x, y, z]);
+		const countArmorPixels = async () => {
+			const image = await observer.page.screenshot({ encoding: "base64" });
+			return observer.page.evaluate(async (image, [red, green, blue]) => {
+				const img = new Image();
+				img.src = `data:image/png;base64,${image}`;
+				await img.decode();
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const pixels = ctx.getImageData(img.width / 2 - 40, img.height / 2 - 32, 80, 64).data;
+				let count = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+					if (r > 55 && Math.abs(g - r * green / red) < 4 && Math.abs(b - r * blue / red) < 4) count++;
+				}
+				return count;
+			}, image, fixtureArmorColor);
+		};
+		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
+		check(await countArmorPixels() === 0, "armor-render: unequipped player has no helmet pixels");
+
+		await wearer.page.bringToFront();
+		await resumePointerLock(wearer.page, "armor-render: wearer pointer lock");
+		await wearer.page.keyboard.press("KeyE");
+		await wearer.page.waitForSelector("#block-picker:not([hidden])");
+		await wearer.page.click('#block-grid [data-block="diamond_helmet"]');
+		await wearer.page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "diamond_helmet");
+		await wearer.page.keyboard.press("KeyE");
+		await resumePointerLock(wearer.page, "armor-render: equip helmet");
+		await wearer.page.mouse.click(640, 360, { button: "right" });
+		await wearer.page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.dataset.count === "0");
+
+		await observer.page.bringToFront();
+		await resumePointerLock(observer.page, "armor-render: observe helmet");
+		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
+		let matching;
+		const deadline = Date.now() + 10000;
+		do { matching = await countArmorPixels(); } while (matching <= 20 && Date.now() < deadline);
+		check(matching > 20, "armor-render: equipping a helmet changes the other page's player pixels", `${matching} pixels`);
+		const errors = [...wearer.errors, ...observer.errors];
+		check(errors.length === 0, "armor-render: no page errors", errors.join(" | "));
+	} catch (error) {
+		await diagnoseFailure(observer?.page ?? wearer.page, "armor-render", error);
+		throw error;
+	} finally {
+		await observer?.page.close();
+		await wearer.page.close();
+	}
+}
+
 async function skins() {
 	const query = `server=ws&world=e2e-skin-${run}&view=2`;
 	const account = `${edge}/account.html`;
@@ -4257,11 +4402,13 @@ try {
 	await farming();
 	await furnaceSmelting();
 	await chestStorage();
+	await armor();
 	await sleeping();
 	await spiders();
 	await squids();
 	await bats();
 	await pvp();
+	await armorRender();
 	await skins();
 	await weather();
 	await dayNight();

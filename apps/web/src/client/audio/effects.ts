@@ -40,6 +40,7 @@ const click: Timbre = { duration: 0.055, tone: [850, 570, 0.13, "sine"] };
 type OtherSound = Exclude<SynthesizedSound, { material: Material } | { mob: MobKind }>["kind"];
 const effects: Record<OtherSound, Timbre> = {
 	playerHurt,
+	swordSwing: { duration: 0.14, noise: [1850, 0.28, "bandpass"] },
 	fallBig: playerHurt,
 	fallSmall: playerHurt,
 	splash: materials.water,
@@ -55,9 +56,14 @@ const effects: Record<OtherSound, Timbre> = {
 	explosion: { duration: 0.9, tone: [74, 32, 0.64, "sine"], noise: [280, 0.68, "lowpass"] },
 	shear: { duration: 0.14, tone: [1620, 880, 0.08, "triangle"], noise: [2900, 0.38, "bandpass"] },
 	toolBreak: { duration: 0.21, tone: [720, 185, 0.24, "triangle"], noise: [2150, 0.43, "highpass"] },
+	armorEquip: { duration: 0.16, tone: [390, 240, 0.10, "triangle"], noise: [1100, 0.25, "bandpass"] },
 	click,
 	chestOpen: click,
 	chestClose: click,
+	bubblePop: { duration: 0.08, tone: [900, 1500, 0.12, "sine"] },
+	screenOpen: { duration: 0.12, tone: [150, 270, 0.20, "triangle"], noise: [720, 0.25, "bandpass"] },
+	screenClose: { duration: 0.12, tone: [260, 110, 0.22, "triangle"], noise: [590, 0.25, "bandpass"] },
+	pageTurn: { duration: 0.10, noise: [2100, 0.29, "highpass"] },
 };
 
 export function noiseBuffer(context: AudioContext): AudioBuffer {
@@ -69,7 +75,7 @@ export function noiseBuffer(context: AudioContext): AudioBuffer {
 
 export function playEffect(context: AudioContext, destination: AudioNode, buffer: AudioBuffer,
 	sound: SynthesizedSound, gain: number, pan: number, onEnd: (voice: Voice) => void): Voice {
-	const timbre = "material" in sound ? materials[sound.material]
+	const timbre = sound.kind !== "armorEquip" && "material" in sound ? materials[sound.material]
 		: "mob" in sound ? mobs[sound.mob] : effects[sound.kind];
 	const emphasis = effectKindGain(sound.kind === "splash" ? "step" : sound.kind);
 	const length = timbre.duration * (0.9 + Math.random() * 0.2) * (sound.kind === "mobDeath" ? 1.7 : 0.7 + emphasis * 0.3);

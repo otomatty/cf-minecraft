@@ -329,6 +329,43 @@ fn crop_states_resolve_their_overrides_and_hoes_build_as_tools() {
 }
 
 #[test]
+fn swords_have_stable_item_definitions_and_mine_like_bare_hands() {
+    use world::{blocks, items};
+
+    for (id, name, tier, durability) in [
+        (200, "wooden_sword", 1, 60),
+        (201, "stone_sword", 2, 120),
+        (202, "copper_sword", 3, 200),
+        (203, "iron_sword", 4, 320),
+        (204, "golden_sword", 3, 40),
+        (205, "diamond_sword", 5, 1280),
+    ] {
+        assert_eq!(items::by_name(name), Some(id));
+        let item = items::info(id).unwrap();
+        assert_eq!(item.texture, Some(name));
+        assert_eq!(item.block, None);
+        assert_eq!(item.max_stack, 1);
+        assert_eq!(item.durability, Some(durability));
+        assert_eq!(
+            item.tool,
+            Some(items::Tool {
+                kind: items::ToolKind::Sword,
+                tier,
+                speed_override: None,
+            })
+        );
+        for state in 0..blocks::COUNT {
+            assert_ne!(blocks::info(state).tool, Some(items::ToolKind::Sword));
+            assert_eq!(
+                items::mining(state, Some(id)),
+                items::mining(state, None),
+                "{name} on state {state}"
+            );
+        }
+    }
+}
+
+#[test]
 fn farming_preserves_existing_generated_block_entries() {
     let output = generate_fixture(BLOCKS, BIOMES).unwrap();
     let mut lines = output.lines();
@@ -377,12 +414,14 @@ fn omitted_defaults_match_explicit_values() {
 }
 
 #[test]
-fn only_sand_and_gravel_fall() {
+fn only_sand_gravel_and_concrete_powder_fall() {
     use world::blocks;
     let falling: Vec<_> = (0..blocks::COUNT)
         .filter(|&state| blocks::info(state).falls)
         .collect();
-    assert_eq!(falling, [blocks::SAND, blocks::GRAVEL]);
+    let mut expected = vec![blocks::SAND, blocks::GRAVEL];
+    expected.extend(blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER);
+    assert_eq!(falling, expected);
 }
 
 #[test]
@@ -486,6 +525,49 @@ fn tree_data_is_required_and_validated() {
 }
 
 #[test]
+fn armor_registry_validates_parts_defense_and_item_constraints() {
+    let items = include_str!("../../../data/registry/items.toml");
+    for (from, to, expected) in [
+        (
+            "slot = \"head\"",
+            "slot = \"hand\"",
+            "unknown armor slot hand",
+        ),
+        (
+            "slot = \"head\", defense = 1",
+            "slot = \"head\", defense = 0",
+            "armor defense must be 1..=20",
+        ),
+        (
+            "slot = \"head\", defense = 1",
+            "slot = \"head\", defense = 21",
+            "armor defense must be 1..=20",
+        ),
+        (
+            "id = 210\nmax_stack = 1",
+            "id = 210\nmax_stack = 2",
+            "armor requires max_stack = 1",
+        ),
+        (
+            "durability = 60\n\n[[items]]\nname = \"leather_chestplate\"",
+            "\n[[items]]\nname = \"leather_chestplate\"",
+            "armor requires durability",
+        ),
+        (
+            "texture = \"leather_helmet\"",
+            "texture = \"leather_helmet\"\ntool = { kind = \"sword\", tier = 1 }",
+            "armor and tool cannot be combined",
+        ),
+        ("id = 211\n", "id = 210\n", "duplicate id 210"),
+    ] {
+        assert!(items.contains(from), "{from}");
+        let error =
+            generate_items_fixture(BLOCKS, BIOMES, &items.replacen(from, to, 1)).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn item_validation_and_optional_block() {
     let items = include_str!("../../../data/registry/items.toml");
     for (from, to, message) in [
@@ -584,6 +666,13 @@ fn crafting_recipe_validation() {
         ("[\"#\", \"#\"]", "[\"?\", \"#\"]", "character missing"),
         ("key = {", "key = { \"x\" = \"oak_log\",", "unused key"),
         ("[\"oak_log\"]", "[]", "ingredients length"),
+        ("\"#planks\"", "\"#missing\"", "unknown group missing"),
+        (
+            "planks = [\"oak_planks\"",
+            "planks = [\"missing\"",
+            "unknown item missing",
+        ),
+        ("[groups]", "[groups]\nunused = []", "empty group unused"),
         ("[\"#\", \"#\"]", "[\"####\"]", "pattern width"),
         (
             "[\"#\", \"#\"]",
@@ -598,10 +687,15 @@ fn crafting_recipe_validation() {
     }
     for duplicate in [
         "[[recipes]]\ningredients = [\"oak_log\"]\nresult = { item = \"stick\", count = 1 }",
-        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"oak_planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"#planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\ningredients = [\"cornflower\", \"oak_sapling\"]\nresult = { item = \"stick\", count = 1 }",
     ] {
         assert!(generate_recipes_fixture(BLOCKS,BIOMES,items,&format!("{recipes}\n{duplicate}")).unwrap_err().contains("duplicate recipe"));
     }
+    let mixed = format!(
+        "{recipes}\n[[recipes]]\ningredients = [\"#planks\", \"oak_planks\"]\nresult = {{ item = \"stick\", count = 1 }}"
+    );
+    generate_recipes_fixture(BLOCKS, BIOMES, items, &mixed).unwrap();
 }
 
 #[test]

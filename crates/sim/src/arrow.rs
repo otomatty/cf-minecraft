@@ -336,18 +336,23 @@ impl Server {
                 }
                 ArrowTick::Remove => false,
                 ArrowTick::Hit(Target::Player(id)) => {
-                    let health = &mut self.clients.get_mut(&id).unwrap().health;
+                    let victim = self.clients.get_mut(&id).unwrap();
                     if shooter.is_none() {
-                        health.damage(SKELETON_DAMAGE, DeathCause::Arrow);
-                        if health.vitals.dead {
+                        victim.damage(SKELETON_DAMAGE, DeathCause::Arrow, id, &mut self.outbox);
+                        if victim.health.vitals.dead {
                             hits.push(Hit::PlayerDeath(id));
                         }
-                    } else if health.damage_from_player(arrow.damage(), DeathCause::Arrow) {
+                    } else if victim.damage_from_player(
+                        arrow.damage(),
+                        DeathCause::Arrow,
+                        id,
+                        &mut self.outbox,
+                    ) {
                         hits.push(Hit::Pvp {
                             id,
                             shooter_name: std::mem::take(&mut arrow.shooter_name),
                             velocity: crate::mob::player_knockback([0.0; 3], arrow.motion.velocity),
-                            dead: health.vitals.dead,
+                            dead: victim.health.vitals.dead,
                         });
                     }
                     false

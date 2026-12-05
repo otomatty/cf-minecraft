@@ -2,7 +2,7 @@ import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-co
 import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
-import { entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
@@ -26,12 +26,26 @@ export interface TexturePack {
 export const crackPaths = Array.from({ length: 10 }, (_, stage) => "environment/destroy_stage_" + stage);
 const hudImages = [
 	"heart", "heart_half", "heart_background", "heart_blink",
-	"hunger_full", "hunger_half", "hunger_background", "hunger_blink", "bubble", "bubble_empty",
+	"hunger_full", "hunger_half", "hunger_background", "hunger_blink", "bubble", "bubble_empty", "bubble_pop",
+	"armor_full", "armor_half", "armor_empty",
 ] as const;
+export const hotbarSlotPaths = Array.from({ length: 9 }, (_, slot) => "ui/hotbar_" + slot);
+export const emptyArmorSlotImages = ["helmet", "chestplate", "leggings", "boots"]
+	.map(part => `empty_armor_slot_${part}`);
 export const packArtDimensions: ReadonlyMap<string, readonly [number, number]> = new Map<string, readonly [number, number]>([
 	...crackPaths.map(path => [path, [TEX_SIZE, TEX_SIZE]] as const),
 	["environment/sun", [32, 32]], ["environment/moon_phases", [128, 64]], ["environment/clouds", [256, 256]],
 	...hudImages.map(name => ["ui/" + name, [9, 9]] as const),
+	["gui/icons", [256, 256]],
+	...hotbarSlotPaths.map(path => [path, [20, 22]] as const),
+	["ui/hotbar_start_cap", [1, 22]], ["ui/hotbar_end_cap", [1, 22]],
+	["ui/selected_hotbar_slot", [24, 24]],
+	["ui/item_cell", [16, 16]], ["ui/dialog_background_opaque", [16, 16]],
+	["ui/arrow_large", [22, 15]],
+	["ui/flame_empty_image", [13, 13]], ["ui/flame_full_image", [13, 13]],
+	["ui/arrow_inactive", [22, 15]], ["ui/arrow_active", [22, 15]],
+	...emptyArmorSlotImages.map(name => ["ui/" + name, [16, 16]] as const),
+	...armorSkins.map(path => [path, armorSkinSize] as const),
 ]);
 
 /** The sheet wanes on the left first. In-game phases illuminate the right first. */
@@ -45,6 +59,15 @@ const bindings = new Map<string, Binding>([
 	["oak_log_top", ["oak_log_top", "log_oak_top"]], ["bricks", ["brick", "brick"]],
 	["lamp_block", ["redstone_lamp_on", "redstone_lamp_on"]],
 	["oak_leaves", ["oak_leaves", "leaves_oak"]], ["oak_leaves_dense", ["oak_leaves", "leaves_oak_opaque", 1]],
+	["spruce_leaves_dense", ["spruce_leaves", "leaves_spruce_opaque", 1]],
+	["birch_leaves_dense", ["birch_leaves", "leaves_birch_opaque", 1]],
+	["jungle_leaves_dense", ["jungle_leaves", "leaves_jungle_opaque", 1]],
+	["acacia_leaves_dense", ["acacia_leaves", "leaves_acacia_opaque", 1]],
+	["dark_oak_leaves", ["big_oak_leaves", "leaves_big_oak"]],
+	["dark_oak_leaves_dense", ["big_oak_leaves", "leaves_big_oak_opaque", 1]],
+	["cherry_leaves_dense", ["cherry_leaves", "cherry_leaves_opaque", 1]],
+	["mangrove_leaves_dense", ["mangrove_leaves", "mangrove_leaves_opaque", 1]],
+	["pale_oak_leaves_dense", ["pale_oak_leaves", "pale_oak_leaves_opaque", 1]],
 	["water", ["still_water_grey", "water_still_grey"]], ["water_flow", ["flowing_water_grey", "water_flow_grey"]],
 	["lava", ["still_lava", "lava_still"]], ["red_flower", ["red_flower", "flower_rose"]],
 	["yellow_flower", ["yellow_flower", "flower_dandelion"]], ["short_grass", ["tallgrass", "tallgrass"]],
@@ -67,13 +90,38 @@ const bindings = new Map<string, Binding>([
 	["melon_slice", ["melon", "melon"]],
 	["melon_seeds", ["seeds_melon", "seeds_melon"]],
 	["pumpkin_seeds", ["seeds_pumpkin", "seeds_pumpkin"]],
+	["bone_meal", ["dye_powder", "dye_powder_white", 15]],
+	["white_dye", ["dye_powder", "dye_powder_white_new", 19]],
+	["orange_dye", ["dye_powder", "dye_powder_orange", 14]],
+	["magenta_dye", ["dye_powder", "dye_powder_magenta", 13]],
+	["light_blue_dye", ["dye_powder", "dye_powder_light_blue", 12]],
+	["yellow_dye", ["dye_powder", "dye_powder_yellow", 11]],
+	["lime_dye", ["dye_powder", "dye_powder_lime", 10]],
+	["pink_dye", ["dye_powder", "dye_powder_pink", 9]],
+	["gray_dye", ["dye_powder", "dye_powder_gray", 8]],
+	["light_gray_dye", ["dye_powder", "dye_powder_silver", 7]],
+	["cyan_dye", ["dye_powder", "dye_powder_cyan", 6]],
+	["purple_dye", ["dye_powder", "dye_powder_purple", 5]],
+	["blue_dye", ["dye_powder", "dye_powder_blue_new", 18]],
+	["brown_dye", ["dye_powder", "dye_powder_brown_new", 17]],
+	["green_dye", ["dye_powder", "dye_powder_green", 2]],
+	["red_dye", ["dye_powder", "dye_powder_red", 1]],
+	["black_dye", ["dye_powder", "dye_powder_black_new", 16]],
 ]);
 for (const [prefix, material, index] of [
 	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
 	["golden", "gold", 3], ["diamond", "diamond", 4],
 ] as const) {
-	for (const tool of ["pickaxe", "axe", "shovel", "hoe"]) {
+	for (const tool of ["pickaxe", "axe", "shovel", "hoe", "sword"]) {
 		bindings.set(`${prefix}_${tool}`, [tool, `${material}_${tool}`, index]);
+	}
+}
+for (const [prefix, material, index] of [
+	["leather", "leather", 0], ["iron", "iron", 2], ["golden", "gold", 3],
+	["diamond", "diamond", 4], ["copper", "copper", 6],
+] as const) {
+	for (const part of ["helmet", "chestplate", "leggings", "boots"]) {
+		bindings.set(`${prefix}_${part}`, [part, `${material}_${part}`, index]);
 	}
 }
 for (const [stage, index] of [["sprout", 0], ["shoot", 2], ["green", 5], ["ripe", 7]] as const) {
@@ -213,7 +261,7 @@ async function decodeTile(bytes: Uint8Array<ArrayBuffer>, width: number, frame: 
 	const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), 0, frame * width, width, width);
 	try {
 		const canvas = new OffscreenCanvas(TEX_SIZE, TEX_SIZE);
-		const ctx = canvas.getContext("2d")!;
+		const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 		ctx.imageSmoothingEnabled = false;
 		ctx.drawImage(bitmap, 0, 0, TEX_SIZE, TEX_SIZE);
 		return new Uint8Array(ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data.buffer);
@@ -224,7 +272,7 @@ async function decodeArt(bytes: Uint8Array<ArrayBuffer>, width: number, height: 
 	const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
 	try {
 		const canvas = new OffscreenCanvas(width, height);
-		const ctx = canvas.getContext("2d")!;
+		const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
 		ctx.drawImage(bitmap, 0, 0);
 		return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
 	} finally { bitmap.close(); }
@@ -529,7 +577,9 @@ export async function importTexturePack(
 		const waterFrames = new Map<string, Uint8Array[]>();
 		const art = new Map<string, Uint8Array>();
 		const artEntries = [...packArtDimensions].flatMap(([path, dimensions]) => {
-			const entry = files.get(resource + "textures/" + path + ".png");
+			const base = resource + "textures/" + path;
+			const entry = files.get(base + ".png")
+				?? (path.startsWith("models/armor/") ? files.get(base + ".tga") : undefined);
 			return entry ? [{ path, dimensions, entry }] : [];
 		});
 		let done = 0;
@@ -598,10 +648,15 @@ export async function importTexturePack(
 		for (const { path, dimensions: [width, height], entry } of artEntries) {
 			try {
 				const bytes = await readSelected(entry, 4 * MiB);
-				const [w, h] = pngDimensions(bytes);
-				if (w === width && h === height && staticPng(bytes)) {
-					const pixels = await decodeNative(bytes, width, height);
-					if (pixels.length === width * height * 4) art.set(path, prepareArt(path, pixels));
+				if (entry.filename.endsWith(".tga")) {
+					const image = decodeTga(bytes);
+					if (image?.width === width && image.height === height) art.set(path, image.pixels);
+				} else {
+					const [w, h] = pngDimensions(bytes);
+					if (w === width && h === height && staticPng(bytes)) {
+						const pixels = await decodeNative(bytes, width, height);
+						if (pixels.length === width * height * 4) art.set(path, prepareArt(path, pixels));
+					}
 				}
 			} catch {
 				// Unreadable optional images are treated as missing.

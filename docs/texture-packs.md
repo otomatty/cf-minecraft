@@ -12,14 +12,22 @@
 
 ニンジン、ジャガイモ、ビートの各成長段階、スイカとカボチャのつる・実、追加の食料と種の画像が必要になりました。つるは灰色の画像に、成長段階に応じた緑から黄緑の色を掛けて描きます。以前に保存したパックでも遊べます。追加素材が欠けているときは既存の通知が出るので、同じ公式 ZIP を入れ直してください。
 
+追加の木材、葉、苗木、花には terrain atlas の画像を使います。葉の通常面は variant 0、密な面は同じキーの variant 1 を使います。ダークオークの葉のキーは `big_oak_leaves`、マングローブの苗木は `mangrove_propagule` の variant 0 です。灰色の葉にはバイオームの葉の色を掛け、サクラとペールオークの葉には画像の色を使います。
+
+WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイテム画像の数 + ひび 10 + 水 2×32 + 欠け 1」です。この変更の時点では 393 層です。1 枚目には必要数とアダプター上限の小さい方までを入れ、残りを 2 枚目に入れます。すべて 1 枚目に収まる場合は、2 枚目に 1 層のダミーを使います。上限 256 のアダプターでは 256 層と 137 層に分かれます。
+
+1 枚目が既定の上限 256 を超える場合は、その層数を起動時のデバイス作成で要求します。必要層数がアダプター上限の 2 倍を超えると起動を中止し、ゲーム画面に必要数とアダプター上限を表示します。
+
 ## 対応する ZIP
 
 - ZIP の直下、または直下の1つのフォルダーに `resource_pack/` が必要です。`manifest.json` の `header` には Bedrock Samples の UUID と、非負の整数3個の `min_engine_version` が必要です。`bedrock-samples-v…-full.zip` の版の先頭3要素が一致すればファイル名の版を表示し、プレビューの接尾辞も引き継ぎます。それ以外では `min_engine_version` を表示します。
 - `resource_pack/textures/` の `terrain_texture.json` と `item_texture.json` を使い、ゲームに対応するブロック面とアイテムの画像を取り出します。画像を取得するには `-full.zip` を選びます。
 - チェストのブロック面は `chest_inventory` の0番目（`chest_top`）、1番目（`chest_side`）、2番目（`chest_front`）を使います。アイテムのアイコンもブロックの面から描画します。
+- 防具の HUD には `textures/ui/armor_full`、`armor_half`、`armor_empty`（各 9 × 9）、所持品の空の防具欄には同じディレクトリの `empty_armor_slot_helmet`、`empty_armor_slot_chestplate`、`empty_armor_slot_leggings`、`empty_armor_slot_boots`（各 16 × 16）を取り込みます。空欄用の画像がなければ枠だけを表示します。
 - PNG を優先し、同じパスに PNG がなければカラーマップなしの32ビット TGA（非圧縮・RLE）を使います。ブロックとアイテムは画像の先頭の正方形を最近傍で 16 × 16 に変換します。水の縦並び画像は最大32コマを取り込み、元のコマ数に応じて繰り返します。草の側面はパックの土と草の重ね画像を合成し、バイオームの草色を使います。
 
 - エンティティのクライアント定義から画像のパスとモデルの識別子を取得する。スキンは元の寸法で保存する。モデルは `models/` の旧形式（継承を含む）と現行の `minecraft:geometry` の形式に対応する。[モブの描画アセット](entities.md#モブの描画アセット)
+- 装着中の防具には `textures/models/armor/` の `leather_1.tga`、`leather_2.tga` と、`copper`、`iron`、`gold`、`diamond` の `_1.png`、`_2.png` を取り込む（各 64 × 32）。モブと同じスキン配列に載せ、革は描画用の画像に茶色を掛ける。[防具](items.md#防具)
 - 燃えているときの炎は `textures/blocks/fire_0` の縦並びのコマを使う。爆発・煙・水しぶき・雨の跳ね・松明の炎・打撃の火花・溶岩の火の粉・Mob の消滅・泡のコマは、パーティクル定義（9 ファイル）の画像パスと UV を使って切り出す。以前に取り込んだパックで追加の絵を使うには、同じ公式 ZIP を入れ直す。[パーティクルの仕様](particles.md)
 
 - 効果音は `sounds/sound_definitions.json` が参照する FSB5 の FADPCM・PCM16 を取り込みます。音の定義は 4 MiB、音ファイルは各 4 MiB で、最大 8 個をイベントごとに選び、画像とは別に合計 24 MiB まで保存します。[効果音と BGM](audio.md)
@@ -40,11 +48,40 @@ Bedrock Samples の terrain atlas にはベッドの六つの面に対応する�
 
 長い側面は 90° 回し、端は上下を返して木枠を下に置きます。側面と端は 6 行を最近傍で 9 行に伸ばし、高さ 9/16 の面で使うタイルの下 9 行に入れます。残りの行には上端の色を繰り返し、遠くから描画したときに黒が混ざるのを防ぎます。
 
+## HUD と画面の画像
+
+パスは `resource_pack/textures/` からの相対パスです。表の寸法に一致する PNG を原寸で取り込み、表示時はピクセルの輪郭が残るように拡大します。切り出し位置と 9 スライスの幅はゲーム内で指定します。参照するのは PNG のみで、パック内の `ui/*.json`、`textures/ui/*.json`、`texts/` は対象外です。
+
+| 機能 | 画像パスと原寸 | 切り出し・表示倍率・9 スライス | 画像が欠けたとき |
+| --- | --- | --- | --- |
+| 体力・空腹 | `ui/heart{,_half,_background,_blink}.png`、`ui/hunger_{full,half,background,blink}.png`（各 9 × 9）。[体力](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/heart.png)・[空腹](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hunger_full.png) | 全体を 2 倍（18 × 18） | 表示に使える画像が無い箇所は単色の四角。点滅画像が無ければ点滅を省略 |
+| 空気の泡 | `ui/bubble.png`、`ui/bubble_pop.png`（各 9 × 9）。[通常](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/bubble.png)・[消える泡](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/bubble_pop.png) | 全体を 2 倍（18 × 18）。減った泡は消える絵を 200 ms 表示 | 通常の泡の画像が無ければ単色の四角。消える絵が無ければすぐに隠す |
+| 照準 | [`gui/icons.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/gui/icons.png)（256 × 256） | 左上 (0, 0) から 16 × 16 を切り出して 2 倍（32 × 32） | CSS の十字 |
+| ホットバー | [`ui/hotbar_start_cap.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_start_cap.png)・[`ui/hotbar_end_cap.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_end_cap.png)（各 1 × 22）、`ui/hotbar_0.png` 〜 `ui/hotbar_8.png`（各 20 × 22、[先頭の枠](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_0.png)）、[`ui/selected_hotbar_slot.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/selected_hotbar_slot.png)（24 × 24） | 左端、9 枠、右端の順に 182 × 22 へ連結。背景と選択印を 2.5 倍（455 × 55、60 × 60） | 1 枚でも欠ければ CSS の半透明背景と選択中の白枠 |
+| インベントリ・作業台・かまど・チェストのパネルと枠 | [`ui/dialog_background_opaque.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/dialog_background_opaque.png)・[`ui/item_cell.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/item_cell.png)（各 16 × 16） | 9 スライスで中央を塗り、縁を 3 倍。パネルは slice 4、表示幅 12px。枠は slice 1、表示幅 3px | どちらかが欠ければパネルと枠を従来の CSS で描画 |
+| 合成結果への矢印 | [`ui/arrow_large.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_large.png)（22 × 15） | 全体を 2 倍（44 × 30） | 「→」の文字 |
+| かまどの燃焼・精錬ゲージ | [`ui/flame_empty_image.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/flame_empty_image.png)・[`ui/flame_full_image.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/flame_full_image.png)（各 13 × 13）、[`ui/arrow_inactive.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_inactive.png)・[`ui/arrow_active.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_active.png)（各 22 × 15） | 全体を 3 倍（39 × 39、66 × 45）。燃焼は下から上、精錬は左から右に進捗分を重ねる | 1 枚でも欠ければ両方とも従来のプログレスバー |
+
+パックのボタン画像は明るい灰色で、ゲームの白文字と、緑を「進む」、灰色をその他に使う色分けに合わないため、ボタンには従来の CSS を使います。
+
+## HUD と画面の効果音
+
+| 種類 | パックのイベント | 鳴らすとき |
+| --- | --- | --- |
+| `bubblePop` | `hud.bubble.pop` | 生存中に HUD の空気の泡が減ったとき。複数の泡が減っても、更新 1 回につき 1 回 |
+| `screenOpen` | `ui.drawer_open` | インベントリ・作業台・かまどの画面がすべて閉じている状態から、いずれかを開いたとき |
+| `screenClose` | `ui.drawer_close` | インベントリ・作業台・かまどの画面のうち、開いていた最後の画面を閉じたとき |
+| `pageTurn` | `item.book.page_turn` | 設定画面で選択中のタブから別のタブに切り替えたとき |
+
+パックに対応する音が無い場合は合成音を鳴らします。チェストの開閉には `chestOpen`（`random.chestopen`）と `chestClose`（`random.chestclosed`）を使います。チェストとインベントリ・作業台・かまどの間を切り替えると、閉じる側と開く側の音を順に鳴らします。
+
+`random.toast`、`ui.reject`、`random.screenshot` などは、今のゲームに合う場面が無いため使いません。
+
 ## 素材が見つからない場合
 
 ゲームが使うブロックまたはアイテムの画像を1枚以上取り出せた場合は、残りの画像が欠けていてもインストールしてプレイできます。画像を収録していない `-min.zip` など、該当する画像を1枚も取り出せない ZIP はインストールできません。公式のリリースページで `-full.zip` を選び直してください。
 
-タイトルのメニューと設定の「テクスチャ」に、見つからなかった素材の件数が表示されます。件数にはゲームが参照するブロック面・アイテム・ひび・空・HUD の画像キーと、各エンティティ・炎・爆発と効果音イベントの解決結果を含みます。ブロックとアイテムの欠けは紫と黒の市松模様、HUD アイコンの欠けは単色の四角で表示します。採掘のひび、太陽・月・雲は、対応する画像がある場合に描画します。
+タイトルのメニューと設定の「テクスチャ」に、見つからなかった素材の件数が表示されます。件数にはゲームが参照するブロック面・アイテム・ひび・空・HUD と画面の画像キーと、各エンティティ・炎・爆発と効果音イベントの解決結果を含みます。ブロックとアイテムの欠けは紫と黒の市松模様で表示します。採掘のひび、太陽・月・雲は、対応する画像がある場合に描画します。
 
 エンティティの画像かモデルが欠けた場合は、当たり判定に合わせた市松模様の箱を表示します。羊の通常と毛刈り後の姿は、どちらかが欠けると合わせて 1 件に数えます。炎の画像が欠けた場合は炎を省略します。爆発や煙の画像が欠けた場合は、該当する粒子を広がる単色の四角で表示します。
 

@@ -1,6 +1,6 @@
 import { bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
-import { VOLUME_CONTROLS } from "./audio/events.ts";
+import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
 import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBlockUpdate, type DigOverlay } from "./dig.ts";
 // Client entry point: wires the WebAssembly mirror, the renderer, a transport
@@ -28,13 +28,14 @@ import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effecti
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
 import { setupSkinSettings } from "./skin-settings.ts";
-import type { EffectName, TexturePack } from "./texture-pack.ts";
+import { emptyArmorSlotImages, hotbarSlotPaths, packArtDimensions, type EffectName, type TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
-import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { blockInteraction, bucketTarget, canFertilize, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
 import { isWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
@@ -47,7 +48,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, GRASS_TINT, LEAVES_TINT, type BlockItemTint } from "./block-tints.ts";
 import { LocalTransport, type ServerStats, type Transport, type TransportHandlers, WebSocketTransport } from "./transport.ts";
 import { pageCacheActions, type PageCacheAction } from "./page-cache.ts";
-import { bubbleCount, deathCauses, foodStates, heartStates, MAX_AIR, MAX_FOOD } from "./vitals.ts";
+import { armorStates, bubbleCount, deathCauses, foodStates, heartStates, MAX_AIR, MAX_FOOD } from "./vitals.ts";
 
 const EYE_HEIGHT = 1.62;
 /** Block interaction and mob attack range. */
@@ -182,6 +183,7 @@ async function main(): Promise<void> {
 	const biomePrecipitation = core.biomePrecipitation();
 	const registry = core.blockRegistry();
 	const items = core.itemRegistry();
+	const armorSkins = new Map(items.map(item => [item.id, itemArmorSkin(item)]));
 	const dropLayers = new Map(items.map(item => [item.id, Math.max(0, textureNames.indexOf(item.texture ?? registry[item.block ?? 0]?.texture))]));
 	const dropFaces = new Map(items.map(item => [item.id, dropBlockFaces(item, registry, textureNames)]));
 	let mainThreadMeshMs = 0;
@@ -408,6 +410,7 @@ async function main(): Promise<void> {
 			removeUnloaded();
 			if (id === S2C.Inventory) {
 				syncInventory();
+				syncArmor();
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
 				const kind = !core.dead && ([1, 2, 3] as const).find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
 				if (kind) {
@@ -676,6 +679,7 @@ async function main(): Promise<void> {
 		}
 		selectedSlot = slot;
 		selected = hotbarBlocks[slot];
+		hotbar.style.setProperty("--selected-slot", String(slot));
 		slots.forEach((c, i) => c.classList.toggle("selected", i === slot));
 	}
 	function paintHotbar(inventory: readonly (InventorySlot | null)[]): void {
@@ -862,13 +866,15 @@ async function main(): Promise<void> {
 	function selectSettingsTab(tab: typeof settingsTabs[number]): void {
 		capturing = null;
 		$("settings-reset").hidden = tab === "textures" || tab === "skin";
-		const openSkin = tab === "skin" && $("skin-tab-panel").hidden;
+		const changed = $(tab + "-tab-panel").hidden;
+		const openSkin = tab === "skin" && changed;
 		refreshSettings();
 		for (const name of settingsTabs) {
 			$(name + "-tab").setAttribute("aria-selected", String(name === tab));
 			$(name + "-tab").tabIndex = name === tab ? 0 : -1;
 			$(name + "-tab-panel").hidden = name !== tab;
 		}
+		if (changed && !$("settings-panel").hidden) audio.play({ kind: "pageTurn" });
 		if (openSkin) void skinSettings.load();
 	}
 	for (const name of settingsTabs) {
@@ -974,7 +980,7 @@ async function main(): Promise<void> {
 		screen.append(heading);
 		const buttons = new Map<number, { canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
 		const labels = kind === 3 ? ["チェスト", "所持品", "ホットバー"]
-			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果"];
+			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", "防具"];
 		const craftingRow = document.createElement("div");
 		craftingRow.className = "inventory-crafting";
 		for (const [index, row] of SCREEN_ROWS[kind].entries()) {
@@ -983,6 +989,7 @@ async function main(): Promise<void> {
 			const chestSlots = kind === 3 && index === 0;
 			const inputs = kind !== 3 && index === 2;
 			const result = kind !== 3 && index === 3;
+			const armorSlots = kind === 0 && index === 4;
 			group.setAttribute("aria-label", label);
 			group.className = "inventory-slots";
 			if (chestSlots) group.classList.add("inventory-chest-grid");
@@ -992,7 +999,8 @@ async function main(): Promise<void> {
 				if (kind === 1) group.classList.add("inventory-table-grid");
 			}
 			if (result) group.classList.add("inventory-result");
-			if (!result && !chestSlots) {
+			if (armorSlots) group.classList.add("inventory-armor");
+			if (!result && !chestSlots && !armorSlots) {
 				const title = document.createElement("h3");
 				title.textContent = label;
 				screen.append(title);
@@ -1002,7 +1010,8 @@ async function main(): Promise<void> {
 				button.type = "button";
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
-				button.style.cssText = "position:relative;width:48px;height:48px;background:#525960;border:1px solid #aab2ba;color:white";
+				if (armorSlots) button.setAttribute("aria-label", `防具・${["頭", "胴", "脚", "足"][slot - 81]}`);
+				button.className = "inventory-slot";
 				const canvas = document.createElement("canvas");
 				canvas.style.cssText = "width:32px;height:32px;image-rendering:pixelated";
 				const count = document.createElement("span");
@@ -1019,14 +1028,17 @@ async function main(): Promise<void> {
 				screen.append(craftingRow);
 			} else if (result) {
 				const arrow = document.createElement("span");
+				if (kind !== 2) arrow.className = "craft-arrow";
 				arrow.textContent = "→";
 				arrow.setAttribute("aria-hidden", "true");
 				craftingRow.append(arrow, group);
+			} else if (armorSlots) {
+				craftingRow.append(group);
 			} else {
 				screen.append(group);
 			}
 		}
-		const gauges: HTMLProgressElement[] = [];
+		const gauges: { progress: HTMLProgressElement; art: HTMLSpanElement }[] = [];
 		if (kind === 2) {
 			const meters = document.createElement("div");
 			meters.className = "furnace-gauges";
@@ -1034,13 +1046,17 @@ async function main(): Promise<void> {
 				const label = document.createElement("label");
 				const progress = document.createElement("progress");
 				progress.id = `furnace-${index === 0 ? "burn" : "smelt"}`;
+				progress.className = "sr-only-with-pack";
 				progress.setAttribute("role", "progressbar");
 				progress.setAttribute("aria-label", name);
 				progress.setAttribute("aria-valuemin", "0");
 				label.htmlFor = progress.id;
-				label.append(name, progress);
+				const art = document.createElement("span");
+				art.className = `furnace-gauge furnace-gauge-${index === 0 ? "burn" : "smelt"}`;
+				art.setAttribute("aria-hidden", "true");
+				label.append(name, progress, art);
 				meters.append(label);
-				gauges.push(progress);
+				gauges.push({ progress, art });
 			}
 			screen.append(meters);
 		}
@@ -1059,6 +1075,7 @@ async function main(): Promise<void> {
 	const furnaceScreen = furnaceView.screen;
 	const chestView = createInventoryScreen(3);
 	const chestScreen = chestView.screen;
+	const inventoryViews = [inventoryView, tableView, furnaceView, chestView];
 	const cursorIcon = document.createElement("div");
 	cursorIcon.style.cssText = "position:fixed;pointer-events:none;z-index:30;color:white;text-shadow:1px 1px black";
 	const cursorCanvas = document.createElement("canvas");
@@ -1079,16 +1096,21 @@ async function main(): Promise<void> {
 			paintItemIcon(view.canvas, stack?.item, stack?.damage, iconTint);
 			view.count.textContent = stack && stack.count >= 2 ? String(stack.count) : "";
 			view.canvas.dataset.count = String(stack?.count ?? 0);
+			if (slot >= 81) {
+				view.canvas.style.backgroundImage = stack ? "" : hudArt.get(emptyArmorSlotImages[slot - 81]) ?? "";
+			}
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
-		for (const [index, gauge] of furnaceView.gauges.entries()) {
+		for (const [index, { progress, art }] of furnaceView.gauges.entries()) {
 			const value = index === 0 ? remaining : smelt;
 			const max = index === 0 ? total : 160;
-			gauge.max = Math.max(1, max);
-			gauge.value = value;
-			gauge.setAttribute("aria-valuenow", String(value));
-			gauge.setAttribute("aria-valuemax", String(max));
-			gauge.textContent = `${value} / ${max}`;
+			progress.max = Math.max(1, max);
+			progress.value = value;
+			progress.setAttribute("aria-valuenow", String(value));
+			progress.setAttribute("aria-valuemax", String(max));
+			progress.textContent = `${value} / ${max}`;
+			const fraction = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+			art.style.setProperty("--fill", String(fraction));
 		}
 		paintItemIcon(cursorCanvas, display.cursor?.item, display.cursor?.damage, iconTint);
 		cursorCount.textContent = display.cursor && display.cursor.count >= 2 ? String(display.cursor.count) : "";
@@ -1097,26 +1119,19 @@ async function main(): Promise<void> {
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
 		clearInput();
-		inventoryScreen.hidden = kind !== 0;
-		tableScreen.hidden = kind !== 1;
-		furnaceScreen.hidden = kind !== 2;
-		setChestScreenVisible(kind === 3);
+		setInventoryScreen(kind);
 		picker.hidden = true;
 		overlay.hidden = true;
 		paintInventoryScreen();
 		if (locked()) document.exitPointerLock();
 	}
-	function setChestScreenVisible(visible: boolean): void {
-		const hidden = !visible;
-		if (chestScreen.hidden === hidden) return;
-		chestScreen.hidden = hidden;
-		audio.play({ kind: visible ? "chestOpen" : "chestClose" });
+	function setInventoryScreen(kind: InventoryScreenKind | null): void {
+		const previous = inventoryViews.find(view => !view.screen.hidden)?.kind ?? null;
+		for (const view of inventoryViews) view.screen.hidden = view.kind !== kind;
+		for (const sound of inventoryScreenSounds(previous, kind)) audio.play(sound);
 	}
 	function hideInventoryScreens(): void {
-		inventoryScreen.hidden = true;
-		tableScreen.hidden = true;
-		furnaceScreen.hidden = true;
-		setChestScreenVisible(false);
+		setInventoryScreen(null);
 		cursorIcon.hidden = true;
 	}
 	function closeInventoryScreen(send = true): void {
@@ -1448,6 +1463,10 @@ async function main(): Promise<void> {
 			} else if (mob !== null) {
 				transport.send(core.encodeAttack(mob));
 			}
+			const held = core.inventory[selectedSlot];
+			if (held && items.find(item => item.id === held.item)?.name.endsWith("_sword")) {
+				audio.play({ kind: "swordSwing" });
+			}
 		} else if (block && core.gameMode === "creative") {
 			setBlock(block.x, block.y, block.z, 0);
 		}
@@ -1469,7 +1488,7 @@ async function main(): Promise<void> {
 				return;
 			}
 			const targetBlock = hit ? registry[core.getBlock(hit.x, hit.y, hit.z)] : undefined;
-			if (held?.name === "egg" && blockInteraction(targetBlock?.name, shift) !== "open") {
+			if ((held?.name === "egg" || held?.armor) && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1493,7 +1512,7 @@ async function main(): Promise<void> {
 			const block = registry[core.getBlock(hit.x, hit.y, hit.z)];
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
-			if (open || canTill(held?.name, block?.name, above?.name)) {
+			if (open || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);
 					sendPosition();
@@ -1625,6 +1644,7 @@ async function main(): Promise<void> {
 	// ---- HUD ---------------------------------------------------------------
 	const vitals = $("vitals");
 	const healthMeter = $("health");
+	const armorMeter = $("armor");
 	const airMeter = $("air");
 	const foodMeter = $("food");
 	const damageFlash = $("damage-flash");
@@ -1632,6 +1652,8 @@ async function main(): Promise<void> {
 	const hearts = heartStates(core.health).map(() => document.createElement("span"));
 	for (const heart of hearts) heart.className = "heart";
 	healthMeter.append(...hearts);
+	const armorIcons = armorStates(0).map(() => document.createElement("span"));
+	armorMeter.append(...armorIcons);
 	const foodIcons = foodStates(core.food).map(() => document.createElement("span"));
 	for (const icon of foodIcons) icon.className = "food";
 	foodMeter.append(...foodIcons);
@@ -1639,10 +1661,13 @@ async function main(): Promise<void> {
 	for (const bubble of bubbles) bubble.className = "bubble";
 	airMeter.append(...bubbles);
 	let previousHealth: number | null = null, previousFood: number | null = null;
+	let previousBubbleCount: number | null = null;
+	const bubblePopTimers = new Map<number, number>();
 	type MeterState = ReturnType<typeof heartStates>[number];
 	let hudArt = new Map<string, string>();
 
-	function meterImage(meter: "heart" | "hunger", state: MeterState, blink = false): string {
+	function meterImage(meter: "heart" | "hunger" | "armor", state: MeterState, blink = false): string {
+		if (meter === "armor") return hudArt.get("armor_" + state) ?? "";
 		const base = hudArt.get(meter + (blink ? "_blink" : "_background"));
 		if ((blink && !base) || state === "empty") return base ?? "";
 		const fill = hudArt.get(state === "full" && meter === "heart" ? "heart" : meter + "_" + state);
@@ -1656,25 +1681,78 @@ async function main(): Promise<void> {
 
 	function applyHudPack(next: TexturePack): void {
 		hudArt = new Map();
-		const tile = document.createElement("canvas");
-		tile.width = tile.height = 9;
-		const ctx = tile.getContext("2d")!;
-		for (const [path, pixels] of next.art) {
-			if (!path.startsWith("ui/")) continue;
-			ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), 9, 9), 0, 0);
-			hudArt.set(path.slice(3), `url("${tile.toDataURL()}")`);
+		const canvas = document.createElement("canvas");
+		const ctx = canvas.getContext("2d")!;
+		const drawArt = (path: string, x = 0) => {
+			const [width, height] = packArtDimensions.get(path)!;
+			ctx.putImageData(new ImageData(new Uint8ClampedArray(next.art.get(path)!), width, height), x, 0);
+		};
+		const dataUrl = () => `url("${canvas.toDataURL()}")`;
+		const imageUrl = (path: string, size = packArtDimensions.get(path)!) => {
+			if (!next.art.has(path)) return "";
+			[canvas.width, canvas.height] = size;
+			drawArt(path);
+			return dataUrl();
+		};
+		const root = document.documentElement;
+		const applyFeature = (feature: string, images: Record<string, string>) => {
+			const enabled = Object.values(images).every(Boolean);
+			root.toggleAttribute("data-pack-" + feature, enabled);
+			for (const [name, image] of Object.entries(images)) {
+				const property = "--pack-" + name;
+				if (enabled) root.style.setProperty(property, image);
+				else root.style.removeProperty(property);
+			}
+		};
+
+		for (const path of next.art.keys()) {
+			if (!path.startsWith("ui/") || path === "ui/bubble_pop") continue;
+			const emptyArmorSlot = emptyArmorSlotImages.includes(path.slice(3));
+			if (packArtDimensions.get(path)?.[0] !== 9 && !emptyArmorSlot) continue;
+			hudArt.set(path.slice(3), imageUrl(path));
 		}
-		for (const [meter, icons] of [["heart", hearts], ["hunger", foodIcons]] as const) {
+		applyFeature("crosshair", { crosshair: imageUrl("gui/icons", [16, 16]) });
+		const hotbarParts = ["ui/hotbar_start_cap", ...hotbarSlotPaths, "ui/hotbar_end_cap"];
+		let strip = "";
+		if (hotbarParts.every(path => next.art.has(path)) && next.art.has("ui/selected_hotbar_slot")) {
+			const widths = hotbarParts.map(path => packArtDimensions.get(path)![0]);
+			canvas.width = widths.reduce((total, width) => total + width, 0);
+			canvas.height = 22;
+			let x = 0;
+			hotbarParts.forEach((path, index) => {
+				drawArt(path, x);
+				x += widths[index];
+			});
+			strip = dataUrl();
+		}
+		applyFeature("hotbar", { hotbar: strip, "hotbar-selection": imageUrl("ui/selected_hotbar_slot") });
+		applyFeature("bubble-pop", { "bubble-pop": imageUrl("ui/bubble_pop") });
+		applyFeature("screen", {
+			"screen-panel": imageUrl("ui/dialog_background_opaque"),
+			"screen-slot": imageUrl("ui/item_cell"),
+		});
+		applyFeature("craft-arrow", { "craft-arrow": imageUrl("ui/arrow_large") });
+		applyFeature("furnace", {
+			"flame-empty": imageUrl("ui/flame_empty_image"), "flame-full": imageUrl("ui/flame_full_image"),
+			"arrow-inactive": imageUrl("ui/arrow_inactive"), "arrow-active": imageUrl("ui/arrow_active"),
+		});
+		for (const [meter, icons] of [["heart", hearts], ["hunger", foodIcons], ["armor", armorIcons]] as const) {
 			for (const icon of icons) {
 				icon.getAnimations().forEach(animation => animation.cancel());
 				setHudImage(icon, meterImage(meter, (icon.dataset.state ?? "empty") as MeterState));
 			}
 		}
-		for (const bubble of bubbles) setHudImage(bubble, hudArt.get("bubble") ?? "");
+		bubblePopTimers.forEach(timer => window.clearTimeout(timer));
+		bubblePopTimers.clear();
+		const count = bubbleCount(core.air);
+		bubbles.forEach((bubble, i) => {
+			setHudImage(bubble, hudArt.get("bubble") ?? "");
+			bubble.hidden = i >= count;
+		});
 	}
 	applyHudPack(pack);
 
-	function syncMeter(meter: "heart" | "hunger", icons: HTMLElement[], states: MeterState[], decreased: boolean): void {
+	function syncMeter(meter: "heart" | "hunger" | "armor", icons: HTMLElement[], states: MeterState[], decreased = false): void {
 		states.forEach((state, i) => {
 			const icon = icons[i];
 			if (icon.dataset.state === state) return;
@@ -1698,10 +1776,19 @@ async function main(): Promise<void> {
 	});
 	deathScreen.addEventListener("cancel", event => event.preventDefault());
 
+	function syncArmor(): void {
+		const defense = core.armor.reduce((sum, stack) =>
+			sum + (items.find(item => item.id === stack?.item)?.armor?.defense ?? 0), 0);
+		armorMeter.hidden = defense === 0 || core.gameMode !== "survival";
+		armorMeter.setAttribute("aria-valuenow", String(defense));
+		syncMeter("armor", armorIcons, armorStates(defense));
+	}
+
 	function syncVitals(): void {
 		const { health, air, food, dead, deathCause, gameMode } = core;
 		if (dead || (usingItem?.kind === "food" && (food === MAX_FOOD || gameMode !== "survival"))) endUsingItem();
 		vitals.hidden = gameMode !== "survival";
+		syncArmor();
 		if (!vitals.hidden) {
 			healthMeter.setAttribute("aria-valuenow", String(health));
 			syncMeter("heart", hearts, heartStates(health), previousHealth !== null && health < previousHealth);
@@ -1710,13 +1797,35 @@ async function main(): Promise<void> {
 			airMeter.setAttribute("aria-valuenow", String(air));
 			airMeter.hidden = air === MAX_AIR;
 			const count = bubbleCount(air);
-			bubbles.forEach((bubble, i) => { bubble.hidden = i >= count; });
+			if (shouldPlayBubblePop(previousBubbleCount, count, dead)) audio.play({ kind: "bubblePop" });
+			const canPop = document.documentElement.hasAttribute("data-pack-bubble-pop");
+			bubbles.forEach((bubble, i) => {
+				if (i < count) {
+					if (bubblePopTimers.has(i)) {
+						window.clearTimeout(bubblePopTimers.get(i));
+						bubblePopTimers.delete(i);
+						setHudImage(bubble, hudArt.get("bubble") ?? "");
+					}
+					bubble.hidden = false;
+				} else if (canPop && previousBubbleCount !== null && i < previousBubbleCount) {
+					setHudImage(bubble, "var(--pack-bubble-pop)");
+					bubble.hidden = false;
+					bubblePopTimers.set(i, window.setTimeout(() => {
+						bubble.hidden = true;
+						setHudImage(bubble, hudArt.get("bubble") ?? "");
+						bubblePopTimers.delete(i);
+					}, 200));
+				} else if (!bubblePopTimers.has(i)) {
+					bubble.hidden = true;
+				}
+			});
+			previousBubbleCount = count;
 			if (previousHealth !== null && health < previousHealth) {
 				damageFlash.getAnimations().forEach(animation => animation.cancel());
 				damageFlash.hidden = false;
 				damageFlash.animate([{ opacity: 1 }, { opacity: 0 }], 300).onfinish = () => { damageFlash.hidden = true; };
 			}
-		}
+		} else previousBubbleCount = null;
 		previousHealth = health;
 		previousFood = food;
 
@@ -1849,6 +1958,7 @@ async function main(): Promise<void> {
 				const interpolated = interpolateEntity(previous, position, elapsed);
 				return {
 					id, name, yaw, pitch, skin,
+					armor: core.playerArmor(id).map(item => armorSkins.get(item)),
 					position: interpolated,
 					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
 					light: core.entityLight(interpolated),
