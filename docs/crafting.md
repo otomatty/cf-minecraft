@@ -40,9 +40,12 @@ shift移動は対象範囲の同じアイテムを番号順に埋め、その後
 `data/registry/recipes.toml` を `crates/world/build.rs` が読み、ファイル順を維持した `world::recipes::RECIPES` を生成する。
 
 ```toml
+[groups]
+planks = ["oak_planks", "spruce_planks", "birch_planks"]
+
 [[recipes]]
 pattern = ["#", "#"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "stick", count = 4 }
 
 [[recipes]]
@@ -50,23 +53,50 @@ ingredients = ["oak_log"]
 result = { item = "oak_planks", count = 4 }
 ```
 
-形ありは1〜3行、各行1〜3文字で同じ幅。空白は空き、他の文字はkeyでアイテム名へ対応付ける。形なしはingredientsの1〜9個のアイテム名。resultのcountは1〜そのアイテムのmax_stack。未知のアイテム、keyにない文字、未使用key、行幅不一致、範囲外の個数、同じ材料配置の重複はビルド時に拒否する。形あり・形なしの混在指定も拒否する。形ありの外周の空白は生成時にも切り詰めて重複検出する。
+形ありは1〜3行、各行1〜3文字で同じ幅。空白は空き、他の文字は `key` で材料へ対応付ける。形なしは `ingredients` に1〜9個の材料を指定する。どちらもアイテム名や `"#planks"` のようなグループ参照を書ける。`[groups]` にアイテム名の配列を定義する。実際のレジストリには9種の `planks`、`logs`、`leaves` がある。未知のアイテムやグループ、空のグループ、`key` にない文字、未使用のキー、行幅不一致、範囲外の出力の個数、同じ材料配置の重複はビルド時に拒否する。形あり・形なしの混在指定も拒否する。形ありの外周の空白は生成時にも切り詰めて重複検出する。
 
-照合は `sim::inventory::matching_recipe` の1か所。グリッドの幅・高さを引数に取り、2×2・3×3で共有する。空の外周行・列を切り詰めた長方形と形ありpatternを比較する。内側の空きは維持し、左右反転しない。形なしは空でない枠のアイテムIDの多重集合と比較する。スタックの個数は一致判定には使わず、取得時に各材料枠から1個使う。ファイル順で最初に一致したレシピを採用する。グリッドに収まらない形は一致しない。
+照合は `sim::inventory::matching_recipe` の1か所。グリッドの幅・高さを引数に取り、2×2・3×3で共有する。形ありでは空の外周行・列を切り詰めた長方形をパターンと比較し、材料を各マスで独立に照合する。内側の空きは維持し、左右反転しない。形なしでは空でない枠をそれぞれ別の材料に割り当てられるかを探索する。スタックの個数は一致判定には使わず、取得時に各材料枠から1個使う。ファイル順で最初に一致したレシピを採用する。グリッドに収まらない形は一致しない。
 
 | 今回の材料 | 形 | 出力 |
 | --- | --- | --- |
 | oak_log ×1 | 形なし | oak_planks ×4 |
-| oak_planks ×2 | 縦2枠 | stick ×4 |
-| oak_planks ×4 | 2×2 | crafting_table ×1 |
-| oak_planks ×3 + stick ×2 | `###` / ` \| ` / ` \| ` | wooden_pickaxe ×1 |
-| oak_planks ×3 + stick ×2 | `##` / `#\|` / ` \|` | wooden_axe ×1 |
-| oak_planks ×1 + stick ×2 | `#` / `\|` / `\|` | wooden_shovel ×1 |
+| `#planks` ×2 | 縦2枠 | stick ×4 |
+| `#planks` ×4 | 2×2 | crafting_table ×1 |
+| `#planks` ×3 + stick ×2 | `###` / ` \| ` / ` \| ` | wooden_pickaxe ×1 |
+| `#planks` ×3 + stick ×2 | `##` / `#\|` / ` \|` | wooden_axe ×1 |
+| `#planks` ×1 + stick ×2 | `#` / `\|` / `\|` | wooden_shovel ×1 |
+| `#planks` ×2 + stick ×2 | `##` / ` \|` / ` \|` | wooden_hoe ×1 |
+| `#planks` ×8 | 作業台の外周8枠 | chest ×1 |
+| white_wool ×3 + `#planks` ×3 | 作業台で横3枠ずつ羊毛を上、板を下 | bed ×1 |
 | cobblestone + stick | 上の3種と同じ形・個数 | stone_pickaxe / stone_axe / stone_shovel 各1 |
 
 石の道具の材料となる丸石（cobblestone）は、石（stone）を木のつるはしで掘って拾うことで手に入る。
 
 道具の6レシピは高さ3なので2×2では作れない。斧は左右反転しない。銅・鉄の道具はかまどのPRで追加する。build.rs は既存の3×3・空白・key検証をそのまま使用する。
+
+## 木材と苗木のレシピ
+
+`#planks` を使うレシピでは板の種類を混ぜられる。原木の加工と苗木の作り替えは形なしで、2×2でも作れる。
+
+| 材料 | 出力 |
+| --- | --- |
+| 各種の `<wood>_log` 1個 | 同じ種類の `<wood>_planks` 4枚 |
+| `oak_leaves` 4個を 2×2 に配置 | `oak_sapling` 1個 |
+
+| `oak_sapling` 1個に加える花 | 出力（1個） |
+| --- | --- |
+| `cornflower` | `spruce_sapling` |
+| `oxeye_daisy` | `birch_sapling` |
+| `blue_orchid` | `jungle_sapling` |
+| `orange_tulip` | `acacia_sapling` |
+| `allium` | `dark_oak_sapling` |
+| `pink_tulip` | `cherry_sapling` |
+| `azure_bluet` | `mangrove_propagule` |
+| `lily_of_the_valley` | `pale_oak_sapling` |
+
+## 骨粉のレシピ
+
+`bone` 1 個から `bone_meal` 3 個を作れる。形なしで、インベントリの 2×2 でも作れる。[骨粉の使い方](farming.md#骨粉)
 
 ## 作物のレシピ
 

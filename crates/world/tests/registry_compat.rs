@@ -1,4 +1,5 @@
 use world::blocks::*;
+use world::recipes::Ingredient::{Empty, Group, Item};
 
 // Captured from the handwritten registry before introducing code generation.
 #[test]
@@ -67,17 +68,113 @@ fn registry_matches_pre_generation_snapshot() {
             PUMPKIN_VINE,
             MELON,
             PUMPKIN,
+            SPRUCE_LOG,
+            SPRUCE_PLANKS,
+            SPRUCE_LEAVES,
+            SPRUCE_SAPLING,
+            BIRCH_LOG,
+            BIRCH_PLANKS,
+            BIRCH_LEAVES,
+            BIRCH_SAPLING,
+            JUNGLE_LOG,
+            JUNGLE_PLANKS,
+            JUNGLE_LEAVES,
+            JUNGLE_SAPLING,
+            ACACIA_LOG,
+            ACACIA_PLANKS,
+            ACACIA_LEAVES,
+            ACACIA_SAPLING,
+            DARK_OAK_LOG,
+            DARK_OAK_PLANKS,
+            DARK_OAK_LEAVES,
+            DARK_OAK_SAPLING,
+            CHERRY_LOG,
+            CHERRY_PLANKS,
+            CHERRY_LEAVES,
+            CHERRY_SAPLING,
+            MANGROVE_LOG,
+            MANGROVE_PLANKS,
+            MANGROVE_LEAVES,
+            MANGROVE_PROPAGULE,
+            PALE_OAK_LOG,
+            PALE_OAK_PLANKS,
+            PALE_OAK_LEAVES,
+            PALE_OAK_SAPLING,
+            OAK_SAPLING,
+            ALLIUM,
+            AZURE_BLUET,
+            BLUE_ORCHID,
+            CORNFLOWER,
+            LILY_OF_THE_VALLEY,
+            OXEYE_DAISY,
+            ORANGE_TULIP,
+            PINK_TULIP,
+            RED_TULIP,
+            WHITE_TULIP,
             COUNT,
             LEGACY_COUNT
         ],
         [
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20, 21, 22, 23, 31, 39, 51, 52,
             54, 62, 69, 70, 71, 74, 75, 76, 77, 78, 82, 83, 84, 85, 86, 94, 95, 99, 103, 107, 111,
-            115, 116, 117, 14
+            115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
+            139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
+            165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn wood_items_stay_above_the_id_gap_and_place_the_expected_states() {
+    use world::items;
+    assert!((108..120).all(|id| items::info(id).is_none()));
+    for (i, wood) in [
+        "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = 117 + i as u16 * 6;
+        let item = 120 + i as u16 * 4;
+        for (index, (name, offset, fuel)) in [
+            (format!("{wood}_log"), 0, Some(320)),
+            (format!("{wood}_planks"), 1, Some(320)),
+            (format!("{wood}_leaves"), 3, None),
+            (
+                if wood == "mangrove" {
+                    "mangrove_propagule".to_owned()
+                } else {
+                    format!("{wood}_sapling")
+                },
+                4,
+                Some(80),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = item + index as u16;
+            assert_eq!(items::by_name(&name), Some(id));
+            let definition = items::info(id).unwrap();
+            assert_eq!(definition.block, Some(start + offset));
+            assert_eq!(definition.fuel, fuel);
+        }
+        for (offset, property) in [(2, "false"), (3, "true")] {
+            assert_eq!(properties(start + offset), &[("persistent", property)]);
+            assert_eq!(items::for_block(start + offset), Some(item + 2));
+            assert_eq!(items::mining_drop(start + offset), Some(item + 2));
+        }
+        assert_eq!(properties(start + 4), &[("stage", "0")]);
+        assert_eq!(properties(start + 5), &[("stage", "1")]);
+    }
+    assert_eq!(items::info(152).unwrap().block, Some(OAK_SAPLING));
+    for offset in 0..10 {
+        let state = ALLIUM + offset;
+        assert!(is_flower(state));
+        assert_eq!(items::info(153 + offset).unwrap().block, Some(state));
     }
 }
 
@@ -348,7 +445,10 @@ fn new_wool_and_shears_are_appended_to_the_registries() {
         ),
         (3, 2, true, 82, 1)
     );
-    assert_eq!(recipe.ingredients, [iron, 0, iron, 0, stick, 0]);
+    assert_eq!(
+        recipe.ingredients,
+        [Item(iron), Empty, Item(iron), Empty, Item(stick), Empty]
+    );
 }
 
 #[test]
@@ -423,8 +523,11 @@ fn bed_is_appended_with_mining_stack_and_table_recipe() {
         (recipe.width, recipe.height, recipe.table_only, recipe.count),
         (3, 2, true, 1)
     );
-    assert_eq!(
-        recipe.ingredients,
-        [wool, wool, wool, planks, planks, planks]
-    );
+    assert_eq!(&recipe.ingredients[..3], &[Item(wool); 3]);
+    for ingredient in &recipe.ingredients[3..] {
+        let Group(members) = ingredient else {
+            panic!("expected a plank group");
+        };
+        assert_eq!(*members, [planks, 121, 125, 129, 133, 137, 141, 145, 149]);
+    }
 }

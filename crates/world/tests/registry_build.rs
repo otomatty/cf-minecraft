@@ -584,6 +584,13 @@ fn crafting_recipe_validation() {
         ("[\"#\", \"#\"]", "[\"?\", \"#\"]", "character missing"),
         ("key = {", "key = { \"x\" = \"oak_log\",", "unused key"),
         ("[\"oak_log\"]", "[]", "ingredients length"),
+        ("\"#planks\"", "\"#missing\"", "unknown group missing"),
+        (
+            "planks = [\"oak_planks\"",
+            "planks = [\"missing\"",
+            "unknown item missing",
+        ),
+        ("[groups]", "[groups]\nunused = []", "empty group unused"),
         ("[\"#\", \"#\"]", "[\"####\"]", "pattern width"),
         (
             "[\"#\", \"#\"]",
@@ -598,10 +605,15 @@ fn crafting_recipe_validation() {
     }
     for duplicate in [
         "[[recipes]]\ningredients = [\"oak_log\"]\nresult = { item = \"stick\", count = 1 }",
-        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"oak_planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"#planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\ningredients = [\"cornflower\", \"oak_sapling\"]\nresult = { item = \"stick\", count = 1 }",
     ] {
         assert!(generate_recipes_fixture(BLOCKS,BIOMES,items,&format!("{recipes}\n{duplicate}")).unwrap_err().contains("duplicate recipe"));
     }
+    let mixed = format!(
+        "{recipes}\n[[recipes]]\ningredients = [\"#planks\", \"oak_planks\"]\nresult = {{ item = \"stick\", count = 1 }}"
+    );
+    generate_recipes_fixture(BLOCKS, BIOMES, items, &mixed).unwrap();
 }
 
 #[test]

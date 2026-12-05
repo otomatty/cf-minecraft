@@ -5,6 +5,14 @@ export const GRASS_TINT = [0x91, 0xbd, 0x59] as const;
 export const LEAVES_TINT = [0x70, 0xa8, 0x45] as const;
 export const WATER_TINT = [0x44, 0xaf, 0xf5] as const;
 
+export const tintedLeafTextures = [
+	"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
+].flatMap(wood => [`${wood}_leaves`, `${wood}_leaves_dense`]);
+
+export const leafTextures = [...tintedLeafTextures,
+	"cherry_leaves", "cherry_leaves_dense", "pale_oak_leaves", "pale_oak_leaves_dense",
+];
+
 const vineColors = [[92, 164, 54], [117, 175, 56], [149, 183, 58], [185, 191, 63]] as const;
 
 export function vineTint(texture: string): readonly number[] | undefined {
@@ -27,8 +35,6 @@ export function blockItemTint(name: string, tint?: BlockItemTint | null): readon
 		case "grass_block_top": return tint?.grass ?? CARRIED_GRASS_TOP_TINT;
 		case "grass_block_side": return tint?.grass ?? CARRIED_GRASS_SIDE_TINT;
 		case "short_grass": return tint?.grass ?? CARRIED_SHORT_GRASS_TINT;
-		case "oak_leaves":
-		case "oak_leaves_dense": return tint?.leaves ?? CARRIED_LEAVES_TINT;
-		default: return vineTint(name);
+		default: return tintedLeafTextures.includes(name) ? tint?.leaves ?? CARRIED_LEAVES_TINT : vineTint(name);
 	}
 }

@@ -8,12 +8,13 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
 import type { CellTint } from "./tint-map.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
-import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentCloudSide, Renderer } from "./renderer.ts";
+import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentCloudSide, Renderer } from "./renderer.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
-const coreLayout = gameTextureLayout(new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(
-	readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {})));
+const core = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(
+	readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+const coreLayout = gameTextureLayout(core);
 const atlas = preparePackTextures(coreLayout.names, fixture);
 const rendererTile = (name: string) => atlas.tiles[coreLayout.names.indexOf(name)];
 const packTile = (name: string): Uint8Array => {
@@ -21,6 +22,30 @@ const packTile = (name: string): Uint8Array => {
 	assert.ok(tile, name);
 	return tile;
 };
+
+test("the registry texture array includes block and item layers, cracks, water and the missing tile", () => {
+	const itemTextures = core.itemRegistry().flatMap(item => item.texture ? [item.texture] : []);
+	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), itemTextures);
+	assert.equal(atlas.tiles.length, coreLayout.spriteStart + itemTextures.length);
+	assert.equal(atlas.water.length, 64);
+	const layers = textureArrayLayerCount(coreLayout.names);
+	assert.equal(layers, coreLayout.spriteStart + itemTextures.length + 10 + 64 + 1);
+	assert.ok(layers > 256);
+});
+
+test("an adapter with insufficient array layers reports the required and available limits", async (t) => {
+	Object.defineProperty(navigator, "gpu", { configurable: true, value: {
+		requestAdapter: async () => ({
+			limits: { maxTextureArrayLayers: 256 },
+			requestDevice: () => assert.fail("a device request would exceed the adapter limit"),
+		}),
+	} });
+	t.after(() => Reflect.deleteProperty(navigator, "gpu"));
+	const layers = textureArrayLayerCount(coreLayout.names);
+	await assert.rejects(Renderer.create({} as HTMLCanvasElement, coreLayout, null!), {
+		message: `ブロック用テクスチャに ${layers} 層必要ですが、この WebGPU アダプターの上限は 256 層です。`,
+	});
+});
 
 test("fire, explosion, and custom player cutouts write depth before translucent terrain can blend", async (t) => {
 	const pipelines: GPURenderPipelineDescriptor[] = [];
@@ -50,7 +75,14 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 	Object.assign(globalThis, globals);
 	Object.defineProperty(navigator, "gpu", { configurable: true, value: {
 		getPreferredCanvasFormat: () => "rgba8unorm",
-		requestAdapter: async () => ({ info: {}, requestDevice: async () => device }),
+		requestAdapter: async () => ({
+			info: {},
+			limits: { maxTextureArrayLayers: 512 },
+			requestDevice: async (descriptor: GPUDeviceDescriptor) => {
+				assert.deepEqual(descriptor, { requiredLimits: { maxTextureArrayLayers: textureArrayLayerCount(coreLayout.names) } });
+				return device;
+			},
+		}),
 	} });
 	t.after(() => {
 		for (const name of Object.keys(globals)) Reflect.deleteProperty(globalThis, name);

@@ -1,3 +1,8 @@
+[groups]
+planks = ["oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks"]
+logs = ["oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "cherry_log", "mangrove_log", "pale_oak_log"]
+leaves = ["oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves", "cherry_leaves", "mangrove_leaves", "pale_oak_leaves"]
+
 # Original small-grid recipes. File order is matching priority.
 [[recipes]]
 ingredients = ["oak_log"]
@@ -5,27 +10,27 @@ result = { item = "oak_planks", count = 4 }
 
 [[recipes]]
 pattern = ["#", "#"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "stick", count = 4 }
 
 [[recipes]]
 pattern = ["##", "##"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "crafting_table", count = 1 }
 
 [[recipes]]
 pattern = ["###", " | ", " | "]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_pickaxe", count = 1 }
 
 [[recipes]]
 pattern = ["##", "#|", " |"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_axe", count = 1 }
 
 [[recipes]]
 pattern = ["#", "|", "|"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_shovel", count = 1 }
 
 [[recipes]]
@@ -80,7 +85,7 @@ result = { item = "iron_shovel", count = 1 }
 
 [[recipes]]
 pattern = ["##", " |", " |"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_hoe", count = 1 }
 
 [[recipes]]
@@ -133,13 +138,13 @@ result = { item = "shears", count = 1 }
 
 [[recipes]]
 pattern = ["###", "# #", "###"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 table_only = true
 result = { item = "chest", count = 1 }
 
 [[recipes]]
 pattern = ["WWW", "PPP"]
-key = { W = "white_wool", P = "oak_planks" }
+key = { W = "white_wool", P = "#planks" }
 table_only = true
 result = { item = "bed", count = 1 }
 
@@ -216,3 +221,76 @@ pattern = ["PEW"]
 key = { P = "pumpkin", E = "egg", W = "wheat" }
 table_only = true
 result = { item = "pumpkin_pie", count = 1 }
+
+[[recipes]]
+ingredients = ["spruce_log"]
+result = { item = "spruce_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "cornflower"]
+result = { item = "spruce_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["birch_log"]
+result = { item = "birch_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "oxeye_daisy"]
+result = { item = "birch_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["jungle_log"]
+result = { item = "jungle_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "blue_orchid"]
+result = { item = "jungle_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["acacia_log"]
+result = { item = "acacia_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "orange_tulip"]
+result = { item = "acacia_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["dark_oak_log"]
+result = { item = "dark_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "allium"]
+result = { item = "dark_oak_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["cherry_log"]
+result = { item = "cherry_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "pink_tulip"]
+result = { item = "cherry_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["mangrove_log"]
+result = { item = "mangrove_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "azure_bluet"]
+result = { item = "mangrove_propagule", count = 1 }
+
+[[recipes]]
+ingredients = ["pale_oak_log"]
+result = { item = "pale_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "lily_of_the_valley"]
+result = { item = "pale_oak_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["bone"]
+result = { item = "bone_meal", count = 3 }
+
+[[recipes]]
+pattern = ["LL", "LL"]
+key = { L = "oak_leaves" }
+result = { item = "oak_sapling", count = 1 }

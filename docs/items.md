@@ -142,6 +142,16 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 106 | melon（スイカの実） | 115 | ブロックの面 | 64 |
 | 107 | pumpkin（カボチャの実） | 116 | ブロックの面 | 64 |
 
+## 木材・葉・苗木・花
+
+追加の8種（スプルース、シラカバ、ジャングル、アカシア、ダークオーク、サクラ、マングローブ、ペールオーク）は、それぞれ原木・板・葉・苗木の順にアイテム ID 120〜151 を使う。152 は `oak_sapling`、153〜162 は `allium`、`azure_bluet`、`blue_orchid`、`cornflower`、`lily_of_the_valley`、`oxeye_daisy`、`orange_tulip`、`pink_tulip`、`red_tulip`、`white_tulip`。108〜119 は空き。
+
+`items.toml` の `block` は、ブロック名で先頭の状態を選び、`spruce_leaves[persistent=true]` のように状態名を書くとその状態を選ぶ。追加の葉はどちらの状態を手で掘っても同じ葉アイテムを1個落とし、中クリックでもそのアイテムを選べる。原木と板の燃料は各320 tick、苗木は各80 tick。
+
+苗木（マングローブは `mangrove_propagule`）は草ブロック、土、粗い土、乾いた耕地、湿った耕地の上に段階0で置ける。支えを失って壊れたときはサバイバルでのみ苗木1個を落とす。水で流されたときは苗木1個を落とす。花は既存の花と同じく、遮蔽するブロックの上に置ける。花は支えを失っても残り、水に流されると同じ花を1個落とす。[木材と苗木のレシピ](crafting.md#木材と苗木のレシピ)
+
+骨粉（`bone_meal`、ID 163）は 64 個まで積める。画像はアイテム atlas の `dye_powder` の variant 15（`textures/items/dye_powder_white`）。苗木の成長を進めたり、草地に短い草や花を生やしたりできる。[骨粉の使い方](farming.md#骨粉)
+
 ## 食べ物
 
 | アイテムID | 名前 | texture | max_stack | food |

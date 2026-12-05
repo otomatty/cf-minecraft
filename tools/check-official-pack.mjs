@@ -65,7 +65,7 @@ function report(version, names, missing) {
 
 async function checkPack(path) {
 	const { file, layout, pack } = await loadOfficialPack(path);
-	const names = [...new Set(layout.names)];
+	const names = [...new Set([...layout.names, "bone_meal"])];
 	const art = [...packArtDimensions.keys()];
 	const required = [...names, ...art, ...entityNames, ...effectNames];
 	const missingEffects = effectNames.filter(name => !pack.effects.get(name)?.length);

@@ -16,7 +16,8 @@ import { digVertices, type RenderDig } from "./dig.ts";
 import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
-import { vineTint } from "./block-tints.ts";
+import { leafTextures, tintedLeafTextures, vineTint } from "./block-tints.ts";
+import { flowerNames, isSapling } from "./placement.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
 import { skyState, lightmap } from "./sky.ts";
@@ -260,8 +261,7 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 		names.includes(name) ? [`out.layer == ${layer}u`] : []).join(" || ") || "false";
 	// Bedrock's blocks.json marks these cube faces as isotropic.
 	const allFaces = matches(["dirt", "coarse_dirt", "sand", "snow_block"]);
-	const leaves = ["oak_leaves", "oak_leaves_dense"];
-	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leaves]);
+	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leafTextures]);
 	const vineCases = textureNames.flatMap((name, layer) => {
 		const tint = vineTint(name);
 		if (!tint) return [];
@@ -273,20 +273,21 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 		.replace("__ISOTROPIC_FACE__", `${allFaces} || (face <= 1u && (${caps}))`)
 		.replace("__GRASS_SIDE_LAYER__", String(textureNames.indexOf("grass_block_side") >>> 0))
 		.replace("__DROP_ALPHA_TEST__", dropAlphaTest({ names: textureNames, spriteStart }))
-		.replace("__LEAVES_LAYERS__", matches(leaves))
+		.replace("__LEAVES_LAYERS__", matches(tintedLeafTextures))
 		.replace("__VINE_TINT_CASES__", vineCases)
 		.replaceAll("__FLOW_LAYER__", String(textureNames.indexOf("water_flow") >>> 0))
 		.replace("__WATER_LAYER__", String(textureNames.indexOf("water") >>> 0));
 }
 
 const cutoutBlockTextures = new Set([
-	"glass", "oak_leaves", "oak_leaves_dense", "red_flower", "yellow_flower", "short_grass",
+	"glass", ...leafTextures, ...flowerNames, "short_grass",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
 	const name = layout.names[layer];
 	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
+		|| isSapling(name ?? "")
 		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }
 
@@ -297,6 +298,12 @@ export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {
 }
 
 const waterNames = ["water", "water_flow"];
+const DEFAULT_MAX_TEXTURE_ARRAY_LAYERS = 256;
+
+export function textureArrayLayerCount(names: readonly string[]): number {
+	const waterLayers = waterNames.some(name => names.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
+	return names.length + crackPaths.length + waterLayers + 1;
+}
 
 /** Resolve all pack-dependent renderer input before it is uploaded to WebGPU. */
 export function preparePackTextures(names: readonly string[], pack?: TexturePack) {
@@ -597,13 +604,13 @@ export class Renderer {
 		device.queue.writeBuffer(this.quadIndices, 0, indices);
 
 		this.firstWaterFrame = this.crackTextureBase + crackPaths.length;
-		const waterLayers = waterNames.some(name => textureNames.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
-		const missingLayer = this.firstWaterFrame + waterLayers;
+		const layerCount = textureArrayLayerCount(textureNames);
+		const missingLayer = layerCount - 1;
 		const materialLayers = device.createBuffer({
 			size: Math.max(1, textureNames.length) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
 		});
 		const texture = device.createTexture({
-			size: [TEX_SIZE, TEX_SIZE, missingLayer + 1],
+			size: [TEX_SIZE, TEX_SIZE, layerCount],
 			format: "rgba8unorm",
 			mipLevelCount: MIP_LEVELS,
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
@@ -913,7 +920,13 @@ export class Renderer {
 		const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
 		options?.signal.throwIfAborted();
 		if (!adapter) throw new Error("WebGPUアダプターを取得できませんでした。");
-		const device = await adapter.requestDevice();
+		const layerCount = textureArrayLayerCount(layout.names);
+		if (adapter.limits.maxTextureArrayLayers < layerCount) {
+			throw new Error(`ブロック用テクスチャに ${layerCount} 層必要ですが、この WebGPU アダプターの上限は ${adapter.limits.maxTextureArrayLayers} 層です。`);
+		}
+		const device = await adapter.requestDevice(layerCount > DEFAULT_MAX_TEXTURE_ARRAY_LAYERS
+			? { requiredLimits: { maxTextureArrayLayers: layerCount } }
+			: undefined);
 		const info = adapter.info;
 		const label = [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") || "unknown adapter";
 		let renderer: Renderer | undefined;

@@ -22,6 +22,16 @@ textures = [
   "melon_vine_0", "melon_vine_1", "melon_vine_2", "melon_vine_3",
   "pumpkin_vine_0", "pumpkin_vine_1", "pumpkin_vine_2", "pumpkin_vine_3",
   "melon_side", "melon_top", "pumpkin_side", "pumpkin_top",
+  "spruce_log_side", "spruce_log_top", "spruce_planks", "spruce_leaves", "spruce_leaves_dense", "spruce_sapling",
+  "birch_log_side", "birch_log_top", "birch_planks", "birch_leaves", "birch_leaves_dense", "birch_sapling",
+  "jungle_log_side", "jungle_log_top", "jungle_planks", "jungle_leaves", "jungle_leaves_dense", "jungle_sapling",
+  "acacia_log_side", "acacia_log_top", "acacia_planks", "acacia_leaves", "acacia_leaves_dense", "acacia_sapling",
+  "dark_oak_log_side", "dark_oak_log_top", "dark_oak_planks", "dark_oak_leaves", "dark_oak_leaves_dense", "dark_oak_sapling",
+  "cherry_log_side", "cherry_log_top", "cherry_planks", "cherry_leaves", "cherry_leaves_dense", "cherry_sapling",
+  "mangrove_log_side", "mangrove_log_top", "mangrove_planks", "mangrove_leaves", "mangrove_leaves_dense", "mangrove_propagule",
+  "pale_oak_log_side", "pale_oak_log_top", "pale_oak_planks", "pale_oak_leaves", "pale_oak_leaves_dense", "pale_oak_sapling",
+  "oak_sapling", "allium", "azure_bluet", "blue_orchid", "cornflower", "lily_of_the_valley",
+  "oxeye_daisy", "orange_tulip", "pink_tulip", "red_tulip", "white_tulip",
 ]
 legacy_count = 14
 
@@ -643,3 +653,472 @@ dig_ticks = 40
 side = "pumpkin_side"
 top = "pumpkin_top"
 bottom = "pumpkin_top"
+
+[[blocks]]
+name = "spruce_log"
+id = 117
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "spruce_log_top"
+bottom = "spruce_log_top"
+side = "spruce_log_side"
+
+[[blocks]]
+name = "spruce_planks"
+id = 118
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "spruce_planks"
+
+[[blocks]]
+name = "spruce_leaves"
+id = 119
+dig_ticks = 6
+layer = "cutout"
+texture = "spruce_leaves"
+backed_leaf_texture = "spruce_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "spruce_sapling"
+id = 121
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "spruce_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "birch_log"
+id = 123
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "birch_log_top"
+bottom = "birch_log_top"
+side = "birch_log_side"
+
+[[blocks]]
+name = "birch_planks"
+id = 124
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "birch_planks"
+
+[[blocks]]
+name = "birch_leaves"
+id = 125
+dig_ticks = 6
+layer = "cutout"
+texture = "birch_leaves"
+backed_leaf_texture = "birch_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "birch_sapling"
+id = 127
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "birch_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "jungle_log"
+id = 129
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "jungle_log_top"
+bottom = "jungle_log_top"
+side = "jungle_log_side"
+
+[[blocks]]
+name = "jungle_planks"
+id = 130
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "jungle_planks"
+
+[[blocks]]
+name = "jungle_leaves"
+id = 131
+dig_ticks = 6
+layer = "cutout"
+texture = "jungle_leaves"
+backed_leaf_texture = "jungle_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "jungle_sapling"
+id = 133
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "jungle_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "acacia_log"
+id = 135
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "acacia_log_top"
+bottom = "acacia_log_top"
+side = "acacia_log_side"
+
+[[blocks]]
+name = "acacia_planks"
+id = 136
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "acacia_planks"
+
+[[blocks]]
+name = "acacia_leaves"
+id = 137
+dig_ticks = 6
+layer = "cutout"
+texture = "acacia_leaves"
+backed_leaf_texture = "acacia_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "acacia_sapling"
+id = 139
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "acacia_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "dark_oak_log"
+id = 141
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "dark_oak_log_top"
+bottom = "dark_oak_log_top"
+side = "dark_oak_log_side"
+
+[[blocks]]
+name = "dark_oak_planks"
+id = 142
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "dark_oak_planks"
+
+[[blocks]]
+name = "dark_oak_leaves"
+id = 143
+dig_ticks = 6
+layer = "cutout"
+texture = "dark_oak_leaves"
+backed_leaf_texture = "dark_oak_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "dark_oak_sapling"
+id = 145
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "dark_oak_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "cherry_log"
+id = 147
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "cherry_log_top"
+bottom = "cherry_log_top"
+side = "cherry_log_side"
+
+[[blocks]]
+name = "cherry_planks"
+id = 148
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "cherry_planks"
+
+[[blocks]]
+name = "cherry_leaves"
+id = 149
+dig_ticks = 6
+layer = "cutout"
+texture = "cherry_leaves"
+backed_leaf_texture = "cherry_leaves_dense"
+cull_same = true
+opacity = 1
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "cherry_sapling"
+id = 151
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "cherry_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "mangrove_log"
+id = 153
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "mangrove_log_top"
+bottom = "mangrove_log_top"
+side = "mangrove_log_side"
+
+[[blocks]]
+name = "mangrove_planks"
+id = 154
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "mangrove_planks"
+
+[[blocks]]
+name = "mangrove_leaves"
+id = 155
+dig_ticks = 6
+layer = "cutout"
+texture = "mangrove_leaves"
+backed_leaf_texture = "mangrove_leaves_dense"
+cull_same = true
+opacity = 1
+tint = true
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "mangrove_propagule"
+id = 157
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "mangrove_propagule"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "pale_oak_log"
+id = 159
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "pale_oak_log_top"
+bottom = "pale_oak_log_top"
+side = "pale_oak_log_side"
+
+[[blocks]]
+name = "pale_oak_planks"
+id = 160
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+texture = "pale_oak_planks"
+
+[[blocks]]
+name = "pale_oak_leaves"
+id = 161
+dig_ticks = 6
+layer = "cutout"
+texture = "pale_oak_leaves"
+backed_leaf_texture = "pale_oak_leaves_dense"
+cull_same = true
+opacity = 1
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "pale_oak_sapling"
+id = 163
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "pale_oak_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "oak_sapling"
+id = 165
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "oak_sapling"
+states = [
+  { properties = [["stage", "0"]] },
+  { properties = [["stage", "1"]] },
+]
+
+[[blocks]]
+name = "allium"
+id = 167
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "allium"
+
+[[blocks]]
+name = "azure_bluet"
+id = 168
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "azure_bluet"
+
+[[blocks]]
+name = "blue_orchid"
+id = 169
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "blue_orchid"
+
+[[blocks]]
+name = "cornflower"
+id = 170
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "cornflower"
+
+[[blocks]]
+name = "lily_of_the_valley"
+id = 171
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "lily_of_the_valley"
+
+[[blocks]]
+name = "oxeye_daisy"
+id = 172
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "oxeye_daisy"
+
+[[blocks]]
+name = "orange_tulip"
+id = 173
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "orange_tulip"
+
+[[blocks]]
+name = "pink_tulip"
+id = 174
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "pink_tulip"
+
+[[blocks]]
+name = "red_tulip"
+id = 175
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "red_tulip"
+
+[[blocks]]
+name = "white_tulip"
+id = 176
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "white_tulip"

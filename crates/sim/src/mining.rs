@@ -414,11 +414,9 @@ fn identical_inputs_hash_identically_and_active_dig_changes_hash() {
 
 #[test]
 fn instant_digs_break_and_drop_before_same_tick_abort_or_replacement() {
-    for flower in [
-        blocks::SHORT_GRASS,
-        blocks::RED_FLOWER,
-        blocks::YELLOW_FLOWER,
-    ] {
+    for flower in
+        (0..blocks::COUNT).filter(|&state| blocks::is_flower(state) || state == blocks::SHORT_GRASS)
+    {
         for replace in [false, true] {
             let (mut s, [x, y, z]) = setup();
             s.world.set_block(x, y, z, flower);

@@ -45,6 +45,15 @@ const bindings = new Map<string, Binding>([
 	["oak_log_top", ["oak_log_top", "log_oak_top"]], ["bricks", ["brick", "brick"]],
 	["lamp_block", ["redstone_lamp_on", "redstone_lamp_on"]],
 	["oak_leaves", ["oak_leaves", "leaves_oak"]], ["oak_leaves_dense", ["oak_leaves", "leaves_oak_opaque", 1]],
+	["spruce_leaves_dense", ["spruce_leaves", "leaves_spruce_opaque", 1]],
+	["birch_leaves_dense", ["birch_leaves", "leaves_birch_opaque", 1]],
+	["jungle_leaves_dense", ["jungle_leaves", "leaves_jungle_opaque", 1]],
+	["acacia_leaves_dense", ["acacia_leaves", "leaves_acacia_opaque", 1]],
+	["dark_oak_leaves", ["big_oak_leaves", "leaves_big_oak"]],
+	["dark_oak_leaves_dense", ["big_oak_leaves", "leaves_big_oak_opaque", 1]],
+	["cherry_leaves_dense", ["cherry_leaves", "cherry_leaves_opaque", 1]],
+	["mangrove_leaves_dense", ["mangrove_leaves", "mangrove_leaves_opaque", 1]],
+	["pale_oak_leaves_dense", ["pale_oak_leaves", "pale_oak_leaves_opaque", 1]],
 	["water", ["still_water_grey", "water_still_grey"]], ["water_flow", ["flowing_water_grey", "water_flow_grey"]],
 	["lava", ["still_lava", "lava_still"]], ["red_flower", ["red_flower", "flower_rose"]],
 	["yellow_flower", ["yellow_flower", "flower_dandelion"]], ["short_grass", ["tallgrass", "tallgrass"]],
@@ -66,6 +75,7 @@ const bindings = new Map<string, Binding>([
 	["melon_slice", ["melon", "melon"]],
 	["melon_seeds", ["seeds_melon", "seeds_melon"]],
 	["pumpkin_seeds", ["seeds_pumpkin", "seeds_pumpkin"]],
+	["bone_meal", ["dye_powder", "dye_powder_white", 15]],
 ]);
 for (const [prefix, material, index] of [
 	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
