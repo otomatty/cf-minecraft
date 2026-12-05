@@ -310,6 +310,7 @@ export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {
 
 const waterNames = ["water", "water_flow"];
 const DEFAULT_MAX_TEXTURE_ARRAY_LAYERS = 256;
+export const BLOCK_ATLAS_LABELS = ["block atlas", "block atlas overflow"] as const;
 
 export function textureArrayLayerCount(names: readonly string[]): number {
 	const waterLayers = waterNames.some(name => names.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
@@ -633,15 +634,16 @@ export class Renderer {
 		const materialLayers = device.createBuffer({
 			size: Math.max(1, textureNames.length) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
 		});
-		const createBlockArray = (layers: number) => device.createTexture({
+		const createBlockArray = (layers: number, label: string) => device.createTexture({
+			label,
 			size: [TEX_SIZE, TEX_SIZE, layers],
 			format: "rgba8unorm",
 			mipLevelCount: MIP_LEVELS,
 			textureBindingViewDimension: "2d-array",
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 		});
-		const texture = createBlockArray(firstLayers);
-		const textureOverflow = layerCount > firstLayers ? createBlockArray(secondLayers) : undefined;
+		const texture = createBlockArray(firstLayers, BLOCK_ATLAS_LABELS[0]);
+		const textureOverflow = layerCount > firstLayers ? createBlockArray(secondLayers, BLOCK_ATLAS_LABELS[1]) : undefined;
 		const dummyAtlas = device.createTexture({
 			size: [1, 1, 1], format: "rgba8unorm", textureBindingViewDimension: "2d-array",
 			usage: GPUTextureUsage.TEXTURE_BINDING,
