@@ -20,6 +20,11 @@ test("PCM16 splits interleaved signed samples and reads metadata on a subarray",
 	});
 });
 
+test("FSB5 rate codes 0 and 10 work without a sample rate chunk", () => {
+	assert.equal(decodeFsb(pcm16Fsb([[1]], { rateCode: 0 })).sampleRate, 4000);
+	assert.equal(decodeFsb(pcm16Fsb([[1]], { rateCode: 10 })).sampleRate, 96000);
+});
+
 test("FADPCM decodes signed nibbles, group shifts, and clipping", () => {
 	const nibbles = Array(32).fill(0).concat([-8, 7, -8, 7]);
 	nibbles.splice(0, 4, 1, -1, 7, -8);
@@ -85,9 +90,8 @@ const invalidCases: [string, () => Uint8Array, RegExp][] = [
 	["short channel chunk", () => pcm16Fsb([[1]], { chunks: [[1, new Uint8Array(0)]] }), /channel chunk size/],
 	["short rate chunk", () => pcm16Fsb([[1]], { chunks: [[2, new Uint8Array(3)]] }), /sample rate chunk size/],
 	["short loop chunk", () => pcm16Fsb([[1]], { chunks: [[3, new Uint8Array(7)]] }), /loop chunk size/],
-	["missing sample rate", () => pcm16Fsb([[1]], { rateCode: 0 }), /sample rate/],
-	["reserved sample rate code", () => pcm16Fsb([[1]], { rateCode: 10 }), /sample rate code/],
-	["zero sample rate", () => pcm16Fsb([[1]], { sampleRate: 0 }), /sample rate/],
+	["reserved sample rate code", () => pcm16Fsb([[1]], { rateCode: 11 }), /sample rate code/],
+	["zero sample rate chunk value", () => pcm16Fsb([[1]], { sampleRate: 0 }), /invalid FSB5 sample rate/],
 	["zero channels", () => pcm16Fsb([[1]], { chunks: [[1, Uint8Array.of(0)]] }), /channel count 0/],
 	["three channels", () => pcm16Fsb([[1]], { chunks: [[1, Uint8Array.of(3)]] }), /channel count 3/],
 	["nonzero data offset", () => withUint32(60, 16 | 64), /data offset/],

@@ -82,6 +82,16 @@ export const VOLUME_CONTROLS = ["master", "effects", "music"] as const;
 export type Volumes = Record<typeof VOLUME_CONTROLS[number], number>;
 export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 80, effects: 100, music: 60 };
 
+export function effectKindGain(kind: Sound["kind"]): number {
+	switch (kind) {
+		case "dig": return 0.44;
+		case "step":
+		case "mobAmbient": return 0.55;
+		case "place": return 0.82;
+		default: return 1;
+	}
+}
+
 export function distanceGain(distance: number): number {
 	return Math.max(0, 1 - distance / 32);
 }

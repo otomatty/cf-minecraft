@@ -1,4 +1,4 @@
-import { DEFAULT_VOLUMES, distanceGain, soundGain, spatialSound, voicesToStop, type Sound, type Volumes } from "./events.ts";
+import { DEFAULT_VOLUMES, distanceGain, effectKindGain, soundGain, spatialSound, voicesToStop, type Sound, type Volumes } from "./events.ts";
 import { noiseBuffer, playEffect } from "./effects.ts";
 import { decodeFsb } from "./fsb.ts";
 import { createMusic, musicPlan } from "./music.ts";
@@ -274,7 +274,8 @@ export class GameAudio {
 			const sample = this.sample(graph.context, packSoundEvent(sound));
 			const onEnd = (ended: Voice) => this.voices.delete(ended);
 			const voice = sample
-				? playSample(graph.context, graph.effects, sample.buffer, gain * sample.variant.volume, sample.variant.pitch, pan, onEnd)
+				? playSample(graph.context, graph.effects, sample.buffer, gain * effectKindGain(sound.kind) * sample.variant.volume,
+					sample.variant.pitch, pan, onEnd)
 				: playEffect(graph.context, graph.effects, graph.noise, sound, gain, pan, onEnd);
 			this.voices.add(voice);
 			if (sample) this.packPlayed++;
