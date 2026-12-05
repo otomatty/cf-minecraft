@@ -313,6 +313,16 @@ impl Inventory {
         if matches!(self.screen, Screen::Furnace { .. } | Screen::Chest { .. }) {
             return Err(DecodeError);
         }
+        self.click_slots(slot, button, shift, self.screen == Screen::None)
+    }
+
+    fn click_slots(
+        &mut self,
+        slot: u8,
+        button: u8,
+        shift: bool,
+        allow_shift_equip: bool,
+    ) -> Result<(), DecodeError> {
         if let Some(index) = slot.checked_sub(ARMOR_SLOT_START) {
             let part = ArmorSlot::ALL.get(usize::from(index)).ok_or(DecodeError)?;
             if self.screen != Screen::None || button > 1 {
@@ -356,7 +366,7 @@ impl Inventory {
         }
         let index = usize::from(slot);
         if shift {
-            if self.screen == Screen::None && index < SLOT_COUNT && self.equip(index, true) {
+            if allow_shift_equip && index < SLOT_COUNT && self.equip(index, true) {
                 return Ok(());
             }
             let source = if index < 36 {
@@ -540,7 +550,7 @@ impl Inventory {
         if slot >= 51 {
             self.crafting[0] = f.slots[(slot - 51) as usize];
         }
-        let result = self.click(if slot >= 51 { 36 } else { slot }, button, shift);
+        let result = self.click_slots(if slot >= 51 { 36 } else { slot }, button, shift, false);
         if slot >= 51 {
             f.slots[(slot - 51) as usize] = self.crafting[0];
         }
@@ -1817,6 +1827,24 @@ mod furnace_click_tests {
             damage: 0,
         })
     }
+
+    #[test]
+    fn furnace_shift_click_moves_helmet_to_hotbar() {
+        let mut inv = Inventory {
+            screen: Screen::Furnace { pos: [0; 3] },
+            ..Inventory::default()
+        };
+        let mut f = crate::furnace::Furnace::default();
+        let helmet = stack("iron_helmet", 1);
+        inv.slots[10] = helmet;
+
+        inv.click_furnace(&mut f, 10, 0, true).unwrap();
+
+        assert_eq!(inv.slots[10], None);
+        assert_eq!(inv.slots[0], helmet);
+        assert_eq!(inv.armor, [None; ARMOR_SLOT_COUNT]);
+    }
+
     #[test]
     fn furnace_pick_place_split_shift_and_output_are_conservative() {
         let mut inv = Inventory {

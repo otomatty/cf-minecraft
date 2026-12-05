@@ -378,11 +378,12 @@ impl Client {
 impl Server {
     pub(crate) fn use_item(&mut self, id: u32) {
         let client = self.clients.get_mut(&id).unwrap();
-        if client.health.eating.is_some() || client.health.bow.is_some() {
+        if client.joined && client.inventory.equip_selected() {
+            client.health.cancel_using_item();
+            client.inventory_dirty = true;
             return;
         }
-        if client.joined && client.inventory.equip_selected() {
-            client.inventory_dirty = true;
+        if client.health.eating.is_some() || client.health.bow.is_some() {
             return;
         }
         if client.joined
@@ -1314,6 +1315,50 @@ mod tests {
                 .unwrap();
         }
         s
+    }
+
+    #[test]
+    fn equipping_armor_cancels_eating_or_bow_draw() {
+        let food = items::by_name("carrot").unwrap();
+        let helmet = Some(Stack {
+            item: items::by_name("iron_helmet").unwrap(),
+            count: 1,
+            damage: 0,
+        });
+        let old_helmet = Some(Stack {
+            item: items::by_name("leather_helmet").unwrap(),
+            count: 1,
+            damage: 3,
+        });
+        for (mut s, equipped) in [
+            (with_food(GameMode::Survival, 15, food), None),
+            (with_bow(GameMode::Survival, &[(1, 2)]), old_helmet),
+        ] {
+            if equipped.is_some() {
+                let inventory = &mut s.clients.get_mut(&1).unwrap().inventory;
+                let held = inventory.selected_stack();
+                inventory.set(0, equipped).unwrap();
+                assert!(inventory.equip_selected());
+                inventory.set(0, held).unwrap();
+            }
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, 5);
+
+            let client = s.clients.get_mut(&1).unwrap();
+            assert_eq!(client.health.eating.is_some(), equipped.is_none());
+            assert_eq!(client.health.bow.is_some(), equipped.is_some());
+            client.inventory.set(0, helmet).unwrap();
+
+            // Check immediately, before the tick can clear stale use state.
+            s.use_item(1);
+
+            let client = &s.clients[&1];
+            assert_eq!(client.inventory.armor()[0], helmet);
+            assert_eq!(client.inventory.selected_stack(), equipped);
+            assert!(client.health.eating.is_none());
+            assert!(client.health.bow.is_none());
+            assert!(client.inventory_dirty);
+        }
     }
 
     #[test]
