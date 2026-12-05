@@ -1,4 +1,7 @@
 import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-core-custom.js";
+import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
+import { packSoundEvents } from "./audio/pack-events.ts";
+import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
 import { entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
@@ -15,7 +18,8 @@ export interface TexturePack {
 	art: Map<string, Uint8Array>;
 	entities: Map<EntityAssetKey, MobAsset>;
 	effects: Map<EffectName, Uint8Array[]>;
-	/** Image keys the game needed when this pack was imported. */
+	sounds?: PackSounds;
+	/** Asset keys the game needed when this pack was imported. */
 	requested?: string[];
 }
 
@@ -109,10 +113,41 @@ function imagePath(name: string, atlas: Record<string, unknown>, item: boolean):
 	return texturePath(path);
 }
 
+function validAssetPath(path: unknown, prefix: string): path is string {
+	return typeof path === "string" && path.startsWith(prefix)
+		&& path.split("/").every(part => /^[\w.-]+$/.test(part) && part !== "." && part !== "..");
+}
+
 function texturePath(path: unknown): string | undefined {
-	if (typeof path !== "string" || !path.startsWith("textures/")) return;
-	if (path.split("/").some(part => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return;
-	return path.replace(/\.(png|tga)$/, "");
+	return validAssetPath(path, "textures/") ? path.replace(/\.(png|tga)$/, "") : undefined;
+}
+
+function soundNumber(value: unknown, [min, max]: readonly [number, number]): number {
+	return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : 1;
+}
+
+function soundVariants(document: unknown, fileFor: (name: string) => FileEntry | undefined) {
+	const events = new Map<string, { entry: FileEntry; settings: Omit<PackSound, "bytes"> }[]>();
+	const entries = new Set<FileEntry>();
+	if (!record(document) || !record(document.sound_definitions)) return { events, entries };
+	for (const event of packSoundEvents) {
+		const definition = document.sound_definitions[event];
+		if (!record(definition) || !Array.isArray(definition.sounds)) continue;
+		const variants = [];
+		for (const sound of definition.sounds) {
+			const fields: Record<string, unknown> = record(sound) ? sound : { name: sound };
+			if (!validAssetPath(fields.name, "sounds/")) continue;
+			const entry = fileFor(fields.name);
+			if (!entry || entry.uncompressedSize > MAX_FSB_BYTES) continue;
+			const volume = soundNumber(fields.volume, soundRanges.volume);
+			const pitch = soundNumber(fields.pitch, soundRanges.pitch);
+			const weight = soundNumber(fields.weight, soundRanges.weight);
+			variants.push({ entry, settings: { volume, pitch, weight } });
+			entries.add(entry);
+		}
+		if (variants.length) events.set(event, variants);
+	}
+	return { events, entries };
 }
 
 async function readEntry(entry: FileEntry, limit: number): Promise<Uint8Array<ArrayBuffer>> {
@@ -337,17 +372,18 @@ export function packMissingNotice(pack: TexturePack, names: readonly string[]): 
 		...[...new Set(names)].filter(name => !pack.tiles.has(name)).map(name => [`tile:${name}`]),
 		...[...packArtDimensions.keys()].filter(path => !pack.art.has(path)).map(path => [`art:${path}`]),
 		...missingEntityArtGroups(pack).map(group => group.missing),
+		...packSoundEvents.filter(event => !pack.sounds?.get(event)?.length).map(event => [`sound:${event}`]),
 	];
 	if (!missing.length) return "";
 	if (!pack.requested) {
-		return `取り込んだあとに増えた画像が ${missing.length} 件あるかもしれません。同じ ZIP を入れ直すと使えます`;
+		return `取り込んだあとに増えた素材が ${missing.length} 件あるかもしれません。同じ ZIP を入れ直すと使えます`;
 	}
 	const requested = new Set(pack.requested);
 	const unavailable = missing.filter(keys => keys.some(key => requested.has(key))).length;
 	const added = missing.length - unavailable;
 	const notices = [];
-	if (unavailable) notices.push(`この版のパックに無い画像が ${unavailable} 件あります`);
-	if (added) notices.push(`ゲームの更新で新しい画像が ${added} 件増えました。同じ ZIP を入れ直すと使えます`);
+	if (unavailable) notices.push(`この版のパックに無い素材が ${unavailable} 件あります`);
+	if (added) notices.push(`ゲームの更新で新しい素材が ${added} 件増えました。同じ ZIP を入れ直すと使えます`);
 	return notices.join("。");
 }
 
@@ -384,7 +420,7 @@ export async function importTexturePack(
 			if (entry.directory || entry.symlink) continue;
 			const parts = entry.filename.split("/");
 			if (parts.includes("__MACOSX") || parts.at(-1)!.startsWith("._")) continue;
-			if (/^(?:[^/]+\/)?resource_pack\/(?:manifest\.json|entity\/[^/]+\.entity\.json|models\/.+\.json|particles\/[^/]+\.json|textures\/(?:terrain_texture\.json|item_texture\.json|.+\.(?:png|tga)))$/.test(entry.filename)) {
+			if (/^(?:[^/]+\/)?resource_pack\/(?:manifest\.json|entity\/[^/]+\.entity\.json|models\/.+\.json|particles\/[^/]+\.json|textures\/(?:terrain_texture\.json|item_texture\.json|.+\.(?:png|tga))|sounds\/(?:sound_definitions\.json|.+\.fsb))$/.test(entry.filename)) {
 				if (files.has(entry.filename)) throw new Error(unofficialPack);
 				files.set(entry.filename, entry);
 			}
@@ -424,7 +460,18 @@ export async function importTexturePack(
 			...[...packArtDimensions.keys()].map(path => `art:${path}`),
 			...entityArtGroups.flatMap(keys => keys.map(key => `entity:${key}`)),
 			...effectArtGroups.flatMap(keys => keys.map(key => `effect:${key}`)),
+			...packSoundEvents.map(event => `sound:${event}`),
 		];
+		const soundDefinitions = files.get(resource + "sounds/sound_definitions.json");
+		let soundDocument: unknown;
+		if (soundDefinitions) {
+			try {
+				soundDocument = parseJson(await read(soundDefinitions, 4 * MiB));
+			} catch {
+				// An unreadable sound definition leaves all sound events unresolved.
+			}
+		}
+		const soundSelection = soundVariants(soundDocument, name => files.get(resource + name + ".fsb"));
 		const sprites = new Set(names.slice(spriteStart));
 		if (wanted.has("torch_item")) wanted.add("torch");
 		if (wanted.has("grass_block_side")) wanted.add("dirt");
@@ -465,8 +512,10 @@ export async function importTexturePack(
 		const hasBedSheet = wantedBedFaces.length > 0
 			&& (files.has(resource + bedTexturePath + ".png") || files.has(resource + bedTexturePath + ".tga"));
 		const hasAlexSkin = files.has(resource + alexTexturePath + ".png");
-		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet) + Number(hasAlexSkin);
+		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet)
+			+ Number(hasAlexSkin) + Number(Boolean(soundDefinitions)) + soundSelection.entries.size;
 		onProgress?.(done, total);
+		if (soundDefinitions) onProgress?.(++done, total);
 		for (const [entry, aliases] of images) {
 			const bytes = await read(entry, 4 * MiB);
 			const animated = aliases.includes("water") || aliases.includes("water_flow");
@@ -648,6 +697,37 @@ export async function importTexturePack(
 		if (!tiles.size) {
 			throw new Error("ブロックとアイテムの画像が入っていません。手順 1 のページで、名前が -full.zip で終わるファイルをダウンロードして、もう一度開いてください。");
 		}
-		return { version, tiles, waterFrames, art, entities, effects, requested };
+		const soundBytes = new Map<FileEntry, Uint8Array | null>();
+		let remainingSoundBytes = MAX_PACK_SOUND_BYTES;
+		const readSound = async (entry: FileEntry) => {
+			if (soundBytes.has(entry)) return soundBytes.get(entry);
+			if (entry.uncompressedSize > remainingSoundBytes) remainingSoundBytes = 0;
+			if (remainingSoundBytes === 0) return;
+			let result: Uint8Array | null = null;
+			try {
+				const bytes = await read(entry, MAX_FSB_BYTES);
+				decodeFsb(bytes);
+				remainingSoundBytes -= bytes.length;
+				result = bytes;
+			} catch {
+				// Other variations and the synthesized effects are still available.
+			}
+			soundBytes.set(entry, result);
+			onProgress?.(++done, total);
+			return result;
+		};
+		const sounds: PackSounds = new Map();
+		for (const [event, variants] of soundSelection.events) {
+			const available: PackSound[] = [];
+			for (const { entry, settings } of variants) {
+				const bytes = await readSound(entry);
+				if (!bytes) continue;
+				available.push({ bytes, ...settings });
+				if (available.length === MAX_SOUND_VARIANTS) break;
+			}
+			if (available.length) sounds.set(event, available);
+		}
+		if (done < total) onProgress?.(total, total);
+		return { version, tiles, waterFrames, art, entities, effects, sounds, requested };
 	} finally { await zip.close(); }
 }

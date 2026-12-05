@@ -7,9 +7,44 @@ import { arrowHitPosition, arrowStopped, blockSound, creeperIgnited, distanceGai
 import { GameAudio } from "./engine.ts";
 import { playEffect } from "./effects.ts";
 import { musicPlan } from "./music.ts";
+import { packSoundEvent, packSoundEvents, rainPackEvent } from "./pack-events.ts";
+import { chooseSound, playbackPcm, type PackSounds } from "./pack-sounds.ts";
+import { pcm16Fsb } from "../../../test/fsb-fixture.mjs";
 import { WorldAudio } from "./world-audio.ts";
 import { ClientCore, S2C, type ArrowEntity } from "../client-core.ts";
 import type { Vec3 } from "../math.ts";
+
+test("pack events use the material and mob, and unmapped sounds have no pack event", () => {
+	assert.equal(packSoundEvent({ kind: "break", material: "glass" }), "random.glass");
+	assert.equal(packSoundEvent({ kind: "step", material: "water" }), "random.swim");
+	assert.equal(packSoundEvent({ kind: "mobDeath", mob: 0 }), "mob.cow.hurt");
+	assert.equal(packSoundEvent({ kind: "eggThrow" }), null);
+	assert.equal(packSoundEvent({ kind: "dig", material: "glass" }), null);
+	assert.ok(packSoundEvents.includes(rainPackEvent));
+});
+
+test("pack variants are selected in proportion to their weights", () => {
+	const variants = [{ weight: 1 }, { weight: 3 }];
+	assert.equal(chooseSound([], 0), undefined);
+	assert.equal(chooseSound(variants, 0), variants[0]);
+	assert.equal(chooseSound(variants, 0.249), variants[0]);
+	assert.equal(chooseSound(variants, 0.25), variants[1]);
+	assert.equal(chooseSound(variants, 0.999), variants[1]);
+});
+
+test("pack PCM is normalized and interpolated by an integer factor below 8 kHz", () => {
+	const channels = [Int16Array.of(-32768, 0), Int16Array.of(32767, -32768)];
+	assert.deepEqual(playbackPcm({ channels, sampleRate: 48000, sampleCount: 2 }), {
+		sampleRate: 48000, length: 2,
+		channels: [Float32Array.of(-1, 0), Float32Array.of(32767 / 32768, -1)],
+	});
+	assert.deepEqual(playbackPcm({ channels, sampleRate: 4000, sampleCount: 2 }), {
+		sampleRate: 8000, length: 4,
+		channels: [Float32Array.of(-1, -0.5, 0, 0), Float32Array.of(32767 / 32768, -1 / 65536, -1, -1)],
+	});
+	assert.equal(playbackPcm({ channels, sampleRate: 3703, sampleCount: 2 }).sampleRate, 11109);
+	assert.throws(() => playbackPcm({ channels, sampleRate: 1, sampleCount: 4000 }), /playback length/);
+});
 
 test("material follows the block name, including the current registry variants", () => {
 	for (const [material, names] of Object.entries({
@@ -311,6 +346,68 @@ test("rain reports its target while sound is unavailable, muted or suspended", a
 	audio.updateRain(0);
 	assert.equal(audio.stats().rain, 0);
 	assert.deepEqual(target.mock.calls[2].arguments, [0, 2, 0.12]);
+});
+
+test("pack samples share buffers, fall back after createBuffer fails and switch with the pack", t => {
+	const saved = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+	t.after(() => {
+		if (saved) Object.defineProperty(globalThis, "AudioContext", saved);
+		else Reflect.deleteProperty(globalThis, "AudioContext");
+	});
+	const node = { connect: () => node, disconnect() {} };
+	const param = { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {},
+		setTargetAtTime: t.mock.fn() };
+	const buffers: number[] = [];
+	const makeSource = () => ({ ...node, start() {}, stop: t.mock.fn(), buffer: null, loop: false,
+		playbackRate: { value: 1 }, onended: null });
+	const sources: ReturnType<typeof makeSource>[] = [];
+	const context = {
+		state: "running", currentTime: 1, sampleRate: 48000, destination: node,
+		createGain: () => ({ ...node, gain: { ...param } }),
+		createBiquadFilter: () => ({ ...node, frequency: { value: 0 }, type: "" }),
+		createOscillator: () => ({ ...makeSource(), frequency: param, type: "" }),
+		createBufferSource() {
+			const source = makeSource();
+			sources.push(source);
+			return source;
+		},
+		createBuffer(_channels: number, length: number, rate: number) {
+			buffers.push(rate);
+			if (rate === 49000) throw new Error("unsupported sample rate");
+			return { duration: length / rate, copyToChannel() {}, getChannelData: () => new Float32Array(length) };
+		},
+		async suspend() { this.state = "suspended"; },
+	};
+	Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: function () { return context; } });
+	const sample = (sampleRate: number) => ({
+		bytes: pcm16Fsb([Int16Array.of(0, 1000)], { sampleRate }),
+		volume: 0.02, pitch: 1.5, weight: 1,
+	});
+	const old = sample(4000);
+	const pack: PackSounds = new Map([["random.click", [old]], [rainPackEvent, [old]],
+		["random.pop", [sample(49000)]]]);
+	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 }, pack);
+	audio.activate(true);
+	audio.updateRain(0.35);
+	assert.equal(sources[1].loop, true);
+	assert.equal(sources[0].buffer, sources[1].buffer);
+	assert.equal(sources[0].playbackRate.value, 1.5);
+	assert.deepEqual(param.setTargetAtTime.mock.calls[0].arguments, [0.22 * 0.35, 1, 0.12]);
+	audio.play({ kind: "pickup" });
+	audio.play({ kind: "pickup" });
+	assert.deepEqual(buffers, [48000, 8000, 49000]);
+	assert.equal(audio.stats().packPlayed, 2);
+	assert.equal(audio.stats().synthesizedPlayed, 2);
+	assert.deepEqual(audio.stats().counts, { click: 1, pickup: 2 });
+	assert.equal(audio.stats().state, "running");
+
+	audio.setPackSounds(new Map([[rainPackEvent, [sample(16000)]]]));
+	assert.equal(sources[1].stop.mock.callCount(), 1);
+	assert.equal(buffers.at(-1), 16000);
+	assert.equal(audio.stats().packPlayed, 3);
+	audio.setVisible(false);
+	assert.equal(sources[0].stop.mock.callCount(), 1);
+	assert.equal(audio.stats().state, "suspended");
 });
 
 test("a user gesture retries a pending resume and only the latest request can complete it", async t => {

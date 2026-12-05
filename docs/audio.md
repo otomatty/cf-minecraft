@@ -1,6 +1,6 @@
 # 効果音と BGM
 
-Web Audio API で波形を合成するクライアント側の機能です。音声ファイルは読み込みません。
+効果音と雨の環境音には、インストール済みの公式 Bedrock Samples パックの音を優先して使います。対応する音がないときや古い保存データに音が入っていないときは、Web Audio API で従来の音を合成します。パックに音楽ファイルが含まれていないため、BGM は引き続き合成します。
 
 ## パックの音の形式
 
@@ -11,7 +11,53 @@ Web Audio API で波形を合成するクライアント側の機能です。音
 - 追加チャンクの 32 ビットヘッダーには、下位から後続チャンクの有無（1 ビット）、本体サイズ（24 ビット）、種類（7 ビット）が入ります。種類 1 はチャンネル数（u8）、2 は周波数（u32）、3 はループの開始と終了（u32 各 1 個）です。未知の種類はサイズを確認して読み飛ばします。
 - PCM16 は符号付き 16 ビット値をサンプル単位でチャンネル順に読みます。FADPCM はチャンネル順に並ぶ 140 バイトのフレームから各 256 サンプルを復号します。フレーム先頭の 12 バイトには、32 サンプルずつ 8 組の係数番号とシフト値（それぞれ 4 ビットずつ）、履歴 2 個（i16）が入ります。4 ビット値を下位ニブルから符号拡張し、`2 ** シフト値` 倍した差分に履歴から求めた予測値 `(hist1 * c1 - hist2 * c2) >> 6` を加えます。係数番号は 7 で割った余りを使い、係数は番号順に `[0,0]`、`[60,0]`、`[122,60]`、`[115,52]`、`[98,55]`、`[0,0]`、`[0,0]` です。結果を i16 の範囲に収めて履歴を更新し、次のフレームではそのヘッダーの履歴から再開します。出力は宣言サンプル数で切り詰めます。
 
-FADPCM の形式の出典は vgmstream（ISC ライセンス）です。パックの取り込み・保存・再生への組み込みは次の作業で行います。[vgmstream の FADPCM 実装](https://github.com/vgmstream/vgmstream/blob/master/src/coding/fadpcm_decoder.c)
+FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstream の FADPCM 実装](https://github.com/vgmstream/vgmstream/blob/master/src/coding/fadpcm_decoder.c)
+
+## パックからの取り込みと再生
+
+`resource_pack/sounds/sound_definitions.json`（4 MiB まで）から、下表で使うイベントの音を探します。名前は `sounds/` で始まり、各パス要素に英数字、アンダースコア、ハイフン、ピリオドだけを使えます。`.` と `..` の要素は受け付けません。`.fsb` は 1 ファイル 4 MiB、イベントごとに定義順で復号できたものを最大 8 個取り込みます。音の合計は画像とは別に 24 MiB までです。複数のイベントで同じファイルを参照するときは共有し、上限を超えた時点で新しいファイルの取り込みを終えます。IndexedDB には復号前のバイト列と各候補の設定を保存します。イベントは候補が 1 個でも取り込めれば解決済みです。
+
+候補は `weight` に比例した確率で選び、`volume` を音量に、`pitch` を再生速度に掛けます。省略された値や有限の数でない値は 1 とし、`volume` は 0〜4、`pitch` は 0.25〜4、`weight` は 0.01〜100 に収めます。各ファイルは初回の再生時に復号し、`AudioBuffer` を使い回します。8,000 Hz 未満は周波数が 8,000 Hz 以上になる最小の整数倍まで線形補間で引き上げます。補間後の出力は 1 チャンネルあたり最大 12,000,000 サンプルです。
+
+対応なし、未収録、取り込み時に読み出しや復号に失敗した音は、使える候補がなければ合成します。再生時に選んだ候補の復号や `AudioBuffer` の作成に失敗したときは、その回は合成し、以後はそのファイルを候補から外します。雨はパック音をループし、使える音がないときはフィルターを通したノイズをループします。雨の音量は雨の強度と効果音の音量に従い、屋内では 0.35 倍です。パックの `volume` は雨には適用しません。
+
+## ゲームの音とパックのイベント
+
+「合成」は対応なしを表します。
+
+| 素材 | 破壊 | 設置 | 採掘中 | 足音・移動 |
+| --- | --- | --- | --- | --- |
+| 石 | `dig.stone` | `place.stone` | `hit.stone` | `step.stone` |
+| 木 | `dig.wood` | `place.wood` | `hit.wood` | `step.wood` |
+| 土・草、葉・植物 | `dig.grass` | `place.grass` | `hit.grass` | `step.grass` |
+| 砂・砂利・雪 | `dig.sand` | `place.sand` | `hit.sand` | `step.sand` |
+| ガラス・氷 | `random.glass` | 合成 | 合成 | 合成 |
+| 羊毛 | `dig.cloth` | `place.cloth` | `hit.cloth` | `step.cloth` |
+| 水 | `bucket.fill_water` | `bucket.empty_water` | 合成 | `random.swim` |
+| 溶岩 | `bucket.fill_lava` | `bucket.empty_lava` | 合成 | 合成 |
+
+| Mob | 声 | 被弾 | 死亡 |
+| --- | --- | --- | --- |
+| 牛 | `mob.cow.say` | `mob.cow.hurt` | `mob.cow.hurt` |
+| 豚 | `mob.pig.say` | `mob.pig.say` | `mob.pig.death` |
+| 鶏 | `mob.chicken.say` | `mob.chicken.hurt` | `mob.chicken.hurt` |
+| 羊 | `mob.sheep.say` | `mob.sheep.say` | `mob.sheep.say` |
+| ゾンビ | `mob.zombie.say` | `mob.zombie.hurt` | `mob.zombie.death` |
+| スケルトン | `mob.skeleton.say` | `mob.skeleton.hurt` | `mob.skeleton.death` |
+| クリーパー | `mob.creeper.say` | `mob.creeper.say` | `mob.creeper.death` |
+| クモ | `mob.spider.say` | `mob.spider.say` | `mob.spider.death` |
+
+| ゲームの音 | パックのイベント |
+| --- | --- |
+| プレイヤーの被弾・死亡 | `game.player.hurt`、`game.player.die` |
+| 食事・アイテム取得 | `random.eat`、`random.pop` |
+| 弓の発射・矢が刺さる音と命中音 | `random.bow`、`random.bowhit` |
+| 卵を投げる音 | 合成 |
+| 卵が割れる音 | `block.turtle_egg.break` |
+| 導火音・爆発 | `random.fuse`、`random.explode` |
+| 道具の破損・毛刈り | `random.break`、`mob.sheep.shear` |
+| クリック | `random.click` |
+| 雨のループ | `ambient.weather.rain` |
 
 ## 構成
 
@@ -23,6 +69,8 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。パッ�
 最初のクリックやキー入力で `AudioContext` を作成または再開します。ページが非表示になるか BFCache に入ると、効果音を止めてコンテキストを一時停止します。ページが再び表示されると、BGM は続きから再開します。コンテキストを使えない環境でもゲームは動作します。
 
 ## イベントと音の対応
+
+次の表は発音のきっかけと、合成を使う場合の音を説明します。
 
 | イベント | 音と検出方法 |
 | --- | --- |
@@ -60,7 +108,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。パッ�
 
 ## 位置と音量
 
-ワールドの音は再生開始時のカメラを基準に、ヨーに応じたステレオ定位と三次元距離による減衰を付けます。距離による倍率は 0 ブロックで 1、16 ブロックで 0.5、32 ブロック以上で 0 です。最終的な倍率は、全体音量 × 効果音または音楽の音量 × 距離の倍率です。ボタン、プレイヤーの状態音、BGM は中央から鳴ります。同時に再生する効果音は最大 24 声で、新しい音を鳴らすときに上限に達していれば最も古い声から止めます。
+ワールドの音は再生開始時のカメラを基準に、ヨーに応じたステレオ定位と三次元距離による減衰を付けます。距離による倍率は 0 ブロックで 1、16 ブロックで 0.5、32 ブロック以上で 0 です。合成音とパック音に共通する倍率は、全体音量 × 効果音または音楽の音量 × 距離の倍率です。ボタン、プレイヤーの状態音、BGM は中央から鳴ります。同時に再生する効果音は最大 24 声で、新しい音を鳴らすときに上限に達していれば最も古い声から止めます。
 
 ## BGM
 
@@ -70,7 +118,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。パッ�
 
 ゲームメニューの「設定…」から「音量」タブを開きます。全体、効果音、音楽の音量をそれぞれ 0〜100% で調整できます。既定値は全体 80%、効果音 100%、音楽 60% です。値はキー割り当てなどと同じ `SETTINGS_KEY` に保存されます。古い設定には既定の音量を補います。
 
-`window.__mc.stats().audio` の `state` に `running`、`suspended`、`unavailable` のいずれかが入り、`counts` には実際に開始した効果音の種類別回数、`bgm` には BGM の再生状態、`rain` には雨の環境音の目標値が入ります。
+`window.__mc.stats().audio` の `state` に `running`、`suspended`、`unavailable` のいずれかが入り、`counts` には実際に開始した効果音の種類別回数、`bgm` には BGM の再生状態、`rain` には雨の環境音の目標値が入ります。`packPlayed` と `synthesizedPlayed` は効果音と雨のループを開始した回数を、パック音と合成音それぞれで数えます。
 
 プロトコル 24 では、発言・参加・退出をチャットパケットで同期する。詳細は [チャット](chat.md) を参照。
 

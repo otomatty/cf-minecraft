@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
 import { appleRGB, decodeFixtureArt, fixtureArtEntries, fixtureArtRGB, fixtureBedEntries, fixtureEntityEntries, fixturePack, packEntries, solidPng, testEntries, zipBytes } from "../../test/texture-pack-fixture.mjs";
+import { pcm16Fsb } from "../../test/fsb-fixture.mjs";
+import { MAX_FSB_BYTES } from "./audio/fsb.ts";
+import { packSoundEvents } from "./audio/pack-events.ts";
 import { crackPaths, importTexturePack, isPackVersion, missingEntityArt, moonSheetOrder, packArtDimensions, packMissingNotice, pngTileWidth } from "./texture-pack.ts";
 import { installedPack } from "./texture-pack-settings.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
@@ -304,6 +307,58 @@ test("progress counts unique selected PNG files", async () => {
 	assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
 });
 
+test("pack sounds preserve definition order and metadata, skip bad entries and count unique reads", async () => {
+	const bytes = pcm16Fsb([Int16Array.of(100, -100)]);
+	const soundPaths = Array.from({ length: 9 }, (_, i) => `sounds/fixture-${i}`);
+	const definitionPath = "sounds/sound_definitions.json";
+	const seen: string[] = [];
+	const progress: number[][] = [];
+	const document = `{"sound_definitions":{
+		"dig.stone":{"sounds":["sounds/bad","sounds/missing","sounds/too-big","sounds/../sounds/skipped","textures/skip",
+			{"name":"${soundPaths[0]}","volume":10,"pitch":0,"weight":1e999},
+			${soundPaths.slice(1).map(name => JSON.stringify(name)).join(",")}]},
+		"place.stone":{"sounds":[{"name":"${soundPaths[0]}","volume":0.5,"pitch":1.25,"weight":3}]},
+		"unmapped":{"sounds":["sounds/unmapped"]}}}`;
+	const entries = [...testEntries, ...[
+		[definitionPath, document],
+		["sounds/bad.fsb", Uint8Array.of(1)],
+		["sounds/skipped.fsb", bytes],
+		["sounds/unmapped.fsb", bytes],
+		["sounds/too-big.fsb", new Uint8Array(MAX_FSB_BYTES + 1)],
+		...soundPaths.map(path => [path + ".fsb", bytes]),
+	].map(([path, data]) => ["sample/resource_pack/" + path, data])];
+	const pack = await importTexturePack(await file(entries), blocksOnly(["stone"]),
+		(done, total) => progress.push([done, total]), async () => tile, undefined,
+		path => { if (path.startsWith("resource_pack/sounds/")) seen.push(path.slice("resource_pack/".length)); });
+	assert.deepEqual(seen, [definitionPath, "sounds/bad.fsb", ...soundPaths.slice(0, 8).map(path => path + ".fsb")]);
+	assert.deepEqual(progress[0], [0, 12]);
+	assert.deepEqual(progress.at(-1), [12, 12]);
+	const variants = pack.sounds!.get("dig.stone")!;
+	assert.equal(variants.length, 8);
+	assert.deepEqual(variants[0], { bytes, volume: 4, pitch: 0.25, weight: 1 });
+	assert.deepEqual(variants[1], { bytes, volume: 1, pitch: 1, weight: 1 });
+	const shared = pack.sounds!.get("place.stone")![0];
+	assert.deepEqual(shared, { bytes, volume: 0.5, pitch: 1.25, weight: 3 });
+	assert.equal(shared.bytes, variants[0].bytes);
+	assert.ok(pack.requested?.includes("sound:dig.stone"));
+});
+
+test("the sound byte budget keeps accepted files and continues importing the pack", async () => {
+	const bytes = new Uint8Array(MAX_FSB_BYTES);
+	bytes.set(pcm16Fsb([Int16Array.of(100)]));
+	const sounds = Array.from({ length: 7 }, (_, i) => `sounds/large-${i}`);
+	const entries = [...testEntries, ...[
+		["sounds/sound_definitions.json", JSON.stringify({ sound_definitions: {
+			"dig.stone": { sounds }, "place.stone": { sounds: [sounds[0]] },
+		} })],
+		...sounds.map(name => [name + ".fsb", bytes]),
+	].map(([path, data]) => ["sample/resource_pack/" + path, data])];
+	const pack = await load(await file(entries), ["stone"]);
+	assert.ok(pack.tiles.has("stone"));
+	assert.equal(pack.sounds?.get("dig.stone")?.length, 6);
+	assert.equal(pack.sounds?.get("place.stone")?.[0].bytes, pack.sounds?.get("dig.stone")?.[0].bytes);
+});
+
 function tga(width: number, height: number, top: boolean, body: number[], type = 2): Buffer {
 	const header = Buffer.alloc(18);
 	header[2] = type;
@@ -540,11 +595,19 @@ test("generated browser fixture covers every registry name through the importer"
 	const previousPack = await importTexturePack(zip, previousLayout, undefined, decode, decodeFixtureArt);
 	assert.equal(packMissingNotice(previousPack, previousLayout.names), "");
 	const installed = installedPack(structuredClone({ pack: previousPack }), layout.names)!;
-	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい画像が 1 件増えました。同じ ZIP を入れ直すと使えます");
+	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい素材が 1 件増えました。同じ ZIP を入れ直すと使えます");
 	const { requested, ...legacyPack } = previousPack;
 	assert.equal(packMissingNotice(installedPack({ pack: legacyPack }, layout.names)!, layout.names),
-		"取り込んだあとに増えた画像が 1 件あるかもしれません。同じ ZIP を入れ直すと使えます");
+		"取り込んだあとに増えた素材が 1 件あるかもしれません。同じ ZIP を入れ直すと使えます");
 	assert.equal(packMissingNotice(legacyPack, previousLayout.names), "");
+
+	const { sounds: _sounds, ...visualPack } = legacyPack;
+	const beforeAudio = { ...visualPack, requested: requested!.filter(key => !key.startsWith("sound:")) };
+	const old = installedPack(structuredClone({ pack: beforeAudio }), previousLayout.names);
+	assert.deepEqual(old, beforeAudio);
+	assert.equal(old?.sounds, undefined);
+	assert.equal(packMissingNotice(old!, previousLayout.names),
+		`ゲームの更新で新しい素材が ${packSoundEvents.length} 件増えました。同じ ZIP を入れ直すと使えます`);
 });
 
 test("the layout sends new sprite names and block faces to their respective atlases", async () => {
@@ -599,9 +662,10 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	assert.equal(packMissingNotice(pack, names), "この版のパックに無い画像が 34 件あります");
+	const missing = `この版のパックに無い素材が ${34 + packSoundEvents.length} 件あります`;
+	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
-		"この版のパックに無い画像が 34 件あります。ゲームの更新で新しい画像が 2 件増えました。同じ ZIP を入れ直すと使えます");
+		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
 });
 
 test("missing or unsupported entity definitions and particle UVs are counted once per target", async () => {
@@ -619,10 +683,10 @@ test("missing or unsupported entity definitions and particle UVs are counted onc
 	assert.ok(pack.entities.has("sheep/sheared") && pack.entities.has("player"));
 	assert.ok(pack.effects.has("explosion"));
 	assert.deepEqual(missingEntityArt(pack), ["cow", "sheep", "spider", "player", "fire", "explosion"]);
-	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い画像が 6 件あります");
+	assert.equal(packMissingNotice(pack, layout.names), "この版のパックに無い素材が 6 件あります");
 	const previousKeys = pack.requested!.filter(key => !["entity:spider", "entity:player/slim", "effect:smoke"].includes(key));
 	assert.equal(packMissingNotice({ ...pack, requested: previousKeys }, layout.names),
-		"この版のパックに無い画像が 3 件あります。ゲームの更新で新しい画像が 3 件増えました。同じ ZIP を入れ直すと使えます");
+		"この版のパックに無い素材が 3 件あります。ゲームの更新で新しい素材が 3 件増えました。同じ ZIP を入れ直すと使えます");
 
 	const entries = fixtureEntityEntries().filter(([path]) => /fixture_cow|entity\/cow\.entity/.test(path));
 	const changed = entries.map(([path, data]) => path.endsWith(".geo.json")

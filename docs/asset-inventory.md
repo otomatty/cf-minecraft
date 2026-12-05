@@ -43,18 +43,18 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | アニメーションコントローラー | 73 | 0 | 73 |
 | レンダーコントローラー | 173 | 0 | 173 |
 | アタッチャブル | 55 | 0 | 55 |
-| 音 / ambient | 59 | 0 | 59 |
+| 音 / ambient | 59 | 4 | 55 |
 | 音 / armor | 64 | 0 | 64 |
-| 音 / block | 1571 | 0 | 1571 |
+| 音 / block | 1571 | 2 | 1569 |
 | 音 / bottle | 11 | 0 | 11 |
 | 音 / bubbles | 16 | 0 | 16 |
-| 音 / bucket | 22 | 0 | 22 |
+| 音 / bucket | 22 | 12 | 10 |
 | 音 / camera | 3 | 0 | 3 |
 | 音 / cave | 23 | 0 | 23 |
 | 音 / component | 2 | 0 | 2 |
 | 音 / crossbow | 18 | 0 | 18 |
-| 音 / damage | 5 | 0 | 5 |
-| 音 / dig | 139 | 0 | 139 |
+| 音 / damage | 5 | 3 | 2 |
+| 音 / dig | 139 | 20 | 119 |
 | 音 / elytra | 1 | 0 | 1 |
 | 音 / enchant | 7 | 0 | 7 |
 | 音 / entity | 15 | 0 | 15 |
@@ -67,17 +67,17 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / leashknot | 6 | 0 | 6 |
 | 音 / liquid | 5 | 0 | 5 |
 | 音 / minecart | 2 | 0 | 2 |
-| 音 / mob | 2358 | 0 | 2358 |
+| 音 / mob | 2358 | 44 | 2314 |
 | 音 / note | 21 | 0 | 21 |
 | 音 / particle | 13 | 0 | 13 |
 | 音 / portal | 3 | 0 | 3 |
-| 音 / random | 50 | 0 | 50 |
+| 音 / random | 50 | 23 | 27 |
 | 音 / sniffer_egg | 7 | 0 | 7 |
-| 音 / step | 151 | 0 | 151 |
+| 音 / step | 151 | 27 | 124 |
 | 音 / tile | 2 | 0 | 2 |
 | 音 / ui | 16 | 0 | 16 |
 | 音 / vr | 5 | 0 | 5 |
-| 音 / 直下 | 2 | 0 | 2 |
+| 音 / 直下 | 2 | 1 | 1 |
 | UI 定義 | 206 | 0 | 206 |
 | 文言 | 269 | 0 | 269 |
 | 霧 | 80 | 0 | 80 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **355** | **17886** |
+| **合計** | **22323** | **491** | **17750** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -114,7 +114,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | json | 2 |
 | ogg | 3 |
 
-`.fsb` は FMOD のサウンドバンク形式で、ブラウザではそのまま再生できない。ゲームの効果音と BGM は現在、合成した音を使っている。
+`.fsb` は FMOD のサウンドバンク形式で、ゲームは FSB5 の FADPCM と PCM16 を復号して効果音に使う。音楽のファイルはパックに無いため、BGM は合成した音を使う。
 
 | 区分（画像キー単位） | 総数 | 使用 | 一部使用 | 未使用 |
 | --- | ---: | ---: | ---: | ---: |

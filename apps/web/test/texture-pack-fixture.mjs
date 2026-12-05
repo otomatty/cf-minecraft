@@ -1,10 +1,12 @@
 // Original, deterministic tile patterns for host and browser tests.
 import { readFile } from "node:fs/promises";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
+import { packSoundEvents } from "../src/client/audio/pack-events.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
 import { crc32 } from "../src/shared/world-archive.ts";
 import { importTexturePack, packArtDimensions } from "../src/client/texture-pack.ts";
+import { fadpcmFsb, pcm16Fsb } from "./fsb-fixture.mjs";
 
 function chunk(type, data) {
 	const out = Buffer.alloc(12 + data.length);
@@ -464,6 +466,21 @@ async function fixtureLayout() {
 	return gameTextureLayout(new ClientCore(instance));
 }
 
+function fixtureSounds() {
+	const pcm = "sounds/fixture/pcm";
+	const adpcm = "sounds/fixture/adpcm";
+	const sound_definitions = Object.fromEntries(packSoundEvents.map(event => [
+		event, { sounds: [pcm, { name: adpcm, volume: 0.75, pitch: 1.1, weight: 2 }] },
+	]));
+	const tone = (period, level) => Int16Array.from({ length: 512 }, (_, i) =>
+		Math.round(Math.sin(i * 2 * Math.PI / period) * level * (1 - i / 512)));
+	return [
+		["resource_pack/sounds/sound_definitions.json", JSON.stringify({ format_version: "1.14.0", sound_definitions })],
+		[`resource_pack/${pcm}.fsb`, pcm16Fsb([tone(20, 6000)], { sampleRate: 4000 })],
+		[`resource_pack/${adpcm}.fsb`, fadpcmFsb([tone(11, 5000)], { rateCode: 1 })],
+	];
+}
+
 export async function fixturePack(options) {
 	return fixtureZip(await fixtureLayout(), options);
 }
@@ -492,7 +509,8 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		images.push(["resource_pack/" + path + (tga ? ".tga" : ".png"),
 			tga ? fixtureTga(name, colors[name]) : fixturePng(name, item, colors[name])]);
 	}
-	const assets = [...images, ...fixtureBedEntries, ...fixtureArtEntries(artVariant), ...fixtureEntityEntries(), ...fixtureEffects()].filter(([path]) => !omit.includes(path));
+	const assets = [...images, ...fixtureBedEntries, ...fixtureArtEntries(artVariant), ...fixtureEntityEntries(),
+		...fixtureEffects(), ...fixtureSounds()].filter(([path]) => !omit.includes(path));
 	return zipBytes([...packEntries({ terrain, items }), ...assets]);
 }
 

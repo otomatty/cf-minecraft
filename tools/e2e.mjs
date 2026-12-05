@@ -1210,6 +1210,7 @@ async function audio() {
 
 		const final = await page.evaluate(() => window.__mc.stats().audio);
 		check(final.state === initial.state, "audio: playback state stays stable", final.state);
+		check(final.packPlayed >= 1, "audio: plays a fixture pack sound", String(final.packPlayed));
 		const fallback = initial.state === "unavailable" ? "AudioContext unavailable, skipped break/place/step counter assertions" : "";
 		check(errors.length === 0, "audio: no page errors", [...errors, fallback].filter(Boolean).join(" | "));
 	} catch (err) {

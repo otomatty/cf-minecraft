@@ -1,6 +1,9 @@
 import { DEFAULT_VOLUMES, distanceGain, soundGain, spatialSound, voicesToStop, type Sound, type Volumes } from "./events.ts";
 import { noiseBuffer, playEffect } from "./effects.ts";
+import { decodeFsb } from "./fsb.ts";
 import { createMusic, musicPlan } from "./music.ts";
+import { packSoundEvent, rainPackEvent } from "./pack-events.ts";
+import { chooseSound, playbackPcm, type PackSounds } from "./pack-sounds.ts";
 import { celestialAngle } from "../sky.ts";
 import type { Vec3 } from "../math.ts";
 
@@ -19,9 +22,51 @@ interface Track {
 }
 interface RainLoop {
 	source: AudioBufferSourceNode;
-	filter: BiquadFilterNode;
+	filter: BiquadFilterNode | null;
 	gain: GainNode;
 	level: number;
+}
+
+type Voice = ReturnType<typeof playEffect>;
+
+function playSample(context: AudioContext, destination: AudioNode, buffer: AudioBuffer,
+	gain: number, pitch: number, pan: number, onEnd: (voice: Voice) => void): Voice {
+	const source = context.createBufferSource();
+	source.buffer = buffer;
+	source.playbackRate.value = pitch;
+	const volume = context.createGain();
+	volume.gain.value = gain;
+	source.connect(volume);
+	const stereo = pan && typeof context.createStereoPanner === "function" ? context.createStereoPanner() : null;
+	if (stereo) {
+		stereo.pan.value = pan;
+		volume.connect(stereo).connect(destination);
+	} else volume.connect(destination);
+
+	let stopped = false;
+	const finish = () => {
+		stopped = true;
+		source.onended = null;
+		source.disconnect();
+		volume.disconnect();
+		stereo?.disconnect();
+		onEnd(voice);
+	};
+	const voice = {
+		stop() {
+			if (stopped) return;
+			source.stop();
+			finish();
+		},
+	};
+	source.onended = finish;
+	try {
+		source.start();
+		return voice;
+	} catch (error) {
+		finish();
+		throw error;
+	}
 }
 
 export class GameAudio {
@@ -31,16 +76,54 @@ export class GameAudio {
 	private resuming: Promise<void> | null = null;
 	private pendingClick = false;
 	private volumes: Volumes = { ...DEFAULT_VOLUMES };
-	private voices = new Set<ReturnType<typeof playEffect>>();
+	private voices = new Set<Voice>();
 	private counts: Partial<Record<Sound["kind"], number>> = {};
+	private packSounds?: PackSounds;
+	private sampleBuffers = new WeakMap<Uint8Array, AudioBuffer | null>();
+	private packPlayed = 0;
+	private synthesizedPlayed = 0;
 	private track: Track | null = null;
 	private nextTrack = 0;
 	private rain: RainLoop | null = null;
 	private rainLevel = 0;
 	private camera: { x: number; y: number; z: number; yaw: number };
 
-	constructor(camera: GameAudio["camera"]) {
+	constructor(camera: GameAudio["camera"], sounds?: PackSounds) {
 		this.camera = camera;
+		this.packSounds = sounds;
+	}
+
+	setPackSounds(sounds?: PackSounds): void {
+		if (this.packSounds === sounds) return;
+		this.packSounds = sounds;
+		this.sampleBuffers = new WeakMap();
+		try {
+			this.stopRain();
+			this.syncRain();
+		} catch (error) {
+			this.disable(error);
+		}
+	}
+
+	private sample(context: AudioContext, event: string | null) {
+		const variants = event === null ? undefined : this.packSounds?.get(event);
+		if (!variants) return;
+		const variant = chooseSound(variants.filter(({ bytes }) => this.sampleBuffers.get(bytes) !== null), Math.random());
+		if (!variant) return;
+		let buffer = this.sampleBuffers.get(variant.bytes);
+		if (!buffer) {
+			try {
+				const pcm = playbackPcm(decodeFsb(variant.bytes));
+				const decoded = context.createBuffer(pcm.channels.length, pcm.length, pcm.sampleRate);
+				pcm.channels.forEach((channel, i) => decoded.copyToChannel(channel, i));
+				buffer = decoded;
+				this.sampleBuffers.set(variant.bytes, buffer);
+			} catch {
+				this.sampleBuffers.set(variant.bytes, null);
+				return;
+			}
+		}
+		return { variant, buffer };
 	}
 
 	/** Call directly from a trusted user gesture. */
@@ -150,19 +233,25 @@ export class GameAudio {
 		const { context, effects, noise } = graph;
 		if (!this.rain) {
 			if (this.rainLevel === 0 || effects.gain.value === 0) return;
+			const sample = this.sample(context, rainPackEvent);
 			const source = context.createBufferSource();
-			source.buffer = noise;
+			source.buffer = sample?.buffer ?? noise;
+			if (sample) source.playbackRate.value = sample.variant.pitch;
 			source.loop = true;
-			const filter = context.createBiquadFilter();
-			filter.type = "bandpass";
-			filter.frequency.value = 2400;
+			const filter = sample ? null : context.createBiquadFilter();
 			const gain = context.createGain();
 			gain.gain.value = 0;
 			this.rain = { source, filter, gain, level: 0 };
-			source.connect(filter);
-			filter.connect(gain);
+			if (filter) {
+				filter.type = "bandpass";
+				filter.frequency.value = 2400;
+				source.connect(filter);
+				filter.connect(gain);
+			} else source.connect(gain);
 			gain.connect(effects);
 			source.start();
+			if (sample) this.packPlayed++;
+			else this.synthesizedPlayed++;
 		}
 		if (this.rain.level !== this.rainLevel) {
 			this.rain.gain.gain.setTargetAtTime(0.22 * this.rainLevel, context.currentTime, 0.12);
@@ -182,8 +271,14 @@ export class GameAudio {
 				if (remaining-- <= 0) break;
 				voice.stop();
 			}
-			const voice = playEffect(graph.context, graph.effects, graph.noise, sound, gain, pan, ended => this.voices.delete(ended));
+			const sample = this.sample(graph.context, packSoundEvent(sound));
+			const onEnd = (ended: Voice) => this.voices.delete(ended);
+			const voice = sample
+				? playSample(graph.context, graph.effects, sample.buffer, gain * sample.variant.volume, sample.variant.pitch, pan, onEnd)
+				: playEffect(graph.context, graph.effects, graph.noise, sound, gain, pan, onEnd);
 			this.voices.add(voice);
+			if (sample) this.packPlayed++;
+			else this.synthesizedPlayed++;
 			this.counts[sound.kind] = (this.counts[sound.kind] ?? 0) + 1;
 		} catch (error) {
 			this.disable(error);
@@ -218,7 +313,8 @@ export class GameAudio {
 
 	stats() {
 		const state = this.state();
-		return { state, counts: { ...this.counts }, bgm: state === "running" && this.track !== null, rain: this.rainLevel };
+		return { state, counts: { ...this.counts }, bgm: state === "running" && this.track !== null, rain: this.rainLevel,
+			packPlayed: this.packPlayed, synthesizedPlayed: this.synthesizedPlayed };
 	}
 
 	private state(): "running" | "suspended" | "unavailable" {
@@ -229,6 +325,19 @@ export class GameAudio {
 	private stopTrack(): void {
 		this.track?.graph.stop();
 		this.track = null;
+	}
+
+	private stopRain(): void {
+		const rain = this.rain;
+		this.rain = null;
+		if (!rain) return;
+		try {
+			rain.source.stop();
+		} finally {
+			rain.source.disconnect();
+			rain.filter?.disconnect();
+			rain.gain.disconnect();
+		}
 	}
 
 	private disable(reason?: unknown): void {
@@ -243,17 +352,12 @@ export class GameAudio {
 		try { graph.output.disconnect(); } catch { /* Output is already unavailable. */ }
 		try { this.stopTrack(); } catch { /* Closing the context also stops its sources. */ }
 		this.track = null;
-		const rain = this.rain;
-		this.rain = null;
-		if (rain) {
-			try { rain.source.stop(); } catch { /* The source may not have started. */ }
-			try {
-				rain.source.disconnect();
-				rain.filter.disconnect();
-				rain.gain.disconnect();
-			} catch { /* Closing the context also releases the rain graph. */ }
+		try { this.stopRain(); } catch { /* Closing the context also stops the rain source. */ }
+		for (const voice of this.voices) {
+			try { voice.stop(); } catch { /* Closing the context also stops the voice. */ }
 		}
 		this.voices.clear();
+		this.sampleBuffers = new WeakMap();
 		try { void graph.context.close().catch(() => {}); } catch { /* Audio is already disabled. */ }
 	}
 }

@@ -145,7 +145,7 @@ test("inventory Markdown is deterministic and lists partial keys and unclassifie
 	assert.match(markdown, /\| behavior_pack \/ recipes \| 1 \| — \| — \|/);
 	assert.match(markdown, /\| documentation \/ 直下 \| 2 \| — \| — \|/);
 	assert.match(markdown, /\| 音の形式（拡張子） \| 件数 \|\n\| --- \| ---: \|\n\| fsb \| 1 \|\n\| json \| 1 \|\n\| ogg \| 1 \|\n\| 拡張子なし \| 1 \|/);
-	assert.match(markdown, /FMOD のサウンドバンク形式/);
+	assert.match(markdown, /FMOD のサウンドバンク形式で、ゲームは FSB5 の FADPCM と PCM16 を復号して効果音に使う。音楽のファイルはパックに無いため、BGM は合成した音を使う。/);
 	assert.match(markdown, /\| ブロックの画像キー \| 4 \| 2 \| 1 \| 1 \|/);
 	assert.match(markdown, /\| アイテムの画像キー \| 3 \| 1 \| 0 \| 2 \|/);
 	assert.equal(markdown.match(/<details>/g).length, 11);

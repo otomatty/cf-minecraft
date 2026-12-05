@@ -177,7 +177,7 @@ export function renderInventory(version, inventory) {
 		"| --- | ---: |",
 		...[...soundFormats.keys()].sort().map(format => `| ${format} | ${soundFormats.get(format)} |`),
 		"",
-		"`.fsb` は FMOD のサウンドバンク形式で、ブラウザではそのまま再生できない。ゲームの効果音と BGM は現在、合成した音を使っている。",
+		"`.fsb` は FMOD のサウンドバンク形式で、ゲームは FSB5 の FADPCM と PCM16 を復号して効果音に使う。音楽のファイルはパックに無いため、BGM は合成した音を使う。",
 		"",
 		"| 区分（画像キー単位） | 総数 | 使用 | 一部使用 | 未使用 |",
 		"| --- | ---: | ---: | ---: | ---: |",

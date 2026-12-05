@@ -1,5 +1,6 @@
 import { loadOfficialPack, readOfficialPackSounds } from "../apps/web/test/official-pack.mjs";
 import { decodeFsb } from "../apps/web/src/client/audio/fsb.ts";
+import { packSoundEvents } from "../apps/web/src/client/audio/pack-events.ts";
 import { missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { entityNames } from "../apps/web/src/client/mobs/catalog.ts";
 import { crc32 } from "../apps/web/src/shared/world-archive.ts";
@@ -75,6 +76,9 @@ async function checkPack(path) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
 	}
 	await checkSounds(file);
+	const missingSounds = packSoundEvents.filter(event => !pack.sounds?.has(event));
+	console.log(`Sound events resolved: ${packSoundEvents.length - missingSounds.length}/${packSoundEvents.length}. Unresolved: ${missingSounds.join(", ") || "none"}`);
+	if (missingSounds.length) process.exitCode = 1;
 }
 
 const [path] = process.argv.slice(2);
