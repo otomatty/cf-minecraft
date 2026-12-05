@@ -91,14 +91,14 @@ test("effect gain depends on the sound kind", () => {
 test("material follows the block name, including the current registry variants", () => {
 	for (const [material, names] of Object.entries({
 		stone: ["stone", "cobblestone_stairs", "sandstone", "iron_ore", "obsidian"],
-		wood: ["oak_planks", "oak_log", "oak_slab", "oak_fence", "crafting_table"],
+		wood: ["oak_planks", "oak_log", "oak_slab", "oak_fence", "crafting_table", "melon", "pumpkin"],
 		earth: ["grass_block", "dirt", "coarse_dirt", "farmland"],
 		sand: ["sand"],
 		gravel: ["gravel"],
 		snow: ["snow_block"],
 		glass: ["glass", "ice"],
 		wool: ["white_wool"],
-		plant: ["oak_leaves", "placed_oak_leaves", "red_flower", "short_grass", "wheat"],
+		plant: ["oak_leaves", "placed_oak_leaves", "red_flower", "short_grass", "wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"],
 		water: ["water", "flowing_water"],
 		lava: ["lava", "flowing_lava"],
 	})) {

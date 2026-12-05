@@ -6,14 +6,14 @@ export type Material = "stone" | "wood" | "earth" | "sand" | "gravel" | "snow" |
 export function materialFor(block: string): Material {
 	if (/(^|_)water$/.test(block)) return "water";
 	if (/(^|_)lava$/.test(block)) return "lava";
-	if (/(leaves|flower|sapling|short_grass|tall_grass|wheat|fern)(_|$)/.test(block)) return "plant";
+	if (/(leaves|flower|sapling|short_grass|tall_grass|wheat|fern|carrots|potatoes|beetroots|melon_vine|pumpkin_vine)(_|$)/.test(block)) return "plant";
 	if (block === "sand" || block === "gravel") return block;
 	if (block === "snow_block") return "snow";
 	if (/(glass|ice)(_|$)/.test(block)) return "glass";
 	if (/(^|_)wool$/.test(block)) return "wool";
 	if (/(^|_)(grass_block|dirt|farmland)$/.test(block)) return "earth";
 	if (/(^|_)(oak|spruce|birch|jungle|acacia|mangrove|cherry|wood|log|planks|torch)(_|$)/.test(block)
-		|| block === "crafting_table") return "wood";
+		|| block === "crafting_table" || block === "melon" || block === "pumpkin") return "wood";
 	return "stone";
 }
 

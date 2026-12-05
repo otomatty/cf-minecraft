@@ -68,6 +68,16 @@ result = { item = "oak_planks", count = 4 }
 
 道具の6レシピは高さ3なので2×2では作れない。斧は左右反転しない。銅・鉄の道具はかまどのPRで追加する。build.rs は既存の3×3・空白・key検証をそのまま使用する。
 
+## 作物のレシピ
+
+| 材料 | 配置 | 出力 |
+| --- | --- | --- |
+| `melon_slice` ×1 | 形なし | `melon_seeds` ×1 |
+| `pumpkin` ×1 | 形なし | `pumpkin_seeds` ×4 |
+| `melon_slice` ×9 | 作業台の 3×3 | `melon` ×1 |
+| `pumpkin`、`egg`、`wheat` 各1 | 作業台の同じ段に左からこの順で配置 | `pumpkin_pie` ×1 |
+| `potato` ×1 | かまどで 160 tick 精錬 | `baked_potato` ×1 |
+
 ## 閉じる、切断、保存
 
 CloseInventory・切断では、2×2、3×3、カーソルの順にaddで所持品へ戻し、screenをNoneへ戻す。余りはプレイヤー位置にアイテムエンティティとして落とす（初速 `[0, 0.1, 0]`、拾得待ち40ticks）。返却によるインベントリ変更も次の送信対象になる。

@@ -5,6 +5,13 @@ export const GRASS_TINT = [0x91, 0xbd, 0x59] as const;
 export const LEAVES_TINT = [0x70, 0xa8, 0x45] as const;
 export const WATER_TINT = [0x44, 0xaf, 0xf5] as const;
 
+const vineColors = [[92, 164, 54], [117, 175, 56], [149, 183, 58], [185, 191, 63]] as const;
+
+export function vineTint(texture: string): readonly number[] | undefined {
+	const age = /^(?:melon|pumpkin)_vine_([0-3])$/.exec(texture)?.[1];
+	return age === undefined ? undefined : vineColors[Number(age)];
+}
+
 // The carried grass side uses Bedrock's overlay colour. The other multipliers
 // fit the average colours of the corresponding carried and untinted textures.
 export const CARRIED_GRASS_SIDE_TINT = [121, 192, 90] as const;
@@ -22,6 +29,6 @@ export function blockItemTint(name: string, tint?: BlockItemTint | null): readon
 		case "short_grass": return tint?.grass ?? CARRIED_SHORT_GRASS_TINT;
 		case "oak_leaves":
 		case "oak_leaves_dense": return tint?.leaves ?? CARRIED_LEAVES_TINT;
-		default: return undefined;
+		default: return vineTint(name);
 	}
 }

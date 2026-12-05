@@ -43,7 +43,7 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
             continue;
         };
         let (mut s, [x, y, z]) = setup();
-        if blocks::is_wheat(state) {
+        if blocks::is_crop(state) {
             s.world.set_block(x, y - 1, z, blocks::FARMLAND);
         }
         let started = s.game_time;
@@ -60,6 +60,9 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
         match state {
             blocks::SHORT_GRASS => assert_grass_drop(&s, [x, y, z], started),
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
+            state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
+                assert_produce_drops(&s, state);
+            }
             _ => {
                 assert_eq!(s.entities.len(), usize::from(drops));
                 if drops {
@@ -159,13 +162,38 @@ fn obsidian_requires_an_iron_pickaxe_and_drops_itself() {
 fn assert_grass_drop(s: &Server, pos: [i32; 3], mined_at: i64) {
     let mut same_roll = Server::new(s.seed, Generator::Flat);
     same_roll.game_time = mined_at;
-    let hit = same_roll.block_drop_random(pos).next_int_bound(8) == 0;
+    let roll = same_roll.block_drop_random(pos);
+    let hit = roll.clone().next_int_bound(8) == 0;
     assert_eq!(s.entities.len(), usize::from(hit));
     if hit {
         let drop = s.entities.values().next().unwrap();
-        assert_eq!(Some(drop.item), items::by_name("wheat_seeds"));
+        assert_eq!(Some(drop.item), grass_seed_drop(roll));
         assert_eq!(drop.count, 1);
     }
+}
+
+fn assert_produce_drops(s: &Server, state: u16) {
+    let mut drops = s.entities.values();
+    if state == RIPE_BEETROOTS {
+        let beet = drops.next().unwrap();
+        assert_eq!(Some(beet.item), items::by_name("beetroot"));
+        assert_eq!(beet.count, 1);
+    }
+    let drop = drops.next().unwrap();
+    let expected = if state == blocks::MELON {
+        items::by_name("melon_slice")
+    } else {
+        items::for_block(state)
+    };
+    assert_eq!(Some(drop.item), expected);
+    let range = match state {
+        RIPE_CARROTS | RIPE_POTATOES => 2..=4,
+        RIPE_BEETROOTS => 1..=2,
+        blocks::MELON => 3..=5,
+        _ => 1..=1,
+    };
+    assert!(range.contains(&drop.count));
+    assert!(drops.next().is_none());
 }
 
 fn assert_wheat_drops(s: &Server, state: u16) {
@@ -452,6 +480,63 @@ fn short_grass_seed_rolls_change_after_misses_and_repeat_from_the_same_state() {
 }
 
 #[test]
+fn short_grass_seed_hits_have_the_expected_sixteen_way_distribution() {
+    let (mut s, pos) = setup();
+    let mut seen = [false; 16];
+    let mut counts = BTreeMap::new();
+    for tick in 0..4096 {
+        s.game_time = tick;
+        let roll = s.block_drop_random(pos);
+        let mut reference = s.block_drop_random(pos);
+        let drop = grass_seed_drop(roll);
+        if reference.next_int_bound(8) != 0 {
+            assert_eq!(drop, None);
+            continue;
+        }
+        let index = reference.next_int_bound(16) as usize;
+        if !seen[index] {
+            seen[index] = true;
+            *counts
+                .entry(items::info(drop.unwrap()).unwrap().name)
+                .or_insert(0) += 1;
+        }
+    }
+    assert!(seen.into_iter().all(|seen| seen));
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("wheat_seeds", 8),
+            ("carrot", 2),
+            ("potato", 2),
+            ("beetroot_seeds", 2),
+            ("melon_seeds", 1),
+            ("pumpkin_seeds", 1),
+        ])
+    );
+}
+
+#[test]
+fn mature_new_crops_drop_the_harvest_on_support_loss_only_in_survival() {
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        let (mut s, [x, y, z]) = setup();
+        s.set_game_mode(mode);
+        for base in (blocks::CARROTS..blocks::MELON).step_by(blocks::CROP_STAGES.into()) {
+            let crop = base + 3;
+            s.world.set_block(x, y - 1, z, blocks::FARMLAND);
+            s.world.set_block(x, y, z, crop);
+            s.change_block_naturally([x, y - 1, z], blocks::DIRT);
+            assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+            if mode == GameMode::Survival {
+                assert_produce_drops(&s, crop);
+            } else {
+                assert!(s.entities.is_empty());
+            }
+            s.entities.clear();
+        }
+    }
+}
+
+#[test]
 fn digging_farmland_breaks_its_crop_and_drops_dirt_wheat_and_seeds() {
     let (mut s, pos @ [x, y, z]) = setup();
     s.world.set_block(x, y, z, blocks::FARMLAND);
@@ -471,45 +556,59 @@ fn digging_farmland_breaks_its_crop_and_drops_dirt_wheat_and_seeds() {
 
 #[test]
 fn seeds_place_at_age_zero_only_in_air_above_farmland_in_both_modes() {
-    for mode in [GameMode::Survival, GameMode::Creative] {
-        for (below, old, state, succeeds) in [
-            (blocks::FARMLAND, blocks::AIR, blocks::WHEAT, true),
-            (blocks::MOIST_FARMLAND, blocks::AIR, blocks::WHEAT, true),
-            (blocks::DIRT, blocks::AIR, blocks::WHEAT, false),
-            (blocks::FARMLAND, blocks::WATER, blocks::WHEAT, false),
-            (blocks::FARMLAND, blocks::SHORT_GRASS, blocks::WHEAT, false),
-            (blocks::FARMLAND, blocks::WHEAT + 1, blocks::WHEAT, false),
-            (blocks::FARMLAND, blocks::AIR, blocks::RIPE_WHEAT, false),
-        ] {
-            let (mut s, [x, y, z]) = setup();
-            s.set_game_mode(mode);
-            let seeds = Stack {
-                item: items::by_name("wheat_seeds").unwrap(),
-                count: 2,
-                damage: 0,
-            };
-            s.clients
-                .get_mut(&1)
-                .unwrap()
-                .inventory
-                .set(0, Some(seeds))
-                .unwrap();
-            s.world.set_block(x, y - 1, z, below);
-            s.world.set_block(x, y, z, old);
-            s.apply(1, C2S::SetBlock { x, y, z, state });
-            assert_eq!(s.stats.packets_rejected, u64::from(!succeeds));
-            assert_eq!(
-                s.get_block(x, y, z),
-                Some(if succeeds { state } else { old })
-            );
-            assert_eq!(
-                s.clients[&1].inventory.selected_stack().unwrap().count,
-                if succeeds && mode == GameMode::Survival {
-                    1
-                } else {
-                    2
-                },
-            );
+    for (crop, item) in [
+        (blocks::WHEAT, "wheat_seeds"),
+        (blocks::CARROTS, "carrot"),
+        (blocks::POTATOES, "potato"),
+        (blocks::BEETROOTS, "beetroot_seeds"),
+        (blocks::MELON_VINE, "melon_seeds"),
+        (blocks::PUMPKIN_VINE, "pumpkin_seeds"),
+    ] {
+        let mature = if crop == blocks::WHEAT {
+            blocks::RIPE_WHEAT
+        } else {
+            crop + blocks::CROP_STAGES - 1
+        };
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            for (below, old, state, succeeds) in [
+                (blocks::FARMLAND, blocks::AIR, crop, true),
+                (blocks::MOIST_FARMLAND, blocks::AIR, crop, true),
+                (blocks::DIRT, blocks::AIR, crop, false),
+                (blocks::FARMLAND, blocks::WATER, crop, false),
+                (blocks::FARMLAND, blocks::SHORT_GRASS, crop, false),
+                (blocks::FARMLAND, crop + 1, crop, false),
+                (blocks::FARMLAND, blocks::AIR, mature, false),
+            ] {
+                let (mut s, [x, y, z]) = setup();
+                s.set_game_mode(mode);
+                let seeds = Stack {
+                    item: items::by_name(item).unwrap(),
+                    count: 2,
+                    damage: 0,
+                };
+                s.clients
+                    .get_mut(&1)
+                    .unwrap()
+                    .inventory
+                    .set(0, Some(seeds))
+                    .unwrap();
+                s.world.set_block(x, y - 1, z, below);
+                s.world.set_block(x, y, z, old);
+                s.apply(1, C2S::SetBlock { x, y, z, state });
+                assert_eq!(s.stats.packets_rejected, u64::from(!succeeds));
+                assert_eq!(
+                    s.get_block(x, y, z),
+                    Some(if succeeds { state } else { old })
+                );
+                assert_eq!(
+                    s.clients[&1].inventory.selected_stack().unwrap().count,
+                    if succeeds && mode == GameMode::Survival {
+                        1
+                    } else {
+                        2
+                    },
+                );
+            }
         }
     }
 }

@@ -1458,6 +1458,8 @@ async function main(): Promise<void> {
 		const stack = inventory[selectedSlot];
 		const held = stack && items.find(item => item.id === stack.item);
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
+		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
+			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
 			const mob = useEntityTarget(held?.name, aimedMobId(hit));
 			if (mob !== null) {
@@ -1475,7 +1477,7 @@ async function main(): Promise<void> {
 			}
 			const survival = core.gameMode === "survival";
 			const canDraw = held?.name === "bow" && (!survival || inventory.some(slot => slot !== null && slot.item === arrowItemId));
-			const canEat = held?.food && survival && core.food < MAX_FOOD;
+			const canEat = held?.food && survival && core.food < MAX_FOOD && !edit;
 			const kind = canDraw ? "bow" : canEat ? "food" : null;
 			if (stack && kind && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
 				heldButtons.delete(2);
@@ -1511,9 +1513,6 @@ async function main(): Promise<void> {
 				}
 				return;
 			}
-			if (!selected) return;
-			const edit = placementState(registry, selected, hit, camera.yaw,
-				(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target));
 			if (edit) setBlock(edit.x, edit.y, edit.z, edit.state);
 		} else if (button === 1) {
 			const item = pickBlockItem(registry[core.getBlock(hit.x, hit.y, hit.z)], items);

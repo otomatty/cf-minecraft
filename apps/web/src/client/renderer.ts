@@ -16,6 +16,7 @@ import { digVertices, type RenderDig } from "./dig.ts";
 import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
+import { vineTint } from "./block-tints.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
 import { skyState, lightmap } from "./sky.ts";
@@ -146,21 +147,26 @@ fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut 
 	}
 	out.tintColor = vec3<f32>(1.0);
 	if (((a.y >> 12u) & 1u) == 1u && out.layer == layer) {
-		var tintLayer = 0;
-		if (__LEAVES_LAYERS__) { tintLayer = 1; }
-		if (out.layer == __WATER_LAYER__u || out.layer == __FLOW_LAYER__u) {
-			tintLayer = 2;
-			out.layer = select(g.waterLayers.x, g.waterLayers.y, out.layer == __FLOW_LAYER__u);
+		switch out.layer {
+			__VINE_TINT_CASES__
+			default: {
+				var tintLayer = 0;
+				if (__LEAVES_LAYERS__) { tintLayer = 1; }
+				if (out.layer == __WATER_LAYER__u || out.layer == __FLOW_LAYER__u) {
+					tintLayer = 2;
+					out.layer = select(g.waterLayers.x, g.waterLayers.y, out.layer == __FLOW_LAYER__u);
+				}
+				let worldXZ = vec2<f32>(origins[section].xz & vec2<i32>(1023)) + local.xz;
+				let uv = worldXZ / 4.0 / 256.0;
+				let step = 1.0 / 256.0;
+				out.tintColor = (
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, -step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, -step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, step), tintLayer, 0.0).rgb
+				) * 0.25;
+			}
 		}
-		let worldXZ = vec2<f32>(origins[section].xz & vec2<i32>(1023)) + local.xz;
-		let uv = worldXZ / 4.0 / 256.0;
-		let step = 1.0 / 256.0;
-		out.tintColor = (
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, -step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, -step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, step), tintLayer, 0.0).rgb
-		) * 0.25;
 	}
 	out.light = (vec2<f32>(f32((a.y >> 17u) & 15u), f32((a.y >> 13u) & 15u)) + vec2<f32>(0.5)) / 16.0;
 	return out;
@@ -256,12 +262,19 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 	const allFaces = matches(["dirt", "coarse_dirt", "sand", "snow_block"]);
 	const leaves = ["oak_leaves", "oak_leaves_dense"];
 	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leaves]);
+	const vineCases = textureNames.flatMap((name, layer) => {
+		const tint = vineTint(name);
+		if (!tint) return [];
+		const rgb = tint.map(channel => (channel / 255).toFixed(6)).join(", ");
+		return [`case ${layer}u: { out.tintColor = vec3<f32>(${rgb}); }`];
+	}).join("\n");
 	// Missing names use an impossible packed texture index rather than tinting layer zero.
 	return TERRAIN_WGSL
 		.replace("__ISOTROPIC_FACE__", `${allFaces} || (face <= 1u && (${caps}))`)
 		.replace("__GRASS_SIDE_LAYER__", String(textureNames.indexOf("grass_block_side") >>> 0))
 		.replace("__DROP_ALPHA_TEST__", dropAlphaTest({ names: textureNames, spriteStart }))
 		.replace("__LEAVES_LAYERS__", matches(leaves))
+		.replace("__VINE_TINT_CASES__", vineCases)
 		.replaceAll("__FLOW_LAYER__", String(textureNames.indexOf("water_flow") >>> 0))
 		.replace("__WATER_LAYER__", String(textureNames.indexOf("water") >>> 0));
 }
@@ -272,7 +285,9 @@ const cutoutBlockTextures = new Set([
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
-	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(layout.names[layer]);
+	const name = layout.names[layer];
+	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
+		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }
 
 export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {

@@ -1320,6 +1320,39 @@ mod crafting_tests {
     }
 
     #[test]
+    fn crafts_crop_seeds_melon_and_pumpkin_pie() {
+        let one = |name| stack(items::by_name(name).unwrap(), 1);
+        for (input, output, count) in [
+            ("melon_slice", "melon_seeds", 1),
+            ("pumpkin", "pumpkin_seeds", 4),
+        ] {
+            let mut inv = Inventory {
+                crafting: [None, None, None, one(input)],
+                ..Inventory::default()
+            };
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(items::by_name(output).unwrap(), count));
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        let mut inv = Inventory {
+            screen: Screen::CraftingTable { pos: [0; 3] },
+            table: [one("melon_slice"); 9],
+            ..Inventory::default()
+        };
+        inv.click(50, 0, false).unwrap();
+        assert_eq!(inv.cursor, one("melon"));
+        assert_eq!(inv.table, [None; 9]);
+        inv.cursor = None;
+        inv.table[..3].copy_from_slice(&[one("wheat"), one("egg"), one("pumpkin")]);
+        assert_eq!(inv.result(), None);
+        inv.table[3..6].copy_from_slice(&[one("pumpkin"), one("egg"), one("wheat")]);
+        inv.table[..3].fill(None);
+        inv.click(50, 0, false).unwrap();
+        assert_eq!(inv.cursor, one("pumpkin_pie"));
+        assert_eq!(inv.table, [None; 9]);
+    }
+
+    #[test]
     fn table_clicks_share_atomic_result_shift_and_return_order() {
         let mut inv = Inventory::default();
         for slot in 41..=51 {

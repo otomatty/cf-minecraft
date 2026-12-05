@@ -61,6 +61,11 @@ const bindings = new Map<string, Binding>([
 	["string", ["string", "string"]],
 	["bucket", ["bucket", "bucket_empty"]], ["water_bucket", ["bucket", "bucket_water", 2]],
 	["lava_bucket", ["bucket", "bucket_lava", 3]],
+	["baked_potato", ["potato_baked", "potato_baked"]],
+	["beetroot_seeds", ["seeds_beetroot", "seeds_beetroot"]],
+	["melon_slice", ["melon", "melon"]],
+	["melon_seeds", ["seeds_melon", "seeds_melon"]],
+	["pumpkin_seeds", ["seeds_pumpkin", "seeds_pumpkin"]],
 ]);
 for (const [prefix, material, index] of [
 	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
@@ -72,6 +77,14 @@ for (const [prefix, material, index] of [
 }
 for (const [stage, index] of [["sprout", 0], ["shoot", 2], ["green", 5], ["ripe", 7]] as const) {
 	bindings.set("wheat_" + stage, ["wheat", "wheat_stage_" + index, index]);
+}
+for (let age = 0; age < 4; age++) {
+	for (const [crop, key] of [["carrots", "carrots"], ["potatoes", "potatoes"], ["beetroots", "beetroot"]]) {
+		bindings.set(`${crop}_${age}`, [key, `${crop}_stage_${age}`, age]);
+	}
+	for (const fruit of ["melon", "pumpkin"]) {
+		bindings.set(`${fruit}_vine_${age}`, [`${fruit}_stem`, `${fruit}_stem_disconnected`, 0]);
+	}
 }
 for (const meat of ["beef", "porkchop", "chicken", "mutton"]) {
 	for (const state of ["raw", "cooked"]) bindings.set(`${state}_${meat}`, [`${meat}_${state}`, `${meat}_${state}`]);

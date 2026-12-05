@@ -196,3 +196,23 @@ pattern = ["##", " |", " |"]
 key = { "#" = "diamond", "|" = "stick" }
 table_only = true
 result = { item = "diamond_hoe", count = 1 }
+
+[[recipes]]
+ingredients = ["melon_slice"]
+result = { item = "melon_seeds", count = 1 }
+
+[[recipes]]
+ingredients = ["pumpkin"]
+result = { item = "pumpkin_seeds", count = 4 }
+
+[[recipes]]
+pattern = ["MMM", "MMM", "MMM"]
+key = { M = "melon_slice" }
+table_only = true
+result = { item = "melon", count = 1 }
+
+[[recipes]]
+pattern = ["PEW"]
+key = { P = "pumpkin", E = "egg", W = "wheat" }
+table_only = true
+result = { item = "pumpkin_pie", count = 1 }

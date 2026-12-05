@@ -143,8 +143,12 @@ mod tests {
         assert_eq!(f.slots[2], stack("iron_ingot", 4));
     }
     #[test]
-    fn smelts_raw_beef_and_gold_ore() {
-        for (input, output) in [("raw_beef", "cooked_beef"), ("gold_ore", "gold_ingot")] {
+    fn smelts_raw_beef_gold_ore_and_potatoes() {
+        for (input, output) in [
+            ("raw_beef", "cooked_beef"),
+            ("gold_ore", "gold_ingot"),
+            ("potato", "baked_potato"),
+        ] {
             let mut f = Furnace {
                 slots: [stack(input, 1), stack("coal", 1), None],
                 ..Furnace::default()

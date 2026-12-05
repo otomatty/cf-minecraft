@@ -1260,6 +1260,32 @@ mod tests {
     }
 
     #[test]
+    fn eating_new_crop_foods_consumes_one_and_restores_the_configured_food() {
+        for (name, restored) in [
+            ("carrot", 3),
+            ("potato", 1),
+            ("baked_potato", 5),
+            ("beetroot", 2),
+            ("melon_slice", 2),
+            ("pumpkin_pie", 8),
+        ] {
+            let item = items::by_name(name).unwrap();
+            let mut s = with_food(GameMode::Survival, 10, item);
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, 32);
+            assert_eq!(vitals(&s).food, 10 + restored, "{name}");
+            assert_eq!(
+                s.clients[&1].inventory.selected_stack(),
+                Some(Stack {
+                    item,
+                    count: 1,
+                    damage: 0
+                })
+            );
+        }
+    }
+
+    #[test]
     fn eating_raw_and_cooked_beef_restores_three_and_eight_food() {
         for (name, restored) in [("raw_beef", 3), ("cooked_beef", 8)] {
             let item = items::by_name(name).unwrap();

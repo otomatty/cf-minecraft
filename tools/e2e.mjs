@@ -2253,7 +2253,7 @@ async function farming() {
 	try {
 		const { spawn } = await settle(page, "farming", chunksInView(2));
 		await resumePointerLock(page, "farming: initial pointer lock");
-		for (const [slot, name] of [[0, "wooden_hoe"], [1, "wheat_seeds"]]) {
+		for (const [slot, name] of [[0, "wooden_hoe"], [1, "wheat_seeds"], [2, "carrot"]]) {
 			await page.keyboard.press(`Digit${slot + 1}`);
 			await page.waitForFunction(slot => window.__mc.stats().selectedSlot === slot, {}, slot);
 			await page.keyboard.press("KeyE");
@@ -2287,6 +2287,27 @@ async function farming() {
 			return api.getBlock(x, y + 1, z) === api.stateId("wheat[age=0]");
 		}, {}, target);
 		check(true, "farming: right-click with seeds plants age-zero wheat");
+		const carrotTarget = [target[0] + 1, target[1], target[2]];
+		await page.keyboard.press("Digit1");
+		await page.waitForFunction(() => window.__mc.stats().selectedSlot === 0);
+		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x + 0.5, y + 4, z + 0.5, 0, 90), carrotTarget);
+		await page.waitForFunction(([x, y, z]) => {
+			const api = window.__mc;
+			return api.getBlock(x, y, z) === api.stateId("grass_block") && api.getBlock(x, y + 1, z) === 0;
+		}, {}, carrotTarget);
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(([x, y, z]) => {
+			const api = window.__mc;
+			return api.getBlock(x, y, z) === api.stateId("farmland[moist=false]");
+		}, {}, carrotTarget);
+		await page.keyboard.press("Digit3");
+		await page.waitForFunction(() => window.__mc.stats().selectedSlot === 2);
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(([x, y, z]) => {
+			const api = window.__mc;
+			return api.getBlock(x, y + 1, z) === api.stateId("carrots[age=0]");
+		}, {}, carrotTarget);
+		check(true, "farming: right-click with a carrot plants age-zero carrots");
 		check(errors.length === 0, "farming: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "farming", err);

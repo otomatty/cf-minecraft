@@ -60,7 +60,11 @@ impl Server {
                 }
             }
             Some(state) if blocks::is_farmland(state) => self.tick_farmland([x, y, z], state),
-            Some(state) if blocks::is_wheat(state) => self.tick_wheat([x, y, z], state, hash),
+            Some(state) => {
+                if let Some(base) = blocks::crop_base(state) {
+                    self.tick_crop([x, y, z], state, base, hash);
+                }
+            }
             _ => {}
         }
     }
@@ -83,7 +87,7 @@ impl Server {
             blocks::MOIST_FARMLAND
         } else if state == blocks::MOIST_FARMLAND {
             blocks::FARMLAND
-        } else if !above.is_some_and(blocks::is_wheat) {
+        } else if !above.is_some_and(blocks::is_crop) {
             blocks::DIRT
         } else {
             state
@@ -93,26 +97,40 @@ impl Server {
         }
     }
 
-    fn tick_wheat(&mut self, [x, y, z]: [i32; 3], state: u16, hash: u64) {
+    fn tick_crop(&mut self, [x, y, z]: [i32; 3], state: u16, base: u16, hash: u64) {
         let below = self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR);
         if !blocks::is_farmland(below) {
             self.break_unsupported_block([x, y, z], state, false);
-        } else if state < blocks::RIPE_WHEAT
-            && (below == blocks::MOIST_FARMLAND
-                || JavaRandom::new((hash >> 12) as i64).next_int_bound(3) == 0)
+            return;
+        }
+        let next = match base {
+            blocks::WHEAT if state < blocks::RIPE_WHEAT => state + 1,
+            blocks::WHEAT => return,
+            _ if state < base + blocks::CROP_STAGES - 1 => state + 1,
+            blocks::MELON_VINE => blocks::MELON,
+            blocks::PUMPKIN_VINE => blocks::PUMPKIN,
+            _ => return,
+        };
+        let wet_denominator = if base == blocks::WHEAT { 1 } else { 2 };
+        let denominator = if below == blocks::MOIST_FARMLAND {
+            wet_denominator
+        } else {
+            wet_denominator * 3
+        };
+        if denominator == 1 || JavaRandom::new((hash >> 12) as i64).next_int_bound(denominator) == 0
         {
-            self.change_block_naturally([x, y, z], state + 1);
+            self.change_block_naturally([x, y, z], next);
         }
     }
 
-    pub(super) fn check_wheat_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
+    pub(super) fn check_crop_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         if !blocks::is_farmland(state) {
-            if let Some(wheat) = self
+            if let Some(crop) = self
                 .world
                 .get_block(x, y + 1, z)
-                .filter(|&s| blocks::is_wheat(s))
+                .filter(|&s| blocks::is_crop(s))
             {
-                self.break_unsupported_block([x, y + 1, z], wheat, exploded);
+                self.break_unsupported_block([x, y + 1, z], crop, exploded);
             }
         }
     }
@@ -329,6 +347,63 @@ mod tests {
         let rolls = run();
         assert_eq!(rolls, run());
         assert!(rolls.windows(2).any(|pair| pair == [false, true]));
+    }
+
+    #[test]
+    fn new_crops_use_the_selected_hash_and_vines_fruit_on_an_extra_success() {
+        let pos = [8, 71, 8];
+        let support = [8, 70, 8];
+        let mut server = empty_world(1);
+        for (farmland, denominator) in [(blocks::MOIST_FARMLAND, 2), (blocks::FARMLAND, 6)] {
+            for (base, fruit) in [
+                (blocks::CARROTS, None),
+                (blocks::POTATOES, None),
+                (blocks::BEETROOTS, None),
+                (blocks::MELON_VINE, Some(blocks::MELON)),
+                (blocks::PUMPKIN_VINE, Some(blocks::PUMPKIN)),
+            ] {
+                put(&mut server, support, farmland);
+                for age in 0..4 {
+                    let state = base + age;
+                    let grown = if age < 3 {
+                        state + 1
+                    } else {
+                        fruit.unwrap_or(state)
+                    };
+                    for sample in 0..64 {
+                        put(&mut server, pos, state);
+                        let hash = mix_stafford13(sample);
+                        let wins =
+                            JavaRandom::new((hash >> 12) as i64).next_int_bound(denominator) == 0;
+                        server.random_tick_at(pos, hash);
+                        assert_eq!(
+                            server.get_block(8, 71, 8),
+                            Some(if wins { grown } else { state })
+                        );
+                        assert_eq!(server.get_block(8, 70, 8), Some(farmland));
+                    }
+                }
+                put(&mut server, pos, base + 3);
+                if farmland == blocks::FARMLAND {
+                    server.random_tick_at(support, 0);
+                    assert_eq!(server.get_block(8, 70, 8), Some(blocks::FARMLAND));
+                }
+                if let Some(fruit) = fruit {
+                    let winning_hash = (0..64)
+                        .map(mix_stafford13)
+                        .find(|hash| {
+                            JavaRandom::new((hash >> 12) as i64).next_int_bound(denominator) == 0
+                        })
+                        .unwrap();
+                    server.random_tick_at(pos, winning_hash);
+                    assert_eq!(server.get_block(8, 71, 8), Some(fruit));
+                    server.random_tick_at(support, 0);
+                    assert_eq!(server.get_block(8, 70, 8), Some(blocks::DIRT));
+                    assert_eq!(server.get_block(8, 71, 8), Some(fruit));
+                    assert!(server.entities.is_empty());
+                }
+            }
+        }
     }
 
     #[test]
