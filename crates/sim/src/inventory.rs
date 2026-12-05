@@ -988,6 +988,27 @@ fn add_slots(slots: &mut [Option<Stack>], item: u16, mut count: u32, damage: u16
     }
     count
 }
+fn ingredient_matches(ingredient: world::recipes::Ingredient, item: Option<u16>) -> bool {
+    use world::recipes::Ingredient;
+    match ingredient {
+        Ingredient::Empty => item.is_none(),
+        Ingredient::Item(id) => item == Some(id),
+        Ingredient::Group(ids) => item.is_some_and(|id| ids.contains(&id)),
+    }
+}
+
+fn matches_shapeless(ingredients: &[world::recipes::Ingredient], items: &[u16], used: u16) -> bool {
+    let Some((&first, remaining)) = ingredients.split_first() else {
+        return true;
+    };
+    items.iter().enumerate().any(|(index, &item)| {
+        let bit = 1 << index;
+        used & bit == 0
+            && ingredient_matches(first, Some(item))
+            && matches_shapeless(remaining, items, used | bit)
+    })
+}
+
 /// Shared matcher for any rectangular crafting grid. Counts do not affect matching.
 pub fn matching_recipe<'a>(
     grid: &[Option<Stack>],
@@ -1007,21 +1028,24 @@ pub fn matching_recipe<'a>(
     let right = occupied.iter().map(|i| i % width).max()?;
     let top = occupied.iter().map(|i| i / width).min()?;
     let bottom = occupied.iter().map(|i| i / width).max()?;
-    let mut multiset: Vec<_> = grid.iter().flatten().map(|s| s.item).collect();
-    multiset.sort_unstable();
+    let items: Vec<_> = grid.iter().flatten().map(|s| s.item).collect();
     recipes.iter().find(|r| {
         if r.table_only && (width < 3 || height < 3) {
             return false;
         }
         if r.width == 0 {
-            return r.ingredients == multiset;
+            return items.len() <= 9
+                && r.ingredients.len() == items.len()
+                && matches_shapeless(r.ingredients, &items, 0);
         }
         r.width == right - left + 1
             && r.height == bottom - top + 1
             && (0..r.height).all(|y| {
                 (0..r.width).all(|x| {
-                    grid[(top + y) * width + left + x].map_or(0, |s| s.item)
-                        == r.ingredients[y * r.width + x]
+                    ingredient_matches(
+                        r.ingredients[y * r.width + x],
+                        grid[(top + y) * width + left + x].map(|s| s.item),
+                    )
                 })
             })
     })
@@ -1030,6 +1054,7 @@ pub fn matching_recipe<'a>(
 #[cfg(test)]
 mod crafting_tests {
     use super::*;
+    use world::recipes::Ingredient::{Empty, Group, Item};
     fn stack(item: u16, count: u8) -> Option<Stack> {
         Some(Stack {
             item,
@@ -1037,6 +1062,244 @@ mod crafting_tests {
             damage: 0,
         })
     }
+    #[test]
+    fn shaped_groups_match_each_square_and_shapeless_groups_backtrack() {
+        let oak = items::by_name("oak_planks").unwrap();
+        let spruce = items::by_name("spruce_planks").unwrap();
+        let birch = items::by_name("birch_planks").unwrap();
+        let table = items::by_name("crafting_table").unwrap();
+        let mixed = [
+            stack(oak, 1),
+            stack(spruce, 1),
+            stack(birch, 3),
+            stack(oak, 1),
+        ];
+        assert_eq!(
+            matching_recipe(&mixed, 2, 2, world::recipes::RECIPES)
+                .unwrap()
+                .item,
+            table
+        );
+
+        let shapeless = [world::recipes::Recipe {
+            width: 0,
+            height: 0,
+            ingredients: &[Group(&[5, 121, 125]), Item(5)],
+            table_only: false,
+            item: table,
+            count: 1,
+        }];
+        for plank in [spruce, birch] {
+            assert!(matching_recipe(
+                &[stack(oak, 1), None, stack(plank, 1), None],
+                2,
+                2,
+                &shapeless
+            )
+            .is_some());
+            assert!(matching_recipe(
+                &[stack(plank, 2), None, stack(plank, 1), None],
+                2,
+                2,
+                &shapeless
+            )
+            .is_none());
+            assert!(
+                matching_recipe(&[stack(oak, 2), None, None, None], 2, 2, &shapeless).is_none()
+            );
+        }
+    }
+    #[test]
+    fn bone_meal_and_oak_sapling_craft_in_the_inventory_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        for corner in 0..4 {
+            let mut inv = Inventory::default();
+            inv.crafting[corner] = get("bone", 1);
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, get("bone_meal", 3));
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        let mut inv = Inventory {
+            crafting: [get("oak_leaves", 1); 4],
+            ..Inventory::default()
+        };
+        inv.click(40, 0, false).unwrap();
+        assert_eq!(inv.cursor, get("oak_sapling", 1));
+        assert_eq!(inv.crafting, [None; 4]);
+    }
+
+    #[test]
+    fn dyes_craft_from_materials_and_mixes_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        let mut inv = Inventory::default();
+        for (input, output, count) in [
+            ("red_flower", "red_dye", 2),
+            ("red_tulip", "red_dye", 2),
+            ("beetroot", "red_dye", 1),
+            ("yellow_flower", "yellow_dye", 2),
+            ("cornflower", "blue_dye", 2),
+            ("blue_orchid", "light_blue_dye", 2),
+            ("allium", "magenta_dye", 2),
+            ("azure_bluet", "light_gray_dye", 2),
+            ("oxeye_daisy", "light_gray_dye", 2),
+            ("white_tulip", "light_gray_dye", 2),
+            ("orange_tulip", "orange_dye", 2),
+            ("pink_tulip", "pink_dye", 2),
+            ("lily_of_the_valley", "white_dye", 2),
+            ("bone_meal", "white_dye", 1),
+            ("coal", "black_dye", 1),
+            ("coarse_dirt", "brown_dye", 1),
+        ] {
+            inv.crafting = [None, get(input, 1), None, None];
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor.take(), get(output, count), "{input}");
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        for (a, b, output) in [
+            ("red_dye", "yellow_dye", "orange_dye"),
+            ("black_dye", "white_dye", "gray_dye"),
+            ("gray_dye", "white_dye", "light_gray_dye"),
+            ("blue_dye", "yellow_dye", "green_dye"),
+            ("green_dye", "white_dye", "lime_dye"),
+            ("blue_dye", "white_dye", "light_blue_dye"),
+            ("red_dye", "white_dye", "pink_dye"),
+            ("blue_dye", "green_dye", "cyan_dye"),
+            ("red_dye", "blue_dye", "purple_dye"),
+            ("purple_dye", "pink_dye", "magenta_dye"),
+        ] {
+            for (first, second) in [(a, b), (b, a)] {
+                inv.crafting = [get(first, 1), None, None, get(second, 1)];
+                inv.click(40, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(output, 2), "{a} + {b}");
+                assert_eq!(inv.crafting, [None; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn colored_blocks_craft_in_the_required_grids() {
+        let get = |name: &str, count| stack(items::by_name(name).unwrap(), count);
+        let white_wool = get("white_wool", 1);
+        let sand = get("sand", 1);
+        let gravel = get("gravel", 1);
+        let mut inv = Inventory::default();
+        for id in 181..=196 {
+            let name = items::info(id).unwrap().name;
+            let color = name.strip_suffix("_dye").unwrap();
+            let dye = stack(id, 1);
+            inv.screen = Screen::None;
+            inv.crafting = [white_wool, None, None, dye];
+            if color == "white" {
+                assert_eq!(inv.result(), None);
+            } else {
+                inv.click(40, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(&format!("{color}_wool"), 1));
+                assert_eq!(inv.crafting, [None; 4]);
+            }
+            inv.crafting = [get("sand", 4), get("gravel", 4), dye, None];
+            assert_eq!(inv.result(), None);
+
+            inv.screen = Screen::CraftingTable { pos: [0; 3] };
+            for (base, material) in [("glass", "stained_glass"), ("terracotta", "terracotta")] {
+                inv.table = [get(base, 1); 9];
+                inv.table[0] = dye;
+                assert_eq!(inv.result(), None);
+                inv.table.swap(0, 4);
+                inv.click(50, 0, false).unwrap();
+                assert_eq!(inv.cursor.take(), get(&format!("{color}_{material}"), 8));
+                assert_eq!(inv.table, [None; 9]);
+            }
+            inv.table = [sand, gravel, dye, sand, gravel, sand, gravel, sand, gravel];
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(
+                inv.cursor.take(),
+                get(&format!("{color}_concrete_powder"), 8)
+            );
+            assert_eq!(inv.table, [None; 9]);
+        }
+    }
+
+    #[test]
+    fn crafts_stone_variants_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        let one = |name| get(name, 1);
+        let mut cases = vec![
+            ([one("stone"); 4], get("stone_bricks", 4)),
+            (
+                [None, one("stone_bricks"), None, one("stone_bricks")],
+                one("chiseled_stone_bricks"),
+            ),
+            (
+                [one("birch_leaves"), one("stone_bricks"), None, None],
+                one("mossy_stone_bricks"),
+            ),
+        ];
+        for (first, second, output) in [
+            ("cobblestone", "gravel", "andesite"),
+            ("cobblestone", "sand", "diorite"),
+            ("diorite", "coarse_dirt", "granite"),
+        ] {
+            cases.push(([None, one(second), one(first), None], get(output, 2)));
+        }
+        for (raw, polished) in [
+            ("andesite", "polished_andesite"),
+            ("diorite", "polished_diorite"),
+            ("granite", "polished_granite"),
+        ] {
+            cases.push(([one(raw); 4], get(polished, 4)));
+        }
+        for leaf in ["oak_leaves", "spruce_leaves", "mangrove_leaves"] {
+            cases.push((
+                [one("cobblestone"), None, None, one(leaf)],
+                one("mossy_cobblestone"),
+            ));
+        }
+        for (crafting, output) in cases {
+            let mut inv = Inventory {
+                crafting,
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), output, "grid: {crafting:?}");
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, output);
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+        let inv = Inventory {
+            crafting: [one("stone_bricks"), one("stone_bricks"), None, None],
+            ..Inventory::default()
+        };
+        assert_eq!(inv.result(), None);
+    }
+
+    #[test]
+    fn compresses_resources_at_the_table_and_unpacks_them_in_the_personal_grid() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        for (material, block, personal_result) in [
+            ("coal", "coal_block", get("black_dye", 1)),
+            ("copper_ingot", "copper_block", None),
+            ("iron_ingot", "iron_block", None),
+            ("gold_ingot", "gold_block", None),
+            ("diamond", "diamond_block", None),
+        ] {
+            let mut inv = Inventory {
+                crafting: [get(material, 9), None, None, None],
+                table: [get(material, 1); 9],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), personal_result);
+            inv.screen = Screen::CraftingTable { pos: [0; 3] };
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(inv.cursor, get(block, 1));
+            assert_eq!(inv.table, [None; 9]);
+
+            inv.screen = Screen::None;
+            inv.crafting = [None, None, None, inv.cursor.take()];
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, get(material, 9));
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+    }
+
     #[test]
     fn chest_recipe_consumes_eight_planks_and_only_fits_the_table() {
         let plank = stack(items::by_name("oak_planks").unwrap(), 1);
@@ -1089,7 +1352,7 @@ mod crafting_tests {
             table_only: false,
             width: 3,
             height: 1,
-            ingredients: &[5, 5, 5],
+            ingredients: &[Item(5), Item(5), Item(5)],
             item: 43,
             count: 4,
         }];
@@ -1099,7 +1362,7 @@ mod crafting_tests {
             table_only: false,
             width: 0,
             height: 0,
-            ingredients: &[5, 5, 8],
+            ingredients: &[Item(5), Item(5), Item(8)],
             item: 43,
             count: 4,
         }];
@@ -1117,7 +1380,7 @@ mod crafting_tests {
             table_only: false,
             width: 2,
             height: 1,
-            ingredients: &[5, 8],
+            ingredients: &[Item(5), Item(8)],
             item: 43,
             count: 4,
         }];
@@ -1140,12 +1403,11 @@ mod crafting_tests {
                     let mut grid = [None; 9];
                     for y in 0..3 {
                         for dx in 0..recipe.width {
-                            let ingredient = recipe.ingredients[y * recipe.width + dx];
-                            grid[y * 3 + x + dx] = (ingredient != 0).then_some(Stack {
-                                item: ingredient,
-                                count: 2,
-                                damage: 0,
-                            });
+                            grid[y * 3 + x + dx] = match recipe.ingredients[y * recipe.width + dx] {
+                                Empty => None,
+                                Item(id) => stack(id, 2),
+                                Group(ids) => stack(ids[0], 2),
+                            };
                         }
                     }
                     assert_eq!(

@@ -65,7 +65,20 @@ function report(version, names, missing) {
 
 async function checkPack(path) {
 	const { file, layout, pack } = await loadOfficialPack(path);
-	const names = [...new Set(layout.names)];
+	const colors = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+		"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
+	const names = [...new Set([
+		...layout.names, "bone_meal",
+		"stone_bricks", "mossy_stone_bricks", "cracked_stone_bricks", "chiseled_stone_bricks",
+		"smooth_stone", "andesite", "polished_andesite", "diorite", "polished_diorite",
+		"granite", "polished_granite", "cobblestone_mossy",
+		"coal_block", "copper_block", "iron_block", "gold_block", "diamond_block",
+		"hardened_clay",
+		...colors.flatMap(color => ["dye", "stained_glass", "terracotta", "concrete", "concrete_powder"]
+			.map(material => `${color}_${material}`)),
+		...colors.filter(color => !["white", "gray", "brown", "black"].includes(color))
+			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
+	])];
 	const art = [...packArtDimensions.keys()];
 	const required = [...names, ...art, ...entityNames, ...effectNames];
 	const missingEffects = effectNames.filter(name => !pack.effects.get(name)?.length);

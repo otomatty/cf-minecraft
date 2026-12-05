@@ -38,3 +38,15 @@ output = "gold_ingot"
 [[smelting]]
 input = "potato"
 output = "baked_potato"
+
+[[smelting]]
+input = "stone"
+output = "smooth_stone"
+
+[[smelting]]
+input = "stone_bricks"
+output = "cracked_stone_bricks"
+
+[[smelting]]
+input = "coarse_dirt"
+output = "terracotta"

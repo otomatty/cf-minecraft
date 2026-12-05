@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 use jmath::{mix_stafford13, JavaRandom};
 use world::{blocks, items, Fnv64, World, HEIGHT, MIN_Y};
 
-use crate::{players_keep_chunk, GameMode, Server};
+use crate::{players_keep_chunk, saplings, GameMode, Server};
 
 pub const RANDOM_TICKS_PER_SECTION: u32 = 3;
 const LEAF_SUPPORT_DISTANCE: u8 = 6;
@@ -60,9 +60,30 @@ impl Server {
                 }
             }
             Some(state) if blocks::is_farmland(state) => self.tick_farmland([x, y, z], state),
+            Some(state) if blocks::is_sapling(state) => self.tick_sapling([x, y, z], state, hash),
+            Some(state @ blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER) => {
+                self.harden_concrete_powder([x, y, z], state);
+            }
             Some(state) => {
                 if let Some(base) = blocks::crop_base(state) {
                     self.tick_crop([x, y, z], state, base, hash);
+                } else if let Some(tree) = saplings::decaying_tree(state) {
+                    let pos = [x, y, z];
+                    if !leaf_path_reaches_log(&self.world, pos, saplings::is_leaf, |state| {
+                        saplings::TREES.iter().any(|tree| tree.log == state)
+                    }) {
+                        self.change_block_naturally(pos, blocks::AIR);
+                        if self.game_mode == GameMode::Survival
+                            && JavaRandom::new((hash >> 12) as i64).next_int_bound(20) == 0
+                        {
+                            self.spawn_block_drop(
+                                items::for_block(tree.sapling).unwrap(),
+                                1,
+                                pos,
+                                0.5,
+                            );
+                        }
+                    }
                 }
             }
             _ => {}
@@ -123,15 +144,12 @@ impl Server {
         }
     }
 
-    pub(super) fn check_crop_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
-        if !blocks::is_farmland(state) {
-            if let Some(crop) = self
-                .world
-                .get_block(x, y + 1, z)
-                .filter(|&s| blocks::is_crop(s))
-            {
-                self.break_unsupported_block([x, y + 1, z], crop, exploded);
-            }
+    pub(super) fn check_plant_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
+        if let Some(plant) = self.world.get_block(x, y + 1, z).filter(|&plant| {
+            (blocks::is_crop(plant) && !blocks::is_farmland(state))
+                || (blocks::is_sapling(plant) && !blocks::supports_sapling(state))
+        }) {
+            self.break_unsupported_block([x, y + 1, z], plant, exploded);
         }
     }
 
@@ -190,6 +208,17 @@ impl Server {
 }
 
 fn leaf_has_support(world: &World, start: [i32; 3]) -> bool {
+    leaf_path_reaches_log(world, start, blocks::is_oak_leaves, |state| {
+        blocks::info(state).name == "oak_log"
+    })
+}
+
+fn leaf_path_reaches_log(
+    world: &World,
+    start: [i32; 3],
+    is_leaf: impl Fn(u16) -> bool,
+    is_log: impl Fn(u16) -> bool,
+) -> bool {
     let mut queue = VecDeque::from([(start, 0)]);
     let mut seen = BTreeSet::from([start]);
     while let Some(([x, y, z], distance)) = queue.pop_front() {
@@ -207,10 +236,10 @@ fn leaf_has_support(world: &World, start: [i32; 3]) -> bool {
             let Some(state) = world.get_block(x, y, z) else {
                 return true;
             };
-            if blocks::info(state).name == "oak_log" {
+            if is_log(state) {
                 return true;
             }
-            if distance + 1 < LEAF_SUPPORT_DISTANCE && blocks::is_oak_leaves(state) {
+            if distance + 1 < LEAF_SUPPORT_DISTANCE && is_leaf(state) {
                 queue.push_back((pos, distance + 1));
             }
         }
@@ -234,6 +263,30 @@ mod tests {
 
     fn put(server: &mut Server, [x, y, z]: [i32; 3], state: u16) {
         server.world.set_block(x, y, z, state).unwrap();
+    }
+
+    #[test]
+    fn concrete_powder_random_tick_requires_water_on_a_face() {
+        let pos = [8, 70, 8];
+        for [dx, dy, dz] in blocks::FACE_NORMALS {
+            let mut server = empty_world(1);
+            put(&mut server, pos, blocks::PINK_CONCRETE_POWDER);
+            put(&mut server, [9, 70, 9], blocks::WATER);
+            put(&mut server, [8 + dx, 70 + dy, 8 + dz], blocks::LAVA);
+            server.random_tick_at(pos, 0);
+            assert_eq!(
+                server.get_block(8, 70, 8),
+                Some(blocks::PINK_CONCRETE_POWDER)
+            );
+
+            put(
+                &mut server,
+                [8 + dx, 70 + dy, 8 + dz],
+                blocks::FALLING_WATER,
+            );
+            server.random_tick_at(pos, 0);
+            assert_eq!(server.get_block(8, 70, 8), Some(blocks::PINK_CONCRETE));
+        }
     }
 
     #[test]
@@ -587,6 +640,134 @@ mod tests {
             assert_eq!(server.get_block(7, 70, 7), Some(blocks::DIRT));
             assert_eq!(server.get_block(7, 70, 9), Some(blocks::DIRT));
             assert_eq!(server.get_block(9, 70, 9), Some(blocks::COARSE_DIRT));
+        }
+    }
+
+    fn roll_hash(bound: i32, wins: bool) -> u64 {
+        let seed = (0..)
+            .find(|&seed| (JavaRandom::new(seed).next_int_bound(bound) == 0) == wins)
+            .unwrap();
+        (seed as u64) << 12
+    }
+
+    #[test]
+    fn saplings_advance_on_winning_ticks_and_retry_when_the_trunk_is_blocked() {
+        let mut server = empty_world(1);
+        let pos = [8, 70, 8];
+        let win = roll_hash(4, true);
+        put(&mut server, [8, 69, 8], blocks::COARSE_DIRT);
+        put(&mut server, pos, blocks::OAK_SAPLING);
+        server.random_tick_at(pos, roll_hash(4, false));
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::OAK_SAPLING));
+        server.random_tick_at(pos, win);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::OAK_SAPLING + 1));
+        put(&mut server, [8, 71, 8], blocks::STONE);
+        let before = server.stats.blocks_changed;
+        server.random_tick_at(pos, win);
+        assert_eq!(server.stats.blocks_changed, before);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::OAK_SAPLING + 1));
+
+        put(&mut server, [8, 71, 8], blocks::PLACED_OAK_LEAVES);
+        put(&mut server, [7, 73, 8], blocks::SPRUCE_LEAVES + 1);
+        put(&mut server, [9, 73, 8], blocks::STONE);
+        put(&mut server, [8, 73, 9], blocks::CORNFLOWER);
+        server.random_tick_at(pos, win);
+        assert_eq!(server.get_block(8, 70, 8), Some(blocks::OAK_LOG));
+        assert_eq!(server.get_block(8, 71, 8), Some(blocks::OAK_LOG));
+        assert_eq!(server.get_block(7, 73, 8), Some(blocks::SPRUCE_LEAVES + 1));
+        assert_eq!(server.get_block(9, 73, 8), Some(blocks::STONE));
+        assert_eq!(server.get_block(8, 73, 9), Some(blocks::OAK_LEAVES));
+    }
+
+    #[test]
+    fn saplings_break_without_support_even_on_a_miss_and_drop_only_in_survival() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let mut server = empty_world(1);
+            server.set_game_mode(mode);
+            let pos = [8, 70, 8];
+            put(&mut server, pos, blocks::MANGROVE_PROPAGULE + 1);
+            server.random_tick_at(pos, roll_hash(4, false));
+            assert_eq!(server.get_block(8, 70, 8), Some(blocks::AIR));
+            assert_eq!(
+                server.entities.len(),
+                usize::from(mode == GameMode::Survival)
+            );
+            if let Some(drop) = server.entities.values().next() {
+                assert_eq!(Some(drop.item), items::by_name("mangrove_propagule"));
+                assert_eq!(drop.count, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_trunk_that_fits_cannot_grow_when_the_canopy_exceeds_world_height() {
+        let mut server = empty_world(1);
+        let win = roll_hash(4, true);
+        let mut random = JavaRandom::new((win >> 12) as i64);
+        random.next_int_bound(4);
+        let trunk_height = 4 + random.next_int_bound(2);
+        let y = MIN_Y + HEIGHT - trunk_height;
+        put(&mut server, [8, y - 1, 8], blocks::DIRT);
+        put(&mut server, [8, y, 8], blocks::DARK_OAK_SAPLING + 1);
+        server.random_tick_at([8, y, 8], win);
+        assert_eq!(
+            server.get_block(8, y, 8),
+            Some(blocks::DARK_OAK_SAPLING + 1)
+        );
+        assert_eq!(server.stats.blocks_changed, 0);
+    }
+
+    #[test]
+    fn new_leaves_can_reach_any_log_through_mixed_leaves_within_six_steps() {
+        for tree in saplings::TREES {
+            let mut server = empty_world(1);
+            put(&mut server, [3, 70, 8], tree.log);
+            for (x, state) in (4..=10).zip([
+                blocks::PLACED_OAK_LEAVES,
+                blocks::CHERRY_LEAVES + 1,
+                blocks::BIRCH_LEAVES,
+                blocks::DARK_OAK_LEAVES + 1,
+                blocks::OAK_LEAVES,
+                blocks::SPRUCE_LEAVES,
+                blocks::SPRUCE_LEAVES,
+            ]) {
+                put(&mut server, [x, 70, 8], state);
+            }
+            server.random_tick_at([9, 70, 8], 0);
+            server.random_tick_at([10, 70, 8], 0);
+            assert_eq!(server.get_block(9, 70, 8), Some(blocks::SPRUCE_LEAVES));
+            assert_eq!(server.get_block(10, 70, 8), Some(blocks::AIR));
+            assert!(!leaf_has_support(&server.world, [8, 70, 8]));
+        }
+    }
+
+    #[test]
+    fn new_leaves_decay_and_drop_their_saplings_only_on_a_winning_survival_roll() {
+        for state in 0..blocks::COUNT {
+            let Some(tree) = saplings::decaying_tree(state) else {
+                continue;
+            };
+            for (wins, mode, count) in [
+                (true, GameMode::Survival, 1),
+                (false, GameMode::Survival, 0),
+                (true, GameMode::Creative, 0),
+            ] {
+                let mut server = empty_world(1);
+                server.set_game_mode(mode);
+                put(&mut server, [8, 70, 8], state);
+                put(&mut server, [10, 70, 8], state + 1);
+                let hash = roll_hash(20, wins);
+                server.random_tick_at([8, 70, 8], hash);
+                server.random_tick_at([10, 70, 8], hash);
+                assert_eq!(server.get_block(8, 70, 8), Some(blocks::AIR));
+                assert_eq!(server.get_block(10, 70, 8), Some(state + 1));
+                assert_eq!(server.entities.len(), count);
+                if let Some(drop) = server.entities.values().next() {
+                    assert_eq!(Some(drop.item), items::for_block(tree.sapling));
+                    assert_eq!(drop.count, 1);
+                    assert_eq!(drop.pos, [8.5, 70.5, 8.5]);
+                }
+            }
         }
     }
 

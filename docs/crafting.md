@@ -40,9 +40,12 @@ shift移動は対象範囲の同じアイテムを番号順に埋め、その後
 `data/registry/recipes.toml` を `crates/world/build.rs` が読み、ファイル順を維持した `world::recipes::RECIPES` を生成する。
 
 ```toml
+[groups]
+planks = ["oak_planks", "spruce_planks", "birch_planks"]
+
 [[recipes]]
 pattern = ["#", "#"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "stick", count = 4 }
 
 [[recipes]]
@@ -50,23 +53,50 @@ ingredients = ["oak_log"]
 result = { item = "oak_planks", count = 4 }
 ```
 
-形ありは1〜3行、各行1〜3文字で同じ幅。空白は空き、他の文字はkeyでアイテム名へ対応付ける。形なしはingredientsの1〜9個のアイテム名。resultのcountは1〜そのアイテムのmax_stack。未知のアイテム、keyにない文字、未使用key、行幅不一致、範囲外の個数、同じ材料配置の重複はビルド時に拒否する。形あり・形なしの混在指定も拒否する。形ありの外周の空白は生成時にも切り詰めて重複検出する。
+形ありは1〜3行、各行1〜3文字で同じ幅。空白は空き、他の文字は `key` で材料へ対応付ける。形なしは `ingredients` に1〜9個の材料を指定する。どちらもアイテム名や `"#planks"` のようなグループ参照を書ける。`[groups]` にアイテム名の配列を定義する。実際のレジストリには9種の `planks`、`logs`、`leaves` がある。未知のアイテムやグループ、空のグループ、`key` にない文字、未使用のキー、行幅不一致、範囲外の出力の個数、同じ材料配置の重複はビルド時に拒否する。形あり・形なしの混在指定も拒否する。形ありの外周の空白は生成時にも切り詰めて重複検出する。
 
-照合は `sim::inventory::matching_recipe` の1か所。グリッドの幅・高さを引数に取り、2×2・3×3で共有する。空の外周行・列を切り詰めた長方形と形ありpatternを比較する。内側の空きは維持し、左右反転しない。形なしは空でない枠のアイテムIDの多重集合と比較する。スタックの個数は一致判定には使わず、取得時に各材料枠から1個使う。ファイル順で最初に一致したレシピを採用する。グリッドに収まらない形は一致しない。
+照合は `sim::inventory::matching_recipe` の1か所。グリッドの幅・高さを引数に取り、2×2・3×3で共有する。形ありでは空の外周行・列を切り詰めた長方形をパターンと比較し、材料を各マスで独立に照合する。内側の空きは維持し、左右反転しない。形なしでは空でない枠をそれぞれ別の材料に割り当てられるかを探索する。スタックの個数は一致判定には使わず、取得時に各材料枠から1個使う。ファイル順で最初に一致したレシピを採用する。グリッドに収まらない形は一致しない。
 
 | 今回の材料 | 形 | 出力 |
 | --- | --- | --- |
 | oak_log ×1 | 形なし | oak_planks ×4 |
-| oak_planks ×2 | 縦2枠 | stick ×4 |
-| oak_planks ×4 | 2×2 | crafting_table ×1 |
-| oak_planks ×3 + stick ×2 | `###` / ` \| ` / ` \| ` | wooden_pickaxe ×1 |
-| oak_planks ×3 + stick ×2 | `##` / `#\|` / ` \|` | wooden_axe ×1 |
-| oak_planks ×1 + stick ×2 | `#` / `\|` / `\|` | wooden_shovel ×1 |
+| `#planks` ×2 | 縦2枠 | stick ×4 |
+| `#planks` ×4 | 2×2 | crafting_table ×1 |
+| `#planks` ×3 + stick ×2 | `###` / ` \| ` / ` \| ` | wooden_pickaxe ×1 |
+| `#planks` ×3 + stick ×2 | `##` / `#\|` / ` \|` | wooden_axe ×1 |
+| `#planks` ×1 + stick ×2 | `#` / `\|` / `\|` | wooden_shovel ×1 |
+| `#planks` ×2 + stick ×2 | `##` / ` \|` / ` \|` | wooden_hoe ×1 |
+| `#planks` ×8 | 作業台の外周8枠 | chest ×1 |
+| white_wool ×3 + `#planks` ×3 | 作業台で横3枠ずつ羊毛を上、板を下 | bed ×1 |
 | cobblestone + stick | 上の3種と同じ形・個数 | stone_pickaxe / stone_axe / stone_shovel 各1 |
 
 石の道具の材料となる丸石（cobblestone）は、石（stone）を木のつるはしで掘って拾うことで手に入る。
 
 道具の6レシピは高さ3なので2×2では作れない。斧は左右反転しない。銅・鉄の道具はかまどのPRで追加する。build.rs は既存の3×3・空白・key検証をそのまま使用する。
+
+## 木材と苗木のレシピ
+
+`#planks` を使うレシピでは板の種類を混ぜられる。原木の加工と苗木の作り替えは形なしで、2×2でも作れる。
+
+| 材料 | 出力 |
+| --- | --- |
+| 各種の `<wood>_log` 1個 | 同じ種類の `<wood>_planks` 4枚 |
+| `oak_leaves` 4個を 2×2 に配置 | `oak_sapling` 1個 |
+
+| `oak_sapling` 1個に加える花 | 出力（1個） |
+| --- | --- |
+| `cornflower` | `spruce_sapling` |
+| `oxeye_daisy` | `birch_sapling` |
+| `blue_orchid` | `jungle_sapling` |
+| `orange_tulip` | `acacia_sapling` |
+| `allium` | `dark_oak_sapling` |
+| `pink_tulip` | `cherry_sapling` |
+| `azure_bluet` | `mangrove_propagule` |
+| `lily_of_the_valley` | `pale_oak_sapling` |
+
+## 骨粉のレシピ
+
+`bone` 1 個から `bone_meal` 3 個を作れる。形なしで、インベントリの 2×2 でも作れる。[骨粉の使い方](farming.md#骨粉)
 
 ## 作物のレシピ
 
@@ -77,6 +107,73 @@ result = { item = "oak_planks", count = 4 }
 | `melon_slice` ×9 | 作業台の 3×3 | `melon` ×1 |
 | `pumpkin`、`egg`、`wheat` 各1 | 作業台の同じ段に左からこの順で配置 | `pumpkin_pie` ×1 |
 | `potato` ×1 | かまどで 160 tick 精錬 | `baked_potato` ×1 |
+
+## 石材と資源ブロックのレシピ
+
+| 材料 | 配置 | 出力 |
+| --- | --- | --- |
+| `stone` ×4 | 2×2 | `stone_bricks` ×4 |
+| `stone_bricks` ×1 + `#leaves` ×1 | 形なし | `mossy_stone_bricks` ×1 |
+| `cobblestone` ×1 + `#leaves` ×1 | 形なし | `mossy_cobblestone` ×1 |
+| `stone_bricks` ×2 | 縦2枠 | `chiseled_stone_bricks` ×1 |
+| `cobblestone` ×1 + `gravel` ×1 | 形なし | `andesite` ×2 |
+| `cobblestone` ×1 + `sand` ×1 | 形なし | `diorite` ×2 |
+| `diorite` ×1 + `coarse_dirt` ×1 | 形なし | `granite` ×2 |
+| `andesite` ×4 | 2×2 | `polished_andesite` ×4 |
+| `diorite` ×4 | 2×2 | `polished_diorite` ×4 |
+| `granite` ×4 | 2×2 | `polished_granite` ×4 |
+| `coal` ×9 | 作業台の 3×3 | `coal_block` ×1 |
+| `copper_ingot` ×9 | 作業台の 3×3 | `copper_block` ×1 |
+| `iron_ingot` ×9 | 作業台の 3×3 | `iron_block` ×1 |
+| `gold_ingot` ×9 | 作業台の 3×3 | `gold_block` ×1 |
+| `diamond` ×9 | 作業台の 3×3 | `diamond_block` ×1 |
+| 上の資源ブロックのいずれか ×1 | 形なし | 対応する素材 ×9 |
+| `stone` ×1 | かまどで 160 tick 精錬 | `smooth_stone` ×1 |
+| `stone_bricks` ×1 | かまどで 160 tick 精錬 | `cracked_stone_bricks` ×1 |
+
+`#leaves` にはどの種類の葉でも使える。
+
+## 染料のレシピ
+
+染料はすべて形なしで、インベントリの 2×2 でも作れる。材料名を「または」で並べた行では、どれか 1 個を使う。
+
+| 材料 | 出力 |
+| --- | --- |
+| `red_flower` または `red_tulip` | `red_dye` ×2 |
+| `beetroot` | `red_dye` ×1 |
+| `yellow_flower` | `yellow_dye` ×2 |
+| `cornflower` | `blue_dye` ×2 |
+| `blue_orchid` | `light_blue_dye` ×2 |
+| `allium` | `magenta_dye` ×2 |
+| `azure_bluet`、`oxeye_daisy` または `white_tulip` | `light_gray_dye` ×2 |
+| `orange_tulip` | `orange_dye` ×2 |
+| `pink_tulip` | `pink_dye` ×2 |
+| `lily_of_the_valley` | `white_dye` ×2 |
+| `bone_meal` | `white_dye` ×1 |
+| `coal` | `black_dye` ×1 |
+| `coarse_dirt` | `brown_dye` ×1 |
+| `red_dye` + `yellow_dye` | `orange_dye` ×2 |
+| `black_dye` + `white_dye` | `gray_dye` ×2 |
+| `gray_dye` + `white_dye` | `light_gray_dye` ×2 |
+| `blue_dye` + `yellow_dye` | `green_dye` ×2 |
+| `green_dye` + `white_dye` | `lime_dye` ×2 |
+| `blue_dye` + `white_dye` | `light_blue_dye` ×2 |
+| `red_dye` + `white_dye` | `pink_dye` ×2 |
+| `blue_dye` + `green_dye` | `cyan_dye` ×2 |
+| `red_dye` + `blue_dye` | `purple_dye` ×2 |
+| `purple_dye` + `pink_dye` | `magenta_dye` ×2 |
+
+## 色ブロックのレシピ
+
+| 材料 | 作り方 | 出力 |
+| --- | --- | --- |
+| `white_wool` + 白以外の染料 | 形なし | 染料と同じ色の羊毛 ×1 |
+| `glass` ×8 + 染料 | 作業台の中央に染料、周囲にガラス | 色ガラス ×8 |
+| `coarse_dirt` | かまど | `terracotta` ×1 |
+| `terracotta` ×8 + 染料 | 作業台の中央に染料、周囲にテラコッタ | 色テラコッタ ×8 |
+| `sand` ×4 + `gravel` ×4 + 染料 | 作業台で形なし。砂と砂利はそれぞれ 4 枠に置く | コンクリートパウダー ×8 |
+
+パウダーは水に触れると、同じ色のコンクリートに固まる。[固まる条件](falling-blocks.md#コンクリートパウダー)
 
 ## 閉じる、切断、保存
 
@@ -150,7 +247,7 @@ Creative、seed=2026、600ticksのシナリオは `612c9952de3a956b`。直前の
 `#` は金インゴットまたはダイヤモンド、棒は `|` で表す。
 
 `smelting.toml` は入力と出力のアイテム名を指定し、銅鉱石→銅インゴット、鉄鉱石→鉄インゴット、金鉱石→金インゴット、砂→ガラス、丸石→石を各1個ずつ精錬する。未知の名前と入力の重複はビルドエラー。
-1回は `world::smelting::SMELT_TICKS = 160` tick。`items.toml` の任意の `fuel` は正の u32 整数。石炭1600、原木・板・作業台320、棒80 tick。
+1回は `world::smelting::SMELT_TICKS = 160` tick。`items.toml` の任意の `fuel` は正の u32 整数。石炭1600、石炭ブロック12800、原木・板・作業台320、棒80 tick。
 
 読み込まれたかまどは `BTreeMap<[i32;3], Furnace>` に保持し、誰も開いていなくても、プレイヤーの読み込みを保つ範囲内のチャンクだけ座標順に進める。入力が精錬可能で出力に1個追加できるとき、燃えていなければ燃料を1個消費する。燃焼残りを1減らし、精錬可能なら進みを1増やす。160で入力を1個消費し出力を1個増やして進みを0にする。出力が満杯・異種、入力が不適合、または燃焼していないtickは進みを0にする。最後の燃焼tickでも進みは増えるが、次tickに燃料を補充できなければ0へ戻る。棒1個では完了しない。
 状態変更はチャンクをdirtyにする。保存済みで遠いチャンクはかまどを進める前に読み込み解除し、状態もメモリから消す。再読込で復元する。読み込まれたかまどの件数・座標・全状態はstate_hashに含む。設置時は空。破壊時は両モードとも入力・燃料・出力をその位置に落とす。
