@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { readFileSync } from "node:fs";
 import { quadCenters, sortedQuadIndices, sortSections, splitMeshLayers, updateTranslucentSort } from "./mesh-layers.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, downsample, textureIconPixels } from "./textures.ts";
@@ -8,7 +8,7 @@ import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
 import type { CellTint } from "./tint-map.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
-import { filterVisibleSections, outlineBox, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentCloudSide, Renderer } from "./renderer.ts";
+import { filterVisibleSections, outlineBox, planTextureArrays, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips, CLOUD_HEIGHT, CLOUD_THICKNESS, translucentCloudSide, Renderer } from "./renderer.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
 const fixture = await decodedFixturePack();
@@ -33,7 +33,24 @@ test("the registry texture array includes block and item layers, cracks, water a
 	assert.ok(layers > 256);
 });
 
-test("an adapter with insufficient array layers reports the required and available limits", async (t) => {
+test("the atlas plan respects the adapter limit and requests only limits above the default", () => {
+	for (const [needed, limit, firstLayers, secondLayers, requiredLimit] of [
+		[283, 256, 256, 27, undefined],
+		[512, 256, 256, 256, undefined],
+		[283, 8192, 283, 1, 283],
+		[600, 512, 512, 88, 512],
+		[257, 256, 256, 1, undefined],
+		[256, 8192, 256, 1, undefined],
+		[190, 256, 190, 1, undefined],
+	] as const) {
+		assert.deepEqual(planTextureArrays(needed, limit), { firstLayers, secondLayers, requiredLimit });
+	}
+	assert.throws(() => planTextureArrays(513, 256), {
+		message: "ブロック用テクスチャに 513 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
+	});
+});
+
+test("an atlas that exceeds two arrays reports the required and available limits", async (t) => {
 	Object.defineProperty(navigator, "gpu", { configurable: true, value: {
 		requestAdapter: async () => ({
 			limits: { maxTextureArrayLayers: 256 },
@@ -41,27 +58,36 @@ test("an adapter with insufficient array layers reports the required and availab
 		}),
 	} });
 	t.after(() => Reflect.deleteProperty(navigator, "gpu"));
-	const layers = textureArrayLayerCount(coreLayout.names);
-	await assert.rejects(Renderer.create({} as HTMLCanvasElement, coreLayout, null!), {
-		message: `ブロック用テクスチャに ${layers} 層必要ですが、この WebGPU アダプターの上限は 256 層です。`,
+	const layout = { names: Array<string>(502).fill("stone"), spriteStart: 502 };
+	await assert.rejects(Renderer.create({} as HTMLCanvasElement, layout, null!), {
+		message: "ブロック用テクスチャに 513 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
 	});
 });
 
-test("fire, explosion, and custom player cutouts write depth before translucent terrain can blend", async (t) => {
+async function checkAtlasRendering(t: TestContext, adapterLimit: number) {
 	const pipelines: GPURenderPipelineDescriptor[] = [];
 	const uploads = new Map<object, Map<string, Uint8Array>>();
+	const atlasWrites = new Map<object, Map<number, Uint8Array>>();
+	const layerCount = textureArrayLayerCount(coreLayout.names);
+	const firstLayers = Math.min(adapterLimit, layerCount);
 	const noop = () => {};
 	const device = {
 		lost: new Promise(() => {}), addEventListener: noop,
 		createBuffer: noop, createSampler: noop, createBindGroupLayout: noop, createPipelineLayout: noop,
 		createShaderModule: ({ code }: GPUShaderModuleDescriptor) => code,
-		createTexture: () => ({ createView: () => ({}), destroy: noop }),
+		createTexture: (descriptor: GPUTextureDescriptor) => ({
+			descriptor, createView() { return { texture: this }; }, destroy: noop,
+		}),
 		createRenderPipeline: (descriptor: GPURenderPipelineDescriptor) => {
 			pipelines.push(descriptor);
 			return { getBindGroupLayout: noop };
 		},
 		createBindGroup: (descriptor: GPUBindGroupDescriptor) => descriptor,
-		queue: { writeBuffer: noop, writeTexture: ({ texture, origin }: GPUTexelCopyTextureInfo, pixels: Uint8Array) => {
+		queue: { writeBuffer: noop, writeTexture: ({ texture, origin, mipLevel }: GPUTexelCopyTextureInfo, pixels: Uint8Array) => {
+			if (mipLevel !== undefined) {
+				if (!atlasWrites.has(texture)) atlasWrites.set(texture, new Map());
+				atlasWrites.get(texture)!.set(mipLevel, pixels);
+			}
 			if (!Array.isArray(origin)) return;
 			if (!uploads.has(texture)) uploads.set(texture, new Map());
 			uploads.get(texture)!.set(origin.join(","), pixels);
@@ -77,9 +103,9 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 		getPreferredCanvasFormat: () => "rgba8unorm",
 		requestAdapter: async () => ({
 			info: {},
-			limits: { maxTextureArrayLayers: 512 },
-			requestDevice: async (descriptor: GPUDeviceDescriptor) => {
-				assert.deepEqual(descriptor, { requiredLimits: { maxTextureArrayLayers: textureArrayLayerCount(coreLayout.names) } });
+			limits: { maxTextureArrayLayers: adapterLimit },
+			requestDevice: async (descriptor?: GPUDeviceDescriptor) => {
+				assert.deepEqual(descriptor, firstLayers > 256 ? { requiredLimits: { maxTextureArrayLayers: firstLayers } } : undefined);
 				return device;
 			},
 		}),
@@ -123,6 +149,54 @@ test("fire, explosion, and custom player cutouts write depth before translucent 
 	const effectAtlas = [...uploads.values()].find(layers => layers.get(`${TEX_SIZE},0,0`) === missingTile);
 	assert.ok(effectAtlas);
 	assert.deepEqual(renderer["effectFrames"].get("fire"), [1, 0]);
+
+	const boundTexture = (group: GPUBindGroup, binding: number) => {
+		const entry = Array.from((group as unknown as GPUBindGroupDescriptor).entries).find(entry => entry.binding === binding)!;
+		return (entry.resource as { texture: { descriptor: GPUTextureDescriptor } }).texture;
+	};
+	const primary = boundTexture(renderer["terrainBind"], 2);
+	const overflow = boundTexture(renderer["terrainBind"], 9);
+	const dummy = boundTexture(renderer["customSkinBind"], 9);
+	assert.deepEqual(dummy.descriptor.size, [1, 1, 1]);
+	assert.equal(dummy.descriptor.textureBindingViewDimension, "2d-array");
+	assert.equal(boundTexture(renderer["mobBind"]!, 9), dummy);
+	assert.equal(boundTexture(renderer["effectBind"]!, 9), dummy);
+	assert.deepEqual(primary.descriptor.size, [TEX_SIZE, TEX_SIZE, firstLayers]);
+	if (firstLayers === layerCount) {
+		assert.equal(overflow, dummy);
+		assert.equal(atlasWrites.size, 1);
+	} else {
+		assert.deepEqual(overflow.descriptor.size, [TEX_SIZE, TEX_SIZE, layerCount - firstLayers]);
+		assert.equal(atlasWrites.size, 2);
+	}
+	renderer.applyTexturePack(fixture);
+	for (const [texture, writes] of atlasWrites) {
+		const count = texture === primary ? firstLayers : layerCount - firstLayers;
+		assert.deepEqual([...writes.keys()], [0, 1, 2, 3, 4]);
+		for (const [level, pixels] of writes) assert.equal(pixels.length, count * 4 * (TEX_SIZE >> level) ** 2);
+	}
+	const firstBaseMip = atlasWrites.get(primary)!.get(0)!;
+	const lastBaseMip = atlasWrites.get(firstLayers === layerCount ? primary : overflow)!.get(0)!;
+	const tileBytes = TEX_SIZE ** 2 * 4;
+	assert.deepEqual(lastBaseMip.slice(-tileBytes), missingTile);
+	if (firstLayers < layerCount) {
+		const expectedLayers = [...atlas.tiles, ...atlas.cracks.map(tile => tile ?? new Uint8Array(tileBytes)), ...atlas.water, missingTile];
+		assert.deepEqual(firstBaseMip.slice(-tileBytes), expectedLayers[firstLayers - 1]);
+		assert.deepEqual(lastBaseMip.slice(0, tileBytes), expectedLayers[firstLayers]);
+	}
+}
+
+for (const adapterLimit of [256, 512]) {
+	test(`fire, explosion, and custom player cutouts write depth before translucent terrain can blend (adapter limit ${adapterLimit})`,
+		t => checkAtlasRendering(t, adapterLimit));
+}
+
+test("the terrain shader samples both arrays with clamped layer indices before selecting", () => {
+	const shader = terrainShader({ names: [], spriteStart: 0 });
+	assert.match(shader, /let firstLayer = min\(layer, firstLayers - 1u\);/);
+	assert.match(shader, /let secondLayer = min\(max\(layer, firstLayers\) - firstLayers, textureNumLayers\(texOverflow\) - 1u\);/);
+	assert.match(shader, /let first = textureSample\(tex, samp, uv, firstLayer\);\s+let second = textureSample\(texOverflow, samp, uv, secondLayer\);\s+return select\(first, second, layer >= firstLayers\);/);
+	assert.match(shader, /pixel = sampleAtlas\(in.uv, in.layer\);/);
 });
 
 test("translucent sections draw on either side of the clouds and split at the cloud boundary", () => {
