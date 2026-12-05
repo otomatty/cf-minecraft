@@ -13,7 +13,7 @@ export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
 
 export interface ItemEntity extends InventorySlot { id: number; position: [number, number, number]; previous: [number, number, number] }
-export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type WoolColor = 0 | 1 | 2 | 3;
 export interface EggEntity { id: number; position: [number, number, number]; previous: [number, number, number] }
 export interface ArrowEntity { id: number; position: [number, number, number]; previous: [number, number, number]; velocity: [number, number, number]; fresh: boolean }

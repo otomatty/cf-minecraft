@@ -82,6 +82,7 @@ const bindings = new Map<string, Binding>([
 	["torch", ["torch_on", "torch_on"]], ["torch_item", ["torch", "torch"]],
 	["wheat_seeds", ["seeds_wheat", "seeds_wheat"]], ["bow", ["bow_standby", "bow_standby"]],
 	["string", ["string", "string"]],
+	["ink_sac", ["dye_powder", "dye_powder_black", 0]],
 	["bucket", ["bucket", "bucket_empty"]], ["water_bucket", ["bucket", "bucket_water", 2]],
 	["lava_bucket", ["bucket", "bucket_lava", 3]],
 	["baked_potato", ["potato_baked", "potato_baked"]],

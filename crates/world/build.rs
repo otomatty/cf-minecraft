@@ -959,7 +959,7 @@ struct LootEntry {
 fn generate_loot(root: &Path, out: &mut String, items: &[Item]) {
     let data: LootTable = read(&root.join("loot.toml"));
     const MOB_NAMES: &[&str] = &[
-        "cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider",
+        "cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
     ];
     let mut loot = vec![Vec::new(); MOB_NAMES.len()];
     for entry in data.loot {
