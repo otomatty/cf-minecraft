@@ -28,7 +28,7 @@ import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effecti
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
 import { setupSkinSettings } from "./skin-settings.ts";
-import type { EffectName, TexturePack } from "./texture-pack.ts";
+import { hotbarSlotPaths, packArtDimensions, type EffectName, type TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
 import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
@@ -676,6 +676,7 @@ async function main(): Promise<void> {
 		}
 		selectedSlot = slot;
 		selected = hotbarBlocks[slot];
+		hotbar.style.setProperty("--selected-slot", String(slot));
 		slots.forEach((c, i) => c.classList.toggle("selected", i === slot));
 	}
 	function paintHotbar(inventory: readonly (InventorySlot | null)[]): void {
@@ -1002,7 +1003,7 @@ async function main(): Promise<void> {
 				button.type = "button";
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
-				button.style.cssText = "position:relative;width:48px;height:48px;background:#525960;border:1px solid #aab2ba;color:white";
+				button.className = "inventory-slot";
 				const canvas = document.createElement("canvas");
 				canvas.style.cssText = "width:32px;height:32px;image-rendering:pixelated";
 				const count = document.createElement("span");
@@ -1019,6 +1020,7 @@ async function main(): Promise<void> {
 				screen.append(craftingRow);
 			} else if (result) {
 				const arrow = document.createElement("span");
+				if (kind !== 2) arrow.className = "craft-arrow";
 				arrow.textContent = "→";
 				arrow.setAttribute("aria-hidden", "true");
 				craftingRow.append(arrow, group);
@@ -1026,7 +1028,7 @@ async function main(): Promise<void> {
 				screen.append(group);
 			}
 		}
-		const gauges: HTMLProgressElement[] = [];
+		const gauges: { progress: HTMLProgressElement; art: HTMLSpanElement }[] = [];
 		if (kind === 2) {
 			const meters = document.createElement("div");
 			meters.className = "furnace-gauges";
@@ -1034,13 +1036,17 @@ async function main(): Promise<void> {
 				const label = document.createElement("label");
 				const progress = document.createElement("progress");
 				progress.id = `furnace-${index === 0 ? "burn" : "smelt"}`;
+				progress.className = "sr-only-with-pack";
 				progress.setAttribute("role", "progressbar");
 				progress.setAttribute("aria-label", name);
 				progress.setAttribute("aria-valuemin", "0");
 				label.htmlFor = progress.id;
-				label.append(name, progress);
+				const art = document.createElement("span");
+				art.className = `furnace-gauge furnace-gauge-${index === 0 ? "burn" : "smelt"}`;
+				art.setAttribute("aria-hidden", "true");
+				label.append(name, progress, art);
 				meters.append(label);
-				gauges.push(progress);
+				gauges.push({ progress, art });
 			}
 			screen.append(meters);
 		}
@@ -1081,14 +1087,16 @@ async function main(): Promise<void> {
 			view.canvas.dataset.count = String(stack?.count ?? 0);
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
-		for (const [index, gauge] of furnaceView.gauges.entries()) {
+		for (const [index, { progress, art }] of furnaceView.gauges.entries()) {
 			const value = index === 0 ? remaining : smelt;
 			const max = index === 0 ? total : 160;
-			gauge.max = Math.max(1, max);
-			gauge.value = value;
-			gauge.setAttribute("aria-valuenow", String(value));
-			gauge.setAttribute("aria-valuemax", String(max));
-			gauge.textContent = `${value} / ${max}`;
+			progress.max = Math.max(1, max);
+			progress.value = value;
+			progress.setAttribute("aria-valuenow", String(value));
+			progress.setAttribute("aria-valuemax", String(max));
+			progress.textContent = `${value} / ${max}`;
+			const fraction = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+			art.style.setProperty("--fill", String(fraction));
 		}
 		paintItemIcon(cursorCanvas, display.cursor?.item, display.cursor?.damage, iconTint);
 		cursorCount.textContent = display.cursor && display.cursor.count >= 2 ? String(display.cursor.count) : "";
@@ -1639,6 +1647,8 @@ async function main(): Promise<void> {
 	for (const bubble of bubbles) bubble.className = "bubble";
 	airMeter.append(...bubbles);
 	let previousHealth: number | null = null, previousFood: number | null = null;
+	let previousBubbleCount: number | null = null;
+	const bubblePopTimers = new Map<number, number>();
 	type MeterState = ReturnType<typeof heartStates>[number];
 	let hudArt = new Map<string, string>();
 
@@ -1656,21 +1666,72 @@ async function main(): Promise<void> {
 
 	function applyHudPack(next: TexturePack): void {
 		hudArt = new Map();
-		const tile = document.createElement("canvas");
-		tile.width = tile.height = 9;
-		const ctx = tile.getContext("2d")!;
-		for (const [path, pixels] of next.art) {
-			if (!path.startsWith("ui/")) continue;
-			ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), 9, 9), 0, 0);
-			hudArt.set(path.slice(3), `url("${tile.toDataURL()}")`);
+		const canvas = document.createElement("canvas");
+		const ctx = canvas.getContext("2d")!;
+		const drawArt = (path: string, x = 0) => {
+			const [width, height] = packArtDimensions.get(path)!;
+			ctx.putImageData(new ImageData(new Uint8ClampedArray(next.art.get(path)!), width, height), x, 0);
+		};
+		const dataUrl = () => `url("${canvas.toDataURL()}")`;
+		const imageUrl = (path: string, size = packArtDimensions.get(path)!) => {
+			if (!next.art.has(path)) return "";
+			[canvas.width, canvas.height] = size;
+			drawArt(path);
+			return dataUrl();
+		};
+		const root = document.documentElement;
+		const applyFeature = (feature: string, images: Record<string, string>) => {
+			const enabled = Object.values(images).every(Boolean);
+			root.toggleAttribute("data-pack-" + feature, enabled);
+			for (const [name, image] of Object.entries(images)) {
+				const property = "--pack-" + name;
+				if (enabled) root.style.setProperty(property, image);
+				else root.style.removeProperty(property);
+			}
+		};
+
+		for (const path of next.art.keys()) {
+			if (!path.startsWith("ui/") || packArtDimensions.get(path)?.[0] !== 9 || path === "ui/bubble_pop") continue;
+			hudArt.set(path.slice(3), imageUrl(path));
 		}
+		applyFeature("crosshair", { crosshair: imageUrl("gui/icons", [16, 16]) });
+		const hotbarParts = ["ui/hotbar_start_cap", ...hotbarSlotPaths, "ui/hotbar_end_cap"];
+		let strip = "";
+		if (hotbarParts.every(path => next.art.has(path)) && next.art.has("ui/selected_hotbar_slot")) {
+			const widths = hotbarParts.map(path => packArtDimensions.get(path)![0]);
+			canvas.width = widths.reduce((total, width) => total + width, 0);
+			canvas.height = 22;
+			let x = 0;
+			hotbarParts.forEach((path, index) => {
+				drawArt(path, x);
+				x += widths[index];
+			});
+			strip = dataUrl();
+		}
+		applyFeature("hotbar", { hotbar: strip, "hotbar-selection": imageUrl("ui/selected_hotbar_slot") });
+		applyFeature("bubble-pop", { "bubble-pop": imageUrl("ui/bubble_pop") });
+		applyFeature("screen", {
+			"screen-panel": imageUrl("ui/dialog_background_opaque"),
+			"screen-slot": imageUrl("ui/item_cell"),
+		});
+		applyFeature("craft-arrow", { "craft-arrow": imageUrl("ui/arrow_large") });
+		applyFeature("furnace", {
+			"flame-empty": imageUrl("ui/flame_empty_image"), "flame-full": imageUrl("ui/flame_full_image"),
+			"arrow-inactive": imageUrl("ui/arrow_inactive"), "arrow-active": imageUrl("ui/arrow_active"),
+		});
 		for (const [meter, icons] of [["heart", hearts], ["hunger", foodIcons]] as const) {
 			for (const icon of icons) {
 				icon.getAnimations().forEach(animation => animation.cancel());
 				setHudImage(icon, meterImage(meter, (icon.dataset.state ?? "empty") as MeterState));
 			}
 		}
-		for (const bubble of bubbles) setHudImage(bubble, hudArt.get("bubble") ?? "");
+		bubblePopTimers.forEach(timer => window.clearTimeout(timer));
+		bubblePopTimers.clear();
+		const count = bubbleCount(core.air);
+		bubbles.forEach((bubble, i) => {
+			setHudImage(bubble, hudArt.get("bubble") ?? "");
+			bubble.hidden = i >= count;
+		});
 	}
 	applyHudPack(pack);
 
@@ -1710,13 +1771,34 @@ async function main(): Promise<void> {
 			airMeter.setAttribute("aria-valuenow", String(air));
 			airMeter.hidden = air === MAX_AIR;
 			const count = bubbleCount(air);
-			bubbles.forEach((bubble, i) => { bubble.hidden = i >= count; });
+			const canPop = document.documentElement.hasAttribute("data-pack-bubble-pop");
+			bubbles.forEach((bubble, i) => {
+				if (i < count) {
+					if (bubblePopTimers.has(i)) {
+						window.clearTimeout(bubblePopTimers.get(i));
+						bubblePopTimers.delete(i);
+						setHudImage(bubble, hudArt.get("bubble") ?? "");
+					}
+					bubble.hidden = false;
+				} else if (canPop && previousBubbleCount !== null && i < previousBubbleCount) {
+					setHudImage(bubble, "var(--pack-bubble-pop)");
+					bubble.hidden = false;
+					bubblePopTimers.set(i, window.setTimeout(() => {
+						bubble.hidden = true;
+						setHudImage(bubble, hudArt.get("bubble") ?? "");
+						bubblePopTimers.delete(i);
+					}, 200));
+				} else if (!bubblePopTimers.has(i)) {
+					bubble.hidden = true;
+				}
+			});
+			previousBubbleCount = count;
 			if (previousHealth !== null && health < previousHealth) {
 				damageFlash.getAnimations().forEach(animation => animation.cancel());
 				damageFlash.hidden = false;
 				damageFlash.animate([{ opacity: 1 }, { opacity: 0 }], 300).onfinish = () => { damageFlash.hidden = true; };
 			}
-		}
+		} else previousBubbleCount = null;
 		previousHealth = health;
 		previousFood = food;
 

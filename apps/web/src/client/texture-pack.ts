@@ -26,12 +26,21 @@ export interface TexturePack {
 export const crackPaths = Array.from({ length: 10 }, (_, stage) => "environment/destroy_stage_" + stage);
 const hudImages = [
 	"heart", "heart_half", "heart_background", "heart_blink",
-	"hunger_full", "hunger_half", "hunger_background", "hunger_blink", "bubble", "bubble_empty",
+	"hunger_full", "hunger_half", "hunger_background", "hunger_blink", "bubble", "bubble_empty", "bubble_pop",
 ] as const;
+export const hotbarSlotPaths = Array.from({ length: 9 }, (_, slot) => "ui/hotbar_" + slot);
 export const packArtDimensions: ReadonlyMap<string, readonly [number, number]> = new Map<string, readonly [number, number]>([
 	...crackPaths.map(path => [path, [TEX_SIZE, TEX_SIZE]] as const),
 	["environment/sun", [32, 32]], ["environment/moon_phases", [128, 64]], ["environment/clouds", [256, 256]],
 	...hudImages.map(name => ["ui/" + name, [9, 9]] as const),
+	["gui/icons", [256, 256]],
+	...hotbarSlotPaths.map(path => [path, [20, 22]] as const),
+	["ui/hotbar_start_cap", [1, 22]], ["ui/hotbar_end_cap", [1, 22]],
+	["ui/selected_hotbar_slot", [24, 24]],
+	["ui/item_cell", [16, 16]], ["ui/dialog_background_opaque", [16, 16]],
+	["ui/arrow_large", [22, 15]],
+	["ui/flame_empty_image", [13, 13]], ["ui/flame_full_image", [13, 13]],
+	["ui/arrow_inactive", [22, 15]], ["ui/arrow_active", [22, 15]],
 ]);
 
 /** The sheet wanes on the left first. In-game phases illuminate the right first. */

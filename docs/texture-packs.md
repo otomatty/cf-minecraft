@@ -40,11 +40,27 @@ Bedrock Samples の terrain atlas にはベッドの六つの面に対応する�
 
 長い側面は 90° 回し、端は上下を返して木枠を下に置きます。側面と端は 6 行を最近傍で 9 行に伸ばし、高さ 9/16 の面で使うタイルの下 9 行に入れます。残りの行には上端の色を繰り返し、遠くから描画したときに黒が混ざるのを防ぎます。
 
+## HUD と画面の画像
+
+パスは `resource_pack/textures/` からの相対パスです。表の寸法に一致する PNG を原寸で取り込み、表示時はピクセルの輪郭が残るように拡大します。切り出し位置と 9 スライスの幅はゲーム内で指定します。参照するのは PNG のみで、パック内の `ui/*.json`、`textures/ui/*.json`、`texts/` は対象外です。
+
+| 機能 | 画像パスと原寸 | 切り出し・表示倍率・9 スライス | 画像が欠けたとき |
+| --- | --- | --- | --- |
+| 体力・空腹 | `ui/heart{,_half,_background,_blink}.png`、`ui/hunger_{full,half,background,blink}.png`（各 9 × 9）。[体力](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/heart.png)・[空腹](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hunger_full.png) | 全体を 2 倍（18 × 18） | 表示に使える画像が無い箇所は単色の四角。点滅画像が無ければ点滅を省略 |
+| 空気の泡 | `ui/bubble.png`、`ui/bubble_pop.png`（各 9 × 9）。[通常](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/bubble.png)・[消える泡](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/bubble_pop.png) | 全体を 2 倍（18 × 18）。減った泡は消える絵を 200 ms 表示 | 通常の泡の画像が無ければ単色の四角。消える絵が無ければすぐに隠す |
+| 照準 | [`gui/icons.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/gui/icons.png)（256 × 256） | 左上 (0, 0) から 16 × 16 を切り出して 2 倍（32 × 32） | CSS の十字 |
+| ホットバー | [`ui/hotbar_start_cap.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_start_cap.png)・[`ui/hotbar_end_cap.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_end_cap.png)（各 1 × 22）、`ui/hotbar_0.png` 〜 `ui/hotbar_8.png`（各 20 × 22、[先頭の枠](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/hotbar_0.png)）、[`ui/selected_hotbar_slot.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/selected_hotbar_slot.png)（24 × 24） | 左端、9 枠、右端の順に 182 × 22 へ連結。背景と選択印を 2.5 倍（455 × 55、60 × 60） | 1 枚でも欠ければ CSS の半透明背景と選択中の白枠 |
+| インベントリ・作業台・かまど・チェストのパネルと枠 | [`ui/dialog_background_opaque.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/dialog_background_opaque.png)・[`ui/item_cell.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/item_cell.png)（各 16 × 16） | 9 スライスで中央を塗り、縁を 3 倍。パネルは slice 4、表示幅 12px。枠は slice 1、表示幅 3px | どちらかが欠ければパネルと枠を従来の CSS で描画 |
+| 合成結果への矢印 | [`ui/arrow_large.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_large.png)（22 × 15） | 全体を 2 倍（44 × 30） | 「→」の文字 |
+| かまどの燃焼・精錬ゲージ | [`ui/flame_empty_image.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/flame_empty_image.png)・[`ui/flame_full_image.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/flame_full_image.png)（各 13 × 13）、[`ui/arrow_inactive.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_inactive.png)・[`ui/arrow_active.png`](https://github.com/Mojang/bedrock-samples/blob/main/resource_pack/textures/ui/arrow_active.png)（各 22 × 15） | 全体を 3 倍（39 × 39、66 × 45）。燃焼は下から上、精錬は左から右に進捗分を重ねる | 1 枚でも欠ければ両方とも従来のプログレスバー |
+
+パックのボタン画像は明るい灰色で、ゲームの白文字と、緑を「進む」、灰色をその他に使う色分けに合わないため、ボタンには従来の CSS を使います。
+
 ## 素材が見つからない場合
 
 ゲームが使うブロックまたはアイテムの画像を1枚以上取り出せた場合は、残りの画像が欠けていてもインストールしてプレイできます。画像を収録していない `-min.zip` など、該当する画像を1枚も取り出せない ZIP はインストールできません。公式のリリースページで `-full.zip` を選び直してください。
 
-タイトルのメニューと設定の「テクスチャ」に、見つからなかった素材の件数が表示されます。件数にはゲームが参照するブロック面・アイテム・ひび・空・HUD の画像キーと、各エンティティ・炎・爆発と効果音イベントの解決結果を含みます。ブロックとアイテムの欠けは紫と黒の市松模様、HUD アイコンの欠けは単色の四角で表示します。採掘のひび、太陽・月・雲は、対応する画像がある場合に描画します。
+タイトルのメニューと設定の「テクスチャ」に、見つからなかった素材の件数が表示されます。件数にはゲームが参照するブロック面・アイテム・ひび・空・HUD と画面の画像キーと、各エンティティ・炎・爆発と効果音イベントの解決結果を含みます。ブロックとアイテムの欠けは紫と黒の市松模様で表示します。採掘のひび、太陽・月・雲は、対応する画像がある場合に描画します。
 
 エンティティの画像かモデルが欠けた場合は、当たり判定に合わせた市松模様の箱を表示します。羊の通常と毛刈り後の姿は、どちらかが欠けると合わせて 1 件に数えます。炎の画像が欠けた場合は炎を省略します。爆発や煙の画像が欠けた場合は、該当する粒子を広がる単色の四角で表示します。
 

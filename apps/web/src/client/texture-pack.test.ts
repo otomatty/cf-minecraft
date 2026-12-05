@@ -542,7 +542,7 @@ test("missing, malformed, wrong-size and undecodable art fall back independently
 		});
 	assert.deepEqual([...tiles.keys()], ["stone", "apple"]);
 	assert.deepEqual([...art.keys()], [...packArtDimensions.keys()].filter(path =>
-		![sun, moon, "ui/heart", "environment/clouds"].includes(path)));
+		![sun, moon, "ui/heart", "environment/clouds", "gui/icons"].includes(path)));
 });
 
 test("generated browser fixture covers every registry name through the importer", async () => {
@@ -666,7 +666,8 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	const missing = `この版のパックに無い素材が ${41 + packSoundEvents.length} 件あります`;
+	const missingArt = packArtDimensions.size - pack.art.size;
+	const missing = `この版のパックに無い素材が ${20 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);

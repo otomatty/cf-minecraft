@@ -65,22 +65,29 @@ async function assertWorldArt(page, variant) {
 }
 
 async function assertHudArt(page, variant) {
+	for (const id of ["crosshair", "hotbar"]) {
+		assert(await page.$eval("html", (root, id) => root.hasAttribute("data-pack-" + id), id));
+		assert.match(await page.$eval("#" + id, el => getComputedStyle(el).backgroundImage), /^url\("data:image\/png/);
+	}
 	const points = await page.evaluate(() => {
 		const sample = (selector, x) => {
 			const rect = document.querySelector(selector).getBoundingClientRect();
 			if (rect.width !== 18 || rect.height !== 18) throw new Error("Unexpected HUD icon size");
 			return [Math.floor(rect.x + x * 2 + 1), Math.floor(rect.y + 7)];
 		};
+		const hotbar = document.querySelector("#hotbar").getBoundingClientRect();
 		return [
 			sample(".heart[data-state=full]", 3), sample(".heart[data-state=half]", 3),
 			sample(".heart[data-state=half]", 5), sample(".heart[data-state=empty]", 3),
 			sample(".food[data-state=full]", 3), sample(".food[data-state=half]", 3),
 			sample(".food[data-state=half]", 5), sample(".food[data-state=empty]", 3),
 			sample(".bubble:not([hidden])", 3),
+			// In hotbar_0's opaque patch, above the item canvas and beyond the selection art's patch.
+			[Math.floor(hotbar.x + 16), Math.floor(hotbar.y + 6)],
 		];
 	});
 	assert.deepEqual(await screenPixels(page, points), ["heart", "heart_half", "heart_background", "heart_background",
-		"hunger_full", "hunger_half", "hunger_background", "hunger_background", "bubble"]
+		"hunger_full", "hunger_half", "hunger_background", "hunger_background", "bubble", "hotbar_0"]
 		.map(name => fixtureArtRGB("ui/" + name, variant)));
 }
 
@@ -524,6 +531,13 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 		await survival.waitForFunction(() => document.querySelector("#damage-flash").hidden);
 		await assertHudArt(survival, true);
 		await assertWorldFrame(survival, true, spawn);
+		await survival.$eval("#overlay", overlay => { overlay.hidden = false; });
+		await survival.click("#overlay", { offset: { x: 10, y: 10 } });
+		await survival.waitForFunction(() => document.pointerLockElement !== null);
+		await survival.keyboard.press("KeyE");
+		await survival.waitForSelector("#inventory-screen", { visible: true });
+		assert.match(await survival.$eval("#inventory-screen", el => getComputedStyle(el).borderImageSource),
+			/^url\("data:image\/png/);
 		await survival.close();
 
 		// Install a partial pack from the title, reload, then enter the world using it.
