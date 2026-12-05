@@ -168,6 +168,8 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 クライアント WASM の `client_slot_item`、`client_slot_count`、`client_slot_damage` では 81〜84 が防具。アイテムレジストリの `armor` は `{ slot, defense }` または `null` で、部位は頭から足の順に 0〜3。他プレイヤーは `client_player_armor(id, slot)` でアイテム ID を取得する。サーバー WASM の ABI は 11。
 
+他プレイヤーの装備は、標準・カスタムスキンの上に、頭・胴・腕・脚の箱を少し膨らませて重ねる。本体と同じ回転中心を使い、頭の向きや歩行時の腕・脚の振りに追従する。素材ごとの 64 × 32 の画像は兜・胴当て・靴に `_1`、脚当てに `_2` を使い、革は茶色を掛ける。透明部分からは下のスキンが見え、画像がない部位は防具を表示しない。[テクスチャパック](texture-packs.md)
+
 ## 2×2 クラフトで追加したアイテム
 
 | アイテムID | 名前 | ブロック状態ID | texture | max_stack |

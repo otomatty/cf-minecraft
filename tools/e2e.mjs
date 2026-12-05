@@ -24,7 +24,7 @@ import { LOAD_TIMEOUT, testTitleBackground } from "./e2e-title.mjs";
 import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
-import { fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
+import { fixtureArmorColor, fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
 import { ClientCore } from "../apps/web/src/client/client-core.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
 import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
@@ -4046,6 +4046,81 @@ async function pvp() {
 	}
 }
 
+async function armorRender() {
+	const query = `server=ws&world=e2e-armor-render-${run}&view=2`;
+	const wearer = await open(query);
+	let observer;
+	try {
+		const { spawn } = await settle(wearer.page, "armor-render: wearer", chunksInView(2));
+		const [x, y, z] = [Math.floor(spawn[0]), Math.floor(spawn[1]) + 24, Math.floor(spawn[2])];
+		await wearer.page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			const stone = api.stateId("stone");
+			api.setCamera(x + 0.5, y + 2.62, z + 4.5, 180, 0);
+			for (let dz = 0; dz <= 4; dz++) {
+				if (!api.setBlock(x, y, z + dz, stone)) throw new Error("armor-render: could not place the platform");
+			}
+		}, [x, y, z]);
+		observer = await open(query);
+		await settle(observer.page, "armor-render: observer", chunksInView(2));
+		const position = [x + 0.5, y + 1, z + 4.5];
+		await observer.page.waitForFunction(position => window.__mc.stats().players.some(player =>
+			player.position.every((coordinate, axis) => Math.abs(coordinate - position[axis]) < 0.05)
+		), { timeout: 15000, polling: 50 }, position);
+		await resumePointerLock(observer.page, "armor-render: observer camera");
+		const aim = () => observer.page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x + 0.5, y + 2.62, z + 0.5, 0, 0);
+			return window.__mc.frames;
+		}, [x, y, z]);
+		const countArmorPixels = async () => {
+			const image = await observer.page.screenshot({ encoding: "base64" });
+			return observer.page.evaluate(async (image, [red, green, blue]) => {
+				const img = new Image();
+				img.src = `data:image/png;base64,${image}`;
+				await img.decode();
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const pixels = ctx.getImageData(img.width / 2 - 40, img.height / 2 - 32, 80, 64).data;
+				let count = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+					if (r > 55 && Math.abs(g - r * green / red) < 4 && Math.abs(b - r * blue / red) < 4) count++;
+				}
+				return count;
+			}, image, fixtureArmorColor);
+		};
+		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
+		check(await countArmorPixels() === 0, "armor-render: unequipped player has no helmet pixels");
+
+		await wearer.page.bringToFront();
+		await resumePointerLock(wearer.page, "armor-render: wearer pointer lock");
+		await wearer.page.keyboard.press("KeyE");
+		await wearer.page.waitForSelector("#block-picker:not([hidden])");
+		await wearer.page.click('#block-grid [data-block="diamond_helmet"]');
+		await wearer.page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "diamond_helmet");
+		await wearer.page.keyboard.press("KeyE");
+		await resumePointerLock(wearer.page, "armor-render: equip helmet");
+		await wearer.page.mouse.click(640, 360, { button: "right" });
+		await wearer.page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.dataset.count === "0");
+
+		await observer.page.bringToFront();
+		await resumePointerLock(observer.page, "armor-render: observe helmet");
+		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
+		let matching;
+		const deadline = Date.now() + 10000;
+		do { matching = await countArmorPixels(); } while (matching <= 20 && Date.now() < deadline);
+		check(matching > 20, "armor-render: equipping a helmet changes the other page's player pixels", `${matching} pixels`);
+		const errors = [...wearer.errors, ...observer.errors];
+		check(errors.length === 0, "armor-render: no page errors", errors.join(" | "));
+	} catch (error) {
+		await diagnoseFailure(observer?.page ?? wearer.page, "armor-render", error);
+		throw error;
+	} finally {
+		await observer?.page.close();
+		await wearer.page.close();
+	}
+}
+
 async function skins() {
 	const query = `server=ws&world=e2e-skin-${run}&view=2`;
 	const account = `${edge}/account.html`;
@@ -4212,6 +4287,7 @@ try {
 	await sleeping();
 	await spiders();
 	await pvp();
+	await armorRender();
 	await skins();
 	await weather();
 	await dayNight();

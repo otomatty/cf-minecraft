@@ -25,7 +25,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | テクスチャ画像 / items | 917 | 90 | 827 |
 | テクスチャ画像 / map | 16 | 0 | 16 |
 | テクスチャ画像 / misc | 5 | 0 | 5 |
-| テクスチャ画像 / models | 26 | 0 | 26 |
+| テクスチャ画像 / models | 26 | 10 | 16 |
 | テクスチャ画像 / painting | 22 | 0 | 22 |
 | テクスチャ画像 / particle | 31 | 1 | 30 |
 | テクスチャ画像 / particles | 2 | 0 | 2 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **663** | **17578** |
+| **合計** | **22323** | **673** | **17568** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 

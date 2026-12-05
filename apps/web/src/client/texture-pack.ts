@@ -2,7 +2,7 @@ import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-co
 import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
-import { entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
@@ -36,6 +36,7 @@ export const packArtDimensions: ReadonlyMap<string, readonly [number, number]> =
 	["environment/sun", [32, 32]], ["environment/moon_phases", [128, 64]], ["environment/clouds", [256, 256]],
 	...hudImages.map(name => ["ui/" + name, [9, 9]] as const),
 	...emptyArmorSlotImages.map(name => ["ui/" + name, [16, 16]] as const),
+	...armorSkins.map(path => [path, armorSkinSize] as const),
 ]);
 
 /** The sheet wanes on the left first. In-game phases illuminate the right first. */
@@ -540,7 +541,9 @@ export async function importTexturePack(
 		const waterFrames = new Map<string, Uint8Array[]>();
 		const art = new Map<string, Uint8Array>();
 		const artEntries = [...packArtDimensions].flatMap(([path, dimensions]) => {
-			const entry = files.get(resource + "textures/" + path + ".png");
+			const base = resource + "textures/" + path;
+			const entry = files.get(base + ".png")
+				?? (path.startsWith("models/armor/") ? files.get(base + ".tga") : undefined);
 			return entry ? [{ path, dimensions, entry }] : [];
 		});
 		let done = 0;
@@ -609,10 +612,15 @@ export async function importTexturePack(
 		for (const { path, dimensions: [width, height], entry } of artEntries) {
 			try {
 				const bytes = await readSelected(entry, 4 * MiB);
-				const [w, h] = pngDimensions(bytes);
-				if (w === width && h === height && staticPng(bytes)) {
-					const pixels = await decodeNative(bytes, width, height);
-					if (pixels.length === width * height * 4) art.set(path, prepareArt(path, pixels));
+				if (entry.filename.endsWith(".tga")) {
+					const image = decodeTga(bytes);
+					if (image?.width === width && image.height === height) art.set(path, image.pixels);
+				} else {
+					const [w, h] = pngDimensions(bytes);
+					if (w === width && h === height && staticPng(bytes)) {
+						const pixels = await decodeNative(bytes, width, height);
+						if (pixels.length === width * height * 4) art.set(path, prepareArt(path, pixels));
+					}
 				}
 			} catch {
 				// Unreadable optional images are treated as missing.

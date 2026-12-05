@@ -35,6 +35,7 @@ import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarge
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
 import { isWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
@@ -182,6 +183,7 @@ async function main(): Promise<void> {
 	const biomePrecipitation = core.biomePrecipitation();
 	const registry = core.blockRegistry();
 	const items = core.itemRegistry();
+	const armorSkins = new Map(items.map(item => [item.id, itemArmorSkin(item)]));
 	const dropLayers = new Map(items.map(item => [item.id, Math.max(0, textureNames.indexOf(item.texture ?? registry[item.block ?? 0]?.texture))]));
 	const dropFaces = new Map(items.map(item => [item.id, dropBlockFaces(item, registry, textureNames)]));
 	let mainThreadMeshMs = 0;
@@ -1879,6 +1881,7 @@ async function main(): Promise<void> {
 				const interpolated = interpolateEntity(previous, position, elapsed);
 				return {
 					id, name, yaw, pitch, skin,
+					armor: core.playerArmor(id).map(item => armorSkins.get(item)),
 					position: interpolated,
 					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
 					light: core.entityLight(interpolated),
