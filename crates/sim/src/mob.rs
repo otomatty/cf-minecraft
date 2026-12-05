@@ -1802,14 +1802,14 @@ impl Server {
                     shots.push(arrow);
                 } else if mob.attacks(pos) {
                     let velocity = player_knockback(mob.pos(), pos);
-                    let health = &mut self.clients.get_mut(&player).unwrap().health;
+                    let victim = self.clients.get_mut(&player).unwrap();
                     let (damage, cause) = if mob.kind == MobKind::Spider {
                         (SPIDER_ATTACK_DAMAGE, DeathCause::Spider)
                     } else {
                         (ZOMBIE_ATTACK_DAMAGE, DeathCause::Zombie)
                     };
-                    health.damage(damage, cause);
-                    if health.vitals.dead {
+                    victim.damage(damage, cause, player, &mut self.outbox);
+                    if victim.health.vitals.dead {
                         player_deaths.push(player);
                     } else {
                         knockbacks.push((player, velocity));
@@ -2010,11 +2010,11 @@ impl Server {
                 }
                 let damage = blast_damage(distance, exposure);
                 let dead = {
-                    let health = &mut self.clients.get_mut(&id).unwrap().health;
+                    let victim = self.clients.get_mut(&id).unwrap();
                     if damage != 0 {
-                        health.damage(damage, DeathCause::Explosion);
+                        victim.damage(damage, DeathCause::Explosion, id, &mut self.outbox);
                     }
-                    health.vitals.dead
+                    victim.health.vitals.dead
                 };
                 if dead {
                     deaths.push(id);
@@ -2487,6 +2487,7 @@ mod tests {
         for mode in [GameMode::Survival, GameMode::Creative] {
             let (mut server, id) = combat(mode);
             for (kind, damages) in [
+                ("sword", [4, 5, 6, 7, 6, 8]),
                 ("axe", [3, 4, 5, 6, 5, 7]),
                 ("pickaxe", [2, 3, 4, 5, 4, 6]),
                 ("shovel", [1, 2, 3, 4, 3, 5]),
@@ -3377,8 +3378,11 @@ mod tests {
             !server.mobs.contains_key(&id)
         }));
 
-        assert_eq!(server.entities.len(), 1);
-        let (&drop_id, drop) = server.entities.iter().next().unwrap();
+        let (&drop_id, drop) = server
+            .entities
+            .iter()
+            .find(|(_, drop)| Some(drop.item) == items::by_name("cooked_beef"))
+            .unwrap();
         let stack = crate::Stack {
             item: drop.item,
             count: drop.count,
@@ -3417,10 +3421,19 @@ mod tests {
         server.tick();
 
         assert!(!server.mobs.contains_key(&id));
-        assert_eq!(server.entities.len(), 1);
-        let drop = server.entities.values().next().unwrap();
-        assert_eq!(drop.item, items::by_name("cooked_beef").unwrap());
+        let drop = server
+            .entities
+            .values()
+            .find(|drop| Some(drop.item) == items::by_name("cooked_beef"))
+            .unwrap();
         assert_eq!(drop.pos, [fence[0], fence[1] + 0.65, fence[2]]);
+        let leather = server
+            .entities
+            .values()
+            .find(|drop| Some(drop.item) == items::by_name("leather"))
+            .unwrap();
+        assert!((1..=2).contains(&leather.count));
+        assert_eq!(leather.pos, drop.pos);
     }
 
     #[test]
@@ -3572,11 +3585,13 @@ mod tests {
         cow.suffocation_ticks = SUFFOCATION_INTERVAL - 1;
         server.tick();
         assert!(!server.mobs.contains_key(&id));
-        assert_eq!(server.entities.len(), 1);
-        assert_eq!(
-            server.entities.values().next().unwrap().item,
-            items::by_name("raw_beef").unwrap()
-        );
+        let beef = items::by_name("raw_beef").unwrap();
+        let leather = items::by_name("leather").unwrap();
+        assert!(server.entities.values().any(|drop| drop.item == beef));
+        assert!(server.entities.values().all(|drop| {
+            (drop.item == beef && (1..=3).contains(&drop.count))
+                || (drop.item == leather && (1..=2).contains(&drop.count))
+        }));
     }
 
     #[test]

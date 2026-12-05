@@ -182,8 +182,7 @@ pub fn mesh_section_layers(
                 let info = blocks::info(state);
                 let bed = blocks::bed_facing_part(state);
                 let torch = info.model == blocks::Model::Torch;
-                let is_leaf = blocks::is_oak_leaves(state);
-                let backed_leaf_tex = if is_leaf && info.model == blocks::Model::Cube {
+                let backed_leaf_tex = if info.model == blocks::Model::Cube {
                     blocks::backed_leaf_texture(state)
                 } else {
                     None
@@ -252,7 +251,8 @@ pub fn mesh_section_layers(
                             && !(f == UP && fluid_top.is_some_and(|top| top.height() < 144));
                         let same = state == neighbor
                             || joins_fluid
-                            || (is_leaf && blocks::is_oak_leaves(neighbor));
+                            || (backed_leaf_tex.is_some()
+                                && blocks::backed_leaf_texture(neighbor).is_some());
                         let joins_bed = bed.is_some_and(|(facing, head)| {
                             let delta = blocks::bed_delta(facing);
                             n == if head { delta.map(|v| -v) } else { delta }
@@ -268,9 +268,10 @@ pub fn mesh_section_layers(
 
                         let texture = backed_leaf_tex
                             .filter(|_| {
-                                blocks::is_oak_leaves(
+                                blocks::backed_leaf_texture(
                                     padded[padded_index(x - n[0], y - n[1], z - n[2])],
                                 )
+                                .is_some()
                             })
                             .unwrap_or(info.tex[f]);
                         let mut words = [[0u32; 2]; 4];
@@ -1062,6 +1063,32 @@ mod tests {
                 assert_eq!(end_faces, 2);
             }
         }
+    }
+
+    #[test]
+    fn mixed_leaves_cull_shared_faces_and_keep_their_own_dense_textures() {
+        let mut padded = empty();
+        let pair = [blocks::SPRUCE_LEAVES + 1, blocks::CHERRY_LEAVES];
+        for (x, state) in [5, 6].into_iter().zip(pair) {
+            padded[padded_index(x, 5, 5)] = state;
+        }
+        let mut out = Vec::new();
+        assert_eq!(mesh_section_layers(&padded, None, &mut out), [0, 10, 0]);
+        let ends: Vec<_> = decode(&out)
+            .into_iter()
+            .filter(|quad| FACES[quad[0].face].normal[0] != 0)
+            .map(|quad| {
+                let v = &quad[0];
+                (blocks::TEXTURES[v.layer as usize], v.tint)
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                ("spruce_leaves_dense", true),
+                ("cherry_leaves_dense", false)
+            ]
+        );
     }
 
     #[test]

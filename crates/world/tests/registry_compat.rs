@@ -1,4 +1,5 @@
 use world::blocks::*;
+use world::recipes::Ingredient::{Empty, Group, Item};
 
 // Captured from the handwritten registry before introducing code generation.
 #[test]
@@ -67,17 +68,299 @@ fn registry_matches_pre_generation_snapshot() {
             PUMPKIN_VINE,
             MELON,
             PUMPKIN,
+            SPRUCE_LOG,
+            SPRUCE_PLANKS,
+            SPRUCE_LEAVES,
+            SPRUCE_SAPLING,
+            BIRCH_LOG,
+            BIRCH_PLANKS,
+            BIRCH_LEAVES,
+            BIRCH_SAPLING,
+            JUNGLE_LOG,
+            JUNGLE_PLANKS,
+            JUNGLE_LEAVES,
+            JUNGLE_SAPLING,
+            ACACIA_LOG,
+            ACACIA_PLANKS,
+            ACACIA_LEAVES,
+            ACACIA_SAPLING,
+            DARK_OAK_LOG,
+            DARK_OAK_PLANKS,
+            DARK_OAK_LEAVES,
+            DARK_OAK_SAPLING,
+            CHERRY_LOG,
+            CHERRY_PLANKS,
+            CHERRY_LEAVES,
+            CHERRY_SAPLING,
+            MANGROVE_LOG,
+            MANGROVE_PLANKS,
+            MANGROVE_LEAVES,
+            MANGROVE_PROPAGULE,
+            PALE_OAK_LOG,
+            PALE_OAK_PLANKS,
+            PALE_OAK_LEAVES,
+            PALE_OAK_SAPLING,
+            OAK_SAPLING,
+            ALLIUM,
+            AZURE_BLUET,
+            BLUE_ORCHID,
+            CORNFLOWER,
+            LILY_OF_THE_VALLEY,
+            OXEYE_DAISY,
+            ORANGE_TULIP,
+            PINK_TULIP,
+            RED_TULIP,
+            WHITE_TULIP,
+            STONE_BRICKS,
+            MOSSY_STONE_BRICKS,
+            CRACKED_STONE_BRICKS,
+            CHISELED_STONE_BRICKS,
+            SMOOTH_STONE,
+            ANDESITE,
+            POLISHED_ANDESITE,
+            DIORITE,
+            POLISHED_DIORITE,
+            GRANITE,
+            POLISHED_GRANITE,
+            MOSSY_COBBLESTONE,
+            COAL_BLOCK,
+            COPPER_BLOCK,
+            IRON_BLOCK,
+            GOLD_BLOCK,
+            DIAMOND_BLOCK,
             COUNT,
             LEGACY_COUNT
         ],
         [
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 20, 21, 22, 23, 31, 39, 51, 52,
             54, 62, 69, 70, 71, 74, 75, 76, 77, 78, 82, 83, 84, 85, 86, 94, 95, 99, 103, 107, 111,
-            115, 116, 117, 14
+            115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
+            139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
+            165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
+            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn stone_and_resource_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, (name, texture, tier, ticks)) in [
+        ("stone_bricks", "stone_bricks", 1, 70),
+        ("mossy_stone_bricks", "mossy_stone_bricks", 1, 70),
+        ("cracked_stone_bricks", "cracked_stone_bricks", 1, 70),
+        ("chiseled_stone_bricks", "chiseled_stone_bricks", 1, 70),
+        ("smooth_stone", "smooth_stone", 1, 80),
+        ("andesite", "andesite", 1, 70),
+        ("polished_andesite", "polished_andesite", 1, 70),
+        ("diorite", "diorite", 1, 70),
+        ("polished_diorite", "polished_diorite", 1, 70),
+        ("granite", "granite", 1, 70),
+        ("polished_granite", "polished_granite", 1, 70),
+        ("mossy_cobblestone", "cobblestone_mossy", 1, 70),
+        ("coal_block", "coal_block", info(COAL_ORE).min_tier, 100),
+        (
+            "copper_block",
+            "copper_block",
+            info(COPPER_ORE).min_tier,
+            100,
+        ),
+        ("iron_block", "iron_block", info(IRON_ORE).min_tier, 100),
+        ("gold_block", "gold_block", info(GOLD_ORE).min_tier, 100),
+        (
+            "diamond_block",
+            "diamond_block",
+            info(DIAMOND_ORE).min_tier,
+            120,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let state = 177 + offset as u16;
+        let id = 164 + offset as u16;
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(block.model, Model::Cube);
+        assert_eq!(block.tool, Some(world::items::ToolKind::Pickaxe));
+        assert_eq!((block.min_tier, block.dig_ticks), (tier, Some(ticks)));
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::mining_drop(state), Some(id));
+    }
+}
+
+#[test]
+fn color_items_keep_sparse_ids_and_place_the_expected_cube_states() {
+    use world::items::{self, ToolKind};
+
+    let colors = [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ];
+    for (offset, color) in colors.iter().enumerate() {
+        let name = format!("{color}_dye");
+        let item = items::info(181 + offset as u16).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.texture, Some(name.as_str()));
+        assert_eq!(item.block, None);
+    }
+    for gap in [108..120, 197..200] {
+        assert!(gap.into_iter().all(|id| items::info(id).is_none()));
+    }
+
+    let check = |state, name: &str, texture: &str, tool, tier, ticks, falls, layer| {
+        let expected_item = 400 + (state - 194);
+        assert_eq!(state_name(state), name);
+        assert!(properties(state).is_empty());
+        let block = info(state);
+        assert_eq!(block.model, Model::Cube);
+        assert_eq!(
+            block.tex.map(|index| TEXTURES[index as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (tool, tier, Some(ticks))
+        );
+        assert_eq!(
+            (block.solid, block.falls, block.layer),
+            (true, falls, layer)
+        );
+        assert_eq!(items::by_name(name), Some(expected_item));
+        assert_eq!(items::info(expected_item).unwrap().block, Some(state));
+        assert_eq!(items::mining_drop(state), Some(expected_item));
+    };
+    let mut wool = 194;
+    for (offset, color) in colors.into_iter().enumerate() {
+        let offset = offset as u16;
+        if !matches!(color, "white" | "gray" | "brown" | "black") {
+            let texture_color = if color == "light_gray" {
+                "silver"
+            } else {
+                color
+            };
+            check(
+                wool,
+                &format!("{color}_wool"),
+                &format!("wool_colored_{texture_color}"),
+                None,
+                0,
+                16,
+                false,
+                RenderLayer::Opaque,
+            );
+            wool += 1;
+        }
+        let glass = 206 + offset;
+        let name = format!("{color}_stained_glass");
+        check(glass, &name, &name, None, 0, 8, false, RenderLayer::Cutout);
+        let glass = info(glass);
+        assert!(glass.cull_same);
+        assert!(!glass.occludes);
+        assert_eq!(glass.opacity, 0);
+        for (first, material, tool, tier, ticks, falls) in [
+            (223, "terracotta", ToolKind::Pickaxe, 1, 60, false),
+            (239, "concrete", ToolKind::Pickaxe, 1, 70, false),
+            (255, "concrete_powder", ToolKind::Shovel, 0, 12, true),
+        ] {
+            let name = format!("{color}_{material}");
+            check(
+                first + offset,
+                &name,
+                &name,
+                Some(tool),
+                tier,
+                ticks,
+                falls,
+                RenderLayer::Opaque,
+            );
+        }
+    }
+    assert_eq!(wool, 206);
+    check(
+        222,
+        "terracotta",
+        "hardened_clay",
+        Some(ToolKind::Pickaxe),
+        1,
+        60,
+        false,
+        RenderLayer::Opaque,
+    );
+}
+
+#[test]
+fn wood_items_stay_above_the_id_gap_and_place_the_expected_states() {
+    use world::items;
+    assert!((108..120).all(|id| items::info(id).is_none()));
+    for (i, wood) in [
+        "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = 117 + i as u16 * 6;
+        let item = 120 + i as u16 * 4;
+        for (index, (name, offset, fuel)) in [
+            (format!("{wood}_log"), 0, Some(320)),
+            (format!("{wood}_planks"), 1, Some(320)),
+            (format!("{wood}_leaves"), 3, None),
+            (
+                if wood == "mangrove" {
+                    "mangrove_propagule".to_owned()
+                } else {
+                    format!("{wood}_sapling")
+                },
+                4,
+                Some(80),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = item + index as u16;
+            assert_eq!(items::by_name(&name), Some(id));
+            let definition = items::info(id).unwrap();
+            assert_eq!(definition.block, Some(start + offset));
+            assert_eq!(definition.fuel, fuel);
+        }
+        for (offset, property) in [(2, "false"), (3, "true")] {
+            assert_eq!(properties(start + offset), &[("persistent", property)]);
+            assert_eq!(items::for_block(start + offset), Some(item + 2));
+            assert_eq!(items::mining_drop(start + offset), Some(item + 2));
+        }
+        assert_eq!(properties(start + 4), &[("stage", "0")]);
+        assert_eq!(properties(start + 5), &[("stage", "1")]);
+    }
+    assert_eq!(items::info(152).unwrap().block, Some(OAK_SAPLING));
+    for offset in 0..10 {
+        let state = ALLIUM + offset;
+        assert!(is_flower(state));
+        assert_eq!(items::info(153 + offset).unwrap().block, Some(state));
     }
 }
 
@@ -348,7 +631,10 @@ fn new_wool_and_shears_are_appended_to_the_registries() {
         ),
         (3, 2, true, 82, 1)
     );
-    assert_eq!(recipe.ingredients, [iron, 0, iron, 0, stick, 0]);
+    assert_eq!(
+        recipe.ingredients,
+        [Item(iron), Empty, Item(iron), Empty, Item(stick), Empty]
+    );
 }
 
 #[test]
@@ -423,8 +709,11 @@ fn bed_is_appended_with_mining_stack_and_table_recipe() {
         (recipe.width, recipe.height, recipe.table_only, recipe.count),
         (3, 2, true, 1)
     );
-    assert_eq!(
-        recipe.ingredients,
-        [wool, wool, wool, planks, planks, planks]
-    );
+    assert_eq!(&recipe.ingredients[..3], &[Item(wool); 3]);
+    for ingredient in &recipe.ingredients[3..] {
+        let Group(members) = ingredient else {
+            panic!("expected a plank group");
+        };
+        assert_eq!(*members, [planks, 121, 125, 129, 133, 137, 141, 145, 149]);
+    }
 }

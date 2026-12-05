@@ -1,5 +1,10 @@
 use serde::{de::DeserializeOwned, Deserialize};
-use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    fs,
+    path::Path,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +21,7 @@ struct Item {
     block: Option<String>,
     texture: Option<String>,
     tool: Option<Tool>,
+    armor: Option<Armor>,
     durability: Option<u16>,
     fuel: Option<u32>,
     food: Option<u8>,
@@ -27,12 +33,50 @@ struct Tool {
     tier: u8,
     speed: Option<u8>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Armor {
+    slot: String,
+    defense: u8,
+}
+
+fn armor_definition(item: &Item, armor: &Armor) -> String {
+    let slot = match armor.slot.as_str() {
+        "head" => "Head",
+        "chest" => "Chest",
+        "legs" => "Legs",
+        "feet" => "Feet",
+        slot => panic!("items.toml: unknown armor slot {slot}"),
+    };
+    assert!(
+        (1..=20).contains(&armor.defense),
+        "items.toml: armor defense must be 1..=20"
+    );
+    assert!(
+        item.max_stack == 1,
+        "items.toml: armor requires max_stack = 1"
+    );
+    assert!(
+        item.durability.is_some(),
+        "items.toml: armor requires durability"
+    );
+    assert!(
+        item.tool.is_none(),
+        "items.toml: armor and tool cannot be combined"
+    );
+    format!(
+        "Some(Armor {{ slot: ArmorSlot::{slot}, defense: {} }})",
+        armor.defense
+    )
+}
+
 fn tool_kind(s: &str) -> &'static str {
     match s {
         "pickaxe" => "Pickaxe",
         "axe" => "Axe",
         "shovel" => "Shovel",
         "hoe" => "Hoe",
+        "sword" => "Sword",
         _ => panic!("registry: unknown tool kind {s}"),
     }
 }
@@ -566,6 +610,10 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
                 tool.speed
             )
         });
+        let armor = item
+            .armor
+            .as_ref()
+            .map_or("None".into(), |armor| armor_definition(item, armor));
         if let Some(durability) = item.durability {
             assert!(durability != 0, "items.toml: durability must be 1..=65535");
             assert!(
@@ -578,16 +626,33 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             .as_ref()
             .map_or("None".into(), |t| format!("Some({t:?})"));
         let block = item.block.as_ref().map(|name| {
-            registry
+            let base = name.split_once('[').map_or(name.as_str(), |(base, _)| base);
+            let block = registry
                 .blocks
                 .iter()
-                .find(|b| &b.name == name)
-                .unwrap_or_else(|| panic!("items.toml: unknown block {name}"))
-                .id
+                .find(|b| b.name == base)
+                .unwrap_or_else(|| panic!("items.toml: unknown block {name}"));
+            if base == name {
+                return block.id;
+            }
+            let offset = block
+                .states
+                .iter()
+                .position(|state| {
+                    let properties = state
+                        .properties
+                        .iter()
+                        .map(|(key, value)| format!("{key}={value}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    *name == format!("{base}[{properties}]")
+                })
+                .unwrap_or_else(|| panic!("items.toml: unknown block state {name}"));
+            block.id + u16::try_from(offset).unwrap()
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, fuel: {:?}, food: {:?}, durability: {:?} }},",
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, durability: {:?} }},",
             item.id, item.name, item.max_stack, block, item.fuel, item.food, item.durability
         )
         .unwrap();
@@ -690,13 +755,15 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipes {
+    #[serde(default)]
+    groups: BTreeMap<String, Vec<String>>,
     recipes: Vec<Recipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
     pattern: Option<Vec<String>>,
-    key: Option<std::collections::BTreeMap<String, String>>,
+    key: Option<BTreeMap<String, String>>,
     ingredients: Option<Vec<String>>,
     #[serde(default)]
     table_only: bool,
@@ -715,6 +782,27 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
             .iter()
             .find(|i| i.name == name)
             .unwrap_or_else(|| panic!("recipes.toml: unknown item {name}"))
+    };
+    let groups: BTreeMap<_, _> = recipes
+        .groups
+        .into_iter()
+        .map(|(name, members)| {
+            identifier(&name);
+            assert!(!members.is_empty(), "recipes.toml: empty group {name}");
+            let mut ids: Vec<_> = members.iter().map(|item| resolve(item).id).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            (name, ids)
+        })
+        .collect();
+    // Canonicalize each ingredient by the set of items it accepts. The empty
+    // set represents a blank square in a shaped recipe.
+    let ingredient = |name: &str| match name.strip_prefix('#') {
+        Some(group) => groups
+            .get(group)
+            .unwrap_or_else(|| panic!("recipes.toml: unknown group {group}"))
+            .clone(),
+        None => vec![resolve(name).id],
     };
     let mut seen = BTreeSet::new();
     let mut out = String::from("pub static RECIPES: &[Recipe] = &[\n");
@@ -736,12 +824,11 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
             let width = pattern[0].chars().count();
             assert!((1..=3).contains(&width), "recipes.toml: pattern width");
             let key = recipe.key.expect("recipes.toml: missing key");
-            for (ch, name) in &key {
+            for ch in key.keys() {
                 assert!(
                     ch.chars().count() == 1 && ch != " ",
                     "recipes.toml: invalid key"
                 );
-                resolve(name);
             }
             let mut used = BTreeSet::new();
             let mut cells = Vec::new();
@@ -753,31 +840,33 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
                 );
                 for ch in row.chars() {
                     cells.push(if ch == ' ' {
-                        0
+                        Vec::new()
                     } else {
                         let ch = ch.to_string();
                         used.insert(ch.clone());
-                        resolve(
+                        ingredient(
                             key.get(&ch)
                                 .expect("recipes.toml: character missing from key"),
                         )
-                        .id
                     });
                 }
             }
             assert_eq!(used.len(), key.len(), "recipes.toml: unused key");
-            assert!(cells.iter().any(|&i| i != 0), "recipes.toml: empty pattern");
+            assert!(
+                cells.iter().any(|cell| !cell.is_empty()),
+                "recipes.toml: empty pattern"
+            );
             // Canonical bounding rectangle also detects duplicates with outer padding.
             let xs: Vec<_> = (0..width)
-                .filter(|&x| (0..pattern.len()).any(|y| cells[y * width + x] != 0))
+                .filter(|&x| (0..pattern.len()).any(|y| !cells[y * width + x].is_empty()))
                 .collect();
             let ys: Vec<_> = (0..pattern.len())
-                .filter(|&y| (0..width).any(|x| cells[y * width + x] != 0))
+                .filter(|&y| (0..width).any(|x| !cells[y * width + x].is_empty()))
                 .collect();
             let (left, right, top, bottom) = (xs[0], xs[xs.len() - 1], ys[0], ys[ys.len() - 1]);
             let cropped = (top..=bottom)
                 .flat_map(|y| (left..=right).map(move |x| (y, x)))
-                .map(|(y, x)| cells[y * width + x])
+                .map(|(y, x)| cells[y * width + x].clone())
                 .collect();
             (right - left + 1, bottom - top + 1, cropped)
         } else {
@@ -794,7 +883,7 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
                 0,
                 ingredients
                     .iter()
-                    .map(|i| resolve(i).id)
+                    .map(|i| ingredient(i))
                     .collect::<Vec<_>>(),
             )
         };
@@ -805,7 +894,16 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
             seen.insert((width, height, cells.clone())),
             "recipes.toml: duplicate recipe"
         );
-        writeln!(out,"Recipe {{ width: {width}, height: {height}, ingredients: &{cells:?}, table_only: {}, item: {}, count: {} }},", recipe.table_only, result.id, recipe.result.count).unwrap();
+        let ingredients = cells
+            .iter()
+            .map(|cell| match cell.as_slice() {
+                [] => "Ingredient::Empty".to_owned(),
+                [item] => format!("Ingredient::Item({item})"),
+                group => format!("Ingredient::Group(&{group:?})"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(out,"Recipe {{ width: {width}, height: {height}, ingredients: &[{ingredients}], table_only: {}, item: {}, count: {} }},", recipe.table_only, result.id, recipe.result.count).unwrap();
     }
     out.push_str("];\n");
     fs::write(dest.join("recipes.rs"), out).unwrap();

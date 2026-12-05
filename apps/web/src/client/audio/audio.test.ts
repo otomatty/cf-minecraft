@@ -23,6 +23,8 @@ test("pack events use the material and mob, and unmapped sounds have no pack eve
 	assert.equal(packSoundEvent({ kind: "step", material: "water" }), "random.swim");
 	assert.equal(packSoundEvent({ kind: "mobDeath", mob: 0 }), "mob.cow.hurt");
 	assert.equal(packSoundEvent({ kind: "eggThrow" }), null);
+	assert.equal(packSoundEvent({ kind: "swordSwing" }), "game.player.attack.strong");
+	assert.ok(packSoundEvents.includes("game.player.attack.strong"));
 	assert.equal(packSoundEvent({ kind: "dig", material: "glass" }), null);
 	assert.ok(packSoundEvents.includes(rainPackEvent));
 });
@@ -490,7 +492,7 @@ test("only nearby partial pickups count toward inventory gains and play pickup s
 	drop(2, near);
 	drop(3, otherNear);
 	assert.deepEqual(played, []);
-	const inventory = new Uint8Array(3 + 42 * 5 + 1 + 12 * 5 + 6 + 27 * 5);
+	const inventory = new Uint8Array(3 + 42 * 5 + 1 + 12 * 5 + 6 + (27 + 4) * 5);
 	inventory.set([S2C.Inventory, 0, 36, 0, 1, 2]);
 	packet(inventory);
 	assert.deepEqual(played, [
@@ -565,6 +567,54 @@ for (const [packet, kind, filterType, title, position] of [
 		assert.equal(effect.filter, filterType);
 	});
 }
+
+test("armor events are requested from the pack and synthesize when absent", () => {
+	for (const material of ["leather", "copper", "iron", "gold", "diamond", "generic"] as const) {
+		const sound = { kind: "armorEquip", material } as const;
+		const event = `armor.equip_${material}`;
+		assert.equal(packSoundEvent(sound), event);
+		assert.ok(packSoundEvents.includes(event));
+		assert.equal(synthesize(sound).filter, "bandpass");
+	}
+});
+
+test("Inventory plays armor changes after the first snapshot and ToolBreak suppresses removal once", () => {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: sound => played.push(sound) });
+	const packet = (data: Uint8Array) => assert.equal(audio.packet(data, [0, 0, 0], new Map()), data[0]);
+	const inventory = (helmet: number, chestplate: number, damage = 0) => {
+		const data = new Uint8Array(435);
+		data.set([S2C.Inventory, 0, 36]);
+		const view = new DataView(data.buffer);
+		for (const [slot, item] of [helmet, chestplate].entries()) {
+			if (!item) continue;
+			const offset = data.length - 20 + slot * 5;
+			view.setUint16(offset, item);
+			view.setUint8(offset + 2, 1);
+			view.setUint16(offset + 3, damage);
+		}
+		packet(data);
+	};
+
+	inventory(210, 0);
+	inventory(210, 0, 1);
+	assert.deepEqual(played, []);
+	inventory(222, 211);
+	packet(Uint8Array.of(S2C.ToolBreak));
+	inventory(0, 211);
+	inventory(0, 0);
+	assert.deepEqual(played.splice(0), [
+		{ kind: "armorEquip", material: "gold" },
+		{ kind: "armorEquip", material: "leather" },
+		{ kind: "toolBreak" },
+		{ kind: "armorEquip", material: "generic" },
+	]);
+	audio.reset();
+	inventory(210, 0);
+	assert.deepEqual(played, []);
+});
 
 test("moving spiders hiss on a cooldown and use the shared hurt and death effects", () => {
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
@@ -709,7 +759,7 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	const old = sample(4000);
 	const pack: PackSounds = new Map([["random.click", [old]], [rainPackEvent, [old]], ["hit.stone", [old]],
 		["random.pop", [sample(49000)]], ["jump.stone", [old]], ["liquid.lavapop", [old]], ["place.stone", [old]],
-		["random.fizz", [sample(49000)]]]);
+		["random.fizz", [sample(49000)]], ["game.player.attack.strong", [old]]]);
 	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 }, pack);
 	audio.activate(true);
 	audio.updateRain(0.35);
@@ -739,10 +789,15 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	assert.equal(audio.stats().synthesizedPlayed, 4);
 	assert.deepEqual(audio.stats().counts, { click: 1, dig: 1, pickup: 2, jump: 1, lavaPop: 1, fallBig: 1, chestClose: 1, place: 1 });
 
+	audio.play({ kind: "swordSwing" });
+	assert.equal(audio.stats().packPlayed, 7);
 	audio.setPackSounds(new Map([[rainPackEvent, [sample(16000)]]]));
 	assert.equal(sources[1].stop.mock.callCount(), 1);
 	assert.equal(buffers.at(-1), 16000);
-	assert.equal(audio.stats().packPlayed, 7);
+	assert.equal(audio.stats().packPlayed, 8);
+	audio.play({ kind: "swordSwing" });
+	assert.equal(audio.stats().synthesizedPlayed, 5);
+	assert.equal(audio.stats().counts.swordSwing, 2);
 	audio.setVisible(false);
 	assert.equal(sources[0].stop.mock.callCount(), 1);
 	assert.equal(audio.stats().state, "suspended");

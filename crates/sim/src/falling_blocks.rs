@@ -1,6 +1,6 @@
 use world::{blocks, MIN_Y};
 
-use crate::Server;
+use crate::{water::neighbors, Server};
 
 const FALL_DELAY: i64 = 2;
 
@@ -8,7 +8,20 @@ fn is_open(state: u16) -> bool {
     state == blocks::AIR || blocks::is_water(state) || blocks::is_lava(state)
 }
 
+fn is_concrete_powder(state: u16) -> bool {
+    (blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER).contains(&state)
+}
+
 impl Server {
+    pub(super) fn harden_concrete_powder(&mut self, pos: [i32; 3], state: u16) {
+        if is_concrete_powder(state)
+            && neighbors(pos).any(|[x, y, z]| self.get_block(x, y, z).is_some_and(blocks::is_water))
+        {
+            let color = state - blocks::WHITE_CONCRETE_POWDER;
+            self.change_block_naturally(pos, blocks::WHITE_CONCRETE + color);
+        }
+    }
+
     pub(super) fn schedule_falling_blocks(&mut self, [x, y, z]: [i32; 3], state: u16) {
         if blocks::info(state).falls
             && (y == MIN_Y || self.get_block(x, y - 1, z).is_some_and(is_open))
@@ -27,6 +40,7 @@ impl Server {
     pub(super) fn tick_falling_block(&mut self, [x, y, z]: [i32; 3], state: u16) {
         if y > MIN_Y {
             if !self.get_block(x, y - 1, z).is_some_and(is_open) {
+                self.harden_concrete_powder([x, y, z], state);
                 return;
             }
             // Fill the destination before clearing the source to avoid treating
@@ -36,6 +50,12 @@ impl Server {
             self.schedule_tick(below, FALL_DELAY);
         }
         self.change_block_naturally([x, y, z], blocks::AIR);
+        if is_concrete_powder(state)
+            && y > MIN_Y + 1
+            && self.get_block(x, y - 2, z).is_some_and(|s| !is_open(s))
+        {
+            self.harden_concrete_powder([x, y - 1, z], state);
+        }
     }
 }
 
@@ -99,6 +119,67 @@ mod tests {
         server.apply(1, C2S::DigStart { x: 8, y, z: 8 });
         advance(server, i64::from(ticks));
         assert_eq!(at(server, y), blocks::AIR);
+    }
+
+    #[test]
+    fn placing_concrete_powder_next_to_water_hardens_and_consumes_one_item() {
+        let mut server = setup(GameMode::Survival);
+        let powder = items::for_block(blocks::ORANGE_CONCRETE_POWDER).unwrap();
+        server.clients.get_mut(&1).unwrap().inventory.add(powder, 2);
+        server.world.set_block(9, 80, 8, blocks::WATER);
+        server.world.chunks.get_mut(&(0, 0)).unwrap().dirty = false;
+
+        edit(&mut server, 80, blocks::ORANGE_CONCRETE_POWDER);
+
+        assert_eq!(at(&server, 80), blocks::ORANGE_CONCRETE);
+        assert_eq!(
+            server.clients[&1].inventory.selected_stack().unwrap().count,
+            1
+        );
+        assert!(server.world.chunks[&(0, 0)].dirty);
+        assert!(server.take_outbox().into_iter().any(|(id, bytes)| {
+            id == 1
+                && matches!(
+                    S2C::decode(&bytes).unwrap(),
+                    S2C::BlockUpdate {
+                        x: 8,
+                        y: 80,
+                        z: 8,
+                        state: blocks::ORANGE_CONCRETE
+                    }
+                )
+        }));
+    }
+
+    #[test]
+    fn falling_powder_hardens_on_landing_if_water_is_next_to_it() {
+        for (neighbor, result) in [
+            (blocks::FLOWING_WATER, blocks::CYAN_CONCRETE),
+            (blocks::AIR, blocks::CYAN_CONCRETE_POWDER),
+        ] {
+            let mut server = setup(GameMode::Creative);
+            server.world.set_block(9, 80, 8, neighbor);
+            edit(&mut server, 82, blocks::CYAN_CONCRETE_POWDER);
+            advance(&mut server, 2);
+            assert_eq!(at(&server, 81), blocks::CYAN_CONCRETE_POWDER);
+            advance(&mut server, 2);
+            assert_eq!(at(&server, 81), blocks::AIR);
+            assert_eq!(at(&server, 80), result);
+            assert!(server.entities.is_empty());
+        }
+    }
+
+    #[test]
+    fn water_spreading_to_a_face_hardens_powder_immediately() {
+        let mut server = setup(GameMode::Creative);
+        let powder = blocks::LIME_CONCRETE_POWDER;
+        put(&mut server, 81, blocks::STONE);
+        edit(&mut server, 82, powder);
+        server.change_block_naturally([9, 83, 8], blocks::WATER);
+        assert_eq!(at(&server, 82), powder);
+        advance(&mut server, crate::water::WATER_FLOW_DELAY);
+        assert_eq!(server.get_block(9, 82, 8), Some(blocks::FALLING_WATER));
+        assert_eq!(at(&server, 82), blocks::LIME_CONCRETE);
     }
 
     #[test]

@@ -8,7 +8,8 @@ import type { DigBounds } from "./dig.ts";
 // Wrapper around the client WebAssembly module (crates/wasm-client): the
 // local mirror of the world, packet codec, mesher and ray casts.
 
-export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; durability: number | null }
+export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
+export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
 
 export interface ItemEntity extends InventorySlot { id: number; position: [number, number, number]; previous: [number, number, number] }
@@ -35,6 +36,7 @@ export interface ClientExports {
 	client_entities(): number;
 	client_mobs(): number;
 	client_players(): number;
+	client_player_armor(id: number, slot: number): number;
 	client_arrows(): number;
 	client_eggs(): number;
 	client_entity_light(x: number, y: number, z: number): number;
@@ -131,7 +133,7 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33 } as const;
 
 export const WORDS_PER_QUAD = 8;
 export const LIGHT_FRAME_BUDGET_MS = 2;
@@ -213,6 +215,15 @@ export class ClientCore {
 			});
 		}
 		return result;
+	}
+
+	playerArmor(id: number): [number, number, number, number] {
+		return [
+			this.x.client_player_armor(id, 0),
+			this.x.client_player_armor(id, 1),
+			this.x.client_player_armor(id, 2),
+			this.x.client_player_armor(id, 3),
+		];
 	}
 
 	get players(): PlayerEntity[] {
@@ -610,9 +621,10 @@ export class ClientCore {
 	// Display indices 51..53 are furnace input/fuel/output, followed by chest slots 54..80.
 	get furnace(): Array<InventorySlot | null> { return this.inventorySlots.slice(51, 54); }
 	get chest(): Array<InventorySlot | null> { return this.inventorySlots.slice(54, 81); }
+	get armor(): Array<InventorySlot | null> { return this.inventorySlots.slice(81, 85); }
 	get furnaceTimes(): number[] { return [0, 1, 2].map(i => this.x.client_furnace_time(i)); }
 	get inventorySlots(): Array<InventorySlot | null> {
-		return Array.from({ length: 81 }, (_, i) => {
+		return Array.from({ length: 85 }, (_, i) => {
 			const item = this.x.client_slot_item(i);
 			return item ? { item, count: this.x.client_slot_count(i), damage: this.x.client_slot_damage(i) } : null;
 		});

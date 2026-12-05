@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLOUD_FACE_SHADE } from "../apps/web/src/client/cloud-mesh.ts";
+import { BLOCK_ATLAS_LABELS } from "../apps/web/src/client/renderer.ts";
 import { appleRGB, fixtureArtRGB, fixtureFilename, fixturePack, packEntries, stoneRGB, testEntries, zipBytes } from "../apps/web/test/texture-pack-fixture.mjs";
 import { LOAD_TIMEOUT } from "./e2e-title.mjs";
 
@@ -11,6 +12,87 @@ const panel = "#textures-tab-panel";
 const input = panel + " input";
 const selected = panel + " output";
 const notice = panel + " [role=status]";
+
+// Puppeteer runs this function in the page, with the renderer labels passed as an argument.
+export function observeTexturePackUploads(atlasLabels) {
+	const write = GPUQueue.prototype.writeTexture, writeBuffer = GPUQueue.prototype.writeBuffer;
+	const destroyBuffer = GPUBuffer.prototype.destroy;
+	let atlas, cloudBuffer;
+	const art = window.testWorldArt = { sky: [] };
+	GPUQueue.prototype.writeTexture = function(dst, data, layout, size) {
+		const pixel = (x, y, layer = 0) => {
+			const at = (layout.offset ?? 0) + layer * (layout.rowsPerImage ?? size[1]) * layout.bytesPerRow
+				+ y * layout.bytesPerRow + x * 4;
+			return Array.from(data.subarray(at, at + 4));
+		};
+		const arrayIndex = atlasLabels.indexOf(dst.texture.label);
+		if (dst.mipLevel === 0 && size[0] === 16 && size[1] === 16 && arrayIndex !== -1) {
+			const colors = Array.from({ length: size[2] }, (_, layer) => pixel(0, 0, layer));
+			const cracks = Array.from({ length: size[2] }, (_, layer) => [colors[layer], pixel(4, 3, layer)]);
+			// Each pack upload starts with the primary array, followed by the overflow if present.
+			if (arrayIndex === 0) {
+				atlas = colors;
+				art.cracks = cracks;
+				window.testStoneRGB = colors[0].slice(0, 3);
+				window.testWaterSamples = [new Map(), new Map()];
+			} else {
+				atlas = atlas.concat(colors);
+				art.cracks = art.cracks.concat(cracks);
+			}
+			window.testAtlas = atlas;
+		}
+		if (dst.texture.depthOrArrayLayers === 9 && size[0] === 32 && size[1] === 32) {
+			art.sky[dst.origin?.[2] ?? 0] = [pixel(0, 0), pixel(12, 16), pixel(19, 16)];
+		}
+		return write.call(this, dst, data, layout, size);
+	};
+	GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
+		if (atlas && (buffer.usage & GPUBufferUsage.UNIFORM) && data instanceof ArrayBuffer && data.byteLength === 272) {
+			const indices = new Uint32Array(data, 128, 2);
+			indices.forEach((layer, i) => window.testWaterSamples[i].set(layer, atlas[layer]));
+		}
+		if (buffer.label === "clouds" && data instanceof Float32Array) {
+			const [start = 0, count = data.length - start] = rest;
+			const mesh = data.subarray(start, start + count);
+			const samples = [0, 15];
+			const colors = samples.map(() => [0, 0, 0, 0]);
+			const vertexStride = 8, faceStride = 6 * vertexStride;
+			for (let face = 0; face + faceStride <= mesh.length; face += faceStride) {
+				if (mesh[face + 1] !== 1) continue;
+				let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+				let top = true;
+				for (let vertex = face; vertex < face + faceStride; vertex += vertexStride) {
+					if (mesh[vertex + 1] !== 1) {
+						top = false;
+						break;
+					}
+					minX = Math.min(minX, mesh[vertex]);
+					maxX = Math.max(maxX, mesh[vertex]);
+					minZ = Math.min(minZ, mesh[vertex + 2]);
+					maxZ = Math.max(maxZ, mesh[vertex + 2]);
+				}
+				if (!top || minZ !== 0 || maxZ !== 1) continue;
+				// One top face can span several texels in X.
+				for (const [i, x] of samples.entries()) {
+					if (minX <= x && maxX >= x + 1) {
+						colors[i] = Array.from(mesh.subarray(face + 4, face + 8), value => Math.round(value * 255));
+					}
+				}
+			}
+			cloudBuffer = buffer;
+			art.clouds = colors;
+		}
+		return writeBuffer.call(this, buffer, offset, data, ...rest);
+	};
+	GPUBuffer.prototype.destroy = function() {
+		// Replacement uploads the new buffer before destroying the previous one.
+		if (this === cloudBuffer) {
+			cloudBuffer = undefined;
+			delete art.clouds;
+		}
+		return destroyBuffer.call(this);
+	};
+}
 
 function assertPlayNext(titleUrl, playUrl) {
 	const title = new URL(titleUrl);
@@ -204,76 +286,7 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 			client.on("Network.webSocketFrameSent", ({ requestId, response }) => {
 				if (sockets.has(requestId)) frames.push(response);
 			});
-			// Observe atlas pixels, cloud faces and the animated layer indices selected by the renderer.
-			await page.evaluateOnNewDocument(() => {
-				const write = GPUQueue.prototype.writeTexture, writeBuffer = GPUQueue.prototype.writeBuffer;
-				const destroyBuffer = GPUBuffer.prototype.destroy;
-				let atlas, cloudBuffer;
-				const art = window.testWorldArt = { sky: [] };
-				GPUQueue.prototype.writeTexture = function(dst, data, layout, size) {
-					const pixel = (x, y, layer = 0) => {
-						const at = (layout.offset ?? 0) + layer * (layout.rowsPerImage ?? size[1]) * layout.bytesPerRow
-							+ y * layout.bytesPerRow + x * 4;
-						return Array.from(data.subarray(at, at + 4));
-					};
-					if (dst.mipLevel === 0 && size[0] === 16 && size[2] > 80) {
-						window.testStoneRGB = Array.from(data.subarray(0, 3));
-						atlas = window.testAtlas = Array.from({ length: size[2] }, (_, layer) => Array.from(data.subarray(layer * 1024, layer * 1024 + 4)));
-						window.testWaterSamples = [new Map(), new Map()];
-						art.cracks = Array.from({ length: size[2] }, (_, layer) => [pixel(0, 0, layer), pixel(4, 3, layer)]);
-					}
-					if (dst.texture.depthOrArrayLayers === 9 && size[0] === 32 && size[1] === 32) {
-						art.sky[dst.origin?.[2] ?? 0] = [pixel(0, 0), pixel(12, 16), pixel(19, 16)];
-					}
-					return write.call(this, dst, data, layout, size);
-				};
-				GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
-					if (atlas && (buffer.usage & GPUBufferUsage.UNIFORM) && data instanceof ArrayBuffer && data.byteLength === 272) {
-						const indices = new Uint32Array(data, 128, 2);
-						indices.forEach((layer, i) => window.testWaterSamples[i].set(layer, atlas[layer]));
-					}
-					if (buffer.label === "clouds" && data instanceof Float32Array) {
-						const [start = 0, count = data.length - start] = rest;
-						const mesh = data.subarray(start, start + count);
-						const samples = [0, 15];
-						const colors = samples.map(() => [0, 0, 0, 0]);
-						const vertexStride = 8, faceStride = 6 * vertexStride;
-						for (let face = 0; face + faceStride <= mesh.length; face += faceStride) {
-							if (mesh[face + 1] !== 1) continue;
-							let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-							let top = true;
-							for (let vertex = face; vertex < face + faceStride; vertex += vertexStride) {
-								if (mesh[vertex + 1] !== 1) {
-									top = false;
-									break;
-								}
-								minX = Math.min(minX, mesh[vertex]);
-								maxX = Math.max(maxX, mesh[vertex]);
-								minZ = Math.min(minZ, mesh[vertex + 2]);
-								maxZ = Math.max(maxZ, mesh[vertex + 2]);
-							}
-							if (!top || minZ !== 0 || maxZ !== 1) continue;
-							// One top face can span several texels in X.
-							for (const [i, x] of samples.entries()) {
-								if (minX <= x && maxX >= x + 1) {
-									colors[i] = Array.from(mesh.subarray(face + 4, face + 8), value => Math.round(value * 255));
-								}
-							}
-						}
-						cloudBuffer = buffer;
-						art.clouds = colors;
-					}
-					return writeBuffer.call(this, buffer, offset, data, ...rest);
-				};
-				GPUBuffer.prototype.destroy = function() {
-					// Replacement uploads the new buffer before destroying the previous one.
-					if (this === cloudBuffer) {
-						cloudBuffer = undefined;
-						delete art.clouds;
-					}
-					return destroyBuffer.call(this);
-				};
-			});
+			await page.evaluateOnNewDocument(observeTexturePackUploads, BLOCK_ATLAS_LABELS);
 			if (checkInstall) {
 				const unauthenticated = req => new URL(req.url()).pathname === "/api/me"
 					? req.respond({ contentType: "application/json", body: JSON.stringify({ open: false, user: null }) })

@@ -5,10 +5,10 @@ import { ClientCore, gameTextureLayout, type RayHit } from "./client-core.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import { missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
-import { vineTint } from "./block-tints.ts";
-import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
+import { blockInteraction, bucketTarget, canFertilize, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { hotbarStates, pickBlockItem } from "./hotbar.ts";
-import { preparePackTextures, terrainShader } from "./renderer.ts";
+import { planTextureArrays, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips } from "./renderer.ts";
 import { packMissingNotice, type TexturePack } from "./texture-pack.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
 
@@ -97,7 +97,17 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 117);
+	assert.equal(registry.length, 271);
+	assert.equal(id("stone_bricks"), 177);
+	assert.equal(id("diamond_block"), 193);
+	assert.equal(id("orange_wool"), 194);
+	assert.equal(id("white_stained_glass"), 206);
+	assert.equal(id("terracotta"), 222);
+	assert.equal(id("white_terracotta"), 223);
+	assert.equal(id("white_concrete"), 239);
+	assert.equal(id("white_concrete_powder"), 255);
+	assert.equal(id("black_concrete_powder"), 270);
+	assert.equal(core.itemRegistry().find(item => item.name === "black_concrete_powder")?.id, 476);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
 	assert.equal(id("diamond_ore"), 94);
@@ -358,6 +368,65 @@ test("wheat seeds require air above either farmland state and plant at age zero"
 	}
 });
 
+test("saplings and flowers predict placement on their respective supports", () => {
+	const items = core.itemRegistry();
+	const saplings = registry.filter(block => isSapling(block.name) && block.stateName.endsWith("[stage=0]"));
+	assert.equal(saplings.length, 9);
+	for (const { name, first } of saplings) {
+		assert.equal(pickBlockItem(registry[first + 1], items)?.block, first);
+		for (const support of ["grass_block", "dirt", "coarse_dirt", "farmland[moist=false]", "farmland[moist=true]"]) {
+			assert.equal(placementState(registry, first, hit(1), 0, world(id(support)))?.state, first, name);
+			assert.equal(placementState(registry, first + 1, hit(1), 0, world(id(support)))?.state, first, name);
+		}
+		for (const support of ["stone", "sand", "glass", "air"]) {
+			assert.equal(placementState(registry, first, hit(1), 0, world(id(support))), null, name);
+		}
+	}
+	for (const name of flowerNames) {
+		const state = id(name);
+		assert.equal(pickBlockItem(registry[state], items)?.name, name);
+		assert.equal(placementState(registry, state, hit(1), 0, world(id("stone")))?.state, state);
+		assert.equal(placementState(registry, state, hit(1), 0, world(id("glass"))), null);
+		packTile(name);
+	}
+});
+
+test("new leaf states pick and place persistent leaves and use the correct tint", () => {
+	const items = core.itemRegistry();
+	const layout = gameTextureLayout(core);
+	const shader = terrainShader(layout);
+	const leafTintConditions = shader.match(/if \(([^\n]+)\) \{ tintLayer = 1; \}/)?.[1].split(" || ");
+	assert.ok(leafTintConditions);
+	for (const wood of ["spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]) {
+		const name = wood + "_leaves";
+		const natural = registry[id(name)];
+		assert.equal(natural.stateName, name + "[persistent=false]");
+		const persistent = natural.first + 1;
+		for (const block of [natural, registry[persistent]]) {
+			assert.equal(pickBlockItem(block, items)?.block, persistent);
+		}
+		assert.equal(placementState(registry, persistent, hit(1), 0, world())?.state, persistent);
+		const tint = wood === "cherry" || wood === "pale_oak" ? undefined : CARRIED_LEAVES_TINT;
+		for (const texture of [name, name + "_dense"]) {
+			const layer = layout.names.indexOf(texture);
+			assert.deepEqual(blockItemTint(texture), tint);
+			assert.equal(leafTintConditions.includes(`out.layer == ${layer}u`), tint !== undefined);
+			assert.ok(usesCutoutMips(layout, layer));
+		}
+		assert.ok(packTile(name).some((value, i) => i % 4 === 3 && value === 0));
+		assert.ok(packTile(name + "_dense").every((value, i) => i % 4 !== 3 || value === 255));
+	}
+});
+
+test("texture array layer count includes cracks, optional water frames and the missing tile", () => {
+	assert.equal(textureArrayLayerCount([]), 11);
+	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
+	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
+	const count = textureArrayLayerCount(gameTextureLayout(core).names);
+	assert.equal(count, 420);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 164, requiredLimit: undefined });
+});
+
 test("new crops plant at age zero on the top face of either farmland state", () => {
 	const items = core.itemRegistry();
 	for (const [name, crop] of [
@@ -444,6 +513,42 @@ test("right-click tills uncovered grass or dirt with any hoe", () => {
 	for (const item of [undefined, "wooden_shovel", "wheat_seeds"]) assert.equal(canTill(item, "dirt", "air"), false);
 	for (const ground of ["stone", "farmland", "crafting_table", "furnace", undefined]) {
 		assert.equal(canTill("iron_hoe", ground, "air"), false);
+	}
+});
+
+test("right-click uses bone meal on either sapling stage or on uncovered grass", () => {
+	const item = core.itemRegistry().find(item => item.name === "bone_meal");
+	assert.equal(item?.id, 163);
+	assert.equal(item?.block, null);
+	assert.equal(item?.texture, "bone_meal");
+	assert.ok(packTile("bone_meal").some((value, i) => i % 4 === 3 && value > 0));
+	for (const block of registry.filter(block => isSapling(block.name))) {
+		assert.equal(canFertilize(item?.name, block.name, "stone"), true);
+	}
+	assert.equal(canFertilize(item?.name, "grass_block", "air"), true);
+	for (const cover of ["stone", "short_grass", "water", undefined]) {
+		assert.equal(canFertilize(item?.name, "grass_block", cover), false);
+	}
+	for (const target of ["dirt", "farmland", "wheat", "red_flower", "stone", undefined]) {
+		assert.equal(canFertilize(item?.name, target, "air"), false);
+	}
+	assert.equal(canFertilize("bone", "oak_sapling", "air"), false);
+});
+
+test("color textures resolve and stained glass preserves cutout coverage in the mips", () => {
+	const layout = gameTextureLayout(core);
+	for (const item of core.itemRegistry().filter(item => item.id >= 181 && item.id <= 196)) {
+		const pixels = packTile(item.name);
+		assert.notDeepEqual(pixels, packTile("bone_meal"), item.name);
+		assert.ok(pixels.some((alpha, index) => index % 4 === 3 && alpha > 0), item.name);
+	}
+	for (const block of registry.slice(194)) {
+		const pixels = packTile(block.texture);
+		assert.notDeepEqual(pixels, missingTile, block.name);
+		if (block.name.endsWith("_stained_glass")) {
+			assert.ok(usesCutoutMips(layout, layout.names.indexOf(block.texture)), block.name);
+			assert.ok(pixels.some((alpha, index) => index % 4 === 3 && alpha === 0), block.name);
+		}
 	}
 });
 
@@ -535,10 +640,10 @@ test("lava buckets place into air, flowing lava, or flowers", () => {
 
 test("filled buckets can target a washable block directly or next to the hit face", () => {
 	const target = hit(5);
-	const washed = ["red_flower", "yellow_flower", "short_grass", "wheat", "torch", "wall_torch",
+	const washed = [...flowerNames, "short_grass", "wheat", "torch", "wall_torch",
 		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"];
 	for (const block of registry) {
-		assert.equal(block.washesAway, washed.includes(block.name), block.stateName);
+		assert.equal(block.washesAway, washed.includes(block.name) || isSapling(block.name), block.stateName);
 		if (!block.washesAway) continue;
 		for (const bucket of ["water_bucket", "lava_bucket"]) {
 			assert.deepEqual(bucketTarget(bucket, target, () => block, false), [0, -2, 0]);

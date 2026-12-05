@@ -648,3 +648,1013 @@ block = "melon"
 name = "pumpkin"
 id = 107
 block = "pumpkin"
+
+[[items]]
+name = "wooden_sword"
+id = 200
+max_stack = 1
+texture = "wooden_sword"
+tool = { kind = "sword", tier = 1 }
+durability = 60
+
+[[items]]
+name = "stone_sword"
+id = 201
+max_stack = 1
+texture = "stone_sword"
+tool = { kind = "sword", tier = 2 }
+durability = 120
+
+[[items]]
+name = "copper_sword"
+id = 202
+max_stack = 1
+texture = "copper_sword"
+tool = { kind = "sword", tier = 3 }
+durability = 200
+
+[[items]]
+name = "iron_sword"
+id = 203
+max_stack = 1
+texture = "iron_sword"
+tool = { kind = "sword", tier = 4 }
+durability = 320
+
+[[items]]
+name = "golden_sword"
+id = 204
+max_stack = 1
+texture = "golden_sword"
+tool = { kind = "sword", tier = 3 }
+durability = 40
+
+[[items]]
+name = "diamond_sword"
+id = 205
+max_stack = 1
+texture = "diamond_sword"
+tool = { kind = "sword", tier = 5 }
+durability = 1280
+
+[[items]]
+name = "leather"
+id = 206
+max_stack = 64
+texture = "leather"
+
+[[items]]
+name = "leather_helmet"
+id = 210
+max_stack = 1
+texture = "leather_helmet"
+armor = { slot = "head", defense = 1 }
+durability = 60
+
+[[items]]
+name = "leather_chestplate"
+id = 211
+max_stack = 1
+texture = "leather_chestplate"
+armor = { slot = "chest", defense = 3 }
+durability = 80
+
+[[items]]
+name = "leather_leggings"
+id = 212
+max_stack = 1
+texture = "leather_leggings"
+armor = { slot = "legs", defense = 2 }
+durability = 70
+
+[[items]]
+name = "leather_boots"
+id = 213
+max_stack = 1
+texture = "leather_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 60
+
+[[items]]
+name = "copper_helmet"
+id = 214
+max_stack = 1
+texture = "copper_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 110
+
+[[items]]
+name = "copper_chestplate"
+id = 215
+max_stack = 1
+texture = "copper_chestplate"
+armor = { slot = "chest", defense = 4 }
+durability = 150
+
+[[items]]
+name = "copper_leggings"
+id = 216
+max_stack = 1
+texture = "copper_leggings"
+armor = { slot = "legs", defense = 3 }
+durability = 140
+
+[[items]]
+name = "copper_boots"
+id = 217
+max_stack = 1
+texture = "copper_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 120
+
+[[items]]
+name = "iron_helmet"
+id = 218
+max_stack = 1
+texture = "iron_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 170
+
+[[items]]
+name = "iron_chestplate"
+id = 219
+max_stack = 1
+texture = "iron_chestplate"
+armor = { slot = "chest", defense = 6 }
+durability = 240
+
+[[items]]
+name = "iron_leggings"
+id = 220
+max_stack = 1
+texture = "iron_leggings"
+armor = { slot = "legs", defense = 4 }
+durability = 220
+
+[[items]]
+name = "iron_boots"
+id = 221
+max_stack = 1
+texture = "iron_boots"
+armor = { slot = "feet", defense = 2 }
+durability = 190
+
+[[items]]
+name = "golden_helmet"
+id = 222
+max_stack = 1
+texture = "golden_helmet"
+armor = { slot = "head", defense = 2 }
+durability = 50
+
+[[items]]
+name = "golden_chestplate"
+id = 223
+max_stack = 1
+texture = "golden_chestplate"
+armor = { slot = "chest", defense = 5 }
+durability = 70
+
+[[items]]
+name = "golden_leggings"
+id = 224
+max_stack = 1
+texture = "golden_leggings"
+armor = { slot = "legs", defense = 3 }
+durability = 65
+
+[[items]]
+name = "golden_boots"
+id = 225
+max_stack = 1
+texture = "golden_boots"
+armor = { slot = "feet", defense = 1 }
+durability = 55
+
+[[items]]
+name = "diamond_helmet"
+id = 226
+max_stack = 1
+texture = "diamond_helmet"
+armor = { slot = "head", defense = 3 }
+durability = 380
+
+[[items]]
+name = "diamond_chestplate"
+id = 227
+max_stack = 1
+texture = "diamond_chestplate"
+armor = { slot = "chest", defense = 8 }
+durability = 540
+
+[[items]]
+name = "diamond_leggings"
+id = 228
+max_stack = 1
+texture = "diamond_leggings"
+armor = { slot = "legs", defense = 6 }
+durability = 500
+
+[[items]]
+name = "diamond_boots"
+id = 229
+max_stack = 1
+texture = "diamond_boots"
+armor = { slot = "feet", defense = 3 }
+durability = 440
+
+[[items]]
+name = "spruce_log"
+id = 120
+block = "spruce_log"
+fuel = 320
+
+[[items]]
+name = "spruce_planks"
+id = 121
+block = "spruce_planks"
+fuel = 320
+
+[[items]]
+name = "spruce_leaves"
+id = 122
+block = "spruce_leaves[persistent=true]"
+
+[[items]]
+name = "spruce_sapling"
+id = 123
+block = "spruce_sapling"
+fuel = 80
+
+[[items]]
+name = "birch_log"
+id = 124
+block = "birch_log"
+fuel = 320
+
+[[items]]
+name = "birch_planks"
+id = 125
+block = "birch_planks"
+fuel = 320
+
+[[items]]
+name = "birch_leaves"
+id = 126
+block = "birch_leaves[persistent=true]"
+
+[[items]]
+name = "birch_sapling"
+id = 127
+block = "birch_sapling"
+fuel = 80
+
+[[items]]
+name = "jungle_log"
+id = 128
+block = "jungle_log"
+fuel = 320
+
+[[items]]
+name = "jungle_planks"
+id = 129
+block = "jungle_planks"
+fuel = 320
+
+[[items]]
+name = "jungle_leaves"
+id = 130
+block = "jungle_leaves[persistent=true]"
+
+[[items]]
+name = "jungle_sapling"
+id = 131
+block = "jungle_sapling"
+fuel = 80
+
+[[items]]
+name = "acacia_log"
+id = 132
+block = "acacia_log"
+fuel = 320
+
+[[items]]
+name = "acacia_planks"
+id = 133
+block = "acacia_planks"
+fuel = 320
+
+[[items]]
+name = "acacia_leaves"
+id = 134
+block = "acacia_leaves[persistent=true]"
+
+[[items]]
+name = "acacia_sapling"
+id = 135
+block = "acacia_sapling"
+fuel = 80
+
+[[items]]
+name = "dark_oak_log"
+id = 136
+block = "dark_oak_log"
+fuel = 320
+
+[[items]]
+name = "dark_oak_planks"
+id = 137
+block = "dark_oak_planks"
+fuel = 320
+
+[[items]]
+name = "dark_oak_leaves"
+id = 138
+block = "dark_oak_leaves[persistent=true]"
+
+[[items]]
+name = "dark_oak_sapling"
+id = 139
+block = "dark_oak_sapling"
+fuel = 80
+
+[[items]]
+name = "cherry_log"
+id = 140
+block = "cherry_log"
+fuel = 320
+
+[[items]]
+name = "cherry_planks"
+id = 141
+block = "cherry_planks"
+fuel = 320
+
+[[items]]
+name = "cherry_leaves"
+id = 142
+block = "cherry_leaves[persistent=true]"
+
+[[items]]
+name = "cherry_sapling"
+id = 143
+block = "cherry_sapling"
+fuel = 80
+
+[[items]]
+name = "mangrove_log"
+id = 144
+block = "mangrove_log"
+fuel = 320
+
+[[items]]
+name = "mangrove_planks"
+id = 145
+block = "mangrove_planks"
+fuel = 320
+
+[[items]]
+name = "mangrove_leaves"
+id = 146
+block = "mangrove_leaves[persistent=true]"
+
+[[items]]
+name = "mangrove_propagule"
+id = 147
+block = "mangrove_propagule"
+fuel = 80
+
+[[items]]
+name = "pale_oak_log"
+id = 148
+block = "pale_oak_log"
+fuel = 320
+
+[[items]]
+name = "pale_oak_planks"
+id = 149
+block = "pale_oak_planks"
+fuel = 320
+
+[[items]]
+name = "pale_oak_leaves"
+id = 150
+block = "pale_oak_leaves[persistent=true]"
+
+[[items]]
+name = "pale_oak_sapling"
+id = 151
+block = "pale_oak_sapling"
+fuel = 80
+
+[[items]]
+name = "oak_sapling"
+id = 152
+block = "oak_sapling"
+fuel = 80
+
+[[items]]
+name = "allium"
+id = 153
+block = "allium"
+
+[[items]]
+name = "azure_bluet"
+id = 154
+block = "azure_bluet"
+
+[[items]]
+name = "blue_orchid"
+id = 155
+block = "blue_orchid"
+
+[[items]]
+name = "cornflower"
+id = 156
+block = "cornflower"
+
+[[items]]
+name = "lily_of_the_valley"
+id = 157
+block = "lily_of_the_valley"
+
+[[items]]
+name = "oxeye_daisy"
+id = 158
+block = "oxeye_daisy"
+
+[[items]]
+name = "orange_tulip"
+id = 159
+block = "orange_tulip"
+
+[[items]]
+name = "pink_tulip"
+id = 160
+block = "pink_tulip"
+
+[[items]]
+name = "red_tulip"
+id = 161
+block = "red_tulip"
+
+[[items]]
+name = "white_tulip"
+id = 162
+block = "white_tulip"
+
+[[items]]
+name = "bone_meal"
+id = 163
+texture = "bone_meal"
+
+[[items]]
+name = "stone_bricks"
+id = 164
+block = "stone_bricks"
+
+[[items]]
+name = "mossy_stone_bricks"
+id = 165
+block = "mossy_stone_bricks"
+
+[[items]]
+name = "cracked_stone_bricks"
+id = 166
+block = "cracked_stone_bricks"
+
+[[items]]
+name = "chiseled_stone_bricks"
+id = 167
+block = "chiseled_stone_bricks"
+
+[[items]]
+name = "smooth_stone"
+id = 168
+block = "smooth_stone"
+
+[[items]]
+name = "andesite"
+id = 169
+block = "andesite"
+
+[[items]]
+name = "polished_andesite"
+id = 170
+block = "polished_andesite"
+
+[[items]]
+name = "diorite"
+id = 171
+block = "diorite"
+
+[[items]]
+name = "polished_diorite"
+id = 172
+block = "polished_diorite"
+
+[[items]]
+name = "granite"
+id = 173
+block = "granite"
+
+[[items]]
+name = "polished_granite"
+id = 174
+block = "polished_granite"
+
+[[items]]
+name = "mossy_cobblestone"
+id = 175
+block = "mossy_cobblestone"
+
+[[items]]
+name = "coal_block"
+id = 176
+block = "coal_block"
+fuel = 12800
+
+[[items]]
+name = "copper_block"
+id = 177
+block = "copper_block"
+
+[[items]]
+name = "iron_block"
+id = 178
+block = "iron_block"
+
+[[items]]
+name = "gold_block"
+id = 179
+block = "gold_block"
+
+[[items]]
+name = "diamond_block"
+id = 180
+block = "diamond_block"
+
+[[items]]
+name = "white_dye"
+id = 181
+texture = "white_dye"
+
+[[items]]
+name = "orange_dye"
+id = 182
+texture = "orange_dye"
+
+[[items]]
+name = "magenta_dye"
+id = 183
+texture = "magenta_dye"
+
+[[items]]
+name = "light_blue_dye"
+id = 184
+texture = "light_blue_dye"
+
+[[items]]
+name = "yellow_dye"
+id = 185
+texture = "yellow_dye"
+
+[[items]]
+name = "lime_dye"
+id = 186
+texture = "lime_dye"
+
+[[items]]
+name = "pink_dye"
+id = 187
+texture = "pink_dye"
+
+[[items]]
+name = "gray_dye"
+id = 188
+texture = "gray_dye"
+
+[[items]]
+name = "light_gray_dye"
+id = 189
+texture = "light_gray_dye"
+
+[[items]]
+name = "cyan_dye"
+id = 190
+texture = "cyan_dye"
+
+[[items]]
+name = "purple_dye"
+id = 191
+texture = "purple_dye"
+
+[[items]]
+name = "blue_dye"
+id = 192
+texture = "blue_dye"
+
+[[items]]
+name = "brown_dye"
+id = 193
+texture = "brown_dye"
+
+[[items]]
+name = "green_dye"
+id = 194
+texture = "green_dye"
+
+[[items]]
+name = "red_dye"
+id = 195
+texture = "red_dye"
+
+[[items]]
+name = "black_dye"
+id = 196
+texture = "black_dye"
+
+[[items]]
+name = "orange_wool"
+id = 400
+block = "orange_wool"
+
+[[items]]
+name = "magenta_wool"
+id = 401
+block = "magenta_wool"
+
+[[items]]
+name = "light_blue_wool"
+id = 402
+block = "light_blue_wool"
+
+[[items]]
+name = "yellow_wool"
+id = 403
+block = "yellow_wool"
+
+[[items]]
+name = "lime_wool"
+id = 404
+block = "lime_wool"
+
+[[items]]
+name = "pink_wool"
+id = 405
+block = "pink_wool"
+
+[[items]]
+name = "light_gray_wool"
+id = 406
+block = "light_gray_wool"
+
+[[items]]
+name = "cyan_wool"
+id = 407
+block = "cyan_wool"
+
+[[items]]
+name = "purple_wool"
+id = 408
+block = "purple_wool"
+
+[[items]]
+name = "blue_wool"
+id = 409
+block = "blue_wool"
+
+[[items]]
+name = "green_wool"
+id = 410
+block = "green_wool"
+
+[[items]]
+name = "red_wool"
+id = 411
+block = "red_wool"
+
+[[items]]
+name = "white_stained_glass"
+id = 412
+block = "white_stained_glass"
+
+[[items]]
+name = "orange_stained_glass"
+id = 413
+block = "orange_stained_glass"
+
+[[items]]
+name = "magenta_stained_glass"
+id = 414
+block = "magenta_stained_glass"
+
+[[items]]
+name = "light_blue_stained_glass"
+id = 415
+block = "light_blue_stained_glass"
+
+[[items]]
+name = "yellow_stained_glass"
+id = 416
+block = "yellow_stained_glass"
+
+[[items]]
+name = "lime_stained_glass"
+id = 417
+block = "lime_stained_glass"
+
+[[items]]
+name = "pink_stained_glass"
+id = 418
+block = "pink_stained_glass"
+
+[[items]]
+name = "gray_stained_glass"
+id = 419
+block = "gray_stained_glass"
+
+[[items]]
+name = "light_gray_stained_glass"
+id = 420
+block = "light_gray_stained_glass"
+
+[[items]]
+name = "cyan_stained_glass"
+id = 421
+block = "cyan_stained_glass"
+
+[[items]]
+name = "purple_stained_glass"
+id = 422
+block = "purple_stained_glass"
+
+[[items]]
+name = "blue_stained_glass"
+id = 423
+block = "blue_stained_glass"
+
+[[items]]
+name = "brown_stained_glass"
+id = 424
+block = "brown_stained_glass"
+
+[[items]]
+name = "green_stained_glass"
+id = 425
+block = "green_stained_glass"
+
+[[items]]
+name = "red_stained_glass"
+id = 426
+block = "red_stained_glass"
+
+[[items]]
+name = "black_stained_glass"
+id = 427
+block = "black_stained_glass"
+
+[[items]]
+name = "terracotta"
+id = 428
+block = "terracotta"
+
+[[items]]
+name = "white_terracotta"
+id = 429
+block = "white_terracotta"
+
+[[items]]
+name = "orange_terracotta"
+id = 430
+block = "orange_terracotta"
+
+[[items]]
+name = "magenta_terracotta"
+id = 431
+block = "magenta_terracotta"
+
+[[items]]
+name = "light_blue_terracotta"
+id = 432
+block = "light_blue_terracotta"
+
+[[items]]
+name = "yellow_terracotta"
+id = 433
+block = "yellow_terracotta"
+
+[[items]]
+name = "lime_terracotta"
+id = 434
+block = "lime_terracotta"
+
+[[items]]
+name = "pink_terracotta"
+id = 435
+block = "pink_terracotta"
+
+[[items]]
+name = "gray_terracotta"
+id = 436
+block = "gray_terracotta"
+
+[[items]]
+name = "light_gray_terracotta"
+id = 437
+block = "light_gray_terracotta"
+
+[[items]]
+name = "cyan_terracotta"
+id = 438
+block = "cyan_terracotta"
+
+[[items]]
+name = "purple_terracotta"
+id = 439
+block = "purple_terracotta"
+
+[[items]]
+name = "blue_terracotta"
+id = 440
+block = "blue_terracotta"
+
+[[items]]
+name = "brown_terracotta"
+id = 441
+block = "brown_terracotta"
+
+[[items]]
+name = "green_terracotta"
+id = 442
+block = "green_terracotta"
+
+[[items]]
+name = "red_terracotta"
+id = 443
+block = "red_terracotta"
+
+[[items]]
+name = "black_terracotta"
+id = 444
+block = "black_terracotta"
+
+[[items]]
+name = "white_concrete"
+id = 445
+block = "white_concrete"
+
+[[items]]
+name = "orange_concrete"
+id = 446
+block = "orange_concrete"
+
+[[items]]
+name = "magenta_concrete"
+id = 447
+block = "magenta_concrete"
+
+[[items]]
+name = "light_blue_concrete"
+id = 448
+block = "light_blue_concrete"
+
+[[items]]
+name = "yellow_concrete"
+id = 449
+block = "yellow_concrete"
+
+[[items]]
+name = "lime_concrete"
+id = 450
+block = "lime_concrete"
+
+[[items]]
+name = "pink_concrete"
+id = 451
+block = "pink_concrete"
+
+[[items]]
+name = "gray_concrete"
+id = 452
+block = "gray_concrete"
+
+[[items]]
+name = "light_gray_concrete"
+id = 453
+block = "light_gray_concrete"
+
+[[items]]
+name = "cyan_concrete"
+id = 454
+block = "cyan_concrete"
+
+[[items]]
+name = "purple_concrete"
+id = 455
+block = "purple_concrete"
+
+[[items]]
+name = "blue_concrete"
+id = 456
+block = "blue_concrete"
+
+[[items]]
+name = "brown_concrete"
+id = 457
+block = "brown_concrete"
+
+[[items]]
+name = "green_concrete"
+id = 458
+block = "green_concrete"
+
+[[items]]
+name = "red_concrete"
+id = 459
+block = "red_concrete"
+
+[[items]]
+name = "black_concrete"
+id = 460
+block = "black_concrete"
+
+[[items]]
+name = "white_concrete_powder"
+id = 461
+block = "white_concrete_powder"
+
+[[items]]
+name = "orange_concrete_powder"
+id = 462
+block = "orange_concrete_powder"
+
+[[items]]
+name = "magenta_concrete_powder"
+id = 463
+block = "magenta_concrete_powder"
+
+[[items]]
+name = "light_blue_concrete_powder"
+id = 464
+block = "light_blue_concrete_powder"
+
+[[items]]
+name = "yellow_concrete_powder"
+id = 465
+block = "yellow_concrete_powder"
+
+[[items]]
+name = "lime_concrete_powder"
+id = 466
+block = "lime_concrete_powder"
+
+[[items]]
+name = "pink_concrete_powder"
+id = 467
+block = "pink_concrete_powder"
+
+[[items]]
+name = "gray_concrete_powder"
+id = 468
+block = "gray_concrete_powder"
+
+[[items]]
+name = "light_gray_concrete_powder"
+id = 469
+block = "light_gray_concrete_powder"
+
+[[items]]
+name = "cyan_concrete_powder"
+id = 470
+block = "cyan_concrete_powder"
+
+[[items]]
+name = "purple_concrete_powder"
+id = 471
+block = "purple_concrete_powder"
+
+[[items]]
+name = "blue_concrete_powder"
+id = 472
+block = "blue_concrete_powder"
+
+[[items]]
+name = "brown_concrete_powder"
+id = 473
+block = "brown_concrete_powder"
+
+[[items]]
+name = "green_concrete_powder"
+id = 474
+block = "green_concrete_powder"
+
+[[items]]
+name = "red_concrete_powder"
+id = 475
+block = "red_concrete_powder"
+
+[[items]]
+name = "black_concrete_powder"
+id = 476
+block = "black_concrete_powder"

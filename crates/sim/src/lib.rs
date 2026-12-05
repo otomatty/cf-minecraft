@@ -27,6 +27,7 @@ mod health;
 pub mod inventory;
 pub mod mob;
 mod random_ticks;
+mod saplings;
 pub mod scenario;
 mod water;
 mod weather;
@@ -42,7 +43,9 @@ pub enum GameMode {
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protocol::{ChatKind, DeathCause, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C};
+use protocol::{
+    ChatKind, DeathCause, ARMOR_SLOT_COUNT, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C,
+};
 use world::io::Reader;
 use world::{blocks, items, Chunk, Fnv64, World, HEIGHT, MIN_Y};
 use worldgen::Generator;
@@ -197,6 +200,7 @@ struct Client {
     /// Host-supplied appearance. Not persisted and not part of `state_hash`.
     skin: protocol::PlayerSkin,
     inventory: Inventory,
+    synced_armor: [Option<Stack>; ARMOR_SLOT_COUNT],
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
@@ -266,6 +270,7 @@ impl Client {
         tool.map_or(1, |tool| {
             tool.tier
                 + match tool.kind {
+                    items::ToolKind::Sword => 3,
                     items::ToolKind::Axe => 2,
                     items::ToolKind::Pickaxe => 1,
                     items::ToolKind::Shovel | items::ToolKind::Hoe => 0,
@@ -462,6 +467,7 @@ impl Server {
         self.outbox.push((
             id,
             S2C::Inventory {
+                armor: client.inventory.armor().map(|slot| slot.map(Stack::wire)),
                 chest: Box::new(chest.map(|s| s.map(Stack::wire))),
                 furnace: f.slots.map(|s| s.map(Stack::wire)),
                 burn: f.burn.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
@@ -861,6 +867,7 @@ impl Server {
                 visible_eggs: BTreeMap::new(),
                 egg_cooldown: 0,
                 visible_players: BTreeMap::new(),
+                synced_armor: *inventory.armor(),
                 inventory,
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
@@ -1205,8 +1212,21 @@ impl Server {
             yaw: f32,
             pitch: f32,
             skin: protocol::PlayerSkin,
+            armor: [u16; ARMOR_SLOT_COUNT],
             chunk: ChunkPos,
         }
+        let armor_updates: Vec<_> = self
+            .clients
+            .iter_mut()
+            .filter(|(_, client)| client.joined && &client.synced_armor != client.inventory.armor())
+            .map(|(&id, client)| {
+                client.synced_armor = *client.inventory.armor();
+                let items = client
+                    .synced_armor
+                    .map(|slot| slot.map_or(0, |stack| stack.item));
+                (id, S2C::PlayerArmor { id, items }.encode())
+            })
+            .collect();
         let players: BTreeMap<u32, Nearby> = self
             .clients
             .iter()
@@ -1220,6 +1240,10 @@ impl Server {
                         yaw: client.yaw,
                         pitch: client.pitch,
                         skin: client.skin,
+                        armor: client
+                            .inventory
+                            .armor()
+                            .map(|slot| slot.map_or(0, |stack| stack.item)),
                         chunk: client.center(),
                     },
                 )
@@ -1259,6 +1283,24 @@ impl Server {
                     Some(_) => continue,
                 };
                 self.outbox.push((viewer, packet.encode()));
+                if matches!(packet, S2C::PlayerSpawn { .. }) {
+                    self.outbox.push((
+                        viewer,
+                        S2C::PlayerArmor {
+                            id,
+                            items: players[&id].armor,
+                        }
+                        .encode(),
+                    ));
+                }
+            }
+            for (id, packet) in &armor_updates {
+                // A newly visible player already sent armor immediately after their spawn.
+                if *id != viewer
+                    && (!visible.contains_key(id) || client.visible_players.contains_key(id))
+                {
+                    self.outbox.push((viewer, packet.clone()));
+                }
             }
             client.visible_players = visible;
         }
@@ -1486,19 +1528,18 @@ impl Server {
             }
             C2S::UseBucket { x, y, z } => self.use_bucket(id, [x, y, z]),
             C2S::UseBlock { x, y, z } => {
-                let (_allowed, target, held_tool) = {
+                let (target, held) = {
                     let client = &self.clients[&id];
                     let pos = [x, y, z];
                     let allowed = client.joined
                         && client.inventory.screen == inventory::Screen::None
                         && self.within_reach(client.pos, pos);
                     let target = allowed.then(|| self.world.get_block(x, y, z)).flatten();
-                    let held_tool = client
+                    let held = client
                         .inventory
                         .selected_stack()
-                        .and_then(|stack| items::info(stack.item))
-                        .and_then(|item| item.tool);
-                    (allowed, target, held_tool)
+                        .and_then(|stack| items::info(stack.item));
+                    (target, held)
                 };
                 if target.is_some_and(blocks::is_bed) {
                     self.use_bed(id, [x, y, z]);
@@ -1520,11 +1561,22 @@ impl Server {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
                     }
                     Some(blocks::GRASS_BLOCK | blocks::DIRT)
-                        if held_tool.is_some_and(|tool| tool.kind == items::ToolKind::Hoe)
+                        if held
+                            .and_then(|item| item.tool)
+                            .is_some_and(|tool| tool.kind == items::ToolKind::Hoe)
                             && self.world.get_block(x, y + 1, z) == Some(blocks::AIR) =>
                     {
                         self.change_block_naturally(pos, blocks::FARMLAND);
                         self.wear_held_item(id);
+                    }
+                    Some(state) if held.is_some_and(|item| item.name == "bone_meal") => {
+                        if self.fertilize(pos, state) {
+                            if self.game_mode == GameMode::Survival {
+                                self.clients.get_mut(&id).unwrap().inventory.take_selected();
+                            }
+                        } else {
+                            self.stats.packets_rejected += 1;
+                        }
                     }
                     _ => self.stats.packets_rejected += 1,
                 }
@@ -1705,6 +1757,7 @@ impl Server {
                     self.on_bed_removed([x, y, z], old, false);
                 }
                 self.finish_block_change([x, y, z], state, false);
+                self.harden_concrete_powder([x, y, z], state);
             }
         }
     }
@@ -1763,9 +1816,9 @@ impl Server {
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         self.stats.blocks_changed += 1;
         self.broadcast_block(x, y, z, state);
-        self.schedule_fluid_neighbors([x, y, z]);
+        self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
-        self.check_crop_above([x, y, z], state, exploded);
+        self.check_plant_above([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
@@ -1988,8 +2041,8 @@ impl Server {
         }
         let damage = source.attack_damage();
         let velocity = mob::player_knockback(source.pos, self.clients[&target].pos);
-        let health = &mut self.clients.get_mut(&target).unwrap().health;
-        if health.damage_from_player(damage, DeathCause::Player) {
+        let victim = self.clients.get_mut(&target).unwrap();
+        if victim.damage_from_player(damage, DeathCause::Player, target, &mut self.outbox) {
             let attacker_name = self.clients[&attacker].display_name.clone();
             let dead = self.clients[&target].health.vitals.dead;
             self.finish_pvp_hit(target, &attacker_name, velocity, dead);
@@ -2805,6 +2858,7 @@ impl Server {
                 .chain(client.inventory.crafting)
                 .chain([client.inventory.cursor])
                 .chain(client.inventory.table)
+                .chain(*client.inventory.armor())
             {
                 h.bytes(&slot.map_or(0, |s| s.item).to_be_bytes());
                 h.u8(slot.map_or(0, |s| s.count));
@@ -4272,6 +4326,61 @@ mod tests {
     }
 
     #[test]
+    fn saplings_place_at_stage_zero_and_drop_when_their_support_breaks() {
+        for first in (blocks::SPRUCE_SAPLING..blocks::ALLIUM)
+            .filter(|&state| blocks::properties(state) == [("stage", "0")])
+        {
+            for support in [
+                blocks::GRASS_BLOCK,
+                blocks::DIRT,
+                blocks::COARSE_DIRT,
+                blocks::FARMLAND,
+                blocks::MOIST_FARMLAND,
+            ] {
+                let (mut s, [x, y, z]) = survival();
+                let pos = [x + 1, y, z];
+                let below = [x + 1, y - 1, z];
+                let item = items::for_block(first).unwrap();
+                s.clients
+                    .get_mut(&1)
+                    .unwrap()
+                    .inventory
+                    .set(
+                        0,
+                        Some(Stack {
+                            item,
+                            count: 1,
+                            damage: 0,
+                        }),
+                    )
+                    .unwrap();
+                s.world
+                    .set_block(below[0], below[1], below[2], blocks::STONE);
+                edit(&mut s, pos, first);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+
+                s.world.set_block(below[0], below[1], below[2], support);
+                edit(&mut s, pos, first + 1);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+                edit(&mut s, pos, first);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(first));
+                assert!(s.clients[&1].inventory.selected_stack().is_none());
+
+                s.change_block_naturally(below, blocks::COARSE_DIRT);
+                assert_eq!(s.get_block(pos[0], y, z), Some(first));
+                s.change_block_naturally(below, blocks::AIR);
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+                assert_eq!(s.entities.len(), 1);
+                let drop = s.entities.values().next().unwrap();
+                assert_eq!((drop.item, drop.count), (item, 1));
+            }
+        }
+    }
+
+    #[test]
     fn survival_rejects_empty_wrong_items_and_unbreakable_blocks_with_correction() {
         let (mut s, pos) = survival();
         s.world.set_block(pos[0], pos[1], pos[2], blocks::AIR);
@@ -5671,30 +5780,31 @@ mod tests {
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(state));
         }
-        for state in [
-            blocks::COUNT,
-            u16::MAX,
-            blocks::RED_FLOWER,
-            blocks::YELLOW_FLOWER,
-            blocks::SHORT_GRASS,
-        ] {
+        for state in (0..blocks::COUNT)
+            .filter(|&state| blocks::is_flower(state))
+            .chain([blocks::COUNT, u16::MAX, blocks::SHORT_GRASS])
+        {
             s.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(blocks::WATER));
         }
         for below in [blocks::OAK_SLAB, blocks::GLASS, blocks::WATER] {
             s.world.set_block(x, y - 1, z, below);
-            assert!(!s.can_edit(1, x, y, z, blocks::RED_FLOWER));
+            for flower in (0..blocks::COUNT).filter(|&state| blocks::is_flower(state)) {
+                assert!(!s.can_edit(1, x, y, z, flower));
+            }
         }
-        s.world.set_block(x, y - 1, z, blocks::OAK_SLAB + 2);
-        for state in [
-            blocks::RED_FLOWER,
-            blocks::YELLOW_FLOWER,
-            blocks::SHORT_GRASS,
-        ] {
+        for state in (0..blocks::COUNT)
+            .filter(|&state| blocks::is_flower(state) || state == blocks::SHORT_GRASS)
+        {
+            s.world.set_block(x, y - 1, z, blocks::OAK_SLAB + 2);
             s.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(state));
+            if blocks::is_flower(state) {
+                s.change_block_naturally([x, y - 1, z], blocks::AIR);
+                assert_eq!(s.get_block(x, y, z), Some(state));
+            }
         }
     }
 
@@ -6394,6 +6504,47 @@ mod crafting_server_tests {
         s.handle_packet(1, &C2S::UseBlock { x, y, z }.encode());
         s.tick();
     }
+    #[test]
+    fn armor_clicks_in_container_screens_are_rejected_and_resynced() {
+        let mut s = server();
+        let pos = table(&mut s);
+        let helmet = Some(Stack {
+            item: 210,
+            count: 1,
+            damage: 31,
+        });
+        s.clients.get_mut(&1).unwrap().inventory.cursor = helmet;
+        for (block, screen) in [
+            (blocks::CRAFTING_TABLE, 1),
+            (blocks::FURNACE, 2),
+            (blocks::CHEST, 3),
+        ] {
+            s.world.set_block(pos[0], pos[1], pos[2], block);
+            use_table(&mut s, pos);
+            s.take_outbox();
+            let rejected = s.stats.packets_rejected;
+            s.handle_packet(
+                1,
+                &C2S::ClickSlot {
+                    slot: 81,
+                    button: 0,
+                    shift: false,
+                }
+                .encode(),
+            );
+            s.tick();
+            assert_eq!(s.stats.packets_rejected, rejected + 1);
+            assert_eq!(s.clients[&1].inventory.cursor, helmet);
+            assert_eq!(s.clients[&1].inventory.armor(), &[None; ARMOR_SLOT_COUNT]);
+            assert!(s.take_outbox().iter().any(|(_, bytes)| {
+                matches!(S2C::decode(bytes), Ok(S2C::Inventory { screen: actual, .. }) if actual == screen)
+            }));
+            s.handle_packet(1, &C2S::CloseInventory.encode());
+            s.tick();
+            s.clients.get_mut(&1).unwrap().inventory.cursor = helmet;
+        }
+    }
+
     #[test]
     fn opens_only_reachable_tables_and_rejects_inactive_grid_slots() {
         let mut s = server();

@@ -414,11 +414,9 @@ fn identical_inputs_hash_identically_and_active_dig_changes_hash() {
 
 #[test]
 fn instant_digs_break_and_drop_before_same_tick_abort_or_replacement() {
-    for flower in [
-        blocks::SHORT_GRASS,
-        blocks::RED_FLOWER,
-        blocks::YELLOW_FLOWER,
-    ] {
+    for flower in
+        (0..blocks::COUNT).filter(|&state| blocks::is_flower(state) || state == blocks::SHORT_GRASS)
+    {
         for replace in [false, true] {
             let (mut s, [x, y, z]) = setup();
             s.world.set_block(x, y, z, flower);
@@ -817,6 +815,7 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             Some("cobblestone"),
         ),
         (blocks::STONE, None, 140, None),
+        (blocks::STONE, Some("diamond_sword"), 140, None),
         (blocks::GOLD_ORE, Some("stone_pickaxe"), 46, None),
         (
             blocks::GOLD_ORE,
@@ -851,6 +850,80 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             50,
             Some("obsidian"),
         ),
+        (blocks::STONE_BRICKS, None, 140, None),
+        (
+            blocks::RED_STAINED_GLASS,
+            None,
+            8,
+            Some("red_stained_glass"),
+        ),
+        (blocks::LIME_WOOL, None, 16, Some("lime_wool")),
+        (blocks::TERRACOTTA, None, 120, None),
+        (
+            blocks::TERRACOTTA,
+            Some("wooden_pickaxe"),
+            30,
+            Some("terracotta"),
+        ),
+        (
+            blocks::BLUE_TERRACOTTA,
+            Some("wooden_pickaxe"),
+            30,
+            Some("blue_terracotta"),
+        ),
+        (blocks::CYAN_CONCRETE, None, 140, None),
+        (
+            blocks::CYAN_CONCRETE,
+            Some("wooden_pickaxe"),
+            35,
+            Some("cyan_concrete"),
+        ),
+        (
+            blocks::BLACK_CONCRETE_POWDER,
+            Some("wooden_shovel"),
+            6,
+            Some("black_concrete_powder"),
+        ),
+        (
+            blocks::STONE_BRICKS,
+            Some("wooden_pickaxe"),
+            35,
+            Some("stone_bricks"),
+        ),
+        (
+            blocks::COAL_BLOCK,
+            Some("wooden_pickaxe"),
+            50,
+            Some("coal_block"),
+        ),
+        (blocks::COPPER_BLOCK, Some("wooden_pickaxe"), 100, None),
+        (
+            blocks::COPPER_BLOCK,
+            Some("stone_pickaxe"),
+            25,
+            Some("copper_block"),
+        ),
+        (blocks::IRON_BLOCK, Some("wooden_pickaxe"), 100, None),
+        (
+            blocks::IRON_BLOCK,
+            Some("stone_pickaxe"),
+            25,
+            Some("iron_block"),
+        ),
+        (blocks::GOLD_BLOCK, Some("stone_pickaxe"), 50, None),
+        (
+            blocks::GOLD_BLOCK,
+            Some("copper_pickaxe"),
+            20,
+            Some("gold_block"),
+        ),
+        (blocks::DIAMOND_BLOCK, Some("copper_pickaxe"), 48, None),
+        (
+            blocks::DIAMOND_BLOCK,
+            Some("iron_pickaxe"),
+            20,
+            Some("diamond_block"),
+        ),
     ] {
         let (mut s, [x, y, z]) = setup();
         if let Some(name) = held {
@@ -876,6 +949,16 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
                 .map(|entity| (entity.item, entity.count)),
             drop.map(|name| (items::by_name(name).unwrap(), 1))
         );
+        if let Some(name) = held {
+            assert_eq!(
+                s.clients[&1].inventory.selected_stack(),
+                Some(Stack {
+                    item: items::by_name(name).unwrap(),
+                    count: 1,
+                    damage: 1,
+                })
+            );
+        }
     }
 }
 

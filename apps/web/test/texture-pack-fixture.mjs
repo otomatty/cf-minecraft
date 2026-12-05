@@ -5,6 +5,8 @@ import { packSoundEvents } from "../src/client/audio/pack-events.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
 import { crc32 } from "../src/shared/world-archive.ts";
+import { leafTextures, tintedLeafTextures } from "../src/client/block-tints.ts";
+import { flowerNames, isSapling } from "../src/client/placement.ts";
 import { importTexturePack, packArtDimensions } from "../src/client/texture-pack.ts";
 import { fadpcmFsb, pcm16Fsb } from "./fsb-fixture.mjs";
 
@@ -53,6 +55,14 @@ const featuredColors = {
 	white_wool: [233, 233, 233], gray_wool: [110, 110, 110], brown_wool: [123, 76, 60], black_wool: [40, 40, 40],
 	farmland_dry: [130, 105, 83], farmland_moist: [74, 54, 40], wheat_ripe: [220, 177, 60],
 	oak_planks: [182, 119, 64], cobblestone: [112, 112, 112],
+	stone_bricks: [122, 122, 122], mossy_stone_bricks: [102, 119, 83],
+	cracked_stone_bricks: [95, 95, 95], chiseled_stone_bricks: [132, 132, 132],
+	smooth_stone: [158, 158, 158], cobblestone_mossy: [94, 113, 77],
+	andesite: [130, 131, 129], polished_andesite: [144, 145, 143],
+	diorite: [181, 180, 177], polished_diorite: [196, 195, 192],
+	granite: [151, 105, 90], polished_granite: [169, 118, 102],
+	coal_block: [40, 39, 39], copper_block: [189, 108, 77], iron_block: [206, 206, 206],
+	gold_block: [237, 194, 56], diamond_block: [71, 209, 198],
 	chest_top: [183, 123, 64], chest_side: [159, 101, 48], chest_front: [159, 101, 48],
 	glass: [192, 233, 250], water: [170, 170, 170], water_flow: [178, 178, 178],
 	red_flower: [242, 29, 36], yellow_flower: [238, 206, 35], short_grass: [168, 184, 84],
@@ -100,6 +110,9 @@ function fixturePng(name, item, color) {
 	const stage = ["wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe"].indexOf(name);
 	const cropAge = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name)?.[2];
 	const stem = name.endsWith("_stem_disconnected");
+	const flower = flowerNames.has(name);
+	const leaves = leafTextures.includes(name);
+	const denseLeaf = leaves && name.endsWith("_dense");
 	const frameShades = water ? [0, 36, -20] : [0];
 	const ore = name.endsWith("_ore");
 	const tool = /_(pickaxe|axe|shovel|hoe)$/.exec(name)?.[1];
@@ -114,15 +127,18 @@ function fixturePng(name, item, color) {
 			opaque = Math.abs(x - 7) + Math.abs(y - 7) <= 8;
 			if (tool && y === 12 && x === (tool === "hoe" ? 8 : 2)) opaque = true;
 		}
-		else if (name === "glass") opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
-		else if (name.endsWith("_flower")) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
+		else if (name === "glass" || name.endsWith("_stained_glass")) {
+			opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
+		}
+		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
+		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
 		else if (name === "short_grass") opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
 		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
 		else if (stem) opaque = y > 3 && (x === 7 || x === 8);
 		if (!opaque) return [0, 0, 0, 0];
 		const shade = frameShades[Math.floor(row / size)] + (color ? 0 : ((x * 13 + y * 7 + hash) % 31) - 15);
-		if (name === "oak_leaves_dense" && !color) {
+		if (leaves && tintedLeafTextures.includes(name) && !color) {
 			const level = leafOpaque(x, y) ? leafShade(x, y) : 100;
 			return [level, level, level, 255];
 		}
@@ -134,7 +150,7 @@ function fixturePng(name, item, color) {
 			if (x === 0 || x === 15 || y === 0 || y === 15 || (name !== "chest_top" && y === 5)) base = [89, 52, 25];
 			if (name === "chest_front" && x >= 7 && x <= 8 && y >= 4 && y <= 7) base = [215, 184, 105];
 		}
-		if (name.endsWith("_flower") && y >= 8) base = [57, 151, 54];
+		if ((flower || isSapling(name)) && y >= 8) base = [57, 151, 54];
 		if (name.startsWith("crafting_table_") && y < 2 && !color) base = [120, 120, 120];
 		if (ore && (x + 2 * y) % 11 === 0 && !color) {
 			base = [0, 8, 16].map(shift => 55 + ((colorHash >>> shift) % 157));
@@ -148,10 +164,19 @@ export function fixtureArtRGB(path, variant, index = 0) {
 	return [variant ? 88 : 208, 32 + index * 13, 76 + crc32(Buffer.from(path)) % 150];
 }
 
+export const fixtureArmorColor = [241, 12, 205];
+
 export function fixtureArtEntries(variant = false) {
 	return [...packArtDimensions].map(([path, [width, height]]) => {
+		const file = "resource_pack/textures/" + path;
+		if (path.startsWith("models/armor/leather_")) {
+			const pixels = new Uint8Array(width * height * 4);
+			for (let i = 4; i < pixels.length; i += 4) pixels.set([204, 204, 204, 255], i);
+			return [file + ".tga", rleSkin(width, height, pixels)];
+		}
 		const pixel = (x, y) => {
 			const rgb = index => fixtureArtRGB(path, variant, index);
+			if (path.startsWith("models/armor/")) return [...fixtureArmorColor, x || y ? 255 : 0];
 			if (path.startsWith("environment/destroy_stage_")) {
 				const stage = Number(path.at(-1));
 				return y >= 3 && y <= 3 + stage && x >= 4 && x <= 11 ? [...rgb(stage), 255] : [255, 255, 255, 1];
@@ -168,7 +193,7 @@ export function fixtureArtEntries(variant = false) {
 			if (path === "environment/clouds") return [...rgb(0), (x + 2 * y) % 31 < 9 ? 255 : 0];
 			return [...rgb(0), y >= 2 && y <= 6 && (path.endsWith("_half") ? x <= 3 : x >= 2 && x <= 6) ? 255 : 0];
 		};
-		return ["resource_pack/textures/" + path + ".png", rgbaPng(width, height, pixel)];
+		return [file + ".png", rgbaPng(width, height, pixel)];
 	});
 }
 
@@ -539,11 +564,30 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
+		if (item && (name === "bone_meal" || name.endsWith("_dye"))) {
+			const variants = [
+				"black", "red", "green", "brown", "blue", "purple", "cyan", "silver", "gray", "pink", "lime",
+				"yellow", "light_blue", "magenta", "orange", "white", "black_new", "brown_new", "blue_new", "white_new",
+			];
+			const color = name.slice(0, -4);
+			const variant = name === "bone_meal" ? "white" : color === "light_gray" ? "silver"
+				: variants.includes(color + "_new") ? color + "_new" : color;
+			const path = folder + "dye_powder_" + variant;
+			items.dye_powder ??= { textures: variants.map(value => folder + "dye_powder_" + value) };
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		const path = folder + ({ grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
-		if (name === "oak_leaves_dense") continue; // The opaque tile is the second oak_leaves variant.
-		if (name === "oak_leaves") {
-			atlas.oak_leaves = { textures: [path, folder + "leaves_oak_opaque"] };
-			images.push(["resource_pack/" + folder + "leaves_oak_opaque.png", fixturePng("oak_leaves_dense", false, colors.oak_leaves_dense)]);
+		if (name.endsWith("_leaves_dense")) continue; // The opaque tile is the second variant.
+		if (name.endsWith("_leaves")) {
+			const key = name === "dark_oak_leaves" ? "big_oak_leaves" : name;
+			const opaquePath = path + "_opaque";
+			atlas[key] = { textures: [path, opaquePath] };
+			const dense = name + "_dense";
+			images.push(["resource_pack/" + opaquePath + ".png", fixturePng(dense, false, colors[dense])]);
+		} else if (name === "mangrove_propagule") {
+			atlas[name] = { textures: [path, path + "_hanging"] };
+			images.push(["resource_pack/" + path + "_hanging.png", fixturePng(name, false, [105, 81, 44])]);
 		} else if (chestFaces.includes(name)) {
 			terrain.chest_inventory ??= { textures: chestFaces.map(face => folder + face) };
 		} else if (newTool) {

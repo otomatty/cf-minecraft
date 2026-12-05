@@ -4,6 +4,7 @@ export const INVENTORY_ROWS = [
     Array.from({ length: 9 }, (_, i) => i),
     [36, 37, 38, 39],
     [40],
+    [81, 82, 83, 84],
 ];
 export const TABLE_ROWS = [INVENTORY_ROWS[0], INVENTORY_ROWS[1],
     Array.from({ length: 9 }, (_, i) => i + 41), [50]];

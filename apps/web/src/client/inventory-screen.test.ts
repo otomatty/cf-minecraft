@@ -13,14 +13,15 @@ const packTile = (name: string): Uint8Array => {
 };
 
 test("inventory display maps all wire slots without mutating server state", () => {
-    const slots = Array.from({length:42},(_,item) => ({item:item+1,count:item+1,damage:0}));
+    const slots = Array.from({length:85},(_,item) => ({item:item+1,count:item+1,damage:0}));
     const before = structuredClone(slots);
     const view = inventoryDisplay(slots);
-    assert.deepEqual(INVENTORY_ROWS.map(row => row.length),[27,9,4,1]);
+    assert.deepEqual(INVENTORY_ROWS.map(row => row.length),[27,9,4,1,4]);
     assert.deepEqual(view.groups[0].map(s=>s.slot),Array.from({length:27},(_,i)=>i+9));
     assert.deepEqual(view.groups[1].map(s=>s.slot),[0,1,2,3,4,5,6,7,8]);
     assert.deepEqual(view.groups[2].map(s=>s.slot),[36,37,38,39]);
     assert.equal(view.groups[3][0].slot,40);
+    assert.deepEqual(view.groups[4].map(s=>s.slot),[81,82,83,84]);
     for (const group of view.groups) for (const {slot,stack} of group) assert.deepEqual(stack,slots[slot]);
     assert.deepEqual(view.cursor,slots[41]);
     assert.deepEqual(slots,before);

@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { entityPoses, mobNames, sheepPixels, skeletonBow, spiderPixels, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -217,6 +217,7 @@ export interface RenderPlayer extends RenderPose {
 	name: string;
 	pitch: number;
 	skin: PlayerSkin;
+	armor?: readonly (ArmorSkin | undefined)[];
 }
 
 export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
@@ -256,7 +257,7 @@ const skinFaceCorners = [
 ];
 const skinFaceShades = [0.6, 0.8, 0.6, 0.8, 1, 0.5];
 
-function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: number, legacyArm = false) {
+function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: number, wideArmUv = false) {
 	const inflate = cube.inflate ?? bone.inflate ?? 0;
 	const points: Vec3[] = corners.map(([x, y, z]) =>
 		[cube.origin[0] + x * (cube.size[0] + 2 * inflate) - inflate,
@@ -265,8 +266,8 @@ function compileCube(cube: MobCube, bone: MobBone, uvWidth: number, uvHeight: nu
 	const bindPose = rotate(bone.pivot, bone.bind_pose_rotation, 0, point => point);
 	const [x, y, z] = cube.origin, [w, h, d] = cube.size;
 	const pose = rotate(cube.pivot ?? [x + w / 2, y + h / 2, z + d / 2], cube.rotation, 0, bindPose);
-	// Legacy skins pack four-pixel arm faces, even when drawn on a three-pixel arm.
-	const rects = cubeFaces(legacyArm ? { ...cube, size: [4, h, d] } : cube, bone.mirror);
+	// Legacy skins and armor pack four-pixel arm faces, even on a three-pixel arm.
+	const rects = cubeFaces(wideArmUv ? { ...cube, size: [4, h, d] } : cube, bone.mirror);
 	const vertices = skinFaceCorners.flatMap((indices, face) => {
 		const rect = rects[face];
 		if (!rect) return [];
@@ -319,10 +320,14 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		poses.push(pose);
 		const uvWidth = custom ? SKIN_SIZE : asset.uvWidth * atlasWidth / asset.texture.width;
 		const uvHeight = custom ? SKIN_SIZE : asset.uvHeight * atlasHeight / asset.texture.height;
-		const legacyArm = custom === "legacySlim" && (bone.name === "rightArm" || bone.name === "leftArm");
+		const arm = bone.name === "rightArm" || bone.name === "leftArm";
+		const legacyArm = custom === "legacySlim" && arm;
 		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone, uvWidth, uvHeight, legacyArm));
+		const armor = name === "player" ? playerArmorCubes(bone).map(({ slot, cube }) => ({
+			slot, cube: compileCube(cube, bone, atlasWidth, atlasHeight, arm),
+		})) : [];
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
-		return { bone, parent, rotation, walkPitch, walkYaw, cubes };
+		return { bone, parent, rotation, walkPitch, walkYaw, cubes, armor };
 	});
 	const floats = bones.reduce((sum, { cubes }) => sum +
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
@@ -352,9 +357,14 @@ function classicPlayerAsset(asset: MobAsset): MobAsset {
 		: bone) };
 }
 
-export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new Map()) {
-	const width = Math.max(TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.width));
-	const height = Math.max(TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.height));
+export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new Map(), art?: ReadonlyMap<string, Uint8Array>) {
+	const [armorWidth, armorHeight] = armorSkinSize;
+	const availableArmor = armorSkins.flatMap(path => {
+		const pixels = art?.get(path);
+		return pixels ? [[path, pixels] as const] : [];
+	});
+	const width = Math.max(availableArmor.length ? armorWidth : TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.width));
+	const height = Math.max(availableArmor.length ? armorHeight : TEX_SIZE, ...Array.from(assets.values(), ({ texture }) => texture.height));
 	const skins: NativeImage[] = [markerSkin];
 	const classic = assets.get("player");
 	const classicAsset = classic && classicPlayerAsset(classic);
@@ -382,7 +392,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
 	const customModel = (asset: MobAsset, layout: "standard" | "legacySlim" = "standard") =>
-		compileMob(asset, "player", playerHitbox, SKIN_SIZE, SKIN_SIZE, 0, { fitHeight: true, custom: layout });
+		compileMob(asset, "player", playerHitbox, width, height, 0, { fitHeight: true, custom: layout });
 	const customClassic = classicAsset && customModel(classicAsset);
 	// The Bedrock slim template mirrors its left leg. Java skins use the UV as authored in the PNG.
 	const slimCustomAsset = slimAsset && { ...slimAsset,
@@ -390,7 +400,21 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 	};
 	const customSlim = slimCustomAsset && customModel(slimCustomAsset);
 	const customSlimLegacy = slimCustomAsset && customModel(slimCustomAsset, "legacySlim");
-	return { width, height, skins, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep };
+	const armorLayers = new Map<ArmorSkin, number>();
+	for (const [path, source] of availableArmor) {
+		let pixels = source;
+		if (path.startsWith("models/armor/leather_")) {
+			pixels = pixels.slice();
+			for (let i = 0; i < pixels.length; i += 4) {
+				pixels[i] = Math.round(pixels[i] * 0x8b / 255);
+				pixels[i + 1] = Math.round(pixels[i + 1] * 0x5a / 255);
+				pixels[i + 2] = Math.round(pixels[i + 2] * 0x2b / 255);
+			}
+		}
+		armorLayers.set(path, skins.length);
+		skins.push({ width: armorWidth, height: armorHeight, pixels });
+	}
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep };
 }
 
 export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
@@ -406,7 +430,7 @@ export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>,
 export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	mobs: readonly (RenderMob | RenderPlayer)[], camera: readonly number[], timeMs: number,
 	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
-	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>): Float32Array {
+	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
 		if (!("kind" in mob)) return playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin);
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
@@ -447,24 +471,33 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 				}
 			}
 		}
+		const armor = "armor" in mob ? mob.armor : undefined;
+		const writeCube = (cube: ReturnType<typeof compileCube>, pose: Transform, layer: number, target: Float32Array | number[], offset: number) => {
+			const points = cube.points.map(pose);
+			for (const vertex of cube.vertices) {
+				const [x, y, z] = points[vertex.corner];
+				target[offset++] = x;
+				target[offset++] = y;
+				target[offset++] = z;
+				target[offset++] = vertex.u;
+				target[offset++] = vertex.v;
+				const shade = vertex.shade * shadeSign;
+				target[offset++] = flash ? shade + Math.sign(shade) * 2 : shade;
+				target[offset++] = layer;
+				target[offset++] = blockLight;
+				target[offset++] = skyLight;
+			}
+			return offset;
+		};
 		for (const boneIndex of drawOrder) {
-			const { cubes } = bones[boneIndex];
+			const bone = bones[boneIndex];
 			const pose = poses[boneIndex];
-			for (const cube of cubes) {
-				const points = cube.points.map(pose);
-				for (const vertex of cube.vertices) {
-					const [x, y, z] = points[vertex.corner];
-					out[i++] = x;
-					out[i++] = y;
-					out[i++] = z;
-					out[i++] = vertex.u;
-					out[i++] = vertex.v;
-					const shade = vertex.shade * shadeSign;
-					out[i++] = flash ? shade + Math.sign(shade) * 2 : shade;
-					out[i++] = skinLayer;
-					out[i++] = blockLight;
-					out[i++] = skyLight;
-				}
+			for (const cube of bone.cubes) i = writeCube(cube, pose, skinLayer, out, i);
+			if (!armor || !armorVertices) continue;
+			for (const { slot, cube } of bone.armor) {
+				const skin = armor[slot];
+				const layer = skin && models.armorLayers.get(skin);
+				if (layer !== undefined) writeCube(cube, pose, layer, armorVertices, armorVertices.length);
 			}
 		}
 	}
