@@ -88,7 +88,7 @@ function parseJson(bytes: Uint8Array): unknown {
 	return JSON.parse(json);
 }
 
-function parseAtlas(bytes: Uint8Array): Record<string, unknown> {
+export function parseAtlas(bytes: Uint8Array): Record<string, unknown> {
 	const atlas = parseJson(bytes);
 	if (!record(atlas) || !record(atlas.texture_data)) throw new Error("texture_data の形式が正しくありません");
 	return atlas.texture_data;
@@ -353,8 +353,23 @@ export function packMissingNotice(pack: TexturePack, names: readonly string[]): 
 
 export type PackProgress = (done: number, total: number) => void;
 
+export function texturePackRoot(files: ReadonlyMap<string, FileEntry>): string {
+	const manifest = "resource_pack/manifest.json";
+	const roots = [...files.keys()].filter(path => /^(?:[^/]+\/)?resource_pack\/manifest\.json$/.test(path))
+		.map(path => path.slice(0, -manifest.length))
+		.filter(root => root !== "__MACOSX/"
+			&& ["resource_pack/textures/terrain_texture.json", "resource_pack/textures/item_texture.json"]
+				.every(path => files.has(root + path)));
+	if (roots.length !== 1) throw new Error(unofficialPack);
+	return roots[0];
+}
+
+/** Called after each successful ZIP read, before the file is parsed or decoded. */
+export type PackEntryRead = (path: string) => void;
+
 export async function importTexturePack(
 	file: File, { names, spriteStart }: TextureLayout, onProgress?: PackProgress, decode = decodeTile, decodeNative = decodeArt,
+	onEntryRead?: PackEntryRead,
 ): Promise<TexturePack> {
 	if (!/\.zip$/i.test(file.name)) throw new Error(unofficialPack);
 	if (file.size > maxArchive) throw new Error("256 MiB 以下の .zip を選んでください");
@@ -374,14 +389,14 @@ export async function importTexturePack(
 				files.set(entry.filename, entry);
 			}
 		}
-		const roots = [...files.keys()].filter(path => path.endsWith("resource_pack/manifest.json"))
-			.map(path => path.slice(0, -"resource_pack/manifest.json".length))
-			.filter(root => ["resource_pack/textures/terrain_texture.json", "resource_pack/textures/item_texture.json"]
-				.every(path => files.has(root + path)));
-		if (roots.length !== 1) throw new Error(unofficialPack);
-		const [root] = roots;
+		const root = texturePackRoot(files);
 		const resource = root + "resource_pack/";
-		const readJson = (path: string) => readEntry(files.get(path)!, 2 * MiB);
+		const read = async (entry: FileEntry, limit: number) => {
+			const bytes = await readEntry(entry, limit);
+			onEntryRead?.(entry.filename.slice(root.length));
+			return bytes;
+		};
+		const readJson = (path: string) => read(files.get(path)!, 2 * MiB);
 		const manifestBytes = await readJson(resource + "manifest.json");
 		const terrainBytes = await readJson(resource + "textures/terrain_texture.json");
 		const itemBytes = await readJson(resource + "textures/item_texture.json");
@@ -453,7 +468,7 @@ export async function importTexturePack(
 		const total = images.size + artEntries.length + entityEntries.length + effectEntries.length + Number(hasBedSheet) + Number(hasAlexSkin);
 		onProgress?.(done, total);
 		for (const [entry, aliases] of images) {
-			const bytes = await readEntry(entry, 4 * MiB);
+			const bytes = await read(entry, 4 * MiB);
 			const animated = aliases.includes("water") || aliases.includes("water_flow");
 			const maxFrames = animated ? WATER_FRAME_COUNT : 1;
 			let frames: Uint8Array[];
@@ -498,7 +513,7 @@ export async function importTexturePack(
 				selected += entry.uncompressedSize;
 				selectedEntries.add(entry);
 			}
-			return readEntry(entry, limit);
+			return read(entry, limit);
 		};
 		for (const { path, dimensions: [width, height], entry } of artEntries) {
 			try {

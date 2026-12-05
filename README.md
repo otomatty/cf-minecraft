@@ -2,6 +2,8 @@
 
 Cloudflareで動くサンドボックスゲームです。Cloudflare Workers と Durable Objects の上で動きます。移動の物理と当たり判定、光源、Java 互換の乱数（jmath）は、本家の仕様に沿った挙動を目指します。地形生成とサバイバルの数値（採掘時間、ダメージ、空腹、レシピ、落とし物など）は自作の仕様で、本家との一致は目標にしません。仕様は docs/ にあります。
 
+今後追加する挙動、数値、地形、バイオーム、レシピ、ドロップも独自に設計します。見た目には、プレイヤーがインストールした公式 Bedrock Samples の素材を使います。音も同じパックの素材を使う方針です。パックの音の大半はブラウザでそのまま再生できない `.fsb` 形式のため、現在は効果音と BGM に合成した音を使っています。パックの未使用アセットを継続して棚卸しし、ゲームに追加する内容の候補にします。
+
 ブロック、アイテム、採掘のひび、太陽・月・雲、HUD アイコン、炎、爆発には、プレイヤーがインストールした公式の Bedrock Samples の画像を使います。動物・モンスター・他のプレイヤーのモデルとスキンも同じパックから読み込みます。効果音はこのプロジェクト用に制作しています。既存ゲームのアセットや、既存ゲームから逆コンパイルしたコードは含みません。コードの一部は、許諾に従って外部のオープンソースのコードを移植・利用しています。詳しくは下の「サードパーティのコード」を参照してください。
 
 遊ぶには Google ログインと、公式の Bedrock Samples のテクスチャのインストールが必要です。テクスチャはブラウザごとに保存し、一時停止メニューの「設定」→「テクスチャ」から入れ替えられます。[対応形式と使い方](docs/texture-packs.md)
@@ -75,6 +77,7 @@ pnpm dev          # WASMをビルドして http://localhost:5173 で起動
 ```sh
 pnpm test                 # Rust 681件（ignored 2件を除く）+ ホスト側37ファイル
 pnpm typecheck
+pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/asset-inventory.md # WASM のビルド後
 pnpm check:determinism:browsers # 準備は docs/browsers.md を参照
 pnpm dev                  # 以下は開発サーバーを起動した状態で実行
 node tools/determinism.mjs --edge http://localhost:5173

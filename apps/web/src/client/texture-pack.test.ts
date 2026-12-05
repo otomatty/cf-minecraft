@@ -99,6 +99,21 @@ test("wrapped pack, JSON comments, path objects and partial fallback", async () 
 	assert.equal(pack.tiles.get("apple"), tile);
 	assert.equal(pack.version, "1.26.60");
 });
+
+test("import reports every read relative to the pack root", async () => {
+	const wrap = (entries: typeof testEntries) => entries.map(([path, data]) => ["sample/" + path, data]);
+	const cow = fixtureEntityEntries().filter(([path]) => /fixture_cow|entity\/cow\.entity/.test(path));
+	const particlePath = "resource_pack/particles/basic_smoke.json";
+	const unread = ["sample/resource_pack/entity/unselected.entity.json", "{}"];
+	const entries = [...testEntries, ...wrap(cow), ...wrap(fixtureArtEntries()), ...wrap([[particlePath, "{}"]]), unread];
+	const source = await file(entries);
+	const layout = { names: ["stone", "grass_block_side", "apple"], spriteStart: 2 };
+	const read: string[] = [];
+	const pack = await importTexturePack(source, layout, undefined, async () => tile, decodeFixtureArt, path => read.push(path));
+	assert.deepEqual(pack, await importTexturePack(source, layout, undefined, async () => tile, decodeFixtureArt));
+	assert.deepEqual(read.sort(), entries.slice(0, -1).map(([path]) => path.slice("sample/".length)).sort());
+});
+
 test("item variants, including material-specific indices and safe local references", async () => {
 	const json = { texture_data: { pickaxe: { textures: ["textures/items/wood", "textures/items/stone", "textures/items/test"] },
 		apple: { textures: "https://example.invalid/image" }, stick: { textures: "textures/items/../payload" } } };

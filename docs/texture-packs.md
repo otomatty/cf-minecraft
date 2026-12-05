@@ -63,3 +63,9 @@ node tools/check-official-pack.mjs /path/to/bedrock-samples-v1.26.60.5-full.zip
 ```
 
 取り込めるパックは版、解決件数、未解決の名前を表示します。取り込みに失敗した場合や未解決の名前がある場合は終了コード 1 を返します。PNG は取り込み時の構造検査まで行い、TGA は実際にデコードします。公式 ZIP はローカルで指定し、この検査は CI では実行しません。
+
+ブロック、アイテム、モブ、エフェクトを追加したら、WASM のビルド後に手元の公式 ZIP で棚卸しを再生成します。生成結果の差分で未使用アセットの増減を確認します。[公式パックのアセット棚卸し](asset-inventory.md)
+
+```sh
+pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/asset-inventory.md
+```
