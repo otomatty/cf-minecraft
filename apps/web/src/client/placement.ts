@@ -18,6 +18,17 @@ export interface BlockStateInfo {
 
 const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
 
+export const flowerNames = new Set([
+	"red_flower", "yellow_flower", "allium", "azure_bluet", "blue_orchid", "cornflower", "lily_of_the_valley",
+	"oxeye_daisy", "orange_tulip", "pink_tulip", "red_tulip", "white_tulip",
+]);
+
+export function isSapling(name: string): boolean {
+	return name.endsWith("_sapling") || name === "mangrove_propagule";
+}
+
+const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
+
 /**
  * Returns a concrete edit, or null if the client cannot place here.
  * Stair facing follows yaw (degrees): 0=south (+Z), 90=west (-X),
@@ -52,7 +63,7 @@ export function placementState(
 		const state = torchPlacement?.(hit);
 		return state ? { x, y, z, state } : null;
 	}
-	let state = block.first;
+	let state = block.stateName.endsWith("[persistent=true]") ? selected : block.first;
 	if (stairs || bed) {
 		const normalized = ((yaw % 360) + 360) % 360;
 		// State offsets for south, west, north, east; stairs then own bottom and top.
@@ -68,6 +79,8 @@ export function placementState(
 		const below = registry[getBlock(x, y - 1, z)];
 		if (farmlandCrops.has(block.name)) {
 			if ((block.name !== "wheat" && hit.face !== 1) || currentName !== "air" || below?.name !== "farmland") return null;
+		} else if (isSapling(block.name)) {
+			if (!saplingSupports.has(below?.name)) return null;
 		} else if (!below?.occludes) return null;
 	}
 	return { x, y, z, state };
@@ -81,6 +94,11 @@ export function blockInteraction(blockName: string | undefined, shift: boolean):
 export function canTill(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {
 	return (blockName === "grass_block" || blockName === "dirt") && aboveName === "air"
 		&& heldName !== undefined && /^(wooden|stone|copper|iron|golden|diamond)_hoe$/.test(heldName);
+}
+
+export function canFertilize(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {
+	return heldName === "bone_meal" && blockName !== undefined
+		&& (isSapling(blockName) || (blockName === "grass_block" && aboveName === "air"));
 }
 
 export function usesFluidSourceRay(heldName: string | undefined): boolean {

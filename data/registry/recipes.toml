@@ -1,3 +1,8 @@
+[groups]
+planks = ["oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks"]
+logs = ["oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "cherry_log", "mangrove_log", "pale_oak_log"]
+leaves = ["oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves", "cherry_leaves", "mangrove_leaves", "pale_oak_leaves"]
+
 # Original small-grid recipes. File order is matching priority.
 [[recipes]]
 ingredients = ["oak_log"]
@@ -5,27 +10,27 @@ result = { item = "oak_planks", count = 4 }
 
 [[recipes]]
 pattern = ["#", "#"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "stick", count = 4 }
 
 [[recipes]]
 pattern = ["##", "##"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 result = { item = "crafting_table", count = 1 }
 
 [[recipes]]
 pattern = ["###", " | ", " | "]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_pickaxe", count = 1 }
 
 [[recipes]]
 pattern = ["##", "#|", " |"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_axe", count = 1 }
 
 [[recipes]]
 pattern = ["#", "|", "|"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_shovel", count = 1 }
 
 [[recipes]]
@@ -80,7 +85,7 @@ result = { item = "iron_shovel", count = 1 }
 
 [[recipes]]
 pattern = ["##", " |", " |"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_hoe", count = 1 }
 
 [[recipes]]
@@ -133,13 +138,13 @@ result = { item = "shears", count = 1 }
 
 [[recipes]]
 pattern = ["###", "# #", "###"]
-key = { "#" = "oak_planks" }
+key = { "#" = "#planks" }
 table_only = true
 result = { item = "chest", count = 1 }
 
 [[recipes]]
 pattern = ["WWW", "PPP"]
-key = { W = "white_wool", P = "oak_planks" }
+key = { W = "white_wool", P = "#planks" }
 table_only = true
 result = { item = "bed", count = 1 }
 
@@ -219,7 +224,7 @@ result = { item = "pumpkin_pie", count = 1 }
 
 [[recipes]]
 pattern = ["#", "#", "|"]
-key = { "#" = "oak_planks", "|" = "stick" }
+key = { "#" = "#planks", "|" = "stick" }
 result = { item = "wooden_sword", count = 1 }
 
 [[recipes]]
@@ -368,3 +373,607 @@ pattern = ["# #", "# #"]
 key = { "#" = "diamond" }
 table_only = true
 result = { item = "diamond_boots", count = 1 }
+
+[[recipes]]
+ingredients = ["spruce_log"]
+result = { item = "spruce_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "cornflower"]
+result = { item = "spruce_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["birch_log"]
+result = { item = "birch_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "oxeye_daisy"]
+result = { item = "birch_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["jungle_log"]
+result = { item = "jungle_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "blue_orchid"]
+result = { item = "jungle_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["acacia_log"]
+result = { item = "acacia_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "orange_tulip"]
+result = { item = "acacia_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["dark_oak_log"]
+result = { item = "dark_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "allium"]
+result = { item = "dark_oak_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["cherry_log"]
+result = { item = "cherry_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "pink_tulip"]
+result = { item = "cherry_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["mangrove_log"]
+result = { item = "mangrove_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "azure_bluet"]
+result = { item = "mangrove_propagule", count = 1 }
+
+[[recipes]]
+ingredients = ["pale_oak_log"]
+result = { item = "pale_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["oak_sapling", "lily_of_the_valley"]
+result = { item = "pale_oak_sapling", count = 1 }
+
+[[recipes]]
+ingredients = ["bone"]
+result = { item = "bone_meal", count = 3 }
+
+[[recipes]]
+pattern = ["LL", "LL"]
+key = { L = "oak_leaves" }
+result = { item = "oak_sapling", count = 1 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "stone" }
+result = { item = "stone_bricks", count = 4 }
+
+[[recipes]]
+ingredients = ["stone_bricks", "#leaves"]
+result = { item = "mossy_stone_bricks", count = 1 }
+
+[[recipes]]
+ingredients = ["cobblestone", "#leaves"]
+result = { item = "mossy_cobblestone", count = 1 }
+
+[[recipes]]
+pattern = ["X", "X"]
+key = { X = "stone_bricks" }
+result = { item = "chiseled_stone_bricks", count = 1 }
+
+[[recipes]]
+ingredients = ["cobblestone", "gravel"]
+result = { item = "andesite", count = 2 }
+
+[[recipes]]
+ingredients = ["cobblestone", "sand"]
+result = { item = "diorite", count = 2 }
+
+[[recipes]]
+ingredients = ["diorite", "coarse_dirt"]
+result = { item = "granite", count = 2 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "andesite" }
+result = { item = "polished_andesite", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "diorite" }
+result = { item = "polished_diorite", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "granite" }
+result = { item = "polished_granite", count = 4 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "coal" }
+table_only = true
+result = { item = "coal_block", count = 1 }
+
+[[recipes]]
+ingredients = ["coal_block"]
+result = { item = "coal", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "copper_ingot" }
+table_only = true
+result = { item = "copper_block", count = 1 }
+
+[[recipes]]
+ingredients = ["copper_block"]
+result = { item = "copper_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "iron_ingot" }
+table_only = true
+result = { item = "iron_block", count = 1 }
+
+[[recipes]]
+ingredients = ["iron_block"]
+result = { item = "iron_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "gold_ingot" }
+table_only = true
+result = { item = "gold_block", count = 1 }
+
+[[recipes]]
+ingredients = ["gold_block"]
+result = { item = "gold_ingot", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "diamond" }
+table_only = true
+result = { item = "diamond_block", count = 1 }
+
+[[recipes]]
+ingredients = ["diamond_block"]
+result = { item = "diamond", count = 9 }
+
+[[recipes]]
+ingredients = ["red_flower"]
+result = { item = "red_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["red_tulip"]
+result = { item = "red_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["beetroot"]
+result = { item = "red_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["yellow_flower"]
+result = { item = "yellow_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["cornflower"]
+result = { item = "blue_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["blue_orchid"]
+result = { item = "light_blue_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["allium"]
+result = { item = "magenta_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["azure_bluet"]
+result = { item = "light_gray_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["oxeye_daisy"]
+result = { item = "light_gray_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["white_tulip"]
+result = { item = "light_gray_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["orange_tulip"]
+result = { item = "orange_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["pink_tulip"]
+result = { item = "pink_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["lily_of_the_valley"]
+result = { item = "white_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["bone_meal"]
+result = { item = "white_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["coal"]
+result = { item = "black_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["coarse_dirt"]
+result = { item = "brown_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["red_dye", "yellow_dye"]
+result = { item = "orange_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["black_dye", "white_dye"]
+result = { item = "gray_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["gray_dye", "white_dye"]
+result = { item = "light_gray_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["blue_dye", "yellow_dye"]
+result = { item = "green_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["green_dye", "white_dye"]
+result = { item = "lime_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["blue_dye", "white_dye"]
+result = { item = "light_blue_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["red_dye", "white_dye"]
+result = { item = "pink_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["blue_dye", "green_dye"]
+result = { item = "cyan_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["red_dye", "blue_dye"]
+result = { item = "purple_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["purple_dye", "pink_dye"]
+result = { item = "magenta_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["white_wool", "orange_dye"]
+result = { item = "orange_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "magenta_dye"]
+result = { item = "magenta_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "light_blue_dye"]
+result = { item = "light_blue_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "yellow_dye"]
+result = { item = "yellow_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "lime_dye"]
+result = { item = "lime_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "pink_dye"]
+result = { item = "pink_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "gray_dye"]
+result = { item = "gray_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "light_gray_dye"]
+result = { item = "light_gray_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "cyan_dye"]
+result = { item = "cyan_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "purple_dye"]
+result = { item = "purple_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "blue_dye"]
+result = { item = "blue_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "brown_dye"]
+result = { item = "brown_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "green_dye"]
+result = { item = "green_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "red_dye"]
+result = { item = "red_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["white_wool", "black_dye"]
+result = { item = "black_wool", count = 1 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "white_dye" }
+table_only = true
+result = { item = "white_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "orange_dye" }
+table_only = true
+result = { item = "orange_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "magenta_dye" }
+table_only = true
+result = { item = "magenta_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "light_blue_dye" }
+table_only = true
+result = { item = "light_blue_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "yellow_dye" }
+table_only = true
+result = { item = "yellow_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "lime_dye" }
+table_only = true
+result = { item = "lime_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "pink_dye" }
+table_only = true
+result = { item = "pink_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "gray_dye" }
+table_only = true
+result = { item = "gray_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "light_gray_dye" }
+table_only = true
+result = { item = "light_gray_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "cyan_dye" }
+table_only = true
+result = { item = "cyan_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "purple_dye" }
+table_only = true
+result = { item = "purple_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "blue_dye" }
+table_only = true
+result = { item = "blue_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "brown_dye" }
+table_only = true
+result = { item = "brown_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "green_dye" }
+table_only = true
+result = { item = "green_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "red_dye" }
+table_only = true
+result = { item = "red_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "glass", D = "black_dye" }
+table_only = true
+result = { item = "black_stained_glass", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "white_dye" }
+table_only = true
+result = { item = "white_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "orange_dye" }
+table_only = true
+result = { item = "orange_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "magenta_dye" }
+table_only = true
+result = { item = "magenta_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "light_blue_dye" }
+table_only = true
+result = { item = "light_blue_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "yellow_dye" }
+table_only = true
+result = { item = "yellow_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "lime_dye" }
+table_only = true
+result = { item = "lime_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "pink_dye" }
+table_only = true
+result = { item = "pink_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "gray_dye" }
+table_only = true
+result = { item = "gray_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "light_gray_dye" }
+table_only = true
+result = { item = "light_gray_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "cyan_dye" }
+table_only = true
+result = { item = "cyan_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "purple_dye" }
+table_only = true
+result = { item = "purple_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "blue_dye" }
+table_only = true
+result = { item = "blue_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "brown_dye" }
+table_only = true
+result = { item = "brown_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "green_dye" }
+table_only = true
+result = { item = "green_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "red_dye" }
+table_only = true
+result = { item = "red_terracotta", count = 8 }
+
+[[recipes]]
+pattern = ["XXX", "XDX", "XXX"]
+key = { X = "terracotta", D = "black_dye" }
+table_only = true
+result = { item = "black_terracotta", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "white_dye"]
+table_only = true
+result = { item = "white_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "orange_dye"]
+table_only = true
+result = { item = "orange_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "magenta_dye"]
+table_only = true
+result = { item = "magenta_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "light_blue_dye"]
+table_only = true
+result = { item = "light_blue_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "yellow_dye"]
+table_only = true
+result = { item = "yellow_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "lime_dye"]
+table_only = true
+result = { item = "lime_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "pink_dye"]
+table_only = true
+result = { item = "pink_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "gray_dye"]
+table_only = true
+result = { item = "gray_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "light_gray_dye"]
+table_only = true
+result = { item = "light_gray_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "cyan_dye"]
+table_only = true
+result = { item = "cyan_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "purple_dye"]
+table_only = true
+result = { item = "purple_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "blue_dye"]
+table_only = true
+result = { item = "blue_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "brown_dye"]
+table_only = true
+result = { item = "brown_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "green_dye"]
+table_only = true
+result = { item = "green_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "red_dye"]
+table_only = true
+result = { item = "red_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "black_dye"]
+table_only = true
+result = { item = "black_concrete_powder", count = 8 }

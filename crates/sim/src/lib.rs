@@ -27,6 +27,7 @@ mod health;
 pub mod inventory;
 pub mod mob;
 mod random_ticks;
+mod saplings;
 pub mod scenario;
 mod water;
 mod weather;
@@ -1527,19 +1528,18 @@ impl Server {
             }
             C2S::UseBucket { x, y, z } => self.use_bucket(id, [x, y, z]),
             C2S::UseBlock { x, y, z } => {
-                let (_allowed, target, held_tool) = {
+                let (target, held) = {
                     let client = &self.clients[&id];
                     let pos = [x, y, z];
                     let allowed = client.joined
                         && client.inventory.screen == inventory::Screen::None
                         && self.within_reach(client.pos, pos);
                     let target = allowed.then(|| self.world.get_block(x, y, z)).flatten();
-                    let held_tool = client
+                    let held = client
                         .inventory
                         .selected_stack()
-                        .and_then(|stack| items::info(stack.item))
-                        .and_then(|item| item.tool);
-                    (allowed, target, held_tool)
+                        .and_then(|stack| items::info(stack.item));
+                    (target, held)
                 };
                 if target.is_some_and(blocks::is_bed) {
                     self.use_bed(id, [x, y, z]);
@@ -1561,11 +1561,22 @@ impl Server {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
                     }
                     Some(blocks::GRASS_BLOCK | blocks::DIRT)
-                        if held_tool.is_some_and(|tool| tool.kind == items::ToolKind::Hoe)
+                        if held
+                            .and_then(|item| item.tool)
+                            .is_some_and(|tool| tool.kind == items::ToolKind::Hoe)
                             && self.world.get_block(x, y + 1, z) == Some(blocks::AIR) =>
                     {
                         self.change_block_naturally(pos, blocks::FARMLAND);
                         self.wear_held_item(id);
+                    }
+                    Some(state) if held.is_some_and(|item| item.name == "bone_meal") => {
+                        if self.fertilize(pos, state) {
+                            if self.game_mode == GameMode::Survival {
+                                self.clients.get_mut(&id).unwrap().inventory.take_selected();
+                            }
+                        } else {
+                            self.stats.packets_rejected += 1;
+                        }
                     }
                     _ => self.stats.packets_rejected += 1,
                 }
@@ -1746,6 +1757,7 @@ impl Server {
                     self.on_bed_removed([x, y, z], old, false);
                 }
                 self.finish_block_change([x, y, z], state, false);
+                self.harden_concrete_powder([x, y, z], state);
             }
         }
     }
@@ -1804,9 +1816,9 @@ impl Server {
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         self.stats.blocks_changed += 1;
         self.broadcast_block(x, y, z, state);
-        self.schedule_fluid_neighbors([x, y, z]);
+        self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
-        self.check_crop_above([x, y, z], state, exploded);
+        self.check_plant_above([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
@@ -4314,6 +4326,61 @@ mod tests {
     }
 
     #[test]
+    fn saplings_place_at_stage_zero_and_drop_when_their_support_breaks() {
+        for first in (blocks::SPRUCE_SAPLING..blocks::ALLIUM)
+            .filter(|&state| blocks::properties(state) == [("stage", "0")])
+        {
+            for support in [
+                blocks::GRASS_BLOCK,
+                blocks::DIRT,
+                blocks::COARSE_DIRT,
+                blocks::FARMLAND,
+                blocks::MOIST_FARMLAND,
+            ] {
+                let (mut s, [x, y, z]) = survival();
+                let pos = [x + 1, y, z];
+                let below = [x + 1, y - 1, z];
+                let item = items::for_block(first).unwrap();
+                s.clients
+                    .get_mut(&1)
+                    .unwrap()
+                    .inventory
+                    .set(
+                        0,
+                        Some(Stack {
+                            item,
+                            count: 1,
+                            damage: 0,
+                        }),
+                    )
+                    .unwrap();
+                s.world
+                    .set_block(below[0], below[1], below[2], blocks::STONE);
+                edit(&mut s, pos, first);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+
+                s.world.set_block(below[0], below[1], below[2], support);
+                edit(&mut s, pos, first + 1);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+                edit(&mut s, pos, first);
+                s.tick();
+                assert_eq!(s.get_block(pos[0], y, z), Some(first));
+                assert!(s.clients[&1].inventory.selected_stack().is_none());
+
+                s.change_block_naturally(below, blocks::COARSE_DIRT);
+                assert_eq!(s.get_block(pos[0], y, z), Some(first));
+                s.change_block_naturally(below, blocks::AIR);
+                assert_eq!(s.get_block(pos[0], y, z), Some(blocks::AIR));
+                assert_eq!(s.entities.len(), 1);
+                let drop = s.entities.values().next().unwrap();
+                assert_eq!((drop.item, drop.count), (item, 1));
+            }
+        }
+    }
+
+    #[test]
     fn survival_rejects_empty_wrong_items_and_unbreakable_blocks_with_correction() {
         let (mut s, pos) = survival();
         s.world.set_block(pos[0], pos[1], pos[2], blocks::AIR);
@@ -5713,30 +5780,31 @@ mod tests {
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(state));
         }
-        for state in [
-            blocks::COUNT,
-            u16::MAX,
-            blocks::RED_FLOWER,
-            blocks::YELLOW_FLOWER,
-            blocks::SHORT_GRASS,
-        ] {
+        for state in (0..blocks::COUNT)
+            .filter(|&state| blocks::is_flower(state))
+            .chain([blocks::COUNT, u16::MAX, blocks::SHORT_GRASS])
+        {
             s.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(blocks::WATER));
         }
         for below in [blocks::OAK_SLAB, blocks::GLASS, blocks::WATER] {
             s.world.set_block(x, y - 1, z, below);
-            assert!(!s.can_edit(1, x, y, z, blocks::RED_FLOWER));
+            for flower in (0..blocks::COUNT).filter(|&state| blocks::is_flower(state)) {
+                assert!(!s.can_edit(1, x, y, z, flower));
+            }
         }
-        s.world.set_block(x, y - 1, z, blocks::OAK_SLAB + 2);
-        for state in [
-            blocks::RED_FLOWER,
-            blocks::YELLOW_FLOWER,
-            blocks::SHORT_GRASS,
-        ] {
+        for state in (0..blocks::COUNT)
+            .filter(|&state| blocks::is_flower(state) || state == blocks::SHORT_GRASS)
+        {
+            s.world.set_block(x, y - 1, z, blocks::OAK_SLAB + 2);
             s.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
             s.tick();
             assert_eq!(s.get_block(x, y, z), Some(state));
+            if blocks::is_flower(state) {
+                s.change_block_naturally([x, y - 1, z], blocks::AIR);
+                assert_eq!(s.get_block(x, y, z), Some(state));
+            }
         }
     }
 

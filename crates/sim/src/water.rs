@@ -14,7 +14,7 @@ fn offset(pos: [i32; 3], delta: [i32; 3]) -> [i32; 3] {
     std::array::from_fn(|axis| pos[axis].wrapping_add(delta[axis]))
 }
 
-fn neighbors(pos: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
+pub(super) fn neighbors(pos: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
     [ABOVE, BELOW]
         .into_iter()
         .chain(HORIZONTAL)
@@ -107,11 +107,16 @@ impl Server {
         }
     }
 
-    pub(super) fn schedule_fluid_neighbors(&mut self, pos: [i32; 3]) {
+    pub(super) fn schedule_fluid_neighbors(&mut self, pos: [i32; 3], state: u16) {
         self.cancel_scheduled_tick(pos);
         for p in std::iter::once(pos).chain(neighbors(pos)) {
-            if let Some(fluid) = self.get_block(p[0], p[1], p[2]).and_then(Fluid::for_state) {
+            let Some(neighbor) = self.get_block(p[0], p[1], p[2]) else {
+                continue;
+            };
+            if let Some(fluid) = Fluid::for_state(neighbor) {
                 self.schedule_tick(p, fluid.delay);
+            } else if blocks::is_water(state) {
+                self.harden_concrete_powder(p, neighbor);
             }
         }
     }
@@ -538,20 +543,17 @@ mod tests {
     fn water_and_lava_replace_plants_from_the_side_and_above() {
         for mode in [GameMode::Creative, GameMode::Survival] {
             for fluid in [Fluid::WATER, Fluid::LAVA] {
-                for plant in [
-                    blocks::RED_FLOWER,
-                    blocks::YELLOW_FLOWER,
-                    blocks::SHORT_GRASS,
-                ]
-                .into_iter()
-                .chain(blocks::WHEAT..=blocks::RIPE_WHEAT)
+                for plant in (0..blocks::COUNT)
+                    .filter(|&state| blocks::is_flower(state) || blocks::is_sapling(state))
+                    .chain([blocks::SHORT_GRASS])
+                    .chain(blocks::WHEAT..=blocks::RIPE_WHEAT)
                 {
                     for (delta, expected) in
                         [(HORIZONTAL[0], fluid.first_flow), (ABOVE, fluid.falling)]
                     {
                         let mut server = setup(mode);
                         let below = offset(SOURCE, BELOW);
-                        let support = if blocks::is_wheat(plant) {
+                        let support = if blocks::is_wheat(plant) || blocks::is_sapling(plant) {
                             blocks::FARMLAND
                         } else {
                             blocks::STONE
@@ -568,8 +570,9 @@ mod tests {
                             vec![]
                         } else {
                             match plant {
-                                blocks::RED_FLOWER => vec![("red_flower", 1)],
-                                blocks::YELLOW_FLOWER => vec![("yellow_flower", 1)],
+                                state if blocks::is_flower(state) || blocks::is_sapling(state) => {
+                                    vec![(blocks::info(state).name, 1)]
+                                }
                                 blocks::SHORT_GRASS => grass_seed_drop(random)
                                     .map_or_else(Vec::new, |item| {
                                         vec![(items::info(item).unwrap().name, 1)]
