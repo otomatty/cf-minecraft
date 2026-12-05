@@ -1,4 +1,4 @@
-import type { Material, Sound } from "./events.ts";
+import { effectKindGain, type Material, type Sound } from "./events.ts";
 import type { MobKind } from "../client-core.ts";
 
 type Tone = [frequency: number, end: number, level: number, shape: OscillatorType];
@@ -59,8 +59,7 @@ export function playEffect(context: AudioContext, destination: AudioNode, buffer
 	sound: Sound, gain: number, pan: number, onEnd: (voice: Voice) => void): Voice {
 	const timbre = "material" in sound ? materials[sound.material]
 		: "mob" in sound ? mobs[sound.mob] : effects[sound.kind];
-	const emphasis = sound.kind === "dig" ? 0.44 : sound.kind === "step" || sound.kind === "mobAmbient" ? 0.55
-		: sound.kind === "place" ? 0.82 : 1;
+	const emphasis = effectKindGain(sound.kind);
 	const length = timbre.duration * (0.9 + Math.random() * 0.2) * (sound.kind === "mobDeath" ? 1.7 : 0.7 + emphasis * 0.3);
 	const pitch = (0.91 + Math.random() * 0.18) * (sound.kind === "mobDeath" ? 0.72 : sound.kind === "place" ? 0.82 : 1);
 	const start = context.currentTime;

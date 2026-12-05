@@ -1,9 +1,35 @@
 import { effectNames, MAX_EFFECT_FRAMES, importTexturePack, isPackVersion, packArtDimensions, packLabel, packMissingNotice, type PackProgress, type TexturePack } from "./texture-pack.ts";
+import { MAX_FSB_BYTES } from "./audio/fsb.ts";
+import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSounds } from "./audio/pack-sounds.ts";
 import { entityAssetKeys } from "./mobs/catalog.ts";
 import { validMobAsset } from "./mobs/model.ts";
 import { TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
 const storageError = "テクスチャをこのブラウザに保存できません。サイトデータの保存を許可して、もう一度お試しください。";
+
+function installedSounds(value: unknown): PackSounds | undefined {
+	if (!(value instanceof Map)) return;
+	const bytesSeen = new Set<Uint8Array>();
+	let size = 0;
+	for (const [event, variants] of value) {
+		if (typeof event !== "string" || !/^\S+$/.test(event) || !Array.isArray(variants) ||
+			!variants.length || variants.length > MAX_SOUND_VARIANTS) return;
+		for (const variant of variants) {
+			if (!variant || typeof variant !== "object") return;
+			const { bytes, volume, pitch, weight } = variant;
+			const within = (input: unknown, [min, max]: readonly [number, number]) =>
+				typeof input === "number" && input >= min && input <= max;
+			if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_FSB_BYTES ||
+				!within(volume, soundRanges.volume) || !within(pitch, soundRanges.pitch) ||
+				!within(weight, soundRanges.weight)) return;
+			if (bytesSeen.has(bytes)) continue;
+			bytesSeen.add(bytes);
+			size += bytes.length;
+			if (size > MAX_PACK_SOUND_BYTES) return;
+		}
+	}
+	return value;
+}
 
 export function installedPack(value: unknown, names: readonly string[]): TexturePack | undefined {
 	const pack = (value as { pack?: Partial<TexturePack> } | null)?.pack;
@@ -15,7 +41,7 @@ export function installedPack(value: unknown, names: readonly string[]): Texture
 		// Historical keys may no longer exist in the current layout.
 		if (!Array.isArray(requested) || new Set(requested).size !== requested.length) return;
 		for (const key of requested) {
-			if (typeof key !== "string" || !/^(?:tile|art|entity|effect):\S+$/.test(key)) return;
+			if (typeof key !== "string" || !/^(?:tile|art|entity|effect|sound):\S+$/.test(key)) return;
 		}
 	}
 	const known = new Set(names);
@@ -42,8 +68,10 @@ export function installedPack(value: unknown, names: readonly string[]): Texture
 		if (!effectNames.includes(key) || !Array.isArray(frames) || !frames.length ||
 			frames.length > MAX_EFFECT_FRAMES || !Array.from(frames).every(validTile)) return;
 	}
+	const sounds = installedSounds(pack.sounds);
 	return { version: pack.version, tiles: pack.tiles, waterFrames: pack.waterFrames, art: pack.art,
-		entities: pack.entities, effects: pack.effects, ...(requested === undefined ? {} : { requested }) };
+		entities: pack.entities, effects: pack.effects, ...(sounds === undefined ? {} : { sounds }),
+		...(requested === undefined ? {} : { requested }) };
 }
 
 async function storedPack(names: readonly string[], next?: TexturePack): Promise<TexturePack | undefined> {

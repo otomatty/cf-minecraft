@@ -1,62 +1,59 @@
-import { openAsBlob } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
-import { inflateSync } from "node:zlib";
-import { ClientCore, gameTextureLayout } from "../apps/web/src/client/client-core.ts";
-import { importTexturePack, missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
+import { loadOfficialPack, readOfficialPackSounds } from "../apps/web/test/official-pack.mjs";
+import { decodeFsb } from "../apps/web/src/client/audio/fsb.ts";
+import { packSoundEvents } from "../apps/web/src/client/audio/pack-events.ts";
+import { missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { entityNames } from "../apps/web/src/client/mobs/catalog.ts";
-import { TEX_SIZE } from "../apps/web/src/client/textures.ts";
 import { crc32 } from "../apps/web/src/shared/world-archive.ts";
 
-// Validate PNG payloads without the browser's image decoder.
-function checkPng(bytes, width, height) {
-	const png = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const depth = png[24], color = png[25], interlace = png[28];
-	const formats = new Map([[0, [1, 1, 2, 4, 8, 16]], [2, [3, 8, 16]], [3, [1, 1, 2, 4, 8]],
-		[4, [2, 8, 16]], [6, [4, 8, 16]]]);
-	const [channels, ...depths] = formats.get(color) ?? [];
-	if (!depths.includes(depth) || png[26] || png[27] || interlace > 1) throw new Error("Invalid PNG format");
-	const data = [];
-	let palette = false, complete = false;
-	for (let at = 8; at < png.length;) {
-		const length = png.readUInt32BE(at), end = at + 8 + length;
-		const kind = png.toString("latin1", at + 4, at + 8);
-		if (crc32(png.subarray(at + 4, end)) !== png.readUInt32BE(end)) throw new Error("Invalid PNG CRC");
-		if (kind === "PLTE") palette = length > 0 && length % 3 === 0 && length <= 768;
-		else if (kind === "IDAT") data.push(png.subarray(at + 8, end));
-		else if (kind === "IEND") complete = length === 0 && end + 4 === png.length;
-		else if (kind !== "IHDR" && /^[A-Z]/.test(kind)) throw new Error(`Unknown critical PNG chunk: ${kind}`);
-		at = end + 4;
-	}
-	if (!complete || !data.length || (color === 3 && !palette)) throw new Error("Incomplete PNG");
-	const passes = interlace ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
-		[0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] : [[0, 0, 1, 1]];
-	const rows = passes.flatMap(([x, y, dx, dy]) => {
-		const columns = Math.ceil((width - x) / dx);
-		const count = Math.ceil((height - y) / dy);
-		return columns > 0 && count > 0 ? Array(count).fill(1 + Math.ceil(columns * channels * depth / 8)) : [];
-	});
-	const size = rows.reduce((sum, row) => sum + row, 0);
-	const filtered = inflateSync(Buffer.concat(data), { maxOutputLength: size });
+const referenceCrcs = new Map([
+	["random/pop.fsb", "4ca76864"],
+	["dig/stone1.fsb", "ceef7492"],
+	["mob/cow/say1.fsb", "97c05c43"],
+	["mob/guardian/curse.fsb", "7966498f"],
+	["random/click.fsb", "28df80d6"],
+]);
+
+function pcmCrc({ channels, sampleCount }) {
+	const pcm = Buffer.alloc(sampleCount * channels.length * 2);
 	let offset = 0;
-	for (const row of rows) {
-		if (filtered[offset] > 4) throw new Error("Invalid PNG row filter");
-		offset += row;
+	for (let i = 0; i < sampleCount; i++) {
+		for (const channel of channels) offset = pcm.writeInt16LE(channel[i], offset);
 	}
-	if (filtered.length !== size) throw new Error("Invalid PNG pixel data");
+	return crc32(pcm).toString(16).padStart(8, "0");
 }
 
-async function checkTile(bytes, width, frame) {
-	if (frame === 0) {
-		const height = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20);
-		checkPng(bytes, width, height);
+async function checkSounds(file) {
+	const modes = new Map([[2, 0], [16, 0]]);
+	const modeNames = new Map([[2, "2 (PCM16)"], [16, "16 (FADPCM)"]]);
+	const remaining = new Map(referenceCrcs);
+	let decoded = 0;
+	let failed = 0;
+	let matched = 0;
+	for await (const [name, read] of readOfficialPackSounds(file)) {
+		let mode = "unknown";
+		const expected = remaining.get(name);
+		remaining.delete(name);
+		try {
+			const bytes = await read();
+			if (bytes.length >= 28) mode = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(24, true);
+			const sound = decodeFsb(bytes);
+			decoded++;
+			if (expected !== undefined) {
+				const actual = pcmCrc(sound);
+				if (actual === expected) matched++;
+				else console.error(`FSB5 CRC-32 mismatch: ${name} (expected ${expected}, got ${actual})`);
+			}
+		} catch (error) {
+			failed++;
+			console.error(`FSB5 decode failed: ${name}: ${error.message}`);
+		}
+		modes.set(mode, (modes.get(mode) ?? 0) + 1);
 	}
-	return new Uint8Array(TEX_SIZE ** 2 * 4);
-}
-
-function checkArt(bytes, width, height) {
-	checkPng(bytes, width, height);
-	return new Uint8Array(width * height * 4);
+	for (const name of remaining.keys()) console.error(`FSB5 CRC-32 reference missing: ${name}`);
+	const counts = [...modes].map(([mode, count]) => `${modeNames.get(mode) ?? mode}: ${count}`);
+	console.log(`FSB5 decoded: ${decoded}, failed: ${failed}`);
+	console.log(`FSB5 modes: ${counts.join(", ")}. CRC-32: ${matched}/${referenceCrcs.size}`);
+	if (failed || matched !== referenceCrcs.size) process.exitCode = 1;
 }
 
 function report(version, names, missing) {
@@ -67,14 +64,10 @@ function report(version, names, missing) {
 }
 
 async function checkPack(path) {
-	const wasm = await readFile(new URL("../apps/web/src/wasm/client.wasm", import.meta.url));
-	const { instance } = await WebAssembly.instantiate(wasm, {});
-	const layout = gameTextureLayout(new ClientCore(instance));
+	const { file, layout, pack } = await loadOfficialPack(path);
 	const names = [...new Set(layout.names)];
 	const art = [...packArtDimensions.keys()];
 	const required = [...names, ...art, ...entityNames, "fire", "explosion"];
-	const file = new File([await openAsBlob(path)], basename(path));
-	const pack = await importTexturePack(file, layout, undefined, checkTile, checkArt);
 	const missingVisuals = missingEntityArt(pack);
 	report(pack.version, required, [...names.filter(name => !pack.tiles.has(name)),
 		...art.filter(path => !pack.art.has(path)).map(path => path + ".png"), ...missingVisuals]);
@@ -82,6 +75,10 @@ async function checkPack(path) {
 	for (const name of [...entityNames, "fire", "explosion"]) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
 	}
+	await checkSounds(file);
+	const missingSounds = packSoundEvents.filter(event => !pack.sounds?.has(event));
+	console.log(`Sound events resolved: ${packSoundEvents.length - missingSounds.length}/${packSoundEvents.length}. Unresolved: ${missingSounds.join(", ") || "none"}`);
+	if (missingSounds.length) process.exitCode = 1;
 }
 
 const [path] = process.argv.slice(2);

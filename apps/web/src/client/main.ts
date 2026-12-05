@@ -196,7 +196,7 @@ async function main(): Promise<void> {
 	}
 
 	const camera: Camera = { x: 0.5, y: 80, z: 0.5, yaw: 0, pitch: 20 };
-	const audio = new GameAudio(camera);
+	const audio = new GameAudio(camera, pack.sounds);
 	const worldAudio = new WorldAudio(core, registry, audio);
 	let position: [number, number, number] = [camera.x, camera.y - EYE_HEIGHT, camera.z];
 	let previousPosition = [...position];
@@ -1109,6 +1109,7 @@ async function main(): Promise<void> {
 	});
 	setupTexturePack($("textures-tab-panel"), layout, pack, next => {
 		skinPreviewPack = next;
+		audio.setPackSounds(next.sounds);
 		renderer.applyTexturePack(next);
 		applyHudPack(next);
 		icons.clear();

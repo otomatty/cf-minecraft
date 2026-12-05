@@ -151,7 +151,7 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 		const name = `bedrock-samples-v${version}-full.zip`;
 		const versionLabel = "Bedrock Samples v" + version;
 		const partialFilename = "bedrock-samples-v1.26.60.7-full.zip";
-		const partialNotice = "この版のパックに無い画像が 7 件あります";
+		const partialNotice = "この版のパックに無い素材が 7 件あります";
 		const metadataFilename = "sample-min.zip";
 		const missingImages = "ブロックとアイテムの画像が入っていません。手順 1 のページで、名前が -full.zip で終わるファイルをダウンロードして、もう一度開いてください。";
 		const fringeBrightness = 222;
