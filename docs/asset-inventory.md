@@ -21,7 +21,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | テクスチャ画像 / colormap | 8 | 0 | 8 |
 | テクスチャ画像 / entity | 850 | 11 | 839 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
-| テクスチャ画像 / gui | 193 | 0 | 193 |
+| テクスチャ画像 / gui | 193 | 1 | 192 |
 | テクスチャ画像 / items | 917 | 63 | 854 |
 | テクスチャ画像 / map | 16 | 0 | 16 |
 | テクスチャ画像 / misc | 5 | 0 | 5 |
@@ -31,7 +31,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | テクスチャ画像 / particles | 2 | 0 | 2 |
 | テクスチャ画像 / persona_thumbnails | 4 | 0 | 4 |
 | テクスチャ画像 / trims | 57 | 0 | 57 |
-| テクスチャ画像 / ui | 1661 | 10 | 1651 |
+| テクスチャ画像 / ui | 1661 | 30 | 1631 |
 | テクスチャ画像 / 直下 | 2 | 0 | 2 |
 | テクスチャの定義ファイル | 4 | 2 | 2 |
 | テクスチャの定義ファイル / ui | 383 | 0 | 383 |
@@ -47,7 +47,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / armor | 64 | 0 | 64 |
 | 音 / block | 1571 | 2 | 1569 |
 | 音 / bottle | 11 | 0 | 11 |
-| 音 / bubbles | 16 | 0 | 16 |
+| 音 / bubbles | 16 | 1 | 15 |
 | 音 / bucket | 22 | 12 | 10 |
 | 音 / camera | 3 | 0 | 3 |
 | 音 / cave | 23 | 8 | 15 |
@@ -61,7 +61,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / event | 7 | 0 | 7 |
 | 音 / fire | 2 | 1 | 1 |
 | 音 / fireworks | 4 | 0 | 4 |
-| 音 / item | 127 | 0 | 127 |
+| 音 / item | 127 | 3 | 124 |
 | 音 / jump | 28 | 28 | 0 |
 | 音 / lead | 1 | 0 | 1 |
 | 音 / leashknot | 6 | 0 | 6 |
@@ -75,7 +75,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / sniffer_egg | 7 | 0 | 7 |
 | 音 / step | 151 | 35 | 116 |
 | 音 / tile | 2 | 0 | 2 |
-| 音 / ui | 16 | 0 | 16 |
+| 音 / ui | 16 | 2 | 14 |
 | 音 / vr | 5 | 0 | 5 |
 | 音 / 直下 | 2 | 1 | 1 |
 | UI 定義 | 206 | 0 | 206 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **587** | **17654** |
+| **合計** | **22323** | **614** | **17627** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
