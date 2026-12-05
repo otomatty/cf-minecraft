@@ -81,6 +81,14 @@
 				width: 18px;
 				height: 2px;
 			}
+			[data-pack-crosshair] #crosshair {
+				width: 32px;
+				height: 32px;
+				background: var(--pack-crosshair) center / 100% 100% no-repeat;
+				image-rendering: pixelated;
+			}
+			[data-pack-crosshair] #crosshair::before,
+			[data-pack-crosshair] #crosshair::after { content: none; }
 			#eat-progress {
 				position: fixed;
 				top: calc(50% + 18px);
@@ -111,6 +119,30 @@
 			}
 			#hotbar canvas.selected {
 				border-color: #fff;
+			}
+			[data-pack-hotbar] #hotbar {
+				display: grid;
+				grid-template-columns: repeat(9, 50px);
+				width: 455px;
+				height: 55px;
+				padding: 0;
+				gap: 0;
+				background: var(--pack-hotbar) left top / 100% 100% no-repeat;
+				image-rendering: pixelated;
+			}
+			[data-pack-hotbar] #hotbar canvas {
+				margin: 7.5px 0 0 7.5px;
+				border: 0;
+			}
+			[data-pack-hotbar] #hotbar::after {
+				content: "";
+				position: absolute;
+				left: calc((20 * var(--selected-slot, 0) - 1) * 2.5px);
+				top: -2.5px;
+				width: 60px;
+				height: 60px;
+				background: var(--pack-hotbar-selection) left top / 100% 100% no-repeat;
+				image-rendering: pixelated;
 			}
 			#chat {
 				position: fixed;
@@ -246,8 +278,38 @@
 			@media (max-width: 639px) { .two-columns, #key-bindings { grid-template-columns: 1fr; } .menu-panel { padding: 26px 20px; } }
 			.inventory-screen h3 { font-size: 14px; margin: 12px 0 4px; }
 			.inventory-screen { position:fixed; inset:10% auto auto 50%; transform:translateX(-50%); z-index:20; background:#292c30; color:white; padding:20px; border:2px solid #91999e; max-height:80vh; overflow:auto; }
+			[data-pack-screen] .inventory-screen {
+				background: none;
+				border: 12px solid transparent;
+				border-image: var(--pack-screen-panel) 4 fill / 12px;
+				color: #3f3f3f;
+				image-rendering: pixelated;
+			}
 			.inventory-slots { display: grid; grid-template-columns: repeat(9, 48px); gap: 4px; margin: 8px 0 14px; }
+			.inventory-slot { position: relative; width: 48px; height: 48px; background: #525960; border: 1px solid #aab2ba; color: white; }
+			[data-pack-screen] .inventory-slot {
+				background: none;
+				border: 3px solid transparent;
+				border-image: var(--pack-screen-slot) 1 fill / 3px;
+				padding-inline: 4px;
+				image-rendering: pixelated;
+			}
+			[data-pack-screen] .inventory-slot canvas { position: relative; }
+			[data-pack-screen] .inventory-slot:hover::before {
+				content: "";
+				position: absolute;
+				inset: -3px;
+				box-shadow: inset 0 0 0 48px rgba(255, 255, 255, .25);
+				pointer-events: none;
+			}
 			.inventory-crafting { display: flex; align-items: center; gap: 20px; }
+			[data-pack-craft-arrow] .craft-arrow {
+				width: 44px;
+				height: 30px;
+				background: var(--pack-craft-arrow) center / 100% 100% no-repeat;
+				color: transparent;
+				image-rendering: pixelated;
+			}
 			.inventory-crafting-grid { grid-template-columns: repeat(2, 48px); }
 			.inventory-armor { grid-template-columns: 48px; }
 			.inventory-armor canvas[data-count="0"] { opacity: .55; background-size: 100% 100%; }
@@ -258,6 +320,43 @@
 			.furnace-gauges label { display:flex; flex-direction:column; gap:4px; }
 			.furnace-gauges progress { width:180px; height:18px; accent-color:#f4a340; }
 			#furnace-smelt { accent-color:#80ca70; }
+			.furnace-gauge { display: none; }
+			[data-pack-furnace] .sr-only-with-pack {
+				position: absolute;
+				width: 1px;
+				height: 1px;
+				padding: 0;
+				margin: -1px;
+				overflow: hidden;
+				clip-path: inset(50%);
+				white-space: nowrap;
+				border: 0;
+			}
+			[data-pack-furnace] .furnace-gauge {
+				display: block;
+				position: relative;
+				background-size: 100% 100%;
+				background-repeat: no-repeat;
+				image-rendering: pixelated;
+			}
+			[data-pack-furnace] .furnace-gauge::after {
+				content: "";
+				position: absolute;
+				inset: 0;
+				background-size: 100% 100%;
+				background-repeat: no-repeat;
+				image-rendering: pixelated;
+			}
+			.furnace-gauge-burn { width: 39px; height: 39px; background-image: var(--pack-flame-empty); }
+			.furnace-gauge-burn::after {
+				background-image: var(--pack-flame-full);
+				clip-path: inset(calc((1 - var(--fill, 0)) * 100%) 0 0 0);
+			}
+			.furnace-gauge-smelt { width: 66px; height: 45px; background-image: var(--pack-arrow-inactive); }
+			.furnace-gauge-smelt::after {
+				background-image: var(--pack-arrow-active);
+				clip-path: inset(0 calc((1 - var(--fill, 0)) * 100%) 0 0);
+			}
 			.inventory-screen :focus-visible { outline:3px solid #ffd45c; outline-offset:2px; }
 			.inventory-result { grid-template-columns: 48px; }
 			#block-picker {
