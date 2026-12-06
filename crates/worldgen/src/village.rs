@@ -6,9 +6,7 @@ use world::{
     BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{
-    caves::ENTRANCE_THRESHOLD, trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL,
-};
+use crate::{trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL};
 
 const VILLAGE_SALT: u64 = 0x47ca_91ed_6bf2_3805;
 const VILLAGE_REGION: i32 = 384;
@@ -178,6 +176,14 @@ struct Bounds {
 }
 
 impl Bounds {
+    fn village(x: i32, z: i32) -> Self {
+        Self {
+            min: [x, z],
+            max: [x, z],
+        }
+        .expanded(VILLAGE_EXTENT)
+    }
+
     fn chunk(cx: i32, cz: i32) -> Self {
         Self {
             min: [cx * 16, cz * 16],
@@ -461,12 +467,7 @@ impl Village {
         }
     }
 
-    fn lots(
-        &self,
-        terrain: &TerrainGenerator,
-        bounds: Bounds,
-        surface: &mut impl FnMut(i32, i32) -> i32,
-    ) -> Vec<Lot> {
+    fn lots(&self, bounds: Bounds, surface: &mut impl FnMut(i32, i32) -> i32) -> Vec<Lot> {
         let [x, h0, z] = self.center;
         let mut lots = Vec::new();
         let mut lot_number = LOT_ROLL;
@@ -497,7 +498,7 @@ impl Village {
                         continue;
                     }
                     let floor = surface(lx, lz);
-                    if (floor - h0).abs() > LOT_HEIGHT_DELTA || !buildable(terrain, lx, lz, floor) {
+                    if (floor - h0).abs() > LOT_HEIGHT_DELTA || !dry_land(floor) {
                         continue;
                     }
                     lot.floor = floor;
@@ -505,8 +506,7 @@ impl Village {
                         [-depth, depth].into_iter().all(|v| {
                             let [x, z] = lot.column(u, v);
                             let height = surface(x, z);
-                            (height - floor).abs() <= LOT_CORNER_DELTA
-                                && buildable(terrain, x, z, height)
+                            (height - floor).abs() <= LOT_CORNER_DELTA && dry_land(height)
                         })
                     });
                     if fits {
@@ -534,7 +534,6 @@ impl Village {
 
     fn blocks(
         &self,
-        terrain: &TerrainGenerator,
         bounds: Bounds,
         surface: &mut impl FnMut(i32, i32) -> i32,
         mut sink: impl FnMut(i32, i32, i32, BlockState),
@@ -610,7 +609,7 @@ impl Village {
                 }
             }
         }
-        for lot in self.lots(terrain, bounds, surface) {
+        for lot in self.lots(bounds, surface) {
             lot.blocks(self.style, bounds, surface, &mut emit);
         }
     }
@@ -671,10 +670,14 @@ fn find_villages(
             }
             let (x, z) = (x as i32, z as i32);
             let height = surface(x, z);
-            if !CENTER_HEIGHT.contains(&height)
-                || !suitable_surface(x, height, z, surface)
-                || has_entrance(terrain, x, z)
-            {
+            if !CENTER_HEIGHT.contains(&height) || !suitable_surface(x, height, z, surface) {
+                continue;
+            }
+            let Bounds {
+                min: [min_x, min_z],
+                max: [max_x, max_z],
+            } = Bounds::village(x, z);
+            if terrain.entrance_overlaps([min_x, max_x, min_z, max_z], &mut *surface) {
                 continue;
             }
             // For Terrain2 the survey's dry Land/Highland kinds are exactly
@@ -717,16 +720,8 @@ fn dry_land(height: i32) -> bool {
     )
 }
 
-fn has_entrance(terrain: &TerrainGenerator, x: i32, z: i32) -> bool {
-    terrain.caves.entrance_value(x, z) > ENTRANCE_THRESHOLD
-}
-
-fn buildable(terrain: &TerrainGenerator, x: i32, z: i32, height: i32) -> bool {
-    dry_land(height) && !has_entrance(terrain, x, z)
-}
-
 pub(crate) fn place(
-    terrain: &TerrainGenerator,
+    _: &TerrainGenerator,
     villages: &[Village],
     chunk: &mut Chunk,
     cx: i32,
@@ -739,7 +734,7 @@ pub(crate) fn place(
     for village in villages {
         let [x, _, z] = village.center;
         if near.contains([x, z]) {
-            village.blocks(terrain, bounds, surface, |x, y, z, state| {
+            village.blocks(bounds, surface, |x, y, z, state| {
                 chunk.set((x - x0) as usize, y, (z - z0) as usize, state);
             });
         }
@@ -862,6 +857,31 @@ mod tests {
     }
 
     #[test]
+    fn village_rejects_passage_with_root_outside_its_bounds() {
+        let terrain = terrain2(2026);
+        let center @ [x, y, z] = [483, 66, -1740];
+        let mut surface = terrain.surface_sampler();
+        assert_eq!(surface(x, z), y);
+        assert!(CENTER_HEIGHT.contains(&y));
+        assert!(suitable_surface(x, y, z, &mut surface));
+        assert!(terrain.caves.entrance_value(x, z) <= crate::caves::ENTRANCE_THRESHOLD);
+
+        let bounds = Bounds::village(x, z);
+        let passage_crosses_bounds = chunks_around(center, VILLAGE_EXTENT)
+            .flat_map(|(cx, cz)| terrain.entrances_for_chunk(cx, cz, 0))
+            .any(|entrance| {
+                let [rx, _, rz] = entrance.root;
+                !bounds.contains([rx, rz])
+                    && entrance
+                        .block_list()
+                        .into_iter()
+                        .any(|[bx, _, bz]| bounds.contains([bx, bz]))
+            });
+        assert!(passage_crosses_bounds);
+        assert!(find_villages(&terrain, bounds, &mut surface).is_empty());
+    }
+
+    #[test]
     fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
         let mut contents = BTreeSet::new();
         let mut tree_removed = false;
@@ -879,7 +899,6 @@ mod tests {
                     !center.underwater
                         && matches!(center.kind, TerrainKind::Land | TerrainKind::Highland)
                 );
-                assert!(!has_entrance(&terrain, x, z));
                 let survey: Vec<_> = (-32..=32)
                     .step_by(16)
                     .flat_map(|dz| (-32..=32).step_by(16).map(move |dx| (x + dx, z + dz)))
@@ -896,13 +915,9 @@ mod tests {
                 assert!(survey.iter().max().unwrap() - survey.iter().min().unwrap() <= 12);
                 assert!(village.arms.iter().filter(|&&length| length > 0).count() >= 2);
 
-                let bounds = Bounds {
-                    min: [x, z],
-                    max: [x, z],
-                }
-                .expanded(VILLAGE_EXTENT);
+                let bounds = Bounds::village(x, z);
                 let mut surface = |x, z| terrain.surface_y(x, z);
-                let lots = village.lots(&terrain, bounds, &mut surface);
+                let lots = village.lots(bounds, &mut surface);
                 assert_disjoint_footprints(&village, &lots);
                 for lot in &lots {
                     let [width, depth] = lot.kind.half_size();
@@ -919,12 +934,11 @@ mod tests {
                             !info.underwater
                                 && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland)
                         );
-                        assert!(!has_entrance(&terrain, x, z));
                     }
                 }
                 // Enumerate the entire village independently of the chunk grid and clip.
                 let mut reference = BTreeMap::new();
-                village.blocks(&terrain, bounds, &mut surface, |bx, y, bz, state| {
+                village.blocks(bounds, &mut surface, |bx, y, bz, state| {
                     assert!(x.abs_diff(bx) <= 36 && z.abs_diff(bz) <= 36);
                     assert!((MIN_Y..MIN_Y + HEIGHT).contains(&y));
                     reference.insert((bz.div_euclid(16), bx.div_euclid(16), bx, y, bz), state);
@@ -1085,12 +1099,7 @@ mod tests {
         let [x, _, z] = village.center;
         let mut names = BTreeSet::new();
         village.blocks(
-            &terrain,
-            Bounds {
-                min: [x, z],
-                max: [x, z],
-            }
-            .expanded(VILLAGE_EXTENT),
+            Bounds::village(x, z),
             &mut |x, z| terrain.surface_y(x, z),
             |_, _, _, state| {
                 names.insert(blocks::info(state).name);

@@ -49,12 +49,12 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 | `SURVEY_STEP` | 16 | 高さを調べる点の間隔 |
 | `SURVEY_MAX_RELIEF` | 12 | 調査点の最高と最低の差の上限 |
 | `v2_dry_kind` | 59..=99 が Land、100..=139 が Highland | 陸と高地。それ以外は `None` |
-| `ENTRANCE_THRESHOLD` | 0.22 | `entrance_value` がこれを超えると洞窟の入口 |
 
 中心の高さが `CENTER_HEIGHT` に入ること。中心を含む 5×5 の調査点は、すべて `v2_dry_kind` が Land または Highland で、水中ではない。
 調査点の高さは 59..=139 に収まり、中心はさらに 120 以下である。最高と最低の差は `SURVEY_MAX_RELIEF` 以下。
 川は高さ 57 まで、浜は 58 までなので、59 からが陸か高地になる。
-広場の中心で `entrance_value > ENTRANCE_THRESHOLD` (0.22) のときは村を置かない。区画の中心と四隅にも同じ判定を使う。
+広場・道・区画を含む中心から X・Z 各 ±`VILLAGE_EXTENT` の範囲に、洞窟の入口が掘る列が 1 列でもあれば村を置かない。
+入口の根元は範囲の外からも探す。入口の候補は外接矩形で絞り、チャンク生成と同じ地表サンプラで上り口を決める。掘る列が重なり、入口同士の競合で除外されない場合に村の候補を捨てる。
 
 ### 地表の高さ
 
@@ -66,7 +66,7 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 - それ以外は `sampled_top`。四隅それぞれについて、既知の密度列があれば固体のすぐ上の格子面、無ければ `base + strength` のすぐ上の格子面を上限の候補にする。四隅の最大から下の縦の格子面だけを三重線形補間する。補間式は `surface_y` と同じである。
 
 求めた高さは列ごとにキャッシュする。`village_surface_sampler_matches_geological_height` は `surface_sampler` を、`village_chunk_surface_sampler_matches_geological_queries` はチャンクのサンプラを、それぞれ `surface_y` と比較する。
-区画の採否(中心と四隅の高さと洞窟の入口)は、その区画の外形が生成中のチャンクに掛かるときだけ判定する。判定に使うのは seed・区域・地表の高さと洞窟の入口で、チャンク座標は混ぜない。
+区画の採否(中心と四隅の高さ)は、その区画の外形が生成中のチャンクに掛かるときだけ判定する。判定に使うのは seed・区域・地表の高さで、チャンク座標は混ぜない。
 
 ## 村の形
 
@@ -123,7 +123,7 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 | 空き地 | — | — | `EMPTY_LOT_CHANCE` = 10 (10%) |
 
 床の高さ `F` は区画の中心の地表。中心または四隅の `v2_dry_kind` が `None`、`F` と `h0` の差が 8 を超える、
-四隅のいずれかと `F` の差が 4 を超える、または中心か四隅で `entrance_value > ENTRANCE_THRESHOLD` (0.22) の場合は区画を置かない。
+四隅のいずれかと `F` の差が 4 を超える場合は区画を置かない。
 外形の各列では地表の 1 つ上から `F-1` までを様式の基礎で埋め、`F` に床を置く。
 `F+1` から `F+12` を空気にしてから建物や作物を置く。
 
@@ -232,7 +232,8 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 
 ## テスト
 
-- `village.rs` の `blocks_match_across_chunk_borders_and_keep_their_bounds` は seed 2026・0・−71 で、近い村(2026 は 2 つ、ほかは 1 つ)のブロックをチャンクに依存しない参照配置と比較する。同じ範囲のチャンクを生成順と逆順で作り、チャンク全体が一致することを確認する。中心の高さと Land/Highland、水中でないこと、調査点、高低差、道が 2 方向以上、広場・道・区画が重ならないこと、区画の中心と四隅の地形と洞窟の入口、村のブロックが XZ で中心から 36 以内であることを確認する。生成方式 2 の同じ範囲にチェスト・ベッド・耕地・`lamp_block`・松明が無いこと、その範囲の原木は村が置いたものだけであること、構造物なしの生成では原木があることも確認する。水盤の水、チェスト、ベッド、耕地、`lamp_block`、松明が現れることも確認する。
+- `village.rs` の `blocks_match_across_chunk_borders_and_keep_their_bounds` は seed 2026・0・−71 で、近い村(2026 は 2 つ、ほかは 1 つ)のブロックをチャンクに依存しない参照配置と比較する。同じ範囲のチャンクを生成順と逆順で作り、チャンク全体が一致することを確認する。中心の高さと Land/Highland、水中でないこと、調査点、高低差、道が 2 方向以上、広場・道・区画が重ならないこと、区画の中心と四隅の地形、村のブロックが XZ で中心から 36 以内であることを確認する。生成方式 2 の同じ範囲にチェスト・ベッド・耕地・`lamp_block`・松明が無いこと、その範囲の原木は村が置いたものだけであること、構造物なしの生成では原木があることも確認する。水盤の水、チェスト、ベッド、耕地、`lamp_block`、松明が現れることも確認する。
+- `village_rejects_passage_with_root_outside_its_bounds` は seed 2026 で、村の範囲外に根元があり、範囲内を掘る入口が村の候補を除外することを確認する。
 - 同じファイルの `village_surface_sampler_matches_geological_height` は地表サンプラが `surface_y` と一致することを確認する。`loot_uses_distinct_slots_and_registered_items` はチェストの中身の決定性、枠とアイテムの重複がないこと、登録済みのアイテムと個数の範囲を確認する。`nearest_villages_for_seed_2026` は下の 2 つの中心と `amber_savanna`、アカシアの原木、チェスト・ベッド・`lamp_block`・松明を確認する。
 - `terrain.rs` の `village_chunk_surface_sampler_matches_geological_queries` はチャンク生成で使う地表サンプラが `surface_y` と一致することを確認する。`terrain2_reference_fingerprint` は seed=2026 の `terrain2_fingerprint` が `56ec887a489a20b2` であることを確認する。
 - `sim` の `village_chests_are_filled_on_generation_and_restored_from_storage` は、seed=2026 の最近傍の村で、同期生成のチェストの中身が `chest_loot` と一致し、生成ワーカー経由でも同じ中身になることを確認する。変更を通知したチャンクの保存と復元、初期の中身を含まない保存データを読み込んだときに補充しないこと、生成方式 2 では同じ位置にチェストがないことも確認する。

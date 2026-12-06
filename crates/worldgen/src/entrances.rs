@@ -232,7 +232,7 @@ impl Entrance {
     }
 
     #[cfg(test)]
-    fn block_list(&self) -> Vec<[i32; 3]> {
+    pub(crate) fn block_list(&self) -> Vec<[i32; 3]> {
         let mut result = Vec::new();
         self.blocks(|x, y, z| result.push([x, y, z]));
         result.sort_unstable();
@@ -430,6 +430,47 @@ impl TerrainGenerator {
     #[cfg(test)]
     pub(crate) fn entrances_for_chunk(&self, cx: i32, cz: i32, halo: i32) -> Vec<Entrance> {
         self.entrances_for_chunk_with_surface(cx, cz, halo, self.surface_sampler())
+    }
+
+    pub(crate) fn entrance_overlaps(
+        &self,
+        bounds @ [min_x, max_x, min_z, max_z]: [i32; 4],
+        surface: impl FnMut(i32, i32) -> i32,
+    ) -> bool {
+        let reach = MAX_ENTRANCE_REACH;
+        let plots = |min: i32, max: i32| {
+            min.saturating_sub(reach).div_euclid(PLOT_SIZE)
+                ..=max.saturating_add(reach).div_euclid(PLOT_SIZE)
+        };
+        let mut query = EntranceQuery {
+            terrain: self,
+            surface,
+            candidates: BTreeMap::new(),
+        };
+        for qz in plots(min_z, max_z) {
+            for qx in plots(min_x, max_x) {
+                let Some(spec) = query.spec(qx, qz) else {
+                    continue;
+                };
+                if overlap_bounds(spec.bounds(), bounds).is_none() {
+                    continue;
+                }
+                let Some(candidate) = query.fitted(qx, qz) else {
+                    continue;
+                };
+                let Some([x0, x1, z0, z1]) = overlap_bounds(candidate.bounds(), bounds) else {
+                    continue;
+                };
+                // Fitting records the exact columns used by carve. Resolve
+                // conflicts only for a passage that reaches the village.
+                if (z0..=z1).any(|z| (x0..=x1).any(|x| candidate.covers(x, z)))
+                    && query.entrance(qx, qz).is_some()
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub(crate) fn entrances_for_chunk_with_surface(
