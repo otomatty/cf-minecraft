@@ -2387,8 +2387,12 @@ async function sleeping() {
 		await page.click('#block-grid [data-block="ladder"]');
 		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "ladder");
 		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => document.getElementById("block-picker").hidden);
 		await resumePointerLock(page, "ladder: resume after selecting the ladder");
 
+		// Puppeteer's click also moves the mouse. Move it before aiming so the
+		// delta from the resume overlay cannot change the pointer-locked view.
+		await page.mouse.move(640, 360);
 		const ladder = [sx + 1, y, z + 2];
 		await page.evaluate(([x, y, z]) => {
 			const api = window.__mc;
@@ -2400,15 +2404,23 @@ async function sleeping() {
 				const pitch = Math.atan2(1.12 - dy, 1.5) * 180 / Math.PI;
 				window.__mc.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, pitch);
 			}, ladder, dy);
-			await rightClick();
+			await page.waitForFunction(([x, y, z], dy) => {
+				const api = window.__mc;
+				const c = api.stats().camera, pitch = c.pitch * Math.PI / 180;
+				if (c.yaw !== 0) return false;
+				const hit = api.raycast([c.x, c.y, c.z], [0, -Math.sin(pitch), Math.cos(pitch)], 6);
+				return hit?.x === x && hit?.y === y + dy && hit?.z === z + 1 && hit.face === 2;
+			}, { timeout: 5000 }, ladder, dy);
+			await page.mouse.down({ button: "right" });
+			await page.mouse.up({ button: "right" });
 			await page.waitForFunction(([x, y, z], dy) => {
 				const api = window.__mc;
 				return api.getBlock(x, y + dy, z) === api.stateId("ladder[facing=north]");
 			}, { timeout: 5000 }, ladder, dy);
 		}
 		await page.evaluate(([x, y, z]) => {
-			window.__mc.setCamera(x + 0.5, y + 1.62, z + 0.5, 0, 0);
-			window.__mc.toggleFlight();
+			window.__mc.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, 0);
+			if (window.__mc.toggleFlight()) throw new Error("ladder: player is still flying after teleport");
 		}, ladder);
 		await page.keyboard.down("KeyW");
 		try {
@@ -4483,14 +4495,18 @@ async function skins() {
 	}
 }
 
-try {
-	await testTitleBackground(browser, edge, shots, textureFixture);
-	const title = await browser.newPage();
+async function installTextureFixture() {
+	const page = await browser.newPage();
 	try {
-		await installFixture(title, edge, textureFixture);
+		await installFixture(page, edge, textureFixture);
 	} finally {
-		await title.close();
+		await page.close();
 	}
+}
+
+async function fullRun() {
+	await testTitleBackground(browser, edge, shots, textureFixture);
+	await installTextureFixture();
 	await testTexturePacks(browser, edge, shots, textureFixture);
 	await sectionCulling();
 	await biomeTints();
@@ -4554,6 +4570,13 @@ try {
 	await playerPersistence();
 	await protocolMismatch();
 	await gameModeChange();
+}
+
+try {
+	if (process.env.MC_E2E_ONLY === "sleep") {
+		await installTextureFixture();
+		await sleeping();
+	} else await fullRun();
 } catch (err) {
 	if (shouldDiagnoseRunFailure(err)) {
 		// Enumerating pages can itself require CDP; keep the failure path bounded.
