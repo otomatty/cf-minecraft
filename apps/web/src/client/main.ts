@@ -25,6 +25,8 @@ import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
 import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
 import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, LOCKABLE_CODES, loadSettings, matchesKey, mouseDegrees, saveSettings, sprintKey, validKey } from "./input-settings.ts";
+import { PAD, PAD_ACTIONS, PAD_ACTION_LABELS, PadButtons, lookDelta, padButtonLabel, snapshotPad, stickToMove } from "./gamepad.ts";
+import { chooseActivePad, padHasInput, startPadNavigation } from "./gamepad-nav.ts";
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
 import { setupSkinSettings } from "./skin-settings.ts";
@@ -80,8 +82,10 @@ const sleepOverlay = $("sleep-overlay");
 type MenuView = "start" | "menu" | "controls" | "settings";
 let failed = false;
 let menuView: MenuView = "start";
+let padPlaying = false;
 let prepareMenuView: (view: MenuView) => void = () => {};
 function showMenuView(view: MenuView): void {
+	padPlaying = false;
 	if (failed) view = "start";
 	menuView = view;
 	prepareMenuView(view);
@@ -770,6 +774,13 @@ async function main(): Promise<void> {
 	let sprinting = false;
 	let lastForwardTap = -Infinity;
 	const heldButtons = new Map<number, number>();
+	const mouseButtons = new Set<number>();
+	const padButtons = new PadButtons();
+	let padIndex: number | null = null;
+	let padLastUsed = false;
+	let padSprint = false;
+	let padSnapshot: ReturnType<typeof snapshotPad> | null = null;
+	let blockedPadButtons: readonly boolean[] = [];
 	let miningStartsAt = 0;
 	const remoteDigs = new Map<number, DigOverlay>();
 	const stopDig = () => {
@@ -779,6 +790,7 @@ async function main(): Promise<void> {
 		if (!core.dead && connection === "open" && next.commands.length) transport.send(core.encodeDigAbort());
 	};
 	const locked = () => document.pointerLockElement === canvas;
+	const playing = () => locked() || (padPlaying && Boolean(overlay.hidden));
 	const clearInput = () => {
 		keys.clear();
 		sprinting = false;
@@ -786,6 +798,10 @@ async function main(): Promise<void> {
 		lastJumpTap = -Infinity;
 		pendingJump = pendingFlightToggle = false;
 		heldButtons.clear();
+		mouseButtons.clear();
+		blockedPadButtons = padSnapshot?.buttons ?? [];
+		padButtons.reset();
+		padSprint = false;
 		stopDig();
 		endUsingItem();
 	};
@@ -808,6 +824,7 @@ async function main(): Promise<void> {
 		sleepOverlay.hidden = !sleeping;
 		clearInput();
 		if (sleeping) {
+			padPlaying = false;
 			closeChat(false);
 			overlay.hidden = true;
 			if (locked()) document.exitPointerLock();
@@ -826,6 +843,7 @@ async function main(): Promise<void> {
 	let capturing: Action | null = null;
 	const labels: Record<Action, string> = { forward: "前進", backward: "後退", left: "左", right: "右", up: "ジャンプ / 上昇", down: "スニーク / 下降", sprint: "ダッシュ", fullscreen: "全画面", inventory: "ブロック選択", drop: "アイテムを捨てる", chat: "チャット" };
 	const bindingButtons = new Map<Action, HTMLButtonElement>();
+	const gamepadRanges = { "gamepad-look-speed": "lookSpeed", "gamepad-deadzone": "deadzone" } as const;
 	function refreshSettings(): void {
 		for (const [action, button] of bindingButtons) {
 			button.textContent = capturing === action ? "キーを押してください…" : keyLabel(settings.keys[action]);
@@ -838,15 +856,20 @@ async function main(): Promise<void> {
 			$<HTMLInputElement>(`volume-${channel}`).value = String(settings.audio[channel]);
 			$(`volume-${channel}-value`).textContent = `${settings.audio[channel]}%`;
 		}
+		for (const [id, key] of Object.entries(gamepadRanges)) {
+			$<HTMLInputElement>(id).value = String(settings.gamepad[key]);
+			$(id + "-value").textContent = `${settings.gamepad[key]}%`;
+		}
+		$<HTMLInputElement>("gamepad-invert-y").checked = settings.gamepad.invertY;
 	}
-	function persistSettings(): void {
+	function persistSettings(updateLock = true): void {
 		audio.updateVolumes(settings.audio);
 		try {
 			warning.textContent = saveSettings(localStorage, settings) ? "" : "設定を保存できません。再読み込みまで適用します。";
 		} catch { warning.textContent = "設定を保存できません。再読み込みまで適用します。"; }
 		refreshSettings();
 		refreshControls();
-		if (document.fullscreenElement === document.documentElement) void updateKeyboardLock();
+		if (updateLock && document.fullscreenElement === document.documentElement) void updateKeyboardLock();
 	}
 	for (const action of ACTIONS) {
 		const label = document.createElement("label");
@@ -862,7 +885,7 @@ async function main(): Promise<void> {
 	}
 	let skinPreviewPack = pack;
 	const skinSettings = setupSkinSettings($("skin-tab-panel"), () => skinPreviewPack);
-	const settingsTabs = ["keys", "mouse", "audio", "textures", "skin"] as const;
+	const settingsTabs = ["keys", "mouse", "gamepad", "audio", "textures", "skin"] as const;
 	function selectSettingsTab(tab: typeof settingsTabs[number]): void {
 		capturing = null;
 		$("settings-reset").hidden = tab === "textures" || tab === "skin";
@@ -910,6 +933,12 @@ async function main(): Promise<void> {
 				["ブロック一覧", [key("inventory")]], ["ホットバーの切替", ["1〜9 / ホイール"]],
 			]],
 			["画面", [["メニュー", [kbd("Esc")]], ["全画面", [key("fullscreen")]], ["チャット", chatKeys]]],
+			["コントローラー", [
+				["前後左右", ["左スティック"]], ["視点", ["右スティック"]],
+				...(Object.keys(PAD_ACTIONS) as Array<keyof typeof PAD_ACTIONS>).map<[string, string[]]>(action => [
+					PAD_ACTION_LABELS[action], [PAD_ACTIONS[action].map(padButtonLabel).join(" / ")],
+				]),
+			]],
 			["開発者向け", [["決定論チェック", [kbd("F8")]]]],
 		];
 		$("controls-groups").replaceChildren(...groups.map(([title, rows]) => {
@@ -964,6 +993,18 @@ async function main(): Promise<void> {
 			persistSettings();
 		});
 	}
+	for (const [id, key] of Object.entries(gamepadRanges)) {
+		const input = $<HTMLInputElement>(id);
+		input.addEventListener("input", () => {
+			settings.gamepad[key] = input.valueAsNumber;
+			persistSettings(false);
+		});
+	}
+	const invertPadY = $<HTMLInputElement>("gamepad-invert-y");
+	invertPadY.addEventListener("change", () => {
+		settings.gamepad.invertY = invertPadY.checked;
+		persistSettings(false);
+	});
 	refreshSettings();
 
 	function createInventoryScreen(kind: InventoryScreenKind) {
@@ -1088,6 +1129,14 @@ async function main(): Promise<void> {
 		cursorIcon.style.left = `${event.clientX+12}px`;
 		cursorIcon.style.top = `${event.clientY+12}px`;
 	});
+	for (const { screen } of inventoryViews) {
+		screen.addEventListener("focusin", event => {
+			if (!(event.target instanceof HTMLElement)) return;
+			const rect = event.target.getBoundingClientRect();
+			cursorIcon.style.left = `${rect.right}px`;
+			cursorIcon.style.top = `${rect.bottom}px`;
+		});
+	}
 	function paintInventoryScreen(): void {
 		const active = !chestScreen.hidden ? chestView : !furnaceScreen.hidden ? furnaceView : !tableScreen.hidden ? tableView : inventoryView;
 		const display = inventoryDisplay(core.inventorySlots, active.kind);
@@ -1118,6 +1167,7 @@ async function main(): Promise<void> {
 	}
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
+		padPlaying = false;
 		clearInput();
 		setInventoryScreen(kind);
 		picker.hidden = true;
@@ -1175,6 +1225,7 @@ async function main(): Promise<void> {
 	function openPicker(): void {
 		if (core.gameMode !== "creative") return;
 		picker.querySelector("p")!.textContent = `クリックで現在のホットバー枠に設定。${settings.keys.inventory} / Esc で閉じます。`;
+		padPlaying = false;
 		clearInput();
 		picker.hidden = false;
 		overlay.hidden = true;
@@ -1221,6 +1272,13 @@ async function main(): Promise<void> {
 	}
 	async function requestPointerLock(): Promise<void> {
 		if (failed || core.dead || core.sleeping || chatOpen) return;
+		if (padLastUsed && padIndex !== null) {
+			clearInput();
+			padPlaying = true;
+			$("menu-message").textContent = "";
+			overlay.hidden = true;
+			return;
+		}
 		try {
 			await (canvas.requestPointerLock as (options: { unadjustedMovement: boolean }) => Promise<void> | void)({ unadjustedMovement: true });
 		} catch {
@@ -1234,8 +1292,10 @@ async function main(): Promise<void> {
 		if (menuView === "start") statusLine.textContent = "マウスをロックできませんでした。クリックして再試行してください。";
 		else $("menu-message").textContent = "少し待ってから、もう一度押してください。";
 	}
+	const canResumeFromOverlay = () => joined && !closed && !failed && connection === "open" && picker.hidden
+		&& inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden;
 	overlay.addEventListener("click", event => {
-		if (joined && !closed && !failed && connection === "open" && picker.hidden && inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden && (menuView === "start" || event.target === overlay)) void requestPointerLock();
+		if (canResumeFromOverlay() && (menuView === "start" || event.target === overlay)) void requestPointerLock();
 	});
 	document.addEventListener("pointerlockchange", () => {
 		if (!locked()) clearInput();
@@ -1258,7 +1318,7 @@ async function main(): Promise<void> {
 			if (!locked()) chatInput.focus();
 			return;
 		}
-		if (locked()) { $("menu-message").textContent = ""; overlay.hidden = true; return; }
+		if (locked()) { padPlaying = false; $("menu-message").textContent = ""; overlay.hidden = true; return; }
 		if (autopilot) { overlay.hidden = true; return; }
 		if (!picker.hidden || !inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) { overlay.hidden = true; return; }
 		showMenuView(joined && !closed && connection === "open" ? "menu" : "start");
@@ -1278,6 +1338,35 @@ async function main(): Promise<void> {
 		if (!(event as InputEvent).isComposing) limitInput();
 	});
 	chatInput.addEventListener("compositionend", limitInput);
+	function openChat(initial = ""): void {
+		chatOpen = true;
+		padPlaying = false;
+		clearInput();
+		chatInput.hidden = false;
+		chatInput.value = initial;
+		chatPanel.classList.add("open");
+		renderChat();
+		chatLog.scrollTop = chatLog.scrollHeight;
+		if (locked()) document.exitPointerLock();
+		chatInput.focus();
+		chatInput.setSelectionRange(initial.length, initial.length);
+	}
+	function tapJump(): void {
+		pendingJump = true;
+		if (movementTick - lastJumpTap <= DOUBLE_TAP_TICKS) {
+			pendingFlightToggle = !pendingFlightToggle;
+			lastJumpTap = -Infinity;
+		} else lastJumpTap = movementTick;
+	}
+	function openInventory(): void {
+		if (core.gameMode === "survival") openInventoryScreen();
+		else openPicker();
+	}
+	const markKeyboardOrMouse = (event: Event) => {
+		if (event.isTrusted) padLastUsed = false;
+	};
+	document.addEventListener("mousedown", markKeyboardOrMouse, { capture: true });
+	document.addEventListener("keydown", markKeyboardOrMouse, { capture: true });
 
 	window.addEventListener("keydown", (e) => {
 		if (!sleepOverlay.hidden) {
@@ -1355,25 +1444,21 @@ async function main(): Promise<void> {
 			if (menuView === "controls") showMenuView("menu");
 			return;
 		}
+		if (e.code === "Escape" && !locked() && playing()) {
+			e.preventDefault();
+			if (!e.repeat) showMenuView("menu");
+			return;
+		}
 		if (canInteract() && keyOpensChat(settings.keys, e.code, e.key)) {
 			e.preventDefault();
 			if (e.repeat) return;
-			chatOpen = true;
 			chatOpeningKey = e.code;
-			clearInput();
-			chatInput.hidden = false;
-			chatInput.value = e.key === "/" ? "/" : "";
-			chatPanel.classList.add("open");
-			renderChat();
-			chatLog.scrollTop = chatLog.scrollHeight;
-			document.exitPointerLock();
-			chatInput.focus();
-			chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+			openChat(e.key === "/" ? "/" : "");
 			return;
 		}
-		if (matchesKey(e.code, settings.keys.inventory) && locked() && joined && !closed && !failed) {
+		if (matchesKey(e.code, settings.keys.inventory) && playing() && joined && !closed && !failed) {
 			e.preventDefault();
-			if (!e.repeat) { if (core.gameMode === "survival") openInventoryScreen(); else openPicker(); }
+			if (!e.repeat) openInventory();
 			return;
 		}
 		if (matchesKey(e.code, settings.keys.fullscreen) && !e.repeat) {
@@ -1381,7 +1466,7 @@ async function main(): Promise<void> {
 			void toggleFullscreen();
 			return;
 		}
-		if (matchesKey(e.code, settings.keys.drop) && locked() && joined && connection === "open") {
+		if (matchesKey(e.code, settings.keys.drop) && playing() && joined && connection === "open") {
 			e.preventDefault();
 			if (!e.repeat) transport.send(core.encodeDropItem(forward(camera.yaw, camera.pitch)));
 			return;
@@ -1395,18 +1480,14 @@ async function main(): Promise<void> {
 			);
 			return;
 		}
-		if (!locked()) return;
+		if (!playing()) return;
 		e.preventDefault();
 		if (matchesKey(e.code, settings.keys.forward) && !e.repeat) {
 			if (movementTick - lastForwardTap <= DOUBLE_TAP_TICKS) sprinting = true;
 			lastForwardTap = movementTick;
 		}
 		if (matchesKey(e.code, settings.keys.up) && !e.repeat && !pressed(settings.keys.up)) {
-			pendingJump = true;
-			if (movementTick - lastJumpTap <= DOUBLE_TAP_TICKS) {
-				pendingFlightToggle = !pendingFlightToggle;
-				lastJumpTap = -Infinity;
-			} else lastJumpTap = movementTick;
+			tapJump();
 		}
 		if (e.code.startsWith("Digit") && !Object.values(settings.keys).some(assigned => matchesKey(e.code, assigned))) selectSlot(Number(e.code.slice(5)) >= 1 && Number(e.code.slice(5)) <= 9 ? Number(e.code.slice(5)) - 1 : selectedSlot);
 		keys.add(e.code);
@@ -1416,10 +1497,11 @@ async function main(): Promise<void> {
 		if (matchesKey(e.code, settings.keys.forward)) sprinting = false;
 	});
 	window.addEventListener("blur", clearInput);
+	const cycleSlot = (delta: number) => selectSlot((selectedSlot + delta + slots.length) % slots.length);
 	canvas.addEventListener("wheel", (e) => {
-		if (!locked() || core.dead || chatOpen) return;
+		if (!playing() || core.dead || chatOpen) return;
 		e.preventDefault();
-		selectSlot((selectedSlot + Math.sign(e.deltaY) + slots.length) % slots.length);
+		cycleSlot(Math.sign(e.deltaY));
 	}, { passive: false });
 	canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -1443,7 +1525,7 @@ async function main(): Promise<void> {
 		return core.raycast([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), REACH, includeSources);
 	}
 	// Pointer lock can take effect before pointerlockchange hides the overlay.
-	const canInteract = () => locked() && joined && connection === "open" && !core.dead && !core.sleeping && !chatOpen && !failed
+	const canInteract = () => playing() && joined && connection === "open" && !core.dead && !core.sleeping && !chatOpen && !failed
 		&& picker.hidden && inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden;
 	function aimedMobId(block: RayHit | null): number | null {
 		return mobBeforeBlock([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), renderMobs, REACH, block);
@@ -1541,27 +1623,162 @@ async function main(): Promise<void> {
 			else if (core.gameMode === "creative") transport.send(core.encodeCreativeSetSlot(selectedSlot, item.id, 1));
 		}
 	}
+	function pressPrimary(): void {
+		heldButtons.set(0, performance.now() + LEFT_REPEAT_MS);
+		const hit = aimedBlock();
+		const mob = aimedMobId(hit);
+		const player = core.gameMode === "survival" ? aimedPlayerId(hit) : null;
+		if (player === null && mob === null) miningStartsAt = 0;
+		interactLeft(hit, mob, player);
+	}
+	function releasePrimary(): void {
+		heldButtons.delete(0);
+		stopDig();
+	}
+	function pressSecondary(shift: boolean): void {
+		heldButtons.set(2, performance.now() + 200);
+		interact(2, false, shift);
+	}
+	function releaseSecondary(release = Boolean(canInteract())): void {
+		heldButtons.delete(2);
+		endUsingItem(release);
+	}
+	const shiftHeld = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
 	canvas.addEventListener("mousedown", (e) => {
 		if (!canInteract()) return;
 		e.preventDefault();
 		if (e.button === 0) {
-			const repeatAt = performance.now() + LEFT_REPEAT_MS;
-			heldButtons.set(0, repeatAt);
-			const hit = aimedBlock();
-			const mob = aimedMobId(hit);
-			const player = core.gameMode === "survival" ? aimedPlayerId(hit) : null;
-			if (player === null && mob === null) miningStartsAt = 0;
-			interactLeft(hit, mob, player);
-		} else {
-			if (e.button === 2) heldButtons.set(2, performance.now() + 200);
-			interact(e.button, false, e.shiftKey);
-		}
+			mouseButtons.add(0);
+			if (!padButtons.held(PAD.RT)) pressPrimary();
+		} else if (e.button === 2) {
+			mouseButtons.add(2);
+			if (!padButtons.held(PAD.LT)) pressSecondary(e.shiftKey);
+		} else interact(e.button, false, e.shiftKey);
 	});
 	window.addEventListener("mouseup", e => {
-		heldButtons.delete(e.button);
-		if (e.button === 0) stopDig();
-		if (e.button === 2) endUsingItem(Boolean(canInteract()));
+		mouseButtons.delete(e.button);
+		if (e.button === 0 && !padButtons.held(PAD.RT)) releasePrimary();
+		if (e.button === 2 && !padButtons.held(PAD.LT)) releaseSecondary();
 	});
+
+	const activeInventory = () => inventoryViews.find(({ screen }) => !screen.hidden)?.screen ?? null;
+	const padNav = startPadNavigation({
+		scope: () => {
+			if (chatOpen) return null;
+			if (deathScreen.open) return deathScreen;
+			if (!sleepOverlay.hidden) return sleepOverlay;
+			return activeInventory() ?? (!picker.hidden ? picker : overlay.hidden ? null : overlay);
+		},
+	});
+	const padNotice = $("gamepad-notice");
+	let padNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+	window.addEventListener("gamepadconnected", event => {
+		padNotice.textContent = event.gamepad.mapping === "standard"
+			? "コントローラーを接続しました"
+			: "このコントローラーの配置には対応していません";
+		clearTimeout(padNoticeTimer);
+		padNoticeTimer = setTimeout(() => { padNotice.textContent = ""; }, 3500);
+	});
+	function forgetPad(): void {
+		padIndex = null;
+		padSnapshot = null;
+		padLastUsed = false;
+		padSprint = false;
+		blockedPadButtons = [];
+		if (padPlaying || (padButtons.held(PAD.RT) && !mouseButtons.has(0))) releasePrimary();
+		if (padPlaying || (padButtons.held(PAD.LT) && !mouseButtons.has(2))) releaseSecondary(false);
+		padButtons.reset();
+		if (padPlaying) {
+			showMenuView("menu");
+			$("menu-message").textContent = "コントローラーが切断されました";
+		}
+	}
+	window.addEventListener("gamepaddisconnected", event => {
+		if (event.gamepad.index === padIndex) forgetPad();
+	});
+	function pollPad(now: number, dt: number): void {
+		if (autopilot || !document.hasFocus()) return;
+		const pads = navigator.getGamepads?.() ?? [];
+		if (padIndex !== null && !pads.some(pad => pad?.index === padIndex && pad.connected)) forgetPad();
+		const pad = chooseActivePad(pads, padIndex, settings.gamepad, padSnapshot?.buttons ?? []);
+		if (!pad) return;
+		if (pad.index !== padIndex) {
+			if (padButtons.held(PAD.RT) && !mouseButtons.has(0)) releasePrimary();
+			if (padButtons.held(PAD.LT) && !mouseButtons.has(2)) releaseSecondary(false);
+			padIndex = pad.index;
+			padSnapshot = null;
+			blockedPadButtons = [];
+			padButtons.reset();
+			padSprint = false;
+		}
+		const snapshot = snapshotPad(pad, padSnapshot?.buttons ?? []);
+		padSnapshot = snapshot;
+		// Require a release before a held button can act on the next screen.
+		blockedPadButtons = blockedPadButtons.map((blocked, index) => blocked && snapshot.buttons[index]);
+		padButtons.update(snapshot.buttons.map((held, index) => held && !blockedPadButtons[index]));
+		if (padHasInput(pad, settings.gamepad, snapshot.buttons)) padLastUsed = true;
+
+		if (canInteract()) {
+			padNav.step(snapshot, padButtons, now);
+			if (padButtons.down(PAD.START)) {
+				document.documentElement.dataset.padNav = "";
+				if (locked()) document.exitPointerLock();
+				showMenuView("menu");
+				return;
+			}
+			if (padButtons.down(PAD.Y)) { openInventory(); return; }
+			if (padButtons.down(PAD.UP)) { openChat(); return; }
+			if (padButtons.down(PAD.A)) tapJump();
+			if (padButtons.down(PAD.L3)) padSprint = true;
+			const look = lookDelta(snapshot.axes[2], snapshot.axes[3], dt, settings.gamepad);
+			if (look.yaw) camera.yaw = (camera.yaw + look.yaw) % 360;
+			if (look.pitch) camera.pitch = Math.max(-90, Math.min(90, camera.pitch + look.pitch));
+			if (padButtons.down(PAD.LB) || padButtons.down(PAD.LEFT)) cycleSlot(-1);
+			if (padButtons.down(PAD.RB) || padButtons.down(PAD.RIGHT)) cycleSlot(1);
+			if (padButtons.down(PAD.DOWN)) transport.send(core.encodeDropItem(forward(camera.yaw, camera.pitch)));
+			if (padButtons.down(PAD.X)) interact(1);
+			// Reserved for the camera-view toggle (third person).
+			if (padButtons.down(PAD.RT) && !mouseButtons.has(0)) pressPrimary();
+			if (padButtons.down(PAD.LT) && !mouseButtons.has(2)) pressSecondary(shiftHeld() || padButtons.held(PAD.B));
+			if (padButtons.up(PAD.RT) && !mouseButtons.has(0)) releasePrimary();
+			if (padButtons.up(PAD.LT) && !mouseButtons.has(2)) releaseSecondary();
+			return;
+		}
+
+		const back = padButtons.down(PAD.B);
+		const start = padButtons.down(PAD.START);
+		const inventory = activeInventory();
+		if (chatOpen) {
+			if (back) closeChat(true);
+			return;
+		}
+		if (!deathScreen.open && !sleepOverlay.hidden && back) {
+			document.documentElement.dataset.padNav = "";
+			requestWake();
+			return;
+		}
+		if (!deathScreen.open && sleepOverlay.hidden) {
+			const shortcut = padButtons.down(PAD.Y);
+			const onSlot = document.activeElement?.matches(".inventory-slot");
+			if (inventory && (back || (shortcut && !onSlot))) {
+				closeInventoryScreen();
+				return;
+			}
+			if (!picker.hidden && (back || shortcut)) {
+				closePicker("inventory");
+				return;
+			}
+			const resumeMenu = menuView === "menu" && (start || back);
+			const resumeStart = menuView === "start" && canResumeFromOverlay() && (start || padButtons.down(PAD.A));
+			if (!overlay.hidden && (resumeMenu || resumeStart)) {
+				document.documentElement.dataset.padNav = "";
+				void requestPointerLock();
+				return;
+			}
+		}
+		padNav.step(snapshot, padButtons, now);
+	}
+
 	let closedOnHide = false;
 	const runPageCacheAction = (action: PageCacheAction): void => {
 		switch (action) {
@@ -1619,16 +1836,23 @@ async function main(): Promise<void> {
 			camera.pitch = 28;
 			return;
 		}
+		const pad = padSnapshot && document.hasFocus() && canInteract() ? padSnapshot : null;
+		const stick = pad ? stickToMove(pad.axes[0], pad.axes[1], settings.gamepad.deadzone) : { forward: 0, strafe: 0 };
+		const keyboardForward = Number(pressed(settings.keys.forward)) - Number(pressed(settings.keys.backward));
+		const keyboardStrafe = Number(pressed(settings.keys.right)) - Number(pressed(settings.keys.left));
+		const fwd = Math.max(-1, Math.min(1, keyboardForward + stick.forward));
+		const strafe = Math.max(-1, Math.min(1, keyboardStrafe + stick.strafe));
+		if (!fwd && !strafe) padSprint = false;
+		const padJump = pad !== null && padButtons.held(PAD.A);
+		const padSneak = pad !== null && padButtons.held(PAD.B);
 		movementTime = advancePlayerFrame(movementTime + dt, () => {
 			previousPosition = [...position];
 			if (pendingFlightToggle) core.toggleFlight();
 			pendingFlightToggle = false;
-			const fwd = (pressed(settings.keys.forward) ? 1 : 0) - (pressed(settings.keys.backward) ? 1 : 0);
-			const strafe = (pressed(settings.keys.right) ? 1 : 0) - (pressed(settings.keys.left) ? 1 : 0);
 			const sprint = (core.gameMode !== "survival" || core.food > 6)
-				&& (sprinting || pressed(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
-			const jump = pendingJump || pressed(settings.keys.up);
-			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, pressed(settings.keys.down));
+				&& ((pad !== null && padSprint) || sprinting || pressed(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
+			const jump = pendingJump || pressed(settings.keys.up) || padJump;
+			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, pressed(settings.keys.down) || padSneak);
 			if (connection === "open") worldAudio.move(position, state, jump, performance.now());
 			worldAudio.walk(position, state, connection === "open" && Boolean(fwd || strafe || jump));
 			pendingJump = false;
@@ -1832,6 +2056,7 @@ async function main(): Promise<void> {
 		if (failed) return;
 		if (dead && !deathScreen.open) {
 			closeChat(false);
+			padPlaying = false;
 			clearInput();
 			hideInventoryScreens();
 			picker.hidden = true;
@@ -1900,6 +2125,7 @@ async function main(): Promise<void> {
 		const frameDtMs = now - last;
 		const dt = Math.min(0.1, frameDtMs / 1000);
 		last = now;
+		pollPad(now, dt);
 		if (weatherReady) {
 			const step = Math.max(0, frameDtMs) / 5000;
 			rain = core.raining ? Math.min(1, rain + step) : Math.max(0, rain - step);
@@ -2004,7 +2230,7 @@ async function main(): Promise<void> {
 			for (const [button, next] of heldButtons) {
 				if (now < next) continue;
 				if (button === 0) interactLeft(block, mob, player);
-				else interact(button, true);
+				else interact(button, true, shiftHeld() || (padButtons.held(PAD.LT) && padButtons.held(PAD.B)));
 				heldButtons.set(button, now + (button === 0 ? LEFT_REPEAT_MS : 200));
 			}
 		}
