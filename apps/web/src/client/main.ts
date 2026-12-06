@@ -1285,6 +1285,14 @@ async function main(): Promise<void> {
 	chatInput.addEventListener("compositionend", limitInput);
 
 	window.addEventListener("keydown", (e) => {
+		if (e.code === "F3") {
+			if (e.isComposing) return;
+			if (!(capturing && !locked() && !overlay.hidden && menuView === "settings")) {
+				e.preventDefault();
+				if (!e.repeat) setHudVisible(!hudVisible);
+				return;
+			}
+		}
 		if (!sleepOverlay.hidden) {
 			if (matchesKey(e.code, settings.keys.down)) {
 				e.preventDefault();
@@ -1391,7 +1399,6 @@ async function main(): Promise<void> {
 			if (!e.repeat) transport.send(core.encodeDropItem(forward(camera.yaw, camera.pitch)));
 			return;
 		}
-		if (e.code === "F3") { e.preventDefault(); if (!e.repeat) setHudVisible(!hudVisible); return; }
 		if (e.code === "F8") {
 			e.preventDefault();
 			scenarioLine = "Scenario: 実行中…";

@@ -344,6 +344,17 @@ test("invalid individual volumes fall back independently", () => {
 	assert.deepEqual(loadSettings(storage), { ...settings, audio: { master: 80, effects: 100, music: 0 } });
 });
 
+test("saved F3 bindings move to a free key and keep the other settings", () => {
+	const storage = memory();
+	const settings = { ...defaultSettings(), sensitivity: 44, fov: 91, audio: { master: 12, effects: 34, music: 56 } };
+	settings.keys.forward = "ArrowUp";
+	settings.keys.fullscreen = "F3";
+	storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+	const expected = { ...settings, keys: { ...settings.keys, fullscreen: "KeyF" } };
+	assert.deepEqual(loadSettings(storage), expected);
+	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+});
+
 test("pre-chat settings preserve custom bindings and select a free chat key", () => {
 	for (const storageKey of [SETTINGS_KEY, "maincraft.input-settings.v1"]) {
 		for (const forward of ["ArrowUp", "KeyT"]) {
