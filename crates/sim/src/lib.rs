@@ -399,8 +399,7 @@ fn grass_seed_drop(mut random: jmath::JavaRandom) -> Option<u16> {
 
 impl Server {
     pub fn new(seed: i64, generator: Generator) -> Self {
-        let terrain =
-            (generator == Generator::Terrain).then(|| worldgen::TerrainGenerator::new(seed));
+        let terrain = worldgen::TerrainGenerator::for_generator(generator, seed);
         let [x, y, z] = worldgen::spawn_point(generator, seed);
         Self {
             scheduled_blocks: BTreeSet::new(),
@@ -4661,19 +4660,21 @@ mod tests {
 
     #[test]
     fn terrain_spawn_and_prepared_chunks_match_worldgen() {
-        for seed in [0, 2026, -71] {
-            let mut server = Server::new(seed, Generator::Terrain);
-            let [x, y, z] = worldgen::spawn_point(Generator::Terrain, seed);
-            assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
-            assert!(y > worldgen::SEA_LEVEL + 1);
-            let coords = (x.div_euclid(16), z.div_euclid(16));
-            assert!(server.ensure_chunk(coords));
-            assert_eq!(
-                server.world.chunks[&coords],
-                worldgen::generate(Generator::Terrain, seed, coords.0, coords.1)
-            );
-            assert_eq!(server.spawn(), server.spawn);
-            assert!(server.terrain.is_some());
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            for seed in [0, 2026, -71] {
+                let mut server = Server::new(seed, generator);
+                let [x, y, z] = worldgen::spawn_point(generator, seed);
+                assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
+                assert!(y > worldgen::SEA_LEVEL + 1);
+                let coords = (x.div_euclid(16), z.div_euclid(16));
+                assert!(server.ensure_chunk(coords));
+                assert_eq!(
+                    server.world.chunks[&coords],
+                    worldgen::generate(generator, seed, coords.0, coords.1)
+                );
+                assert_eq!(server.spawn(), server.spawn);
+                assert_eq!(server.terrain.as_ref().unwrap().generator(), generator);
+            }
         }
         assert!(Server::new(2026, Generator::DebugHills).terrain.is_none());
     }
@@ -6269,7 +6270,12 @@ mod tests {
 
     #[test]
     fn external_stream_matches_synchronous_chunk_bytes() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
             external.set_external_generation(4);
@@ -6337,7 +6343,12 @@ mod tests {
 
     #[test]
     fn external_delivery_fallback_and_chunk_state_match_local_generation() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
             assert!(!s.ensure_chunk((-2, 3)));

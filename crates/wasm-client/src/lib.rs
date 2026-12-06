@@ -158,14 +158,18 @@ pub extern "C" fn client_biome_precipitation() -> usize {
 }
 
 /// Writes sixteen cell biome IDs to tint_out_ptr without requiring client_new.
-/// Keeps the last seed's prepared terrain generator across calls.
+/// Keeps the prepared terrain generator for the last terrain seed and version.
 #[no_mangle]
 pub extern "C" fn tint_biome_cells(seed: i64, generator: u32, cx: i32, cz: i32) -> usize {
     // SAFETY: single-threaded; no exported function re-enters another.
     let tint = unsafe { &mut *TINT.0.get() };
-    let cells = if Generator::from_id(generator) == Generator::Terrain {
-        if tint.terrain.as_ref().map(|(cached_seed, _)| *cached_seed) != Some(seed) {
-            tint.terrain = Some((seed, TerrainGenerator::new(seed)));
+    let generator = Generator::from_id(generator);
+    let cells = if generator.is_terrain() {
+        if tint.terrain.as_ref().is_none_or(|(cached_seed, terrain)| {
+            *cached_seed != seed || terrain.generator() != generator
+        }) {
+            tint.terrain =
+                TerrainGenerator::for_generator(generator, seed).map(|terrain| (seed, terrain));
         }
         tint.terrain.as_ref().unwrap().1.biome_cells(cx, cz)
     } else {
@@ -2701,21 +2705,23 @@ mod tests {
         assert!(BIOMES.len() <= u8::MAX as usize + 1);
         for seed in [2026, -71, 2026] {
             for (cx, cz) in [(0, 0), (-3, -1), (32, -64)] {
-                assert_eq!(tint_biome_cells(seed, 2, cx, cz), 16);
-                let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
-                for (index, &id) in cells.iter().enumerate() {
-                    assert_eq!(
-                        u16::from(id),
-                        worldgen::biome_at(
-                            Generator::Terrain,
-                            seed,
-                            cx * 16 + (index % 4) as i32 * 4 + 2,
-                            cz * 16 + (index / 4) as i32 * 4 + 2,
-                        )
-                    );
+                for generator in [Generator::Terrain, Generator::Terrain2] {
+                    assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
+                    let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
+                    for (index, &id) in cells.iter().enumerate() {
+                        assert_eq!(
+                            u16::from(id),
+                            worldgen::biome_at(
+                                generator,
+                                seed,
+                                cx * 16 + (index % 4) as i32 * 4 + 2,
+                                cz * 16 + (index / 4) as i32 * 4 + 2,
+                            )
+                        );
+                    }
                 }
             }
-            for generator in [0, 1, 3, u32::MAX] {
+            for generator in [0, 1, u32::MAX] {
                 assert_eq!(tint_biome_cells(seed, generator, -1, 2), 16);
                 assert_eq!(
                     unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) },

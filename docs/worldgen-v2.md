@@ -197,10 +197,11 @@ v2 の生成の最後に `crate::structures::place(terrain, chunk, cx, cz)` を�
 ## 5. ほかの変更
 
 - `Generator::Terrain2`(番号 3)。`Generator::from_id(3)` で選ぶ。未知の番号は従来どおり DebugHills。
-- 新しく作るワールドの既定を 3 にする(ローカルと Durable Object)。保存済みのワールドは保存された番号を使う。URL の `?gen=terrain2` で 3、`?gen=terrain` は従来どおり 2。
-- F3 の生成方式の名前は `Terrain2`。
-- 色の地図(バイオームの色)、天気(降水)、水の凍結は、バイオーム ID から表を引く既存の作りのまま 3 でも動かす。
-- 決定性の検査に v2 の地形の指紋を足す(native、Node の WASM、Durable Object)。
+- ローカルと Durable Object で、新規ワールドの既定は 3。既存ワールドは保存された番号を使い、生成方式が欠けている旧メタデータには 1 を補う。ローカルでは `?gen=terrain2` で 3、`?gen=terrain` で 2 を選べる。
+- F3 には生成方式の名前を `Terrain2` と表示する。タイトル画面の背景には 2 を使う。
+- サーバーは 2 と 3 で対応する `TerrainGenerator` を保持し、チャンク生成・バイオーム名・降水・水の凍結に使う。外部チャンク生成とバイオーム色の WASM キャッシュはシードと生成方式の組で切り替える。
+- 決定性の検査は native、Node の WASM、`--edge` で指定した Durable Object、`--browsers` で指定したブラウザーの `terrain2` 指紋も比較する。
+- `server_terrain2_fingerprint` を追加し、`server.wasm` とホスト間の ABI を 11 から 12 に更新した。ゲームのバイナリパケットとワールドの保存形式は従来の版を使う。
 
 ## 性能の目安
 
