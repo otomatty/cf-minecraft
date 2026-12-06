@@ -356,6 +356,7 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | 1 | DebugHills | 従来の仮の丘陵、決定論の台本、旧ワールド |
 | 2 | Terrain | 新規ワールドの既定 |
 
+番号 3 の Terrain2(地形生成 v2)の設計は [worldgen-v2.md](worldgen-v2.md) にある。
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。
 ローカルでは `?gen=flat|hills|terrain` で新規ワールドの生成方式を選択する。
 指定なし・不明な名前は Terrain。保存済みの seed と generator は URL より優先される。
