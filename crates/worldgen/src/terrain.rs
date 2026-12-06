@@ -1,5 +1,7 @@
+use crate::Generator;
 use jmath::mix_stafford13;
 use noise::Fbm;
+use std::{cell::RefCell, collections::BTreeMap};
 use world::{
     biomes::{self, Biome, BiomeId, TerrainKind, BIOMES},
     blocks, Chunk, Fnv64, Section, MIN_Y,
@@ -9,6 +11,7 @@ pub const SEA_LEVEL: i32 = 56;
 const CELL_XZ: i32 = 4;
 const CELL_Y: i32 = 8;
 const Y_POINTS: usize = 49;
+const _: () = assert!(Y_POINTS <= u64::BITS as usize);
 const CONTINENT_GAIN: f64 = 3.0;
 const LAND_OFFSET: f64 = 0.12;
 const LAND_WIDTH: f64 = 0.45;
@@ -46,6 +49,7 @@ const SPAWN_STEP: i32 = 16;
 pub struct TerrainGenerator {
     pub(crate) seed: i64,
     pub(crate) caves: crate::caves::Caves,
+    villages: bool,
     continent: Fbm,
     relief: Fbm,
     detail: Fbm,
@@ -53,6 +57,13 @@ pub struct TerrainGenerator {
     temperature: Fbm,
     humidity: Fbm,
     warp: Fbm,
+}
+
+struct SurfaceLine {
+    shape: (f64, f64),
+    samples: [f64; Y_POINTS],
+    sampled: u64,
+    upper: usize,
 }
 
 fn lerp(t: f64, a: f64, b: f64) -> f64 {
@@ -87,6 +98,7 @@ impl TerrainGenerator {
         };
         Self {
             seed,
+            villages: false,
             caves: crate::caves::Caves::new(seed),
             continent: field(CONTINENT_SALT, CONTINENT_OCTAVES),
             relief: field(RELIEF_SALT, LOCAL_OCTAVES),
@@ -95,6 +107,21 @@ impl TerrainGenerator {
             temperature: field(0xa197_854b_32cd_601e, 2),
             humidity: field(0x732e_b190_4ac5_d86f, 3),
             warp: field(0xc931_467a_f208_5bed, 2),
+        }
+    }
+
+    pub fn with_villages(seed: i64) -> Self {
+        Self {
+            villages: true,
+            ..Self::new(seed)
+        }
+    }
+
+    pub fn for_generator(gen: Generator, seed: i64) -> Option<Self> {
+        match gen {
+            Generator::Terrain => Some(Self::new(seed)),
+            Generator::TerrainVillages => Some(Self::with_villages(seed)),
+            _ => None,
         }
     }
 
@@ -118,18 +145,19 @@ impl TerrainGenerator {
         (base, DENSITY_MIN + DENSITY_RELIEF * relief * relief)
     }
 
+    fn density_at(&self, x: i32, y: i32, z: i32, (base, strength): (f64, f64)) -> f64 {
+        base - y as f64
+            + strength
+                * self.density.sample3(
+                    x as f64 / DENSITY_XZ_SCALE,
+                    y as f64 / DENSITY_Y_SCALE,
+                    z as f64 / DENSITY_XZ_SCALE,
+                )
+    }
+
     fn density_line(&self, x: i32, z: i32) -> [f64; Y_POINTS] {
-        let (base, strength) = self.shape(x, z);
-        std::array::from_fn(|i| {
-            let y = MIN_Y + i as i32 * CELL_Y;
-            base - y as f64
-                + strength
-                    * self.density.sample3(
-                        x as f64 / DENSITY_XZ_SCALE,
-                        y as f64 / DENSITY_Y_SCALE,
-                        z as f64 / DENSITY_XZ_SCALE,
-                    )
-        })
+        let shape = self.shape(x, z);
+        std::array::from_fn(|i| self.density_at(x, MIN_Y + i as i32 * CELL_Y, z, shape))
     }
 
     fn column(corners: [&[f64; Y_POINTS]; 4], tx: f64, tz: f64) -> [f64; Y_POINTS] {
@@ -184,8 +212,9 @@ impl TerrainGenerator {
         known_height: impl Fn(i32, i32) -> Option<i32> + 'a,
         known_line: impl Fn(i32, i32) -> Option<[f64; Y_POINTS]> + 'a,
     ) -> impl FnMut(i32, i32) -> i32 + 'a {
-        let mut lines = std::collections::BTreeMap::new();
-        let mut heights = std::collections::BTreeMap::new();
+        let mut lines = BTreeMap::new();
+        let mut surface_lines = BTreeMap::new();
+        let mut heights = BTreeMap::new();
         move |x: i32, z: i32| {
             if let Some(top) = known_height(x, z) {
                 return top;
@@ -201,23 +230,102 @@ impl TerrainGenerator {
                 (gx, gz + CELL_XZ),
                 (gx + CELL_XZ, gz + CELL_XZ),
             ];
-            for point in points {
-                lines.entry(point).or_insert_with(|| {
-                    known_line(point.0, point.1)
-                        .unwrap_or_else(|| self.density_line(point.0, point.1))
-                });
-            }
-            let top = Self::top(&Self::column(
-                points.map(|point| &lines[&point]),
-                (x - gx) as f64 / CELL_XZ as f64,
-                (z - gz) as f64 / CELL_XZ as f64,
-            ));
+            let tx = (x - gx) as f64 / CELL_XZ as f64;
+            let tz = (z - gz) as f64 / CELL_XZ as f64;
+            let top = if self.villages {
+                self.top_near_surface(points, tx, tz, &known_line, &mut surface_lines)
+            } else {
+                for point in points {
+                    lines.entry(point).or_insert_with(|| {
+                        known_line(point.0, point.1)
+                            .unwrap_or_else(|| self.density_line(point.0, point.1))
+                    });
+                }
+                Self::top(&Self::column(points.map(|point| &lines[&point]), tx, tz))
+            };
             heights.insert((x, z), top);
             top
         }
     }
 
-    #[cfg(test)]
+    // Villages survey many columns outside the chunk halo. Sample only the vertical
+    // planes needed for the geological top, sharing those values with nearby columns.
+    fn top_near_surface(
+        &self,
+        points: [(i32, i32); 4],
+        tx: f64,
+        tz: f64,
+        known_line: &impl Fn(i32, i32) -> Option<[f64; Y_POINTS]>,
+        cache: &mut BTreeMap<(i32, i32), RefCell<SurfaceLine>>,
+    ) -> i32 {
+        let max_top = (BASE_MAX + DENSITY_MIN + DENSITY_RELIEF) as i32;
+        let min_plane = ((0 - MIN_Y) / CELL_Y) as usize;
+        let max_plane = ((max_top - MIN_Y) / CELL_Y + 1) as usize;
+        let mut cached = points.map(|point| cache.get(&point).map(RefCell::borrow_mut));
+        if cached.iter().any(Option::is_none) {
+            drop(cached);
+            for (x, z) in points {
+                cache.entry((x, z)).or_insert_with(|| {
+                    let line = if let Some(samples) = known_line(x, z) {
+                        let upper = samples.iter().rposition(|&d| d > 0.0).map_or(0, |i| i + 1);
+                        SurfaceLine {
+                            shape: (0.0, 0.0),
+                            samples,
+                            sampled: u64::MAX,
+                            upper,
+                        }
+                    } else {
+                        let shape @ (base, strength) = self.shape(x, z);
+                        // Noise is bounded by one. Start at the next vertical lattice plane.
+                        let upper = (((base + strength) as i32 - MIN_Y) / CELL_Y + 1) as usize;
+                        SurfaceLine {
+                            shape,
+                            samples: [0.0; Y_POINTS],
+                            sampled: 0,
+                            upper,
+                        }
+                    };
+                    RefCell::new(line)
+                });
+            }
+            cached = points.map(|point| Some(cache[&point].borrow_mut()));
+        }
+        let mut lines = cached.map(Option::unwrap);
+        let upper = lines
+            .iter()
+            .map(|line| line.upper)
+            .max()
+            .unwrap()
+            .min(max_plane);
+        let mut plane = |i: usize| {
+            let [a, b, c, d] = std::array::from_fn(|index| {
+                let (x, z) = points[index];
+                let line = &mut lines[index];
+                let mask = 1 << i;
+                if line.sampled & mask == 0 {
+                    line.samples[i] = self.density_at(x, MIN_Y + i as i32 * CELL_Y, z, line.shape);
+                    line.sampled |= mask;
+                }
+                line.samples[i]
+            });
+            lerp(tz, lerp(tx, a, b), lerp(tx, c, d))
+        };
+        let mut above = plane(upper);
+        for i in (min_plane..upper).rev() {
+            let below = plane(i);
+            if above > 0.0 || below > 0.0 {
+                let y0 = MIN_Y + i as i32 * CELL_Y;
+                for y in (y0..=(y0 + CELL_Y - 1).min(max_top)).rev() {
+                    if lerp((y - y0) as f64 / CELL_Y as f64, below, above) > 0.0 {
+                        return y;
+                    }
+                }
+            }
+            above = below;
+        }
+        MIN_Y
+    }
+
     pub(crate) fn surface_sampler(&self) -> impl FnMut(i32, i32) -> i32 + '_ {
         self.surface_sampler_with(|_, _| None, |_, _| None)
     }
@@ -488,10 +596,31 @@ impl TerrainGenerator {
         if ores {
             crate::ores::place(self.seed, &mut chunk, cx, cz);
         }
+        let villages = if self.villages {
+            const HALO: i32 = crate::village::CHUNK_HALO;
+            crate::village::villages_in(
+                self,
+                cx * 16 - HALO,
+                cz * 16 - HALO,
+                cx * 16 + 15 + HALO,
+                cz * 16 + 15 + HALO,
+                &mut surface,
+            )
+        } else {
+            Vec::new()
+        };
         if trees {
-            self.plant_trees(&mut chunk, cx, cz, &entrances, |x, z| {
-                surface(cx * 16 + x, cz * 16 + z)
-            });
+            self.plant_trees(
+                &mut chunk,
+                cx,
+                cz,
+                &entrances,
+                |x, z| surface(cx * 16 + x, cz * 16 + z),
+                |x, z| villages.iter().any(|v| v.clears_tree_root(x, z)),
+            );
+        }
+        if self.villages {
+            crate::village::place(&villages, &mut chunk, cx, cz, &mut surface);
         }
         chunk
     }
@@ -616,7 +745,8 @@ mod tests {
         assert_eq!(Generator::from_id(0), Generator::Flat);
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
-        for id in [3, 99, u32::MAX] {
+        assert_eq!(Generator::from_id(3), Generator::TerrainVillages);
+        for id in [99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));
@@ -1047,7 +1177,7 @@ mod tests {
                 })
                 .collect();
             let (mut pairs, mut abrupt) = (0usize, 0usize);
-            let mut contacts = std::collections::BTreeMap::new();
+            let mut contacts = BTreeMap::new();
             let hot = |b: &Biome| matches!(b.name, "dry_sands" | "sun_steppe");
             let cold = |b: &Biome| matches!(b.name, "quiet_snow" | "silent_floe");
             let land = |b: &Biome| matches!(b.terrain, TerrainKind::Land | TerrainKind::Beach);

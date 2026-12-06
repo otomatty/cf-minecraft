@@ -59,11 +59,7 @@ fn main() {
 fn bench(players: u32, view: u8, ticks: u32, generator: Generator) {
     let mut server = Server::new(2026, generator);
     server.set_entity_persistence(false);
-    let flight_y = if generator == Generator::Terrain {
-        240.0
-    } else {
-        80.0
-    };
+    let flight_y = if generator.is_terrain() { 240.0 } else { 80.0 };
     for id in 1..=players {
         server.connect_at(
             id,

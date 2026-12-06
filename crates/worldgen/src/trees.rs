@@ -487,6 +487,7 @@ impl TerrainGenerator {
         cz: i32,
         entrances: &[Entrance],
         mut local_height: impl FnMut(i32, i32) -> i32,
+        skip_root: impl Fn(i32, i32) -> bool,
     ) {
         let mut height_at = |x, z| local_height(x - cx * 16, z - cz * 16);
         let max_density = BIOMES.iter().map(|b| b.tree_density).fold(0.0, f64::max);
@@ -498,6 +499,7 @@ impl TerrainGenerator {
                 if root.r >= max_density
                     || !(-MAX_CROWN_RADIUS..16 + MAX_CROWN_RADIUS).contains(&x)
                     || !(-MAX_CROWN_RADIUS..16 + MAX_CROWN_RADIUS).contains(&z)
+                    || skip_root(root.x, root.z)
                 {
                     continue;
                 }

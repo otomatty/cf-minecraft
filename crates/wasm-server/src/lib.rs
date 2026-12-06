@@ -16,7 +16,7 @@ struct State {
     server: Option<Server>,
     out: Vec<u8>,
     gen_out: Vec<u8>,
-    terrain: Option<(i64, TerrainGenerator)>,
+    terrain: Option<((i64, Generator), TerrainGenerator)>,
 }
 
 struct Global(UnsafeCell<State>);
@@ -389,13 +389,11 @@ pub extern "C" fn server_client_biome(client: u32) -> usize {
 pub extern "C" fn gen_chunk(seed: i64, generator: u32, cx: i32, cz: i32) -> usize {
     let st = state();
     let generator = Generator::from_id(generator);
-    let chunk = if generator == Generator::Terrain {
-        if st
-            .terrain
-            .as_ref()
-            .is_none_or(|(cached, _)| *cached != seed)
-        {
-            st.terrain = Some((seed, TerrainGenerator::new(seed)));
+    let chunk = if generator.is_terrain() {
+        let key = (seed, generator);
+        if st.terrain.as_ref().is_none_or(|(cached, _)| *cached != key) {
+            st.terrain =
+                TerrainGenerator::for_generator(generator, seed).map(|terrain| (key, terrain));
         }
         st.terrain.as_ref().unwrap().1.generate(cx, cz)
     } else {
@@ -459,15 +457,25 @@ mod tests {
     fn generation_without_server_matches_worldgen_and_switches_seed() {
         assert!(state().server.is_none());
         for seed in [2026, -71, 2026] {
-            for generator in [Generator::Terrain, Generator::Flat, Generator::DebugHills] {
-                let expected = worldgen::generate(generator, seed, -2, 3).to_bytes();
-                let len = gen_chunk(seed, generator as u32, -2, 3);
+            for generator in [
+                Generator::Terrain,
+                Generator::TerrainVillages,
+                Generator::Terrain,
+                Generator::Flat,
+                Generator::DebugHills,
+            ] {
+                // This chunk contains the center of a village for seed 2026.
+                let expected = worldgen::generate(generator, seed, -20, -6).to_bytes();
+                let len = gen_chunk(seed, generator.id(), -20, -6);
                 // SAFETY: the generation output remains valid until the next generation call.
                 let bytes = unsafe { std::slice::from_raw_parts(gen_out_ptr(), len) };
                 assert_eq!(bytes, expected);
                 assert!(state().server.is_none());
             }
         }
-        assert_eq!(state().terrain.as_ref().unwrap().0, 2026);
+        assert_eq!(
+            state().terrain.as_ref().unwrap().0,
+            (2026, Generator::Terrain)
+        );
     }
 }

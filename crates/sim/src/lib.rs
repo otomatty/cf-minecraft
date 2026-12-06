@@ -399,8 +399,7 @@ fn grass_seed_drop(mut random: jmath::JavaRandom) -> Option<u16> {
 
 impl Server {
     pub fn new(seed: i64, generator: Generator) -> Self {
-        let terrain =
-            (generator == Generator::Terrain).then(|| worldgen::TerrainGenerator::new(seed));
+        let terrain = worldgen::TerrainGenerator::for_generator(generator, seed);
         let [x, y, z] = worldgen::spawn_point(generator, seed);
         Self {
             scheduled_blocks: BTreeSet::new(),

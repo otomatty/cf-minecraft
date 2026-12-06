@@ -1205,9 +1205,14 @@ mod tests {
                         }
                     }
                     crate::ores::place(seed, &mut reference, cx, cz);
-                    t.plant_trees(&mut reference, cx, cz, &plots, |x, z| {
-                        t.surface_y(cx * 16 + x, cz * 16 + z)
-                    });
+                    t.plant_trees(
+                        &mut reference,
+                        cx,
+                        cz,
+                        &plots,
+                        |x, z| t.surface_y(cx * 16 + x, cz * 16 + z),
+                        |_, _| false,
+                    );
                     let actual = t.generate(cx, cz);
                     for y in MIN_Y..MIN_Y + world::HEIGHT {
                         for z in 0..16 {
