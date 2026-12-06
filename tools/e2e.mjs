@@ -253,7 +253,7 @@ async function dayNight() {
 
 async function torches() {
 	const view = 2;
-	const { page, errors } = await open(`server=local&world=e2e-torches-${run}&mode=creative&gen=flat&view=${view}&time=18000`);
+	const { page, errors } = await open(`server=local&world=e2e-torches-${run}&mode=creative&gen=flat&view=${view}&time=18000&debug=1`);
 	const waitForBlock = (pos, name) => page.waitForFunction(
 		(pos, name) => window.__mc.getBlock(...pos) === window.__mc.stateId(name), {}, pos, name,
 	);
@@ -804,7 +804,7 @@ async function gameModeChange() {
 /** Real input events: pointer lock, keyboard movement, mouse look, break and place by clicking. */
 async function inputs() {
 	const view = 3;
-	const { page, errors } = await open(`world=e2e-input-${run}&view=${view}&seed=7`);
+	const { page, errors } = await open(`world=e2e-input-${run}&view=${view}&seed=7&debug=1`);
 	const stats = await settle(page, "input", chunksInView(view));
 	const [sx, sy, sz] = stats.spawn.map(Math.floor);
 
@@ -841,6 +841,13 @@ async function inputs() {
 	}, [sx, top, sz]);
 	check(stats.generator === 2, "input: movement and mouse placement run on Terrain");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
+	const hudHidden = () => page.evaluate(() => document.getElementById("hud").hidden);
+	const hudBefore = await hudHidden();
+	await page.keyboard.press("F3");
+	const hudToggled = await hudHidden();
+	await page.keyboard.press("F3");
+	const hudRestored = await hudHidden();
+	check(hudBefore === false && hudToggled === true && hudRestored === false, "input: F3 toggles the debug HUD off and back on");
 
 	await page.mouse.down({ button: "left" });
 	await page.mouse.up({ button: "left" });
@@ -1226,7 +1233,7 @@ async function audio() {
 
 async function partialModels() {
 	const view = 3;
-	const { page, errors } = await open(`world=e2e-models-${run}&view=${view}&seed=2026&time=6000`);
+	const { page, errors } = await open(`world=e2e-models-${run}&view=${view}&seed=2026&time=6000&debug=1`);
 	const waitFor = async (label, predicate, options = {}, ...args) => {
 		try { return await page.waitForFunction(predicate, options, ...args); }
 		catch (error) { throw new Error(`models ${label}: ${error.message}`, { cause: error }); }
@@ -3992,20 +3999,9 @@ async function squids() {
 		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
 
 		const screenshotSession = await page.createCDPSession();
-		const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
-			const api = window.__mc;
-			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-			const water = api.stateId("water");
-			const bx = Math.floor(x), bz = Math.floor(z);
-			let surface = Math.floor(y + 0.4);
-			if (api.getBlock(bx, surface, bz) !== water) throw new Error("squid: body is outside the water column");
-			while (api.getBlock(bx, surface, bz) === water) surface++;
-			if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
-			api.setCamera(x, surface + 2, z, 0, 90);
-			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-		}, id);
-		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
-		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+		// The fixture water cycles three brightness frames, and the bright one hides the squid's red.
+		// Recapture until a darker frame shows through, waiting so the animation can advance.
+		const countSquidPixels = data => page.evaluate(async (data, [red, green, blue]) => {
 			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 			const canvas = new OffscreenCanvas(img.width, img.height);
 			const ctx = canvas.getContext("2d");
@@ -4021,7 +4017,48 @@ async function squids() {
 			}
 			return matching;
 		}, data, fixtureMobColors.squid);
-		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
+		let best = -1, bestImage, info;
+		let attempts = 0;
+		while (attempts < 6 && best <= 20) {
+			if (attempts > 0) await new Promise(r => setTimeout(r, 130));
+			const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
+				const api = window.__mc;
+				const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+				const water = api.stateId("water");
+				const bx = Math.floor(x), bz = Math.floor(z);
+				let surface = Math.floor(y + 0.4);
+				if (api.getBlock(bx, surface, bz) !== water) throw new Error("squid: body is outside the water column");
+				while (api.getBlock(bx, surface, bz) === water) surface++;
+				if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
+				api.setCamera(x, surface + 2, z, 0, 90);
+				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			}, id);
+			info = await page.evaluate(id => {
+				const api = window.__mc;
+				const stats = api.stats();
+				const mob = stats.mobs.find(mob => mob.id === id);
+				if (!mob) return null;
+				const [x, y, z] = mob.position;
+				const water = api.stateId("water");
+				const bx = Math.floor(x), bz = Math.floor(z);
+				let surface = Math.floor(y + 0.4);
+				while (api.getBlock(bx, surface, bz) === water) surface++;
+				const shot = { position: [x, y, z], surface, depth: surface - y };
+				const { camera } = stats;
+				if (camera && [camera.x, camera.y, camera.z].every(Number.isFinite)) {
+					shot.camera = { x: camera.x, y: camera.y, z: camera.z };
+				}
+				return shot;
+			}, id);
+			const matchingPixels = await countSquidPixels(data);
+			attempts++;
+			if (matchingPixels > best) {
+				best = matchingPixels;
+				bestImage = data;
+			}
+		}
+		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(bestImage, "base64"));
+		check(best > 20, "squid: the fixture skin is visible through the water surface", `${best} matching pixels after ${attempts} capture(s); ${JSON.stringify(info)}`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "squid", err, true);

@@ -61,7 +61,7 @@ export const LOCKABLE_CODES = [
 	"NumpadAdd", "NumpadSubtract", "NumpadMultiply", "NumpadDivide", "NumpadDecimal", "NumpadEnter", "NumpadEqual", "NumpadComma", "ContextMenu",
 ];
 export function validKey(code: unknown): code is string {
-	return typeof code === "string" && LOCKABLE_CODES.includes(code) && !["F8", "F11"].includes(code);
+	return typeof code === "string" && LOCKABLE_CODES.includes(code) && !["F3", "F8", "F11"].includes(code);
 }
 interface StorageReader { getItem(key: string): string | null }
 interface StorageWriter { setItem(key: string, value: string): void }
@@ -70,6 +70,18 @@ export function loadSettings(storage: StorageReader & StorageWriter & StorageRem
 	try {
 		const current = storage.getItem(SETTINGS_KEY);
 		const value = JSON.parse((current === null ? storage.getItem(LEGACY_SETTINGS_KEY) : current) ?? "null");
+		let migratedF3 = false;
+		if (value && typeof value === "object" && value.keys && typeof value.keys === "object") {
+			const defaults = defaultSettings().keys;
+			for (const action of ACTIONS) {
+				if (value.keys[action] !== "F3") continue;
+				const replacement = [defaults[action], ...LOCKABLE_CODES].find(code => validKey(code)
+					&& effectiveKeyConflicts({ ...value, keys: { ...value.keys, [action]: code } }).length === 0);
+				if (!replacement) continue;
+				value.keys[action] = replacement;
+				migratedF3 = true;
+			}
+		}
 		if (!value || !value.keys || !ACTIONS.filter(action => action !== "inventory" && action !== "drop" && action !== "chat").every(action => validKey(value.keys[action]))
 			|| !Number.isFinite(value.sensitivity) || value.sensitivity < 0 || value.sensitivity > 200
 			|| !Number.isFinite(value.fov) || value.fov < 30 || value.fov > 110) return defaultSettings();
@@ -93,7 +105,7 @@ export function loadSettings(storage: StorageReader & StorageWriter & StorageRem
 			if (Number.isFinite(volume) && volume >= 0 && volume <= 100) audio[channel] = volume;
 		}
 		const settings: InputSettings = { keys: Object.fromEntries(ACTIONS.map(action => [action, value.keys[action]])) as Record<Action, string>, sensitivity: value.sensitivity, fov: value.fov, audio };
-		if (current === null || missingInventory || missingDrop || missingChat) {
+		if (current === null || missingInventory || missingDrop || missingChat || migratedF3) {
 			try {
 				storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 				if (current === null) storage.removeItem(LEGACY_SETTINGS_KEY);
