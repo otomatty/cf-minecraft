@@ -977,3 +977,7 @@ result = { item = "red_concrete_powder", count = 8 }
 ingredients = ["sand", "sand", "sand", "sand", "gravel", "gravel", "gravel", "gravel", "black_dye"]
 table_only = true
 result = { item = "black_concrete_powder", count = 8 }
+
+[[recipes]]
+ingredients = ["ink_sac"]
+result = { item = "black_dye", count = 1 }

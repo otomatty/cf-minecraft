@@ -1658,3 +1658,8 @@ block = "red_concrete_powder"
 name = "black_concrete_powder"
 id = 476
 block = "black_concrete_powder"
+
+[[items]]
+name = "ink_sac"
+id = 240
+texture = "ink_sac"

@@ -24,6 +24,8 @@ const mobHitboxes = [
 	{ width: 0.6, height: 1.99 },
 	{ width: 0.6, height: 1.7 },
 	{ width: 1.4, height: 0.9 },
+	{ width: 0.8, height: 0.8 },
+	{ width: 0.5, height: 0.9 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 interface TargetPosition {
@@ -224,8 +226,9 @@ export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: read
 	const { width, height } = mobHitboxes[kind];
 	// Animated limbs, held items and swelling can extend past the hitbox.
 	const half = width / 2 + 1;
-	return boxInFrustum(planes, x - eye[0] - half, y - eye[1] - 0.125, z - eye[2] - half,
-		2 * half, height + 0.625, 2 * half);
+	const below = kind === 8 ? 1.25 : 0.125;
+	return boxInFrustum(planes, x - eye[0] - half, y - eye[1] - below, z - eye[2] - half,
+		2 * half, height + 0.5 + below, 2 * half);
 }
 
 /** Cross two cutout sprites through the hitbox, leaving the upper body visible between tongues. */
@@ -316,6 +319,7 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const rotation: Vec3 = [x + pitch, y + yaw, z + roll];
 		const walkPitch = Object.hasOwn(animation.walkPitch, bone.name) ? animation.walkPitch[bone.name]! : 0;
 		const walkYaw = animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
+		const swimYaw = name === "squid" && walkPitch ? Math.atan2(-bone.pivot[0], bone.pivot[2]) / radians : undefined;
 		const pose = rotate(bone.pivot, rotation, 0, poses[parent] ?? (point => point));
 		poses.push(pose);
 		const uvWidth = custom ? SKIN_SIZE : asset.uvWidth * atlasWidth / asset.texture.width;
@@ -327,12 +331,12 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 			slot, cube: compileCube(cube, bone, atlasWidth, atlasHeight, arm),
 		})) : [];
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
-		return { bone, parent, rotation, walkPitch, walkYaw, cubes, armor };
+		return { bone, parent, rotation, walkPitch, walkYaw, swimYaw, cubes, armor };
 	});
 	const floats = bones.reduce((sum, { cubes }) => sum +
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
 	const ys = restPoints.map(point => point[1]), zs = restPoints.map(point => point[2]);
-	const floor = Math.min(...ys);
+	const floor = (marker ? undefined : animation.feetY) ?? Math.min(...ys);
 	const scale = marker ? 1 : fitHeight ? Math.min(1 / 16, height / (Math.max(...ys) - floor)) : 1 / 16;
 	const front = Math.min(...zs), back = Math.max(...zs);
 	// Centre long models over the interaction box so a side view can target the head.
@@ -385,7 +389,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		} else if (name === "spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
-		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" });
+		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
 	const player = compile("player", playerHitbox, "player", classicAsset);
@@ -449,13 +453,25 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const c = Math.cos(yaw) * drawn, s = Math.sin(yaw) * drawn;
 		const [ox, oy, oz] = mob.position.map((value, axis) => value - camera[axis]);
 		const world: Transform = ([x, y, z]) => [ox + c * x + s * (z - centerZ), oy + (y - floor) * drawn, oz + s * x - c * (z - centerZ)];
-		const stride = mob.moving ? Math.sin(timeMs / 100) : 0;
+		const squid = "kind" in mob && mob.kind === 8;
+		const bat = "kind" in mob && mob.kind === 9;
+		const stride = bat ? Math.sin(timeMs * 2 * Math.PI / 250)
+			: mob.moving ? (squid ? (1 - Math.cos(timeMs / 100)) / 2 : Math.sin(timeMs / 100)) : 0;
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
 		const blockLight = (mob.light[1] + 0.5) / 16, skyLight = (mob.light[0] + 0.5) / 16;
 		const poses: Transform[] = [];
-		for (const { bone, parent, rotation, walkPitch, walkYaw } of bones) {
+		for (const { bone, parent, rotation, walkPitch, walkYaw, swimYaw } of bones) {
 			const pitch = walkPitch * stride + (bone.name === "head" ? headPitch : 0);
-			const pose = rotate(bone.pivot, rotation, pitch, parent < 0 ? world : poses[parent], walkYaw * stride);
+			const base = parent < 0 ? world : poses[parent];
+			let pose: Transform;
+			if (swimYaw !== undefined && pitch !== 0) {
+				// Pitch away from the body while preserving the pack's rest rotation.
+				const spread = rotate(bone.pivot, [0, swimYaw, 0], pitch, base);
+				const radial = rotate(bone.pivot, [0, -swimYaw, 0], 0, spread);
+				pose = rotate(bone.pivot, rotation, 0, radial);
+			} else {
+				pose = rotate(bone.pivot, rotation, pitch, base, walkYaw * stride);
+			}
 			poses.push(pose);
 			if (sprites && hasBow && bone.name === skeletonBow.bone) {
 				const texture = sprites.textures.get(skeletonBow.texture);

@@ -11,7 +11,8 @@ import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio,
 const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
 const DIG_INTERVAL_MS = 220;
-const SPIDER_VOICE_INTERVAL_MS = 3000;
+// Moving spider, squid and bat voices, in protocol kind order.
+const MOB_VOICE_INTERVAL_MS: Readonly<Partial<Record<number, number>>> = { 7: 3000, 8: 5000, 9: 4000 };
 
 function blockCell(data: Uint8Array): Vec3 | null {
 	if (data[0] !== S2C.BlockUpdate || data.length < 13) return null;
@@ -31,7 +32,7 @@ function itemCounts(inventory: readonly (InventorySlot | null)[]) {
 export class WorldAudio {
 	private predictedBlocks = new Map<string, { state: number; at: number }>();
 	private stuckArrows = new Set<number>();
-	private nextSpiderVoice = new Map<number, number>();
+	private nextMobVoice = new Map<number, number>();
 	private hits: { position: Vec3; at: number }[] = [];
 	private pickups: { item: number; count: number; position: Vec3; at: number }[] = [];
 	private receivedInventory = false;
@@ -64,7 +65,7 @@ export class WorldAudio {
 	reset(): void {
 		this.predictedBlocks.clear();
 		this.stuckArrows.clear();
-		this.nextSpiderVoice.clear();
+		this.nextMobVoice.clear();
 		this.hits = [];
 		this.pickups = [];
 		this.receivedInventory = false;
@@ -147,13 +148,19 @@ export class WorldAudio {
 				}
 			}
 			if (core.dead) this.resetCave();
-		} else if (id === S2C.MobSpawn && data[5] === 7) {
-			this.nextSpiderVoice.set(entity, 0);
-		} else if (id === S2C.MobMove && now >= (this.nextSpiderVoice.get(entity) ?? Infinity)) {
+		} else if (id === S2C.MobSpawn && MOB_VOICE_INTERVAL_MS[data[5]] !== undefined) {
+			this.nextMobVoice.set(entity, 0);
+		} else if (id === S2C.MobMove && now >= (this.nextMobVoice.get(entity) ?? Infinity)) {
 			const mob = core.mobs.find(mob => mob.id === entity);
-			if (mob?.kind === 7 && Math.hypot(mob.position[0] - mob.previous[0], mob.position[2] - mob.previous[2]) >= 0.01) {
-				audio.play({ kind: "mobAmbient", mob: mob.kind }, mob.position);
-				this.nextSpiderVoice.set(entity, now + SPIDER_VOICE_INTERVAL_MS);
+			const interval = mob && MOB_VOICE_INTERVAL_MS[mob.kind];
+			if (mob && interval !== undefined) {
+				const [x, y, z] = mob.position;
+				const [px, py, pz] = mob.previous;
+				const distance = mob.kind === 7 ? Math.hypot(x - px, z - pz) : Math.hypot(x - px, y - py, z - pz);
+				if (distance >= 0.01) {
+					audio.play({ kind: "mobAmbient", mob: mob.kind }, mob.position);
+					this.nextMobVoice.set(entity, now + interval);
+				}
 			}
 		} else if (id === S2C.MobHurt) {
 			const mob = core.mobs.find(mob => mob.id === entity);
@@ -182,7 +189,7 @@ export class WorldAudio {
 			}
 		} else if (id === S2C.EntityRemove) {
 			if (priorMob) {
-				this.nextSpiderVoice.delete(entity);
+				this.nextMobVoice.delete(entity);
 				const sound = mobRemovalSound(priorMob, now - (mobHurtAt.get(entity) ?? -Infinity));
 				if (sound) audio.play(sound, priorMob.position);
 				if (sound?.kind === "mobDeath") this.emitParticle?.({ kind: "deathPuff", position: priorMob.position }, now);

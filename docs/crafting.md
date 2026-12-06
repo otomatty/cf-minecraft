@@ -173,6 +173,7 @@ result = { item = "oak_planks", count = 4 }
 | `lily_of_the_valley` | `white_dye` ×2 |
 | `bone_meal` | `white_dye` ×1 |
 | `coal` | `black_dye` ×1 |
+| `ink_sac` | `black_dye` ×1 |
 | `coarse_dirt` | `brown_dye` ×1 |
 | `red_dye` + `yellow_dye` | `orange_dye` ×2 |
 | `black_dye` + `white_dye` | `gray_dye` ×2 |

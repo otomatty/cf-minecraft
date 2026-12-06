@@ -43,7 +43,7 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.equal(fixture.entities.size, entityAssetKeys.length);
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
-		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 64, 64 * 64].map(area => area * 4));
+		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32, 64 * 64, 64 * 64].map(area => area * 4));
 });
 
 for (const name of entityNames) {
@@ -58,7 +58,8 @@ for (const name of entityNames) {
 			assert.ok([...bone.pivot, ...(bone.rotation ?? [])].every(Number.isFinite));
 			for (const cube of bone.cubes ?? []) {
 				assert.ok(cube.origin.every(Number.isFinite));
-				assert.ok(cube.size.every(n => Number.isFinite(n) && n > 0));
+				assert.ok(cube.size.every(n => Number.isFinite(n) && n >= 0)
+					&& cube.size.filter(n => n > 0).length >= (name === "bat" ? 2 : 3));
 				for (const [face, rect] of cubeFaces(cube, bone.mirror).entries()) {
 					assert.ok(rect);
 					const [x, y, w, h] = rect;
@@ -70,19 +71,33 @@ for (const name of entityNames) {
 						visible ||= texture.pixels[(row * texture.width + col) * 4 + 3] !== 0;
 					}
 					const openRibcage = name === "skeleton" && bone.name === "body" && face === 4;
-					assert.equal(visible, !openRibcage, `${bone.name} face at ${x},${y}`);
+					assert.equal(visible, !openRibcage && w !== 0 && h !== 0, `${bone.name} face at ${x},${y}`);
 				}
 			}
 		}
 		const { walkPitch, walkYaw = {} } = entityPoses[name];
 		const channels = [...Object.entries(walkPitch), ...Object.entries(walkYaw)];
 		const peaks = channels.map(([, degrees]) => degrees);
-		assert.ok(peaks.some(p => (p ?? 0) > 0) && peaks.some(p => (p ?? 0) < 0));
+		if (name === "squid") assert.deepEqual(peaks, Array(8).fill(30));
+		else assert.ok(peaks.some(p => (p ?? 0) > 0) && peaks.some(p => (p ?? 0) < 0));
 		for (const [bone, degrees] of channels) {
 			assert.ok(names.has(bone) && Number.isFinite(degrees), `invalid walk channel for ${bone}`);
 		}
 	});
 }
+
+test("bat wings and their tips pivot in opposite directions, with the tips attached to the wings", () => {
+	const { bones } = fixture.entities.get("bat")!;
+	const { walkYaw, restRotation } = entityPoses.bat;
+	for (const [side, sign] of [["right", 1], ["left", -1]] as const) {
+		const wing = side + "Wing", tip = wing + "Tip";
+		assert.equal(bones.find(bone => bone.name === wing)?.parent, "body");
+		assert.equal(bones.find(bone => bone.name === tip)?.parent, wing);
+		assert.equal(walkYaw?.[wing], sign * 40);
+		assert.equal(walkYaw?.[tip], sign * 30);
+	}
+	assert.equal(restRotation?.body?.[0], 40);
+});
 
 test("fixture undead eyes are visibly darker than the brow and cheeks", () => {
 	for (const name of ["zombie", "skeleton"] as const) {
