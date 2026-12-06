@@ -100,6 +100,32 @@ test("migration does not repair invalid old preferences or explicit invalid inve
 	}
 });
 
+test("pre-camera preferences migrate to V or the first free key and retain other settings", () => {
+	for (const [forward, camera] of [["ArrowUp", "KeyV"], ["KeyV", "KeyB"], ["KeyV", "KeyG"]]) {
+		const storage = memory();
+		const expected = { ...defaultSettings(), sensitivity: 37, fov: 96 };
+		expected.keys.forward = forward;
+		if (camera === "KeyG") {
+			expected.keys.up = "KeyB";
+			expected.keys.down = "KeyC";
+		}
+		expected.keys.camera = camera;
+		const keys = Object.fromEntries(Object.entries(expected.keys).filter(([action]) => action !== "camera"));
+		storage.setItem(SETTINGS_KEY, JSON.stringify({ ...expected, keys }));
+		assert.deepEqual(loadSettings(storage), expected);
+		assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+	}
+});
+
+test("an explicitly invalid camera binding falls back without migrating", () => {
+	const storage = memory();
+	const settings = { ...defaultSettings(), sensitivity: 37 };
+	const original = JSON.stringify({ ...settings, keys: { ...settings.keys, camera: "Escape" } });
+	storage.setItem(SETTINGS_KEY, original);
+	assert.deepEqual(loadSettings(storage), defaultSettings());
+	assert.equal(storage.getItem(SETTINGS_KEY), original);
+});
+
 test("defaults cover all actions and are independent copies", () => {
 	const settings = defaultSettings();
 	assert.equal(Object.keys(settings.keys).length, ACTIONS.length);
@@ -107,6 +133,7 @@ test("defaults cover all actions and are independent copies", () => {
 	assert.equal(settings.keys.fullscreen, "KeyF");
 	assert.equal(settings.keys.inventory, "KeyE");
 	assert.equal(settings.keys.chat, "KeyT");
+	assert.equal(settings.keys.camera, "KeyV");
 	assert.equal(settings.sensitivity, 100);
 	assert.equal(settings.fov, 70);
 	settings.keys.forward = "ArrowUp";

@@ -883,6 +883,36 @@ async function inputs() {
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
 	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
 
+	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 30), stats.spawn);
+	const checkCamera = async (mode, label) => {
+		try {
+			await page.waitForFunction(mode => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				const crosshairHidden = getComputedStyle(document.getElementById("crosshair")).display === "none";
+				if (cameraMode !== mode || selfDrawn !== (mode !== "first")
+					|| crosshairHidden !== (mode === "front")) return false;
+				return mode !== "back" || Math.hypot(view.x - camera.x,
+					view.y - camera.y - 2, view.z - camera.z + 2 * Math.sqrt(3)) < 0.1;
+			}, { timeout: 1500 }, mode);
+		} catch (err) {
+			if (err.name !== "TimeoutError") throw err;
+			const actual = await page.evaluate(() => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				return { cameraMode, camera, view, selfDrawn };
+			});
+			check(false, label, JSON.stringify(actual));
+			return;
+		}
+		check(true, label);
+	};
+	await checkCamera("first", "input: starts in first person without the local model");
+	await page.keyboard.press("KeyV");
+	await checkCamera("back", "input: V draws the local model from four blocks behind");
+	await page.keyboard.press("KeyV");
+	await checkCamera("front", "input: V draws the local model from the front and hides the crosshair");
+	await page.keyboard.press("KeyV");
+	await checkCamera("first", "input: V returns to first person and hides the local model");
+
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();
 }
