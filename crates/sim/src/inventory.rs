@@ -1001,11 +1001,16 @@ fn matches_shapeless(ingredients: &[world::recipes::Ingredient], items: &[u16], 
     let Some((&first, remaining)) = ingredients.split_first() else {
         return true;
     };
+    let mut seen = [0; 9];
+    let mut seen_count = 0;
     items.iter().enumerate().any(|(index, &item)| {
         let bit = 1 << index;
-        used & bit == 0
-            && ingredient_matches(first, Some(item))
-            && matches_shapeless(remaining, items, used | bit)
+        if used & bit != 0 || seen[..seen_count].contains(&item) {
+            return false;
+        }
+        seen[seen_count] = item;
+        seen_count += 1;
+        ingredient_matches(first, Some(item)) && matches_shapeless(remaining, items, used | bit)
     })
 }
 
