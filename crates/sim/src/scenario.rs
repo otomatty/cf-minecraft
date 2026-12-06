@@ -122,7 +122,8 @@ mod tests {
         // Respawn, sleep, and the morning counter are zero here, but they are hashed.
         // The PvP immunity counter is also zero here and now participates in the hash.
         // The weather countdown is hashed and the join now sends weather.
-        assert_eq!(run(2026, 600), 0x478f465935476fe6);
+        // Armor slots are hashed and appended to Inventory packets.
+        assert_eq!(run(2026, 600), 0x292e2f46e2eb1c86);
     }
 
     #[test]

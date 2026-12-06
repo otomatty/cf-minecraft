@@ -164,10 +164,19 @@ export function fixtureArtRGB(path, variant, index = 0) {
 	return [variant ? 88 : 208, 32 + index * 13, 76 + crc32(Buffer.from(path)) % 150];
 }
 
+export const fixtureArmorColor = [241, 12, 205];
+
 export function fixtureArtEntries(variant = false) {
 	return [...packArtDimensions].map(([path, [width, height]]) => {
+		const file = "resource_pack/textures/" + path;
+		if (path.startsWith("models/armor/leather_")) {
+			const pixels = new Uint8Array(width * height * 4);
+			for (let i = 4; i < pixels.length; i += 4) pixels.set([204, 204, 204, 255], i);
+			return [file + ".tga", rleSkin(width, height, pixels)];
+		}
 		const pixel = (x, y) => {
 			const rgb = index => fixtureArtRGB(path, variant, index);
+			if (path.startsWith("models/armor/")) return [...fixtureArmorColor, x || y ? 255 : 0];
 			if (path.startsWith("environment/destroy_stage_")) {
 				const stage = Number(path.at(-1));
 				return y >= 3 && y <= 3 + stage && x >= 4 && x <= 11 ? [...rgb(stage), 255] : [255, 255, 255, 1];
@@ -184,7 +193,7 @@ export function fixtureArtEntries(variant = false) {
 			if (path === "environment/clouds") return [...rgb(0), (x + 2 * y) % 31 < 9 ? 255 : 0];
 			return [...rgb(0), y >= 2 && y <= 6 && (path.endsWith("_half") ? x <= 3 : x >= 2 && x <= 6) ? 255 : 0];
 		};
-		return ["resource_pack/textures/" + path + ".png", rgbaPng(width, height, pixel)];
+		return [file + ".png", rgbaPng(width, height, pixel)];
 	});
 }
 

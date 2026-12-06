@@ -19,9 +19,11 @@ export function materialFor(block: string): Material {
 
 type BlockSound = { kind: "break" | "place" | "dig" | "step" | "jump" | "land"; material: Material };
 type MobSound = { kind: "mobAmbient" | "mobHurt" | "mobDeath"; mob: MobKind };
+export const armorMaterials = { leather: "leather", copper: "copper", iron: "iron", golden: "gold", diamond: "diamond" } as const;
+type ArmorMaterial = typeof armorMaterials[keyof typeof armorMaterials] | "generic";
 export type AmbientSound = { kind: "lavaPop" | "lavaAmbient" | "waterAmbient" | "fire" | "cave" };
-export type SynthesizedSound = BlockSound | MobSound | {
-	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "click";
+export type SynthesizedSound = BlockSound | MobSound | { kind: "armorEquip"; material: ArmorMaterial } | {
+	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "swordSwing" | "click";
 } | {
 	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
 };

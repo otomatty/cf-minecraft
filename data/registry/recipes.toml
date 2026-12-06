@@ -223,6 +223,158 @@ table_only = true
 result = { item = "pumpkin_pie", count = 1 }
 
 [[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "#planks", "|" = "stick" }
+result = { item = "wooden_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "cobblestone", "|" = "stick" }
+result = { item = "stone_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "copper_ingot", "|" = "stick" }
+result = { item = "copper_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "iron_ingot", "|" = "stick" }
+result = { item = "iron_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "gold_ingot", "|" = "stick" }
+table_only = true
+result = { item = "golden_sword", count = 1 }
+
+[[recipes]]
+pattern = ["#", "#", "|"]
+key = { "#" = "diamond", "|" = "stick" }
+table_only = true
+result = { item = "diamond_sword", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #"]
+key = { "#" = "leather" }
+table_only = true
+result = { item = "leather_helmet", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "###", "###"]
+key = { "#" = "leather" }
+table_only = true
+result = { item = "leather_chestplate", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #", "# #"]
+key = { "#" = "leather" }
+table_only = true
+result = { item = "leather_leggings", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "# #"]
+key = { "#" = "leather" }
+table_only = true
+result = { item = "leather_boots", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #"]
+key = { "#" = "copper_ingot" }
+table_only = true
+result = { item = "copper_helmet", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "###", "###"]
+key = { "#" = "copper_ingot" }
+table_only = true
+result = { item = "copper_chestplate", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #", "# #"]
+key = { "#" = "copper_ingot" }
+table_only = true
+result = { item = "copper_leggings", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "# #"]
+key = { "#" = "copper_ingot" }
+table_only = true
+result = { item = "copper_boots", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #"]
+key = { "#" = "iron_ingot" }
+table_only = true
+result = { item = "iron_helmet", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "###", "###"]
+key = { "#" = "iron_ingot" }
+table_only = true
+result = { item = "iron_chestplate", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #", "# #"]
+key = { "#" = "iron_ingot" }
+table_only = true
+result = { item = "iron_leggings", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "# #"]
+key = { "#" = "iron_ingot" }
+table_only = true
+result = { item = "iron_boots", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #"]
+key = { "#" = "gold_ingot" }
+table_only = true
+result = { item = "golden_helmet", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "###", "###"]
+key = { "#" = "gold_ingot" }
+table_only = true
+result = { item = "golden_chestplate", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #", "# #"]
+key = { "#" = "gold_ingot" }
+table_only = true
+result = { item = "golden_leggings", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "# #"]
+key = { "#" = "gold_ingot" }
+table_only = true
+result = { item = "golden_boots", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #"]
+key = { "#" = "diamond" }
+table_only = true
+result = { item = "diamond_helmet", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "###", "###"]
+key = { "#" = "diamond" }
+table_only = true
+result = { item = "diamond_chestplate", count = 1 }
+
+[[recipes]]
+pattern = ["###", "# #", "# #"]
+key = { "#" = "diamond" }
+table_only = true
+result = { item = "diamond_leggings", count = 1 }
+
+[[recipes]]
+pattern = ["# #", "# #"]
+key = { "#" = "diamond" }
+table_only = true
+result = { item = "diamond_boots", count = 1 }
+
+[[recipes]]
 ingredients = ["spruce_log"]
 result = { item = "spruce_planks", count = 4 }
 

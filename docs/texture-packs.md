@@ -23,9 +23,11 @@ WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイ�
 - ZIP の直下、または直下の1つのフォルダーに `resource_pack/` が必要です。`manifest.json` の `header` には Bedrock Samples の UUID と、非負の整数3個の `min_engine_version` が必要です。`bedrock-samples-v…-full.zip` の版の先頭3要素が一致すればファイル名の版を表示し、プレビューの接尾辞も引き継ぎます。それ以外では `min_engine_version` を表示します。
 - `resource_pack/textures/` の `terrain_texture.json` と `item_texture.json` を使い、ゲームに対応するブロック面とアイテムの画像を取り出します。画像を取得するには `-full.zip` を選びます。
 - チェストのブロック面は `chest_inventory` の0番目（`chest_top`）、1番目（`chest_side`）、2番目（`chest_front`）を使います。アイテムのアイコンもブロックの面から描画します。
+- 防具の HUD には `textures/ui/armor_full`、`armor_half`、`armor_empty`（各 9 × 9）、所持品の空の防具欄には同じディレクトリの `empty_armor_slot_helmet`、`empty_armor_slot_chestplate`、`empty_armor_slot_leggings`、`empty_armor_slot_boots`（各 16 × 16）を取り込みます。空欄用の画像がなければ枠だけを表示します。
 - PNG を優先し、同じパスに PNG がなければカラーマップなしの32ビット TGA（非圧縮・RLE）を使います。ブロックとアイテムは画像の先頭の正方形を最近傍で 16 × 16 に変換します。水の縦並び画像は最大32コマを取り込み、元のコマ数に応じて繰り返します。草の側面はパックの土と草の重ね画像を合成し、バイオームの草色を使います。
 
 - エンティティのクライアント定義から画像のパスとモデルの識別子を取得する。スキンは元の寸法で保存する。モデルは `models/` の旧形式（継承を含む）と現行の `minecraft:geometry` の形式に対応する。[モブの描画アセット](entities.md#モブの描画アセット)
+- 装着中の防具には `textures/models/armor/` の `leather_1.tga`、`leather_2.tga` と、`copper`、`iron`、`gold`、`diamond` の `_1.png`、`_2.png` を取り込む（各 64 × 32）。モブと同じスキン配列に載せ、革は描画用の画像に茶色を掛ける。[防具](items.md#防具)
 - 燃えているときの炎は `textures/blocks/fire_0` の縦並びのコマを使う。爆発・煙・水しぶき・雨の跳ね・松明の炎・打撃の火花・溶岩の火の粉・Mob の消滅・泡のコマは、パーティクル定義（9 ファイル）の画像パスと UV を使って切り出す。以前に取り込んだパックで追加の絵を使うには、同じ公式 ZIP を入れ直す。[パーティクルの仕様](particles.md)
 
 - 効果音は `sounds/sound_definitions.json` が参照する FSB5 の FADPCM・PCM16 を取り込みます。音の定義は 4 MiB、音ファイルは各 4 MiB で、最大 8 個をイベントごとに選び、画像とは別に合計 24 MiB まで保存します。[効果音と BGM](audio.md)

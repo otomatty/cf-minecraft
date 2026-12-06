@@ -1,6 +1,6 @@
 //! Survival health and the per-tick state that drives it.
 
-use protocol::{DeathCause, PlayerVitals, MAX_AIR, MAX_FOOD, MAX_HEALTH};
+use protocol::{DeathCause, PlayerVitals, MAX_AIR, MAX_FOOD, MAX_HEALTH, S2C};
 use world::{blocks, items, Fnv64, World, MIN_Y};
 
 use crate::{arrow::Arrow, inventory::Screen, point_in_lava, Client, GameMode, Server};
@@ -172,15 +172,6 @@ impl Health {
         }
     }
 
-    pub(crate) fn damage_from_player(&mut self, amount: u8, cause: DeathCause) -> bool {
-        if self.pvp_hurt_ticks != 0 {
-            return false;
-        }
-        self.damage(amount, cause);
-        self.pvp_hurt_ticks = PVP_IMMUNITY_TICKS;
-        true
-    }
-
     pub(crate) fn damage(&mut self, amount: u8, cause: DeathCause) {
         let before = self.vitals.health;
         let was_dead = self.vitals.dead;
@@ -283,7 +274,58 @@ pub(crate) fn hash_height(h: &mut Fnv64, height: Option<f64>) {
     }
 }
 
+fn reduced_damage(amount: u8, defense: u8) -> u8 {
+    let reduction = (u16::from(amount) * u16::from(defense) / 25) as u8;
+    (amount - reduction).max(1)
+}
+
 impl Client {
+    pub(crate) fn damage_from_player(
+        &mut self,
+        amount: u8,
+        cause: DeathCause,
+        id: u32,
+        outbox: &mut Vec<(u32, Vec<u8>)>,
+    ) -> bool {
+        if self.health.pvp_hurt_ticks != 0 {
+            return false;
+        }
+        self.damage(amount, cause, id, outbox);
+        self.health.pvp_hurt_ticks = PVP_IMMUNITY_TICKS;
+        true
+    }
+
+    /// Applies combat damage after the caller's survival and hit checks.
+    pub(crate) fn damage(
+        &mut self,
+        amount: u8,
+        cause: DeathCause,
+        id: u32,
+        outbox: &mut Vec<(u32, Vec<u8>)>,
+    ) {
+        let mut amount = amount;
+        if amount != 0
+            && matches!(
+                cause,
+                DeathCause::Zombie
+                    | DeathCause::Spider
+                    | DeathCause::Arrow
+                    | DeathCause::Player
+                    | DeathCause::Explosion
+            )
+        {
+            let defense = self.inventory.defense();
+            amount = reduced_damage(amount, defense);
+            if defense != 0 {
+                self.inventory_dirty = true;
+                for _ in 0..self.inventory.wear_armor() {
+                    outbox.push((id, S2C::ToolBreak.encode()));
+                }
+            }
+        }
+        self.health.damage(amount, cause);
+    }
+
     fn selected_food(&self) -> Option<u8> {
         if self.health.vitals.food == MAX_FOOD || self.inventory.screen != Screen::None {
             return None;
@@ -336,6 +378,11 @@ impl Client {
 impl Server {
     pub(crate) fn use_item(&mut self, id: u32) {
         let client = self.clients.get_mut(&id).unwrap();
+        if client.joined && client.inventory.equip_selected() {
+            client.health.cancel_using_item();
+            client.inventory_dirty = true;
+            return;
+        }
         if client.health.eating.is_some() || client.health.bow.is_some() {
             return;
         }
@@ -507,6 +554,149 @@ mod tests {
     }
 
     #[test]
+    fn armor_damage_rounds_down_reduction_and_checks_the_cause() {
+        for (defense, expected) in [(0, [1, 3, 10]), (7, [1, 3, 8]), (20, [1, 1, 2])] {
+            assert_eq!(
+                [1, 3, 10].map(|damage| reduced_damage(damage, defense)),
+                expected
+            );
+        }
+        let mut s = joined(GameMode::Survival);
+        let victim = s.clients.get_mut(&1).unwrap();
+        for item in 226..=229 {
+            victim
+                .inventory
+                .set(
+                    0,
+                    Some(Stack {
+                        item,
+                        count: 1,
+                        damage: 0,
+                    }),
+                )
+                .unwrap();
+            assert!(victim.inventory.equip_selected());
+        }
+        assert_eq!(victim.inventory.defense(), 20);
+        for cause in [
+            DeathCause::Fall,
+            DeathCause::Suffocation,
+            DeathCause::Drowning,
+            DeathCause::Lava,
+            DeathCause::Starvation,
+            DeathCause::Void,
+        ] {
+            victim.health.vitals.health = MAX_HEALTH;
+            victim.damage(10, cause, 1, &mut s.outbox);
+            assert_eq!(victim.health.vitals.health, 10, "{cause:?}");
+            assert!(victim
+                .inventory
+                .armor()
+                .iter()
+                .flatten()
+                .all(|stack| stack.damage == 0));
+        }
+        for (damage, cause) in [
+            DeathCause::Zombie,
+            DeathCause::Spider,
+            DeathCause::Arrow,
+            DeathCause::Player,
+            DeathCause::Explosion,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            victim.health.vitals.health = MAX_HEALTH;
+            victim.damage(3, cause, 1, &mut s.outbox);
+            assert_eq!(victim.health.vitals.health, 19, "{cause:?}");
+            assert!(victim
+                .inventory
+                .armor()
+                .iter()
+                .flatten()
+                .all(|stack| usize::from(stack.damage) == damage + 1));
+        }
+        assert!(s.outbox.is_empty());
+    }
+
+    #[test]
+    fn armor_breaks_only_on_landed_survival_hits_and_remaining_pieces_drop_on_death() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let mut s = pvp_players(mode);
+            for stack in [
+                Stack {
+                    item: 210,
+                    count: 1,
+                    damage: 59,
+                },
+                Stack {
+                    item: 211,
+                    count: 1,
+                    damage: 15,
+                },
+            ] {
+                s.clients
+                    .get_mut(&2)
+                    .unwrap()
+                    .inventory
+                    .set(0, Some(stack))
+                    .unwrap();
+                s.handle_packet(2, &C2S::UseItem.encode());
+                s.tick();
+            }
+            s.take_outbox();
+            let attack = C2S::AttackPlayer { id: 2 }.encode();
+            s.handle_packet(1, &attack);
+            s.handle_packet(1, &attack);
+            s.tick();
+            let outbox = s.take_outbox();
+            let victim = &s.clients[&2];
+            if mode == GameMode::Creative {
+                assert_eq!(victim.health.vitals.health, 20);
+                assert_eq!(victim.inventory.armor()[0].unwrap().damage, 59);
+                assert_eq!(victim.inventory.armor()[1].unwrap().damage, 15);
+                assert!(outbox
+                    .iter()
+                    .all(|(_, bytes)| *bytes != S2C::ToolBreak.encode()));
+                continue;
+            }
+            assert_eq!(victim.health.vitals.health, 19);
+            assert_eq!(victim.inventory.armor()[0], None);
+            assert_eq!(victim.inventory.armor()[1].unwrap().damage, 16);
+            assert_eq!(
+                outbox
+                    .iter()
+                    .filter(|(_, bytes)| *bytes == S2C::ToolBreak.encode())
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>(),
+                [2]
+            );
+            assert!(outbox.iter().any(|(id, bytes)| *id == 2 &&
+                matches!(S2C::decode(bytes), Ok(S2C::Inventory { armor, .. }) if armor[0].is_none() && armor[1] == Some((211, 1, 16)))));
+            assert!(outbox.iter().any(|(id, bytes)| *id == 1
+                && matches!(
+                    S2C::decode(bytes),
+                    Ok(S2C::PlayerArmor {
+                        id: 2,
+                        items: [0, 211, 0, 0]
+                    })
+                )));
+            s.clients
+                .get_mut(&2)
+                .unwrap()
+                .health
+                .damage(MAX_HEALTH, DeathCause::Fall);
+            s.finish_player_death(2);
+            assert_eq!(s.clients[&2].inventory.armor(), &[None; 4]);
+            let drop = s.entities.values().next().unwrap();
+            assert_eq!(
+                (drop.item, drop.count, drop.damage, drop.pickup_delay),
+                (211, 1, 16, 40)
+            );
+        }
+    }
+
+    #[test]
     fn melee_pvp_validates_players_reach_and_game_mode() {
         let mut s = pvp_players(GameMode::Survival);
         for (attacker, target) in [(1, 1), (1, 4), (1, 99), (4, 2)] {
@@ -555,7 +745,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(knockbacks, [(2, [0.4, 0.36, 0.0])]);
 
-        let item = items::by_name("stone_axe").unwrap();
+        let item = items::by_name("stone_sword").unwrap();
         s.clients
             .get_mut(&1)
             .unwrap()
@@ -578,10 +768,10 @@ mod tests {
 
         send(&mut s, attack.clone());
         s.tick();
-        assert_eq!(s.clients[&2].health.vitals.health, 15);
+        assert_eq!(s.clients[&2].health.vitals.health, 14);
         assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().damage, 1);
         let victim = s.clients.get_mut(&2).unwrap();
-        victim.health.damage(12, DeathCause::Fall);
+        victim.health.damage(11, DeathCause::Fall);
         assert_eq!(victim.health.vitals.health, 3);
 
         advance(&mut s, 9);
@@ -1128,6 +1318,50 @@ mod tests {
     }
 
     #[test]
+    fn equipping_armor_cancels_eating_or_bow_draw() {
+        let food = items::by_name("carrot").unwrap();
+        let helmet = Some(Stack {
+            item: items::by_name("iron_helmet").unwrap(),
+            count: 1,
+            damage: 0,
+        });
+        let old_helmet = Some(Stack {
+            item: items::by_name("leather_helmet").unwrap(),
+            count: 1,
+            damage: 3,
+        });
+        for (mut s, equipped) in [
+            (with_food(GameMode::Survival, 15, food), None),
+            (with_bow(GameMode::Survival, &[(1, 2)]), old_helmet),
+        ] {
+            if equipped.is_some() {
+                let inventory = &mut s.clients.get_mut(&1).unwrap().inventory;
+                let held = inventory.selected_stack();
+                inventory.set(0, equipped).unwrap();
+                assert!(inventory.equip_selected());
+                inventory.set(0, held).unwrap();
+            }
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, 5);
+
+            let client = s.clients.get_mut(&1).unwrap();
+            assert_eq!(client.health.eating.is_some(), equipped.is_none());
+            assert_eq!(client.health.bow.is_some(), equipped.is_some());
+            client.inventory.set(0, helmet).unwrap();
+
+            // Check immediately, before the tick can clear stale use state.
+            s.use_item(1);
+
+            let client = &s.clients[&1];
+            assert_eq!(client.inventory.armor()[0], helmet);
+            assert_eq!(client.inventory.selected_stack(), equipped);
+            assert!(client.health.eating.is_none());
+            assert!(client.health.bow.is_none());
+            assert!(client.inventory_dirty);
+        }
+    }
+
+    #[test]
     fn bow_requires_ammo_only_in_survival_and_a_minimum_draw_in_both_modes() {
         let mut s = with_bow(GameMode::Survival, &[]);
         send(&mut s, C2S::UseItem);
@@ -1621,7 +1855,7 @@ mod tests {
             assert!(statuses(packets(&mut s)).contains(&dead.packet()));
 
             let mut bytes = s.inventory_data(1).unwrap();
-            assert_eq!(bytes[0], 7);
+            assert_eq!(bytes[0], 8);
             assert_eq!(bytes[256], 5);
             assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);

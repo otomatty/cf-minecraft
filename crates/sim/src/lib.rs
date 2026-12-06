@@ -43,7 +43,9 @@ pub enum GameMode {
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protocol::{ChatKind, DeathCause, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C};
+use protocol::{
+    ChatKind, DeathCause, ARMOR_SLOT_COUNT, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C,
+};
 use world::io::Reader;
 use world::{blocks, items, Chunk, Fnv64, World, HEIGHT, MIN_Y};
 use worldgen::Generator;
@@ -198,6 +200,7 @@ struct Client {
     /// Host-supplied appearance. Not persisted and not part of `state_hash`.
     skin: protocol::PlayerSkin,
     inventory: Inventory,
+    synced_armor: [u16; ARMOR_SLOT_COUNT],
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
@@ -267,6 +270,7 @@ impl Client {
         tool.map_or(1, |tool| {
             tool.tier
                 + match tool.kind {
+                    items::ToolKind::Sword => 3,
                     items::ToolKind::Axe => 2,
                     items::ToolKind::Pickaxe => 1,
                     items::ToolKind::Shovel | items::ToolKind::Hoe => 0,
@@ -463,6 +467,7 @@ impl Server {
         self.outbox.push((
             id,
             S2C::Inventory {
+                armor: client.inventory.armor().map(|slot| slot.map(Stack::wire)),
                 chest: Box::new(chest.map(|s| s.map(Stack::wire))),
                 furnace: f.slots.map(|s| s.map(Stack::wire)),
                 burn: f.burn.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
@@ -862,6 +867,9 @@ impl Server {
                 visible_eggs: BTreeMap::new(),
                 egg_cooldown: 0,
                 visible_players: BTreeMap::new(),
+                synced_armor: inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item)),
                 inventory,
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
@@ -1206,13 +1214,23 @@ impl Server {
             yaw: f32,
             pitch: f32,
             skin: protocol::PlayerSkin,
+            armor: [u16; ARMOR_SLOT_COUNT],
             chunk: ChunkPos,
         }
+        let mut armor_updates = Vec::new();
         let players: BTreeMap<u32, Nearby> = self
             .clients
-            .iter()
+            .iter_mut()
             .filter(|(_, client)| client.joined && !client.health.vitals.dead)
             .map(|(&id, client)| {
+                let armor = client
+                    .inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item));
+                if client.synced_armor != armor {
+                    client.synced_armor = armor;
+                    armor_updates.push((id, S2C::PlayerArmor { id, items: armor }.encode()));
+                }
                 (
                     id,
                     Nearby {
@@ -1221,6 +1239,7 @@ impl Server {
                         yaw: client.yaw,
                         pitch: client.pitch,
                         skin: client.skin,
+                        armor,
                         chunk: client.center(),
                     },
                 )
@@ -1260,6 +1279,22 @@ impl Server {
                     Some(_) => continue,
                 };
                 self.outbox.push((viewer, packet.encode()));
+                if matches!(packet, S2C::PlayerSpawn { .. }) {
+                    self.outbox.push((
+                        viewer,
+                        S2C::PlayerArmor {
+                            id,
+                            items: players[&id].armor,
+                        }
+                        .encode(),
+                    ));
+                }
+            }
+            for (id, packet) in &armor_updates {
+                // A newly visible player already sent armor immediately after their spawn.
+                if visible.contains_key(id) && client.visible_players.contains_key(id) {
+                    self.outbox.push((viewer, packet.clone()));
+                }
             }
             client.visible_players = visible;
         }
@@ -2000,8 +2035,8 @@ impl Server {
         }
         let damage = source.attack_damage();
         let velocity = mob::player_knockback(source.pos, self.clients[&target].pos);
-        let health = &mut self.clients.get_mut(&target).unwrap().health;
-        if health.damage_from_player(damage, DeathCause::Player) {
+        let victim = self.clients.get_mut(&target).unwrap();
+        if victim.damage_from_player(damage, DeathCause::Player, target, &mut self.outbox) {
             let attacker_name = self.clients[&attacker].display_name.clone();
             let dead = self.clients[&target].health.vitals.dead;
             self.finish_pvp_hit(target, &attacker_name, velocity, dead);
@@ -2817,6 +2852,7 @@ impl Server {
                 .chain(client.inventory.crafting)
                 .chain([client.inventory.cursor])
                 .chain(client.inventory.table)
+                .chain(*client.inventory.armor())
             {
                 h.bytes(&slot.map_or(0, |s| s.item).to_be_bytes());
                 h.u8(slot.map_or(0, |s| s.count));
@@ -3830,6 +3866,113 @@ mod tests {
             ]
         );
         assert!(s.clients[&3].visible_players.is_empty());
+    }
+
+    fn queue_helmet(s: &mut Server, id: u32, item: u16) {
+        s.clients.get_mut(&id).unwrap().inventory.cursor = Some(Stack {
+            item,
+            count: 1,
+            damage: 0,
+        });
+        s.handle_packet(
+            id,
+            &C2S::ClickSlot {
+                slot: protocol::ARMOR_SLOT_START,
+                button: 0,
+                shift: false,
+            }
+            .encode(),
+        );
+    }
+
+    fn armor_packets(s: &mut Server) -> Vec<(u32, S2C)> {
+        s.take_outbox()
+            .into_iter()
+            .filter_map(|(viewer, bytes)| match S2C::decode(&bytes).unwrap() {
+                packet @ S2C::PlayerArmor { .. } => Some((viewer, packet)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn armor_wear_does_not_sync_an_unchanged_item_id() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let helmet = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, helmet);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [helmet, 0, 0, 0]
+                }
+            )]
+        );
+
+        let inventory = &mut s.clients.get_mut(&2).unwrap().inventory;
+        assert_eq!(inventory.wear_armor(), 0);
+        assert_eq!(inventory.armor()[0].unwrap().damage, 1);
+        s.tick();
+        assert!(armor_packets(&mut s).is_empty());
+    }
+
+    #[test]
+    fn armor_changes_sync_only_to_viewers_who_can_see_the_player() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let near = s.clients[&1].pos;
+        s.clients.get_mut(&1).unwrap().pos[0] += 80.0;
+        s.tick();
+        assert!(!s.clients[&1].in_view(s.clients[&2].center()));
+        assert!(!s.clients[&1].visible_players.contains_key(&2));
+        s.take_outbox();
+
+        let leather = items::by_name("leather_helmet").unwrap();
+        queue_helmet(&mut s, 2, leather);
+        s.tick();
+        assert_eq!(s.clients[&2].inventory.armor()[0].unwrap().item, leather);
+        assert!(armor_packets(&mut s).is_empty());
+
+        s.clients.get_mut(&1).unwrap().pos = near;
+        s.tick();
+        assert!(s.clients[&1].visible_players.contains_key(&2));
+        let armor = S2C::PlayerArmor {
+            id: 2,
+            items: [leather, 0, 0, 0],
+        }
+        .encode();
+        assert!(s.take_outbox().windows(2).any(|pair| {
+            pair[0].0 == 1
+                && matches!(S2C::decode(&pair[0].1), Ok(S2C::PlayerSpawn { id: 2, .. }))
+                && pair[1].0 == 1
+                && pair[1].1 == armor
+        }));
+
+        let iron = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, iron);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [iron, 0, 0, 0]
+                }
+            )]
+        );
     }
 
     #[test]
@@ -6462,6 +6605,47 @@ mod crafting_server_tests {
         s.handle_packet(1, &C2S::UseBlock { x, y, z }.encode());
         s.tick();
     }
+    #[test]
+    fn armor_clicks_in_container_screens_are_rejected_and_resynced() {
+        let mut s = server();
+        let pos = table(&mut s);
+        let helmet = Some(Stack {
+            item: 210,
+            count: 1,
+            damage: 31,
+        });
+        s.clients.get_mut(&1).unwrap().inventory.cursor = helmet;
+        for (block, screen) in [
+            (blocks::CRAFTING_TABLE, 1),
+            (blocks::FURNACE, 2),
+            (blocks::CHEST, 3),
+        ] {
+            s.world.set_block(pos[0], pos[1], pos[2], block);
+            use_table(&mut s, pos);
+            s.take_outbox();
+            let rejected = s.stats.packets_rejected;
+            s.handle_packet(
+                1,
+                &C2S::ClickSlot {
+                    slot: 81,
+                    button: 0,
+                    shift: false,
+                }
+                .encode(),
+            );
+            s.tick();
+            assert_eq!(s.stats.packets_rejected, rejected + 1);
+            assert_eq!(s.clients[&1].inventory.cursor, helmet);
+            assert_eq!(s.clients[&1].inventory.armor(), &[None; ARMOR_SLOT_COUNT]);
+            assert!(s.take_outbox().iter().any(|(_, bytes)| {
+                matches!(S2C::decode(bytes), Ok(S2C::Inventory { screen: actual, .. }) if actual == screen)
+            }));
+            s.handle_packet(1, &C2S::CloseInventory.encode());
+            s.tick();
+            s.clients.get_mut(&1).unwrap().inventory.cursor = helmet;
+        }
+    }
+
     #[test]
     fn opens_only_reachable_tables_and_rejects_inactive_grid_slots() {
         let mut s = server();
