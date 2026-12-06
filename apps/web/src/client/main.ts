@@ -1119,8 +1119,8 @@ async function main(): Promise<void> {
 		cursorIcon.style.top = `${event.clientY+12}px`;
 	});
 	function paintInventoryScreen(): void {
-		const active = visibleInventory();
-		if (!active || active.kind === CARTOGRAPHY_SCREEN) {
+		const active = visibleInventory() ?? inventoryViews[0];
+		if (active.kind === CARTOGRAPHY_SCREEN) {
 			cursorIcon.hidden = true;
 			return;
 		}
@@ -1155,7 +1155,7 @@ async function main(): Promise<void> {
 		}
 		paintItemIcon(cursorCanvas, display.cursor?.item, display.cursor?.damage, iconTint);
 		cursorCount.textContent = display.cursor && display.cursor.count >= 2 ? String(display.cursor.count) : "";
-		cursorIcon.hidden = !display.cursor;
+		cursorIcon.hidden = active.screen.hidden || !display.cursor;
 	}
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
