@@ -360,7 +360,7 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
-Terrain2 の `terrain2_fingerprint(2026)` は **`8346e56ef438ffb4`**。同じ 49 チャンクに続けて、最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを調べる。重複は省く。[村の生成](villages.md#決定性と指紋)
+Terrain2 の `terrain2_fingerprint(2026)` は **`80e193beac36716f`**。同じ 49 チャンクに続けて、最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを調べる。重複は省く。[村の生成](villages.md#決定性と指紋)
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で取得できる。
 `pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2 の一致を検査する。

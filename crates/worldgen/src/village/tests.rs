@@ -266,6 +266,102 @@ fn loot_uses_distinct_slots_and_registered_items() {
 }
 
 #[test]
+fn workplace_rates_follow_biome_profession_weights() {
+    use world::village_professions::{group_name, PROFESSIONS};
+
+    let workplaces = || Kind::WORKPLACES.into_iter().chain([Kind::Church]);
+    let mut groups = BTreeMap::<_, (usize, [usize; PROFESSIONS])>::new();
+    let mut sample = |seed, bounds, mesa_only| {
+        let terrain = terrain2(seed);
+        let mut surface = terrain.surface_sampler();
+        // Use the same candidates and viability check as village_centers, retaining
+        // the layouts for counting without generating terrain chunks.
+        for village in find_villages(&terrain, bounds, None, &mut surface) {
+            let [x, y, z] = village.center;
+            let name = group_name(terrain.biome_for_height(x, z, y));
+            if mesa_only && name != "mesa" {
+                continue;
+            }
+            let layout = village.build_layout(&terrain, &mut surface);
+            if !layout.viable {
+                continue;
+            }
+            let (villages, counts) = groups.entry(name).or_default();
+            *villages += 1;
+            for (kind, count) in workplaces().zip(counts) {
+                *count += usize::from(layout.lots.iter().any(|lot| lot.kind == kind));
+            }
+        }
+    };
+    let base = Bounds {
+        min: [-12_288; 2],
+        max: [12_287; 2],
+    };
+    for seed in 0..6 {
+        sample(seed, base, false);
+    }
+    // Red mesa villages are rare. Sample additional 4096-block squares
+    // with red mesa centers outside the base survey for these seeds.
+    let mesa_squares: &[(i64, &[[i32; 2]])] = &[
+        (0, &[[-5, -4], [3, -6], [4, -8]]),
+        (
+            1,
+            &[
+                [-8, -7],
+                [-7, 7],
+                [-5, -5],
+                [-1, -5],
+                [3, -6],
+                [3, 2],
+                [6, 7],
+            ],
+        ),
+        (2, &[[-4, -7], [-2, -8]]),
+        (3, &[[-5, -2], [-2, 3]]),
+        (4, &[[-8, 7]]),
+        (5, &[[7, -7], [7, -4]]),
+        (6, &[[-5, -1], [-3, -6], [4, 0]]),
+        (7, &[[0, -5], [3, 3], [7, 3]]),
+    ];
+    for &(seed, squares) in mesa_squares {
+        for &square in squares {
+            let min = square.map(|n| n * 4096);
+            sample(
+                seed,
+                Bounds {
+                    min,
+                    max: min.map(|n| n + 4095),
+                },
+                true,
+            );
+        }
+    }
+    for (&group, &(villages, counts)) in &groups {
+        let rates = counts.map(|count| 100.0 * count as f64 / villages as f64);
+        eprintln!("{group} ({villages} villages): {rates:.1?}");
+    }
+    for group in ["default", "desert", "snow", "mesa"] {
+        assert!(
+            groups
+                .get(group)
+                .is_some_and(|&(villages, _)| villages >= 20),
+            "{group}"
+        );
+    }
+    let rate = |group: &str, kind: Kind| {
+        let (villages, counts) = groups[group];
+        let i = workplaces()
+            .position(|workplace| workplace == kind)
+            .unwrap();
+        counts[i] as f64 / villages as f64
+    };
+    assert!(rate("desert", Kind::Mason) > rate("desert", Kind::FishingHut));
+    assert!(rate("desert", Kind::Mason) > rate("default", Kind::Mason));
+    assert!(rate("snow", Kind::FishingHut) > rate("default", Kind::FishingHut));
+    assert!(rate("mesa", Kind::Armorer) > rate("default", Kind::Armorer));
+}
+
+#[test]
 fn buildings_and_loot_appear_in_generated_villages() {
     let mut counts = [0; Kind::ALL.len()];
     let mut distribution = BTreeMap::new();

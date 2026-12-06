@@ -209,12 +209,13 @@ impl Village {
         terrain: &TerrainGenerator,
         surface: &mut impl FnMut(i32, i32) -> i32,
     ) -> Layout {
-        let [x, _, z] = self.center;
+        let [x, y, z] = self.center;
+        let weights = world::village_professions::weights(terrain.biome_for_height(x, z, y));
         let near_water = Direction::ALL.into_iter().any(|direction| {
             let [x, z] = direction.offset([x, z], self.extent());
             surface(x, z) <= SEA_LEVEL
         });
-        Layout::new(self.size, self.key, [x, z], near_water, |lot| {
+        Layout::new(self.size, self.key, [x, z], near_water, weights, |lot| {
             self.floor(terrain, lot, surface).is_some()
         })
     }

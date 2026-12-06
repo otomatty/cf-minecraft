@@ -1,4 +1,5 @@
 use super::{buildings::Kind, roll, Bounds, Building, Direction, EXTENTS};
+use world::village_professions::PROFESSIONS;
 
 pub(super) struct Layout {
     pub plaza: Bounds,
@@ -65,6 +66,29 @@ impl Draw {
     }
 }
 
+fn weighted_order<const N: usize>(
+    mut weights: [u32; N],
+    mut draw: impl FnMut() -> u64,
+) -> [usize; N] {
+    let mut total: u64 = weights.iter().map(|&weight| u64::from(weight)).sum();
+    std::array::from_fn(|_| {
+        let mut ticket = draw() % total;
+        let index = weights
+            .iter()
+            .position(|&weight| {
+                let weight = u64::from(weight);
+                if ticket < weight {
+                    return true;
+                }
+                ticket -= weight;
+                false
+            })
+            .unwrap();
+        total -= u64::from(std::mem::take(&mut weights[index]));
+        index
+    })
+}
+
 // Clockwise headings from north, including the four diagonal headings.
 const HEADINGS: [[i32; 2]; 8] = [
     [0, -1],
@@ -95,6 +119,7 @@ impl Layout {
         key: u64,
         origin: [i32; 2],
         near_water: bool,
+        weights: &[u8; PROFESSIONS],
         mut level_site: impl FnMut(&Building) -> bool,
     ) -> Self {
         let extent = EXTENTS[size];
@@ -195,9 +220,11 @@ impl Layout {
 
         let mut counts = [0; Kind::ALL.len()];
         let mut shops = Kind::WORKPLACES;
-        for i in 0..shops.len() - 1 {
-            let j = i + (random.next() % (shops.len() - i) as u64) as usize;
-            shops.swap(i, j);
+        // WORKPLACES follows registry order through Shepherd, then Farmhouse.
+        let order =
+            weighted_order::<11>(std::array::from_fn(|i| weights[i].into()), || random.next());
+        for (shop, index) in shops.iter_mut().zip(order) {
+            *shop = Kind::WORKPLACES[index];
         }
         // The farm supplies every village. Fishing gets priority if water is nearby.
         shops.sort_by_key(|&kind| match kind {
@@ -382,5 +409,35 @@ impl Site {
             let building = Building::new(kind, center, facing, key);
             (used.accepts(&building) && accepts(&building)).then_some(building)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weighted_order_samples_each_workplace_once_in_eleven_draws() {
+        let weights = [3, 3, 3, 3, 5, 2, 6, 9, 4, 1, 1];
+        let total: u32 = weights.iter().sum();
+        let trials = 100_000;
+        let mut first = [0; 11];
+        for key in 0..trials {
+            let mut random = Draw { key, next: 0 };
+            let order = weighted_order(weights, || random.next());
+            first[order[0]] += 1;
+            let mut sorted = order;
+            sorted.sort_unstable();
+            assert_eq!(sorted, std::array::from_fn(|i| i));
+            assert_eq!(random.next, 11);
+        }
+        for (count, weight) in first.into_iter().zip(weights) {
+            let observed = f64::from(count) / trials as f64;
+            let expected = f64::from(weight) / f64::from(total);
+            assert!(
+                (observed - expected).abs() < expected * 0.05,
+                "{observed} vs {expected}"
+            );
+        }
     }
 }

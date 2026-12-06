@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use protocol::{VillagerBiome, VillagerProfession, S2C};
 use world::io::{DecodeError, Reader, Writer};
+use world::village_professions::{self, PROFESSIONS};
 
 use super::*;
 
@@ -196,16 +197,25 @@ pub(super) fn clothing_biome(name: &str) -> VillagerBiome {
     }
 }
 
+fn profession_weight(weights: &[u8; PROFESSIONS], profession: VillagerProfession) -> f64 {
+    // The profession IDs follow trade order, starting at 1 for Armorer.
+    match profession {
+        VillagerProfession::Unemployed => 1.0,
+        _ => f64::from(weights[profession as usize - 1]),
+    }
+}
+
 fn find_workplace(
     world: &World,
     [x, y, z]: [f64; 3],
     claimed: &BTreeMap<[i32; 3], WorkplaceClaim>,
+    weights: &[u8; PROFESSIONS],
 ) -> Option<Workplace> {
     let x_range = (x - JOB_RADIUS - 0.5).ceil() as i32..=(x + JOB_RADIUS - 0.5).floor() as i32;
     let z_range = (z - JOB_RADIUS - 0.5).ceil() as i32..=(z + JOB_RADIUS - 0.5).floor() as i32;
     let min_y = ((y - JOB_HEIGHT).ceil() as i32).max(MIN_Y);
     let max_y = ((y + JOB_HEIGHT).floor() as i32).min(MIN_Y + HEIGHT - 1);
-    let mut best: Option<(f64, Workplace)> = None;
+    let mut best: Option<(f64, f64, Workplace)> = None;
     for bx in x_range {
         let dx = f64::from(bx) + 0.5 - x;
         for bz in z_range.clone() {
@@ -221,21 +231,23 @@ fn find_workplace(
                 let dy = f64::from(by) - y;
                 let distance = horizontal + dy * dy;
                 let pos = [bx, by, bz];
-                if best
-                    .is_some_and(|(old, job)| distance > old || (distance == old && pos >= job.pos))
-                {
-                    continue;
-                }
                 let state = chunk.get((bx & 15) as usize, by, (bz & 15) as usize);
                 if let Some(profession) =
                     profession_for_block(state).filter(|_| !claimed.contains_key(&pos))
                 {
-                    best = Some((distance, Workplace { pos, profession }));
+                    let weight = profession_weight(weights, profession);
+                    if best.is_none_or(|(old_distance, old_weight, job)| {
+                        let score = distance * old_weight;
+                        let old_score = old_distance * weight;
+                        score < old_score || (score == old_score && pos < job.pos)
+                    }) {
+                        best = Some((distance, weight, Workplace { pos, profession }));
+                    }
                 }
             }
         }
     }
-    best.map(|(_, workplace)| workplace)
+    best.map(|(_, _, workplace)| workplace)
 }
 
 impl Mob {
@@ -412,7 +424,19 @@ impl Server {
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
-                villager.workplace = find_workplace(&self.world, pos, &self.workplace_claims);
+                let weights = if self.generator == worldgen::Generator::Terrain2 {
+                    let biome = Self::biome_id_at_position(
+                        self.terrain.as_ref(),
+                        self.generator,
+                        self.seed,
+                        pos,
+                    );
+                    village_professions::weights(biome)
+                } else {
+                    &[1; PROFESSIONS]
+                };
+                villager.workplace =
+                    find_workplace(&self.world, pos, &self.workplace_claims, weights);
                 if let Some(job) = villager.workplace {
                     villager.trading.reset_stock(job.profession);
                     self.workplace_claims.insert(
@@ -852,6 +876,31 @@ mod tests {
             VillagerProfession::Unemployed
         );
         assert!(!server.workplace_claims.contains_key(&near));
+    }
+
+    #[test]
+    fn terrain2_villagers_prefer_a_favored_workplace_over_a_closer_one() {
+        let pos = [222.5, 280.0, 704.5];
+        let near = [223, 280, 704];
+        let far = [224, 280, 704];
+        for (generator, expected) in [(Generator::Terrain2, far), (Generator::Flat, near)] {
+            let mut server = Server::new(2026, generator);
+            if generator == Generator::Terrain2 {
+                assert_eq!(server.biome_at_position(pos), "dune_waste");
+            }
+            server.generate_now(222 >> 4, 704 >> 4);
+            server.generate_now(224 >> 4, 704 >> 4);
+            server
+                .world
+                .set_block(near[0], near[1], near[2], blocks::BARREL);
+            server
+                .world
+                .set_block(far[0], far[1], far[2], blocks::STONECUTTER);
+            let id = server.next_entity_id;
+            server.spawn_mob(MobKind::Villager, pos);
+            tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
+            assert_eq!(villager(&server, id).workplace.unwrap().pos, expected);
+        }
     }
 
     #[test]
