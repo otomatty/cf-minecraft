@@ -4012,6 +4012,23 @@ async function squids() {
 			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		}, id);
 		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
+		const info = await page.evaluate(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return null;
+			const [x, y, z] = mob.position;
+			const water = api.stateId("water");
+			const bx = Math.floor(x), bz = Math.floor(z);
+			let surface = Math.floor(y + 0.4);
+			while (api.getBlock(bx, surface, bz) === water) surface++;
+			const shot = { position: [x, y, z], surface, depth: surface - y };
+			const { camera } = stats;
+			if (camera && [camera.x, camera.y, camera.z].every(Number.isFinite)) {
+				shot.camera = { x: camera.x, y: camera.y, z: camera.z };
+			}
+			return shot;
+		}, id);
 		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
 			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 			const canvas = new OffscreenCanvas(img.width, img.height);
@@ -4028,7 +4045,7 @@ async function squids() {
 			}
 			return matching;
 		}, data, fixtureMobColors.squid);
-		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
+		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels; ${JSON.stringify(info)}`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "squid", err, true);
