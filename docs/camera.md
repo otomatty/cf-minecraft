@@ -24,4 +24,4 @@
 
 ## E2E
 
-`pnpm dev` で開発サーバーを起動し、`pnpm test:e2e` を実行します。`tools/e2e.mjs` の `inputs()` は、同じページで上空に移動して V キーによる視点の循環、後方のカメラ位置、自分のモデルと照準の表示を確認します。`window.__mc.stats()` の `cameraMode` は実際の描画モード、`view` は描画用カメラ、`camera` は目の位置と向き、`selfDrawn` は描画範囲内で自分のモデルが描画されたかを示します。`window.__mc.toggleCamera()` でも切り替えられます。
+`pnpm dev` で開発サーバーを起動し、`pnpm test:e2e` を実行します。`tools/e2e.mjs` の `inputs()` は、同じページで上空に移動して V キーによる視点の循環、後方のカメラ位置、自分のモデルと照準の表示を確認します。`armorRender()` は、着用側のページを前からの 3 人称に切り替え、撮影時に観察側のプレイヤーを横に移して写り込まないようにした上で、着用側の画面中央で兜の画素数が装着前は 0、装着後は 20 を超え、装着後の `selfDrawn` が `true` になることを確認します。`window.__mc.stats()` の `cameraMode` は実際の描画モード、`view` は描画用カメラ、`camera` は目の位置と向き、`selfDrawn` は描画範囲内で自分のモデルが描画されたかを示します。`window.__mc.toggleCamera()` でも切り替えられます。
