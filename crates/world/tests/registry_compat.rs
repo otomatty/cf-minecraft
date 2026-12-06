@@ -142,6 +142,22 @@ fn registry_matches_pre_generation_snapshot() {
             SHORT_DRY_GRASS,
             BROWN_MUSHROOM,
             RED_MUSHROOM,
+            SPRUCE_STAIRS,
+            BIRCH_STAIRS,
+            JUNGLE_STAIRS,
+            ACACIA_STAIRS,
+            DARK_OAK_STAIRS,
+            CHERRY_STAIRS,
+            MANGROVE_STAIRS,
+            SPRUCE_SLAB,
+            BIRCH_SLAB,
+            JUNGLE_SLAB,
+            ACACIA_SLAB,
+            DARK_OAK_SLAB,
+            CHERRY_SLAB,
+            MANGROVE_SLAB,
+            DIRT_PATH,
+            BOOKSHELF,
             COUNT,
             LEGACY_COUNT
         ],
@@ -152,11 +168,98 @@ fn registry_matches_pre_generation_snapshot() {
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
-            277, 278, 279, 280, 281, 282, 283, 284, 285, 14
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
+            347, 350, 353, 356, 359, 362, 363, 364, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn village_v2_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, wood) in [
+        "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offset = offset as u16;
+        let texture = format!("{wood}_planks");
+        for (shape, first, id, oak, count) in [
+            ("stairs", 285 + offset * 8, 550 + offset, OAK_STAIRS, 8),
+            ("slab", 341 + offset * 3, 557 + offset, OAK_SLAB, 3),
+        ] {
+            let name = format!("{wood}_{shape}");
+            assert_eq!(items::by_name(&name), Some(id));
+            assert_eq!(items::info(id).unwrap().block, Some(first));
+            assert_eq!(block(first).unwrap().count, count);
+            for index in 0..count {
+                let state = first + index;
+                let block = info(state);
+                let expected = info(oak + index);
+                assert_eq!(block.name, name);
+                assert_eq!(properties(state), properties(oak + index));
+                assert_eq!(block.model, expected.model);
+                assert_eq!(
+                    (block.tool, block.min_tier, block.dig_ticks),
+                    (expected.tool, expected.min_tier, expected.dig_ticks)
+                );
+                assert_eq!(
+                    block.tex.map(|layer| TEXTURES[layer as usize]),
+                    [texture.as_str(); 6]
+                );
+                assert_eq!(items::for_block(state), Some(id));
+                assert_eq!(items::mining_drop(state), Some(id));
+            }
+        }
+    }
+
+    assert_eq!(
+        &TEXTURES[254..257],
+        ["grass_path_top", "grass_path_side", "bookshelf"]
+    );
+    for (state, name, id, material, bottom, top, side, drop) in [
+        (
+            DIRT_PATH,
+            "dirt_path",
+            564,
+            DIRT,
+            "dirt",
+            "grass_path_top",
+            "grass_path_side",
+            items::by_name("dirt"),
+        ),
+        (
+            BOOKSHELF,
+            "bookshelf",
+            565,
+            OAK_PLANKS,
+            "oak_planks",
+            "oak_planks",
+            "bookshelf",
+            Some(565),
+        ),
+    ] {
+        let block = info(state);
+        let expected = info(material);
+        assert_eq!(state_name(state), name);
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (expected.tool, expected.min_tier, expected.dig_ticks)
+        );
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [bottom, top, side, side, side, side]
+        );
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::for_block(state), Some(id));
+        assert_eq!(items::mining_drop(state), drop);
     }
 }
 

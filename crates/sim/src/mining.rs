@@ -71,7 +71,7 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     assert_eq!(drop.count, 1);
                 }
             }
-            blocks::PODZOL => {
+            blocks::PODZOL | blocks::DIRT_PATH => {
                 assert_eq!(s.entities.len(), 1);
                 assert_eq!(
                     Some(s.entities.values().next().unwrap().item),

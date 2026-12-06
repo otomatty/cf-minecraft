@@ -1733,3 +1733,83 @@ block = "brown_mushroom"
 name = "red_mushroom"
 id = 513
 block = "red_mushroom"
+
+[[items]]
+name = "spruce_stairs"
+id = 550
+block = "spruce_stairs"
+
+[[items]]
+name = "birch_stairs"
+id = 551
+block = "birch_stairs"
+
+[[items]]
+name = "jungle_stairs"
+id = 552
+block = "jungle_stairs"
+
+[[items]]
+name = "acacia_stairs"
+id = 553
+block = "acacia_stairs"
+
+[[items]]
+name = "dark_oak_stairs"
+id = 554
+block = "dark_oak_stairs"
+
+[[items]]
+name = "cherry_stairs"
+id = 555
+block = "cherry_stairs"
+
+[[items]]
+name = "mangrove_stairs"
+id = 556
+block = "mangrove_stairs"
+
+[[items]]
+name = "spruce_slab"
+id = 557
+block = "spruce_slab"
+
+[[items]]
+name = "birch_slab"
+id = 558
+block = "birch_slab"
+
+[[items]]
+name = "jungle_slab"
+id = 559
+block = "jungle_slab"
+
+[[items]]
+name = "acacia_slab"
+id = 560
+block = "acacia_slab"
+
+[[items]]
+name = "dark_oak_slab"
+id = 561
+block = "dark_oak_slab"
+
+[[items]]
+name = "cherry_slab"
+id = 562
+block = "cherry_slab"
+
+[[items]]
+name = "mangrove_slab"
+id = 563
+block = "mangrove_slab"
+
+[[items]]
+name = "dirt_path"
+id = 564
+block = "dirt_path"
+
+[[items]]
+name = "bookshelf"
+id = 565
+block = "bookshelf"

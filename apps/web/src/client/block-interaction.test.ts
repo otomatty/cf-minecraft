@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 285);
+	assert.equal(registry.length, 364);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -434,8 +434,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 438);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 182, requiredLimit: undefined });
+	assert.equal(count, 441);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 185, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {

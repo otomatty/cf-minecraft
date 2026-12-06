@@ -72,6 +72,7 @@ const featuredColors = {
 	moss_block: [89, 115, 46], calcite: [223, 222, 212], tuff: [109, 112, 100],
 	fern: [171, 171, 171], deadbush: [126, 88, 41], short_dry_grass: [176, 143, 75],
 	mushroom_brown: [143, 105, 77], mushroom_red: [202, 46, 42],
+	grass_path_top: [156, 122, 72], grass_path_side: [132, 99, 61], bookshelf: [153, 103, 62],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
 	ink_sac: [43, 37, 56],
