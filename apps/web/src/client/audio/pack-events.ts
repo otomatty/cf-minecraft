@@ -60,6 +60,10 @@ const effects = {
 	cave: "ambient.cave",
 	chestOpen: "random.chestopen",
 	chestClose: "random.chestclosed",
+	bubblePop: "hud.bubble.pop",
+	screenOpen: "ui.drawer_open",
+	screenClose: "ui.drawer_close",
+	pageTurn: "item.book.page_turn",
 } satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number] | "armorEquip">, string | null>;
 
 export const rainPackEvent = "ambient.weather.rain";
