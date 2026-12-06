@@ -4221,9 +4221,9 @@ async function armorRender() {
 			window.__mc.setCamera(x + 0.5, y + 2.62, z + 0.5, 0, 0);
 			return window.__mc.frames;
 		}, [x, y, z]);
-		const countArmorPixels = async () => {
-			const image = await observer.page.screenshot({ encoding: "base64" });
-			return observer.page.evaluate(async (image, [red, green, blue]) => {
+		const countArmorPixels = async (page = observer.page) => {
+			const image = await page.screenshot({ encoding: "base64" });
+			return page.evaluate(async (image, [red, green, blue]) => {
 				const img = new Image();
 				img.src = `data:image/png;base64,${image}`;
 				await img.decode();
@@ -4238,11 +4238,35 @@ async function armorRender() {
 				return count;
 			}, image, fixtureArmorColor);
 		};
+		const showWearerFront = async pointerLockLabel => {
+			// Move the observer aside so their model cannot cover the wearer's front view.
+			const observerX = x + 2.5;
+			await observer.page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y, z, 0, 0),
+				[observerX, y + 2.62, z + 0.5]);
+			await wearer.page.bringToFront();
+			await resumePointerLock(wearer.page, pointerLockLabel);
+			const start = await wearer.page.evaluate(() => {
+				window.__mc.toggleCamera();
+				window.__mc.toggleCamera();
+				return window.__mc.frames;
+			});
+			await wearer.page.waitForFunction((start, observerX) => {
+				const { cameraMode, camera, view, players } = window.__mc.stats();
+				return cameraMode === "front" && window.__mc.frames >= start + 2
+					&& Math.hypot(view.x - camera.x, view.y - camera.y, view.z - camera.z) >= 3.9
+					&& players.some(({ position }) => Math.abs(position[0] - observerX) < 0.05);
+			}, { timeout: 3000 }, start, observerX);
+		};
+		const restoreWearerFirst = async () => {
+			await wearer.page.evaluate(() => window.__mc.toggleCamera());
+			await wearer.page.waitForFunction(() => window.__mc.stats().cameraMode === "first", { timeout: 3000 });
+		};
 		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
 		check(await countArmorPixels() === 0, "armor-render: unequipped player has no helmet pixels");
 
-		await wearer.page.bringToFront();
-		await resumePointerLock(wearer.page, "armor-render: wearer pointer lock");
+		await showWearerFront("armor-render: wearer pointer lock");
+		check(await countArmorPixels(wearer.page) === 0, "armor-render: own front view has no helmet pixels before equipping");
+		await restoreWearerFirst();
 		await wearer.page.keyboard.press("KeyE");
 		await wearer.page.waitForSelector("#block-picker:not([hidden])");
 		await wearer.page.click('#block-grid [data-block="diamond_helmet"]');
@@ -4259,6 +4283,14 @@ async function armorRender() {
 		const deadline = Date.now() + 10000;
 		do { matching = await countArmorPixels(); } while (matching <= 20 && Date.now() < deadline);
 		check(matching > 20, "armor-render: equipping a helmet changes the other page's player pixels", `${matching} pixels`);
+
+		await showWearerFront("armor-render: own helmet camera");
+		const ownDeadline = Date.now() + 10000;
+		do { matching = await countArmorPixels(wearer.page); } while (matching <= 20 && Date.now() < ownDeadline);
+		const selfDrawn = await wearer.page.evaluate(() => window.__mc.stats().selfDrawn);
+		check(matching > 20 && selfDrawn === true, "armor-render: own front view shows the equipped helmet", `${matching} pixels, selfDrawn: ${selfDrawn}`);
+		await restoreWearerFirst();
+
 		const errors = [...wearer.errors, ...observer.errors];
 		check(errors.length === 0, "armor-render: no page errors", errors.join(" | "));
 	} catch (error) {
