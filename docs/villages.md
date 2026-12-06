@@ -1,4 +1,5 @@
 # 村の生成 v2 (生成方式 3)
+次の作り直し(建物の種類の整理、道具のブロック、村人、取引)の設計は [villages-v3.md](villages-v3.md)。
 
 村の配置と描画は `crates/worldgen/src/village.rs` と `village/`、チャンク生成への組み込みは `crates/worldgen/src/structures.rs` にある。使用ブロックは [村のブロック](worldgen.md#村のブロック)、設計時の仕様は [村の作り直し(v2)の設計](villages-v2.md) を参照。
 
