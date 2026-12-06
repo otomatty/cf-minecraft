@@ -879,9 +879,17 @@ test("a user gesture retries a pending resume and only the latest request can co
 	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 });
 	const play = t.mock.method(audio, "play", () => {});
 	audio.activate(false);
+	assert.equal(audio.state(), "suspended");
+	requests.shift()!.reject(new DOMException("Audio requires a user gesture", "NotAllowedError"));
+	await setImmediate();
+	assert.equal(audio.state(), "suspended");
+	assert.equal(warn.mock.callCount(), 0);
+
+	audio.activate(false);
 	context.state = "running";
 	requests[0].resolve();
 	await setImmediate();
+	assert.equal(audio.state(), "running");
 
 	audio.setVisible(false);
 	audio.setVisible(true); // This attempt is outside a user gesture.

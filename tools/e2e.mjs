@@ -59,7 +59,7 @@ const browser = await puppeteer.launch({
 	protocolTimeout: 150000,
 });
 
-async function open(query, path = "/play.html") {
+async function open(query, path = "/play.html", onNewDocument) {
 	const page = await browser.newPage();
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(String(e)));
@@ -67,6 +67,7 @@ async function open(query, path = "/play.html") {
 		if (m.type() === "error") errors.push(m.text());
 	});
 	await watchForCrash(page, (message) => errors.push(`page crashed: ${message}`));
+	if (onNewDocument) await page.evaluateOnNewDocument(onNewDocument);
 	await page.goto(`${edge}${path}${query ? "?" + query : ""}`, { waitUntil: "load" });
 	// Pointer lock is only granted to the focused tab.
 	await page.bringToFront();
@@ -872,16 +873,25 @@ async function inputs() {
 
 	// Flight from rest: acceleration 0.05/tick (input scaled by 0.98), drag 0.91.
 	// 15–25 ticks travel about 4.0–8.6 blocks; allow a small timing/interpolation margin.
-	// W for one second at yaw 30 moves along the view direction.
-	const from = await page.evaluate(() => window.__mc.stats().camera);
+	const from = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
 	await page.keyboard.down("KeyW");
-	await new Promise((r) => setTimeout(r, 1000));
-	await page.keyboard.up("KeyW");
-	const to = await page.evaluate(() => window.__mc.stats().camera);
-	const [dx, dz] = [to.x - from.x, to.z - from.z];
+	const reached = await page.waitForFunction(
+		start => window.__mc.stats().playerTicks - start >= 20,
+		{ timeout: 15_000 },
+		from.playerTicks,
+	).finally(() => page.keyboard.up("KeyW"));
+	await reached.dispose();
+	const { camera: to, playerTicks } = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
+	const [dx, dz] = [to.x - from.camera.x, to.z - from.camera.z];
 	const dist = Math.hypot(dx, dz);
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
-	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
+	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - from.playerTicks} ticks`);
 
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 30), stats.spawn);
 	const checkCamera = async (mode, label) => {
@@ -915,6 +925,109 @@ async function inputs() {
 
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();
+}
+
+async function gamepad() {
+	const view = 2;
+	const { page, errors } = await open(`world=e2e-pad-${run}&view=${view}&seed=7`, "/play.html", () => {
+		window.__pad = {
+			index: 0,
+			id: "e2e pad",
+			connected: true,
+			mapping: "standard",
+			timestamp: 0,
+			axes: [0, 0, 0, 0],
+			buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+		};
+		Object.defineProperty(navigator, "getGamepads", { value: () => [window.__pad, null, null, null] });
+	});
+	const failureCount = failures.length;
+	const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+	const press = async index => {
+		for (const pressed of [true, false]) {
+			const frame = await page.evaluate((index, pressed) => {
+				window.__pad.buttons[index] = { pressed, touched: pressed, value: Number(pressed) };
+				window.__pad.timestamp++;
+				return window.__mc.frames;
+			}, index, pressed);
+			await delay(100);
+			await (await page.waitForFunction(frame => window.__mc.frames >= frame + 2, { timeout: 2000 }, frame)).dispose();
+		}
+	};
+	const setAxis = (index, value) => page.evaluate((index, value) => {
+		window.__pad.axes[index] = value;
+		window.__pad.timestamp++;
+		return window.__mc.stats().playerTicks;
+	}, index, value);
+	const tilt = async (index, value, ms) => {
+		await setAxis(index, value);
+		await delay(ms);
+		await setAxis(index, 0);
+	};
+	const buttons = { A: 0, B: 1, Y: 3, VIEW: 8, MENU: 9, RIGHT: 15 };
+	const playing = () => page.evaluate(() => document.getElementById("overlay").hidden && document.pointerLockElement === null);
+	try {
+		const { spawn } = await settle(page, "gamepad", chunksInView(view));
+		const atStart = await page.evaluate(() => Boolean(document.querySelector("#overlay:not([hidden]) #start-panel:not([hidden])")));
+		await press(buttons.A);
+		check(atStart && await playing(), "gamepad: A starts play without pointer lock");
+
+		const from = await page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x, y + 20, z, 0, 0);
+			return window.__mc.stats().camera;
+		}, spawn);
+		const startTick = await setAxis(1, -1);
+		const reached = await page.waitForFunction(
+			start => window.__mc.stats().playerTicks - start >= 20,
+			{ timeout: 15_000 },
+			startTick,
+		).finally(() => setAxis(1, 0));
+		await reached.dispose();
+		const { camera: to, playerTicks } = await page.evaluate(() => window.__mc.stats());
+		const [dx, dz] = [to.x - from.x, to.z - from.z];
+		const distance = Math.hypot(dx, dz);
+		const heading = Math.atan2(-dx, dz) * 180 / Math.PI;
+		check(distance >= 3 && Math.abs(heading) < 1, "gamepad: left stick flies forward",
+			`${distance.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - startTick} ticks`);
+
+		await tilt(2, 1, 500);
+		const yaw = await page.evaluate(() => window.__mc.stats().camera.yaw);
+		check(yaw - to.yaw >= 10, "gamepad: right stick turns the camera right", `yaw ${yaw.toFixed(1)}`);
+
+		const modes = [];
+		for (let i = 0; i < 3; i++) {
+			await press(buttons.VIEW);
+			modes.push(await page.evaluate(() => window.__mc.stats().cameraMode));
+		}
+		check(modes.join(",") === "back,front,first", "gamepad: View cycles the camera view", modes.join(","));
+
+		await press(buttons.Y);
+		check(await page.$eval("#block-picker", picker => !picker.hidden), "gamepad: Y opens the creative block picker");
+		const before = await page.evaluateHandle(() => document.activeElement);
+		await press(buttons.RIGHT);
+		check(await page.evaluate(before => {
+			const after = document.activeElement;
+			const block = "#block-picker #block-grid button[data-block]";
+			return before?.matches(block) && after?.matches(block) && before !== after;
+		}, before), "gamepad: D-pad right focuses a different block");
+		await before.dispose();
+		await press(buttons.B);
+		check(await page.$eval("#block-picker", picker => picker.hidden) && await playing(),
+			"gamepad: B closes the block picker and resumes play");
+
+		await press(buttons.MENU);
+		check(await page.evaluate(() => !document.getElementById("overlay").hidden && !document.getElementById("game-menu").hidden),
+			"gamepad: Menu opens the game menu");
+		await press(buttons.B);
+		check(await playing(), "gamepad: B closes the game menu and resumes play");
+		check(errors.length === 0, "gamepad: no page errors", errors.join(" | "));
+		if (failures.length > failureCount) await diagnoseFailure(page, "gamepad", new Error("gamepad checks failed"), true);
+	} catch (err) {
+		await diagnoseFailure(page, "gamepad", err, true);
+		throw err;
+	} finally {
+		await page.close();
+	}
 }
 
 /** Real placement/UI input plus resolved physics; debug edits prepare and clear fixtures. */
@@ -4458,6 +4571,7 @@ try {
 	await sectionCulling();
 	await biomeTints();
 	await inputs();
+	await gamepad();
 	if (process.env.MC_E2E_ONLY === "input") throw new Error("stopped after the input stage");
 	await waterFlow();
 	await lavaFlow();
