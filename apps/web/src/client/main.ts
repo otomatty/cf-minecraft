@@ -1645,6 +1645,11 @@ async function main(): Promise<void> {
 	}
 	const shiftHeld = () => keys.has("ShiftLeft") || keys.has("ShiftRight");
 	canvas.addEventListener("mousedown", (e) => {
+		if (padPlaying && !locked()) {
+			e.preventDefault();
+			void requestPointerLock();
+			return;
+		}
 		if (!canInteract()) return;
 		e.preventDefault();
 		if (e.button === 0) {
