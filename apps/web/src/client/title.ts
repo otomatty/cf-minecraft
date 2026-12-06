@@ -1,4 +1,7 @@
 import { installPack, loadInstalledPack } from "./texture-pack-settings.ts";
+import { defaultGamepadSettings } from "./gamepad.ts";
+import { runPadNavigationLoop, startPadNavigation } from "./gamepad-nav.ts";
+import { loadSettings } from "./input-settings.ts";
 import { deleteLocalWorld, listLocalWorlds, type LocalWorld } from "./local-worlds.ts";
 import { packLabel, packMissingNotice, type TexturePack } from "./texture-pack.ts";
 import { gameRedirect, hasPlaySession, safeNext, thumbColor, titleScreen, waitForTitlePaint } from "./title-route.ts";
@@ -308,7 +311,11 @@ function start(): void {
 		const title = element("h2", text);
 		title.tabIndex = -1;
 		row.append(title);
-		if (back) row.append(button("← 戻る", "outline", () => go(back)));
+		if (back) {
+			const backButton = button("← 戻る", "outline", () => go(back));
+			backButton.dataset.padBack = "";
+			row.append(backButton);
+		}
 		panel.append(row);
 		return title;
 	}
@@ -451,7 +458,10 @@ function start(): void {
 			panel.append(storageWarning);
 		}
 		const back = pack ? button("メニューに戻る", "outline", () => go("menu")) : undefined;
-		if (back) panel.append(back);
+		if (back) {
+			back.dataset.padBack = "";
+			panel.append(back);
+		}
 		const current = generation;
 		let busy = false;
 		let dragDepth = 0;
@@ -523,7 +533,11 @@ function start(): void {
 			panel.append(confirmation);
 			applied = false;
 		}
-		if (returnPath) panel.append(actionLink("ゲームに戻る", returnPath));
+		if (returnPath) {
+			const back = actionLink("ゲームに戻る", returnPath);
+			back.dataset.padBack = "";
+			panel.append(back);
+		}
 		const single = button("シングルプレイ", "green", () => go("single"));
 		single.dataset.role = "single";
 		panel.append(single);
@@ -1028,6 +1042,13 @@ function start(): void {
 			startupError = message(error);
 			go("error");
 		}
+	}
+	if (typeof navigator.getGamepads === "function") {
+		let padSettings = defaultGamepadSettings();
+		try { padSettings = loadSettings(localStorage).gamepad; } catch { /* Keep defaults. */ }
+		runPadNavigationLoop(startPadNavigation({
+			scope: () => document.querySelector("dialog[open]") ?? document.querySelector("#title"),
+		}), () => padSettings);
 	}
 	void initialize();
 	void startBackground();
