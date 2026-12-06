@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defaultGamepadSettings } from "./gamepad.ts";
 import { ACTIONS, keyLabel, defaultSettings, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, loadSettings, matchesKey, mouseDegrees, saveSettings, SETTINGS_KEY, sprintKey, LOCKABLE_CODES, validKey } from "./input-settings.ts";
 
 const memory = () => {
@@ -37,9 +38,9 @@ test("old E bindings survive and inventory chooses the first free candidate", ()
 			const expected = { keys: { ...defaultSettings().keys, ...extra, forward: "KeyE", inventory }, sensitivity: 61, fov: 85 };
 			storage.setItem(key, JSON.stringify(withoutInventory(expected)));
 			const loaded = loadSettings(storage);
-			assert.deepEqual(loaded, { ...expected, audio: defaultSettings().audio });
+			assert.deepEqual(loaded, { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 			assert.deepEqual(effectiveKeyConflicts(loaded), []);
-			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, audio: defaultSettings().audio });
+			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 		}
 	}
 });
@@ -331,7 +332,7 @@ test("pre-audio settings preserve controls and get the default volumes", () => {
 	const old = { keys, sensitivity: 54, fov: 85 };
 	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
 	const loaded = loadSettings(storage);
-	assert.deepEqual(loaded, { ...old, audio: { master: 80, effects: 100, music: 60 } });
+	assert.deepEqual(loaded, { ...old, audio: { master: 80, effects: 100, music: 60 }, gamepad: defaultGamepadSettings() });
 	loaded.audio = { master: 50, effects: 76, music: 0 };
 	assert.equal(saveSettings(storage, loaded), true);
 	assert.deepEqual(loadSettings(storage), loaded);
@@ -342,6 +343,33 @@ test("invalid individual volumes fall back independently", () => {
 	const settings = { ...defaultSettings(), sensitivity: 43 };
 	storage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, audio: { master: 101, effects: "10", music: 0 } }));
 	assert.deepEqual(loadSettings(storage), { ...settings, audio: { master: 80, effects: 100, music: 0 } });
+});
+
+test("pre-gamepad preferences keep custom controls and volumes when migrated", () => {
+	const storage = memory();
+	const old = {
+		keys: { ...defaultSettings().keys, forward: "ArrowUp" },
+		sensitivity: 54,
+		fov: 85,
+		audio: { master: 50, effects: 76, music: 0 },
+	};
+	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
+	const expected = { ...old, gamepad: defaultGamepadSettings() };
+	assert.deepEqual(loadSettings(storage), expected);
+	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+});
+
+test("invalid gamepad preferences alone fall back and valid gamepad preferences round trip", () => {
+	const storage = memory();
+	const expected = { ...defaultSettings(), sensitivity: 54, fov: 85, audio: { master: 50, effects: 76, music: 0 } };
+	expected.keys.forward = "ArrowUp";
+	for (const gamepad of [null, {}, { lookSpeed: 301, invertY: true, deadzone: 40 }, { lookSpeed: 25, invertY: "true", deadzone: 5 }]) {
+		storage.setItem(SETTINGS_KEY, JSON.stringify({ ...expected, gamepad }));
+		assert.deepEqual(loadSettings(storage), expected);
+	}
+	expected.gamepad = { lookSpeed: 300, invertY: true, deadzone: 5 };
+	assert.equal(saveSettings(storage, expected), true);
+	assert.deepEqual(loadSettings(storage), expected);
 });
 
 test("pre-chat settings preserve custom bindings and select a free chat key", () => {

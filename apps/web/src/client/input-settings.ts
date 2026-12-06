@@ -1,4 +1,5 @@
 import { DEFAULT_VOLUMES, VOLUME_CONTROLS, type Volumes } from "./audio/events.ts";
+import { defaultGamepadSettings, validGamepadSettings, type GamepadSettings } from "./gamepad.ts";
 
 /** Input preferences and key policy, independent of browser/DOM globals. */
 export const ACTIONS = ["forward", "backward", "left", "right", "up", "down", "sprint", "fullscreen", "inventory", "drop", "chat"] as const;
@@ -8,6 +9,7 @@ export interface InputSettings {
 	sensitivity: number; // Percent: 0..200, mapped to the game's 0..1 range.
 	fov: number;
 	audio: Volumes;
+	gamepad: GamepadSettings;
 }
 export const SETTINGS_KEY = "cf-minecraft.input-settings.v1";
 const LEGACY_SETTINGS_KEY = "maincraft.input-settings.v1";
@@ -17,6 +19,7 @@ export function defaultSettings(): InputSettings {
 		sensitivity: 100,
 		fov: 70,
 		audio: { ...DEFAULT_VOLUMES },
+		gamepad: defaultGamepadSettings(),
 	};
 }
 /** Treat the two physical keys of each modifier as one binding. */
@@ -92,8 +95,10 @@ export function loadSettings(storage: StorageReader & StorageWriter & StorageRem
 			const volume = value.audio?.[channel];
 			if (Number.isFinite(volume) && volume >= 0 && volume <= 100) audio[channel] = volume;
 		}
-		const settings: InputSettings = { keys: Object.fromEntries(ACTIONS.map(action => [action, value.keys[action]])) as Record<Action, string>, sensitivity: value.sensitivity, fov: value.fov, audio };
-		if (current === null || missingInventory || missingDrop || missingChat) {
+		const missingGamepad = !Object.hasOwn(value, "gamepad");
+		const gamepad = validGamepadSettings(value.gamepad) ? value.gamepad : defaultGamepadSettings();
+		const settings: InputSettings = { keys: Object.fromEntries(ACTIONS.map(action => [action, value.keys[action]])) as Record<Action, string>, sensitivity: value.sensitivity, fov: value.fov, audio, gamepad };
+		if (current === null || missingInventory || missingDrop || missingChat || missingGamepad) {
 			try {
 				storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 				if (current === null) storage.removeItem(LEGACY_SETTINGS_KEY);
