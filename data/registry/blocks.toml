@@ -66,6 +66,7 @@ textures = [
   "large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
   "mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
   "mushroom_block_skin_stem",
+  "sunflower_front", "sunflower_back",
 ]
 legacy_count = 14
 
@@ -2067,7 +2068,7 @@ washes_away = true
 dig_ticks = 0
 states = [
   { properties = [["half", "lower"]], texture = "sunflower_bottom" },
-  { properties = [["half", "upper"]], texture = "sunflower_top" },
+  { properties = [["half", "upper"]], model = "sunflower_top", texture = "sunflower_top", flower_textures = ["sunflower_front", "sunflower_back"] },
 ]
 
 [[blocks]]

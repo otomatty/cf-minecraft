@@ -72,6 +72,8 @@ const bindings = new Map<string, Binding>([
 	["lava", ["still_lava", "lava_still"]], ["red_flower", ["red_flower", "flower_rose"]],
 	["yellow_flower", ["yellow_flower", "flower_dandelion"]], ["short_grass", ["tallgrass", "tallgrass"]],
 	["red_sand", ["sand", "red_sand", 1]], ["fern", ["tallgrass", "fern", 2]],
+	["sunflower_front", ["sunflower_additional", "double_plant_sunflower_front", 0]],
+	["sunflower_back", ["sunflower_additional", "double_plant_sunflower_back", 1]],
 	["mushroom_block_skin_red", ["mushroom_block", "mushroom_block_skin_red", 1]],
 	["mushroom_block_skin_brown", ["mushroom_block", "mushroom_block_skin_brown", 0]],
 	["mushroom_block_skin_stem", ["mushroom_block", "mushroom_block_skin_stem", 3]],

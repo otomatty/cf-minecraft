@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defaultGamepadSettings } from "./gamepad.ts";
 import { ACTIONS, keyLabel, defaultSettings, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, loadSettings, matchesKey, mouseDegrees, saveSettings, SETTINGS_KEY, sprintKey, LOCKABLE_CODES, validKey } from "./input-settings.ts";
 
 const memory = () => {
@@ -37,9 +38,9 @@ test("old E bindings survive and inventory chooses the first free candidate", ()
 			const expected = { keys: { ...defaultSettings().keys, ...extra, forward: "KeyE", inventory }, sensitivity: 61, fov: 85 };
 			storage.setItem(key, JSON.stringify(withoutInventory(expected)));
 			const loaded = loadSettings(storage);
-			assert.deepEqual(loaded, { ...expected, audio: defaultSettings().audio });
+			assert.deepEqual(loaded, { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 			assert.deepEqual(effectiveKeyConflicts(loaded), []);
-			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, audio: defaultSettings().audio });
+			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 		}
 	}
 });
@@ -100,6 +101,32 @@ test("migration does not repair invalid old preferences or explicit invalid inve
 	}
 });
 
+test("pre-camera preferences migrate to V or the first free key and retain other settings", () => {
+	for (const [forward, camera] of [["ArrowUp", "KeyV"], ["KeyV", "KeyB"], ["KeyV", "KeyG"]]) {
+		const storage = memory();
+		const expected = { ...defaultSettings(), sensitivity: 37, fov: 96 };
+		expected.keys.forward = forward;
+		if (camera === "KeyG") {
+			expected.keys.up = "KeyB";
+			expected.keys.down = "KeyC";
+		}
+		expected.keys.camera = camera;
+		const keys = Object.fromEntries(Object.entries(expected.keys).filter(([action]) => action !== "camera"));
+		storage.setItem(SETTINGS_KEY, JSON.stringify({ ...expected, keys }));
+		assert.deepEqual(loadSettings(storage), expected);
+		assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+	}
+});
+
+test("an explicitly invalid camera binding falls back without migrating", () => {
+	const storage = memory();
+	const settings = { ...defaultSettings(), sensitivity: 37 };
+	const original = JSON.stringify({ ...settings, keys: { ...settings.keys, camera: "Escape" } });
+	storage.setItem(SETTINGS_KEY, original);
+	assert.deepEqual(loadSettings(storage), defaultSettings());
+	assert.equal(storage.getItem(SETTINGS_KEY), original);
+});
+
 test("defaults cover all actions and are independent copies", () => {
 	const settings = defaultSettings();
 	assert.equal(Object.keys(settings.keys).length, ACTIONS.length);
@@ -107,6 +134,7 @@ test("defaults cover all actions and are independent copies", () => {
 	assert.equal(settings.keys.fullscreen, "KeyF");
 	assert.equal(settings.keys.inventory, "KeyE");
 	assert.equal(settings.keys.chat, "KeyT");
+	assert.equal(settings.keys.camera, "KeyV");
 	assert.equal(settings.sensitivity, 100);
 	assert.equal(settings.fov, 70);
 	settings.keys.forward = "ArrowUp";
@@ -205,7 +233,7 @@ test("Ctrl sprint requires successful keyboard lock; custom keys are preserved",
 });
 
 test("assignments preserve reserved keys and Keyboard Lock excludes Escape", () => {
-	for (const code of ["Escape", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
+	for (const code of ["Escape", "F3", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
 	for (const code of ["KeyE", "KeyW", "ControlLeft", "ControlRight", "ArrowUp", "Numpad0", "IntlYen"]) assert.equal(validKey(code), true);
 	assert.equal(LOCKABLE_CODES.includes("Escape"), false);
 	for (const code of ["KeyW", "ControlLeft", "ControlRight"]) assert.ok(LOCKABLE_CODES.includes(code));
@@ -331,7 +359,7 @@ test("pre-audio settings preserve controls and get the default volumes", () => {
 	const old = { keys, sensitivity: 54, fov: 85 };
 	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
 	const loaded = loadSettings(storage);
-	assert.deepEqual(loaded, { ...old, audio: { master: 80, effects: 100, music: 60 } });
+	assert.deepEqual(loaded, { ...old, audio: { master: 80, effects: 100, music: 60 }, gamepad: defaultGamepadSettings() });
 	loaded.audio = { master: 50, effects: 76, music: 0 };
 	assert.equal(saveSettings(storage, loaded), true);
 	assert.deepEqual(loadSettings(storage), loaded);
@@ -342,6 +370,44 @@ test("invalid individual volumes fall back independently", () => {
 	const settings = { ...defaultSettings(), sensitivity: 43 };
 	storage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, audio: { master: 101, effects: "10", music: 0 } }));
 	assert.deepEqual(loadSettings(storage), { ...settings, audio: { master: 80, effects: 100, music: 0 } });
+});
+
+test("pre-gamepad preferences keep custom controls and volumes when migrated", () => {
+	const storage = memory();
+	const old = {
+		keys: { ...defaultSettings().keys, forward: "ArrowUp" },
+		sensitivity: 54,
+		fov: 85,
+		audio: { master: 50, effects: 76, music: 0 },
+	};
+	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
+	const expected = { ...old, gamepad: defaultGamepadSettings() };
+	assert.deepEqual(loadSettings(storage), expected);
+	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+});
+
+test("saved F3 bindings move to a free key and keep the other settings", () => {
+	const storage = memory();
+	const settings = { ...defaultSettings(), sensitivity: 44, fov: 91, audio: { master: 12, effects: 34, music: 56 } };
+	settings.keys.forward = "ArrowUp";
+	settings.keys.fullscreen = "F3";
+	storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+	const expected = { ...settings, keys: { ...settings.keys, fullscreen: "KeyF" } };
+	assert.deepEqual(loadSettings(storage), expected);
+	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+});
+
+test("invalid gamepad preferences alone fall back and valid gamepad preferences round trip", () => {
+	const storage = memory();
+	const expected = { ...defaultSettings(), sensitivity: 54, fov: 85, audio: { master: 50, effects: 76, music: 0 } };
+	expected.keys.forward = "ArrowUp";
+	for (const gamepad of [null, {}, { lookSpeed: 301, invertY: true, deadzone: 40 }, { lookSpeed: 25, invertY: "true", deadzone: 5 }]) {
+		storage.setItem(SETTINGS_KEY, JSON.stringify({ ...expected, gamepad }));
+		assert.deepEqual(loadSettings(storage), expected);
+	}
+	expected.gamepad = { lookSpeed: 300, invertY: true, deadzone: 5 };
+	assert.equal(saveSettings(storage, expected), true);
+	assert.deepEqual(loadSettings(storage), expected);
 });
 
 test("pre-chat settings preserve custom bindings and select a free chat key", () => {

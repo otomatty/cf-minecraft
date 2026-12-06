@@ -293,7 +293,7 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 const cutoutBlockTextures = new Set([
 	"glass", ...leafTextures, ...flowerNames, "short_grass",
 	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
-	"sunflower_bottom", "sunflower_top", "tall_grass_bottom", "tall_grass_top",
+	"sunflower_bottom", "sunflower_top", "sunflower_front", "sunflower_back", "tall_grass_bottom", "tall_grass_top",
 	"large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);
@@ -511,6 +511,7 @@ export interface FrameStats {
 	quads: number;
 	skyBrightness: number;
 	precipitation: number;
+	selfDrawn: boolean;
 }
 
 /** Shared by all terrain layers and translucent sorting. null disables culling. */
@@ -1067,7 +1068,7 @@ export class Renderer {
 	 * `viewDistance` is in chunks and drives fog and the far plane.
 	 * `dayTime` includes the presentation-only partial tick from time packet arrivals.
 	 */
-	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField): FrameStats {
+	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }): FrameStats {
 		this.resize();
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight), { bytesPerRow: 64 }, [16, 16]);
@@ -1116,14 +1117,25 @@ export class Renderer {
 		if (crackData.length) this.device.queue.writeBuffer(this.crackBuffer, 0, crackData);
 		const heldItems: RenderSprite[] = [];
 		const eye: Vec3 = [camera.x, camera.y, camera.z];
-		const precipitation = weather && weather.strength > 0 ? precipitationVertices(weather, eye, side, now / 1000, sky.skyBrightness) : null;
+		const weatherEye = weather?.eye ?? eye;
+		const precipitation = weather && weather.strength > 0 ? precipitationVertices(weather, weatherEye, side, now / 1000, sky.skyBrightness) : null;
+		const dx = weatherEye[0] - eye[0], dy = weatherEye[1] - eye[1], dz = weatherEye[2] - eye[2];
+		if (precipitation && (dx || dy || dz)) {
+			// Keep the weather field centered on the player and draw it relative to the view.
+			for (let i = 0; i < precipitation.length; i += PRECIPITATION_VERTEX_FLOATS) {
+				precipitation[i] += dx;
+				precipitation[i + 1] += dy;
+				precipitation[i + 2] += dz;
+			}
+		}
 		const precipitationVertexCount = (precipitation?.length ?? 0) / PRECIPITATION_VERTEX_FLOATS;
 		if (precipitation?.length) this.device.queue.writeBuffer(this.precipitationBuffer, 0, precipitation);
 		const visibleMobs = mobs.filter(mob => mobInFrustum(mob, eye, planes)).slice(0, MAX_RENDER_ITEMS);
 		const visiblePlayers = players.filter(({ position: [x, y, z] }) => boxInFrustum(planes,
 			x - eye[0] - 0.75, y - eye[1] - 0.1, z - eye[2] - 0.75, 1.5, 2.4, 1.5))
 			.slice(0, MAX_RENDER_ITEMS - visibleMobs.length);
-		this.playerNames.update(players, visiblePlayers, eye, viewProj);
+		const selfDrawn = visiblePlayers.some(player => player.self);
+		this.playerNames.update(players.filter(player => !player.self), visiblePlayers.filter(player => !player.self), eye, viewProj);
 		const hashes = new Set<string>();
 		for (const { skin } of visiblePlayers) {
 			if (skin.kind === "custom" && skin.hash) hashes.add(skin.hash);
@@ -1302,7 +1314,7 @@ export class Renderer {
 		}
 		pass.end();
 		this.device.queue.submit([encoder.finish()]);
-		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP };
+		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP, selfDrawn };
 	}
 }
 

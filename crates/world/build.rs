@@ -153,6 +153,7 @@ struct State {
     occludes: Option<bool>,
     opacity: Option<u8>,
     texture: Option<String>,
+    flower_textures: Option<[String; 2]>,
     #[serde(alias = "up")]
     top: Option<String>,
     north: Option<String>,
@@ -398,6 +399,7 @@ fn model(s: &str) -> &'static str {
         "bottom_slab" => "Model::Boxes(&BOTTOM)",
         "top_slab" => "Model::Boxes(&TOP)",
         "cross" => "Model::Cross",
+        "sunflower_top" => "Model::SunflowerTop",
         "stairs" => "Model::Stairs",
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
@@ -533,11 +535,30 @@ fn generate(root: &Path, dest: &Path) {
         for s in states {
             let tex = b.textures(s, textures);
             let m = s.model.as_deref().unwrap_or(&b.model);
+            let sunflower_top = m == "sunflower_top";
+            assert_eq!(
+                sunflower_top,
+                s.flower_textures.is_some(),
+                "blocks.toml: {}: flower_textures are required exactly for sunflower_top",
+                b.name
+            );
+            assert!(
+                !sunflower_top || b.layer == "cutout",
+                "blocks.toml: {}: sunflower_top requires the cutout layer",
+                b.name
+            );
+            let model = if let Some([front, back]) = &s.flower_textures {
+                let front = b.texture_index(front, textures);
+                let back = b.texture_index(back, textures);
+                format!("Model::SunflowerTop {{ front: {front}, back: {back} }}")
+            } else {
+                model(m).to_owned()
+            };
             let occludes = s
                 .occludes
                 .or(b.occludes)
                 .unwrap_or(m == "cube" && b.layer == "opaque");
-            let solid = b.solid.unwrap_or(m != "cross");
+            let solid = b.solid.unwrap_or(m != "cross" && !sunflower_top);
             assert!(
                 !b.falls || (m == "cube" && solid),
                 "blocks.toml: {}: falls requires a solid cube",
@@ -604,7 +625,7 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, model(m), occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }

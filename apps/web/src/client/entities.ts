@@ -215,6 +215,7 @@ export interface RenderMob extends RenderPose {
 
 export interface RenderPlayer extends RenderPose {
 	id: number;
+	self?: boolean;
 	name: string;
 	pitch: number;
 	skin: PlayerSkin;
