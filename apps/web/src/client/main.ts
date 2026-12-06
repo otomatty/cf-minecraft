@@ -793,6 +793,13 @@ async function main(): Promise<void> {
 	try { settings = loadSettings(localStorage); } catch { /* Keep defaults. */ }
 	audio.updateVolumes(settings.audio);
 	audio.setVisible(!document.hidden);
+	const padNotice = $("gamepad-notice");
+	let padConnectionNotice = "";
+	let waitingForAudio = false;
+	const renderPadNotice = () => {
+		const message = waitingForAudio ? "音を出すには、クリックかキーを1回押してください。" : padConnectionNotice;
+		if (padNotice.textContent !== message) padNotice.textContent = message;
+	};
 	document.addEventListener("click", event => {
 		if (!event.isTrusted) return;
 		const button = event.target instanceof Element && event.target.closest("button, a.btn");
@@ -800,6 +807,9 @@ async function main(): Promise<void> {
 	}, { capture: true });
 	document.addEventListener("keydown", event => {
 		if (event.isTrusted && !event.repeat) audio.activate(false);
+	}, { capture: true });
+	document.addEventListener("pointerdown", event => {
+		if (event.isTrusted && waitingForAudio) audio.activate(false);
 	}, { capture: true });
 	const keys = new Set<string>();
 	const pressed = (assigned: string) => [...keys].some(code => matchesKey(code, assigned));
@@ -996,6 +1006,7 @@ async function main(): Promise<void> {
 		}));
 	}
 	prepareMenuView = view => {
+		// Menu and Escape can open the menu without a pointerlockchange event.
 		clearInput();
 		capturing = null;
 		if (view === "controls") refreshControls();
@@ -1309,6 +1320,11 @@ async function main(): Promise<void> {
 			padPlaying = true;
 			$("menu-message").textContent = "";
 			overlay.hidden = true;
+			if (audio.state() === "suspended") {
+				audio.activate(false);
+				waitingForAudio = audio.state() === "suspended";
+				renderPadNotice();
+			}
 			return;
 		}
 		try {
@@ -1712,14 +1728,17 @@ async function main(): Promise<void> {
 			return activeInventory() ?? (!picker.hidden ? picker : overlay.hidden ? null : overlay);
 		},
 	});
-	const padNotice = $("gamepad-notice");
 	let padNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 	window.addEventListener("gamepadconnected", event => {
-		padNotice.textContent = event.gamepad.mapping === "standard"
+		padConnectionNotice = event.gamepad.mapping === "standard"
 			? "コントローラーを接続しました"
 			: "このコントローラーの配置には対応していません";
+		renderPadNotice();
 		clearTimeout(padNoticeTimer);
-		padNoticeTimer = setTimeout(() => { padNotice.textContent = ""; }, 3500);
+		padNoticeTimer = setTimeout(() => {
+			padConnectionNotice = "";
+			renderPadNotice();
+		}, 3500);
 	});
 	function forgetPad(): void {
 		padIndex = null;
@@ -1878,10 +1897,13 @@ async function main(): Promise<void> {
 			camera.pitch = 28;
 			return;
 		}
-		const pad = padSnapshot && document.hasFocus() && canInteract() ? padSnapshot : null;
+		// Keep ticking physics while a screen is open, with movement input disabled.
+		const acceptsInput = overlay.hidden && canInteract();
+		const movementKey = (key: string) => acceptsInput && pressed(key);
+		const pad = acceptsInput && document.hasFocus() ? padSnapshot : null;
 		const stick = pad ? stickToMove(pad.axes[0], pad.axes[1], settings.gamepad.deadzone) : { forward: 0, strafe: 0 };
-		const keyboardForward = Number(pressed(settings.keys.forward)) - Number(pressed(settings.keys.backward));
-		const keyboardStrafe = Number(pressed(settings.keys.right)) - Number(pressed(settings.keys.left));
+		const keyboardForward = Number(movementKey(settings.keys.forward)) - Number(movementKey(settings.keys.backward));
+		const keyboardStrafe = Number(movementKey(settings.keys.right)) - Number(movementKey(settings.keys.left));
 		const fwd = Math.max(-1, Math.min(1, keyboardForward + stick.forward));
 		const strafe = Math.max(-1, Math.min(1, keyboardStrafe + stick.strafe));
 		if (!fwd && !strafe) padSprint = false;
@@ -1889,12 +1911,12 @@ async function main(): Promise<void> {
 		const padSneak = pad !== null && padButtons.held(PAD.B);
 		movementTime = advancePlayerFrame(movementTime + dt, () => {
 			previousPosition = [...position];
-			if (pendingFlightToggle) core.toggleFlight();
+			if (acceptsInput && pendingFlightToggle) core.toggleFlight();
 			pendingFlightToggle = false;
-			const sprint = (core.gameMode !== "survival" || core.food > 6)
-				&& ((pad !== null && padSprint) || sprinting || pressed(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
-			const jump = pendingJump || pressed(settings.keys.up) || padJump;
-			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, pressed(settings.keys.down) || padSneak);
+			const sprint = acceptsInput && (core.gameMode !== "survival" || core.food > 6)
+				&& ((pad !== null && padSprint) || sprinting || movementKey(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
+			const jump = (acceptsInput && pendingJump) || movementKey(settings.keys.up) || padJump;
+			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, movementKey(settings.keys.down) || padSneak);
 			if (connection === "open") worldAudio.move(position, state, jump, performance.now());
 			worldAudio.walk(position, state, connection === "open" && Boolean(fwd || strafe || jump));
 			pendingJump = false;
@@ -2169,6 +2191,11 @@ async function main(): Promise<void> {
 		const dt = Math.min(0.1, frameDtMs / 1000);
 		last = now;
 		pollPad(now, dt);
+		// Autoplay can leave resume() pending until the browser receives a user gesture.
+		if (waitingForAudio && audio.state() !== "suspended") {
+			waitingForAudio = false;
+			renderPadNotice();
+		}
 		if (weatherReady) {
 			const step = Math.max(0, frameDtMs) / 5000;
 			rain = core.raining ? Math.min(1, rain + step) : Math.max(0, rain - step);

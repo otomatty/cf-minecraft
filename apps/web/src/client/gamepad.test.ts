@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { stepSelect } from "./gamepad-nav.ts";
 import {
 	choosePad, defaultGamepadSettings, lookDelta, NavRepeat, PAD, PAD_ACTION_LABELS, PAD_ACTIONS, padButtonLabel,
 	PadButtons, pickNeighbor, radialDeadzone, snapshotPad, stickDirection, stickToMove, triggerPressed, validGamepadSettings,
@@ -158,6 +159,36 @@ test("navigation repeats after 350 ms, then every 120 ms, and restarts on a new 
 	assert.equal(repeat.next("right", 1643), null);
 	assert.equal(repeat.next("right", 1751), null);
 	assert.equal(repeat.next("right", 1752), "right");
+});
+
+test("select steps past disabled options and emits input then change only when the selection moves", () => {
+	const option = (value: string, disabled = false) => ({
+		value,
+		matches: (selector: string) => selector === ":disabled" && disabled,
+	});
+	const select = Object.assign(new EventTarget(), {
+		options: [option("creative"), option("disabled", true), option("disabled-group", true), option("survival")],
+		selectedIndex: 0,
+	});
+	const events: unknown[][] = [];
+	for (const type of ["input", "change"]) {
+		select.addEventListener(type, event => {
+			events.push([event.type, event.bubbles, select.options[select.selectedIndex].value]);
+		});
+	}
+	const step = (delta: -1 | 1) => stepSelect(select as unknown as HTMLSelectElement, delta);
+	step(-1);
+	step(1);
+	assert.equal(select.selectedIndex, 3);
+	step(1);
+	step(-1);
+	assert.equal(select.selectedIndex, 0);
+	assert.deepEqual(events, [
+		["input", true, "survival"],
+		["change", true, "survival"],
+		["input", true, "creative"],
+		["change", true, "creative"],
+	]);
 });
 
 test("neighbor selection removes the offset penalty for overlap and filters by center direction", () => {

@@ -18,6 +18,23 @@ function focus(element: HTMLElement): void {
 	element.focus({ preventScroll: true });
 }
 
+function dispatchValueChange(element: HTMLElement): void {
+	element.dispatchEvent(new Event("input", { bubbles: true }));
+	element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+export function stepSelect(select: HTMLSelectElement, delta: -1 | 1): void {
+	const { options, selectedIndex } = select;
+	const start = selectedIndex === -1 && delta === -1 ? options.length : selectedIndex;
+	for (let index = start + delta; index >= 0 && index < options.length; index += delta) {
+		// :disabled also matches options inside a disabled optgroup.
+		if (options[index].matches(":disabled")) continue;
+		select.selectedIndex = index;
+		dispatchValueChange(select);
+		return;
+	}
+}
+
 export function startPadNavigation(options: PadNavigationOptions) {
 	const repeat = new NavRepeat();
 	let previousScope: Element | null = null;
@@ -67,17 +84,17 @@ export function startPadNavigation(options: PadNavigationOptions) {
 			const elements = Array.from(scope.querySelectorAll<HTMLElement>(focusable)).filter(available);
 			const active = elements.find(element => element === document.activeElement);
 			if (direction) {
+				const horizontal = direction === "left" || direction === "right";
+				const delta = direction === "right" ? 1 : -1;
 				if (!active) {
 					if (elements[0]) focus(elements[0]);
-				} else if (active instanceof HTMLInputElement && active.type === "range" && (direction === "left" || direction === "right")) {
+				} else if (horizontal && active instanceof HTMLSelectElement) {
+					stepSelect(active, delta);
+				} else if (horizontal && active instanceof HTMLInputElement && active.type === "range") {
 					const before = active.value;
-					const delta = direction === "right" ? 1 : -1;
 					if (active.step === "any") active.valueAsNumber += delta;
 					else active.stepUp(delta);
-					if (active.value !== before) {
-						active.dispatchEvent(new Event("input", { bubbles: true }));
-						active.dispatchEvent(new Event("change", { bubbles: true }));
-					}
+					if (active.value !== before) dispatchValueChange(active);
 				} else {
 					const candidates = elements.filter(element => element !== active);
 					const next = pickNeighbor(active.getBoundingClientRect(), candidates.map(element => element.getBoundingClientRect()), direction);
