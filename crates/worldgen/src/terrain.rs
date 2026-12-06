@@ -2,8 +2,10 @@ use jmath::mix_stafford13;
 use noise::Fbm;
 use world::{
     biomes::{self, Biome, BiomeId, TerrainKind, BIOMES},
-    blocks, Chunk, Fnv64, Section, MIN_Y,
+    blocks, BlockState, Chunk, Fnv64, Section, MIN_Y,
 };
+
+use crate::Generator;
 
 pub const SEA_LEVEL: i32 = 56;
 const CELL_XZ: i32 = 4;
@@ -46,13 +48,51 @@ const SPAWN_STEP: i32 = 16;
 pub struct TerrainGenerator {
     pub(crate) seed: i64,
     pub(crate) caves: crate::caves::Caves,
+    temperature: Fbm,
+    humidity: Fbm,
+    version: Version,
+}
+
+// Keep V1 inline so preparing a legacy generator does not add an allocation.
+enum Version {
+    V1(NoiseV1),
+    V2(Box<NoiseV2>),
+}
+
+struct NoiseV1 {
     continent: Fbm,
     relief: Fbm,
     detail: Fbm,
     density: Fbm,
-    temperature: Fbm,
-    humidity: Fbm,
     warp: Fbm,
+}
+
+struct NoiseV2 {
+    continent: Fbm,
+    erosion: Fbm,
+    ridge: Fbm,
+    roll: Fbm,
+    detail: Fbm,
+    river: Fbm,
+    terrace: Fbm,
+    density: Fbm,
+    warp: Fbm,
+    patch: Fbm,
+    band: Fbm,
+}
+
+// V2 densities are strictly positive at y <= 8 and negative at y >= 248.
+// Keep the endpoints to preserve interpolation with the next cell.
+const V2_DENSE_BOTTOM: i32 = 8;
+const V2_DENSE_TOP: i32 = 248;
+
+fn field(seed: i64, salt: u64, octaves: u8) -> Fbm {
+    Fbm::new(
+        mix_stafford13(seed as u64 ^ salt) as i64,
+        octaves,
+        FBM_LACUNARITY,
+        FBM_PERSISTENCE,
+    )
 }
 
 fn lerp(t: f64, a: f64, b: f64) -> f64 {
@@ -75,25 +115,14 @@ fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-impl TerrainGenerator {
-    pub fn new(seed: i64) -> Self {
-        let field = |salt, octaves| {
-            Fbm::new(
-                mix_stafford13(seed as u64 ^ salt) as i64,
-                octaves,
-                FBM_LACUNARITY,
-                FBM_PERSISTENCE,
-            )
-        };
+impl NoiseV1 {
+    fn new(seed: i64) -> Self {
+        let field = |salt, octaves| field(seed, salt, octaves);
         Self {
-            seed,
-            caves: crate::caves::Caves::new(seed),
             continent: field(CONTINENT_SALT, CONTINENT_OCTAVES),
             relief: field(RELIEF_SALT, LOCAL_OCTAVES),
             detail: field(DETAIL_SALT, LOCAL_OCTAVES),
             density: field(DENSITY_SALT, LOCAL_OCTAVES),
-            temperature: field(0xa197_854b_32cd_601e, 2),
-            humidity: field(0x732e_b190_4ac5_d86f, 3),
             warp: field(0xc931_467a_f208_5bed, 2),
         }
     }
@@ -131,6 +160,283 @@ impl TerrainGenerator {
                     )
         })
     }
+}
+
+impl NoiseV2 {
+    fn new(seed: i64) -> Self {
+        let field = |salt, octaves| field(seed, salt, octaves);
+        Self {
+            continent: field(0x243f_6a88_85a3_08d3, 3),
+            erosion: field(0x1319_8a2e_0370_7344, 2),
+            ridge: field(0xa409_3822_299f_31d0, 2),
+            roll: field(0x082e_fa98_ec4e_6c89, 2),
+            detail: field(0x4528_21e6_38d0_1377, 2),
+            river: field(0xbe54_66cf_34e9_0c6c, 2),
+            terrace: field(0xc0ac_29b7_c97c_50dd, 2),
+            density: field(0x3f84_d5b5_b547_0917, 2),
+            warp: field(0x2ffd_72db_d01a_dfb7, 2),
+            patch: field(0xb8e1_afed_6a26_7e96, 2),
+            band: field(0xba7c_9045_f12c_7f99, 2),
+        }
+    }
+
+    fn continentality(&self, x: f64, z: f64) -> f64 {
+        3.0 * self.continent.sample2(x / 1400.0, z / 1400.0)
+    }
+
+    fn river_strengths(&self, x: f64, z: f64, c: f64) -> (f64, f64) {
+        let river = self.river.sample2(x / 760.0, z / 760.0).abs();
+        let inland = smooth(c / 0.2);
+        (
+            smooth((0.16 - river) / 0.16) * inland,
+            smooth((0.055 - river) / 0.055) * inland,
+        )
+    }
+
+    fn shape(&self, x: f64, z: f64) -> (f64, f64) {
+        let c = self.continentality(x, z);
+        let e = 3.0 * self.erosion.sample2(x / 620.0, z / 620.0);
+        let ridge = 1.0 - self.ridge.sample2(x / 300.0, z / 300.0).abs();
+        let roll = self.roll.sample2(x / 140.0, z / 140.0);
+        let d = self.detail.sample2(x / 80.0, z / 80.0);
+        let (valley, chan) = self.river_strengths(x, z, c);
+
+        let land = smooth((c + 0.08) / 0.42);
+        let rough = smooth(0.55 - 0.5 * e);
+        let hills = land * rough * (1.0 - valley);
+        let peaks = land
+            * smooth((c - 0.15) / 0.5)
+            * smooth((ridge - 0.55) / 0.35)
+            * rough
+            * (1.0 - valley);
+        let sea = 58.0 + 75.0 * c.min(0.0);
+        let raw = sea + 9.0 * land + 4.0 * d + 40.0 * hills * (0.6 + 0.4 * roll) + 115.0 * peaks;
+        let base0 = if raw > 150.0 {
+            205.0 - 55.0 * 55.0 / (raw - 150.0 + 55.0)
+        } else if raw < 40.0 {
+            18.0 + 22.0 * 22.0 / (40.0 - raw + 22.0)
+        } else {
+            raw
+        };
+        let base1 = if base0 >= 90.0 {
+            let terr = self.terrace.sample2(x / 500.0, z / 500.0);
+            let t = smooth((terr - 0.25) / 0.15);
+            let q = (base0 - 90.0) / 12.0;
+            let step = q.floor();
+            let stepped = 90.0 + (step + smooth((q - step - 0.7) / 0.3)) * 12.0;
+            lerp(t, base0, stepped)
+        } else {
+            base0
+        };
+        (
+            lerp(chan, base1, (SEA_LEVEL - 4) as f64),
+            2.0 + 10.0 * hills + 30.0 * peaks,
+        )
+    }
+
+    fn density_line(&self, x: i32, z: i32) -> [f64; Y_POINTS] {
+        let (x, z) = (x as f64, z as f64);
+        let (base, strength) = self.shape(x, z);
+        std::array::from_fn(|i| {
+            let y = MIN_Y + i as i32 * CELL_Y;
+            // Below sea-level continents have base >= 18 and strength <= 3.
+            // On positive continents the channel leaves base >= 52, with strength <= 42.
+            // All four corners share these signs, so exterior cells need no noise.
+            if y < V2_DENSE_BOTTOM {
+                1.0
+            } else if y > V2_DENSE_TOP {
+                -1.0
+            } else {
+                self.density_at(x, y, z, base, strength)
+            }
+        })
+    }
+
+    fn density_at(&self, x: f64, y: i32, z: f64, base: f64, strength: f64) -> f64 {
+        let y = y as f64;
+        base - y + strength * self.density.sample3(x / 40.0, y / 20.0, z / 40.0)
+    }
+
+    // At a lattice vertex the horizontal interpolation returns this line.
+    // Start just above its density bound and evaluate only cells near the top.
+    fn lattice_top(&self, x: i32, z: i32) -> i32 {
+        let (x, z) = (x as f64, z as f64);
+        let (base, strength) = self.shape(x, z);
+        let mut y = ((base + strength).floor() as i32).div_euclid(CELL_Y) * CELL_Y + CELL_Y;
+        let mut above = self.density_at(x, y, z, base, strength);
+        loop {
+            y -= CELL_Y;
+            let here = self.density_at(x, y, z, base, strength);
+            if here > 0.0 {
+                return top_in_cell(y, here, above);
+            }
+            above = here;
+        }
+    }
+
+    fn biome_for_height(
+        &self,
+        x: i32,
+        z: i32,
+        top: i32,
+        (temperature, humidity): (f64, f64),
+    ) -> BiomeId {
+        let (x, z) = (x as f64, z as f64);
+        let kind = if top <= SEA_LEVEL + 1
+            && self.river_strengths(x, z, self.continentality(x, z)).1 >= 0.5
+        {
+            TerrainKind::River
+        } else if top < 36 {
+            TerrainKind::DeepSea
+        } else if (49..SEA_LEVEL).contains(&top) && temperature >= 0.38 {
+            TerrainKind::Shallows
+        } else if top < SEA_LEVEL {
+            TerrainKind::Sea
+        } else if top <= SEA_LEVEL + BEACH_HEIGHT {
+            TerrainKind::Beach
+        } else if top <= 99 {
+            TerrainKind::Land
+        } else if top <= 139 {
+            TerrainKind::Highland
+        } else {
+            TerrainKind::Mountain
+        };
+        biomes::select_for(3, temperature, humidity, kind)
+    }
+
+    fn patch_value(&self, x: i32, z: i32) -> f64 {
+        TerrainGenerator::climate_map(self.patch.sample2(x as f64 / 24.0, z as f64 / 24.0))
+    }
+}
+
+fn patched(b: &Biome, value: f64, fallback: BlockState) -> BlockState {
+    // The registry sorts thresholds in ascending order.
+    b.patches
+        .iter()
+        .rev()
+        .find(|p| p.min <= value)
+        .map_or(fallback, |p| p.block)
+}
+
+struct SurfaceV2 {
+    top_block: BlockState,
+    below: BlockState,
+    bands: &'static [BlockState],
+    band_offset: i32,
+    ice: BlockState,
+    floe_height: i32,
+}
+
+impl SurfaceV2 {
+    fn new(noise: &NoiseV2, b: &Biome, x: i32, z: i32, top: i32, steep: bool) -> Self {
+        let underwater = top < SEA_LEVEL;
+        let ice_floes = underwater && b.ice_floes;
+        let value = if ice_floes || (!b.patches.is_empty() && (underwater || !steep)) {
+            noise.patch_value(x, z)
+        } else {
+            0.0
+        };
+        let (top_block, below, bands) = if underwater {
+            (patched(b, value, b.underwater), b.underwater, &[][..])
+        } else if steep {
+            (b.slope, b.slope, b.bands)
+        } else {
+            (patched(b, value, b.surface), b.subsurface, b.bands)
+        };
+        let band_offset = if bands.is_empty() {
+            0
+        } else {
+            (3.0 * noise.band.sample2(x as f64 / 64.0, z as f64 / 64.0)).floor() as i32
+        };
+        let packed = ice_floes && value > 0.70;
+        Self {
+            top_block,
+            below,
+            bands,
+            band_offset,
+            ice: if packed {
+                blocks::PACKED_ICE
+            } else if b.freeze {
+                blocks::ICE
+            } else {
+                blocks::WATER
+            },
+            floe_height: if packed {
+                i32::from(value > 0.82) + i32::from(value > 0.90)
+            } else {
+                0
+            },
+        }
+    }
+
+    fn coating(&self, depth: u8, top: i32, y: i32, steep: bool) -> BlockState {
+        if top - y > i32::from(depth) {
+            blocks::STONE
+        } else if y == top && (!steep || top < SEA_LEVEL) {
+            self.top_block
+        } else if self.bands.is_empty() {
+            self.below
+        } else {
+            self.bands[(y + self.band_offset).rem_euclid(self.bands.len() as i32) as usize]
+        }
+    }
+}
+
+fn top_in_cell(y: i32, lower: f64, upper: f64) -> i32 {
+    // Match the strict sign test and interpolation order used by solid().
+    for dy in (1..CELL_Y).rev() {
+        if lerp(dy as f64 / CELL_Y as f64, lower, upper) > 0.0 {
+            return y + dy;
+        }
+    }
+    y
+}
+
+impl TerrainGenerator {
+    pub fn new(seed: i64) -> Self {
+        Self {
+            seed,
+            caves: crate::caves::Caves::new(seed),
+            temperature: field(seed, 0xa197_854b_32cd_601e, 2),
+            humidity: field(seed, 0x732e_b190_4ac5_d86f, 3),
+            version: Version::V1(NoiseV1::new(seed)),
+        }
+    }
+
+    pub fn for_generator(gen: Generator, seed: i64) -> Option<Self> {
+        match gen {
+            Generator::Terrain => Some(Self::new(seed)),
+            Generator::Terrain2 => Some(Self {
+                seed,
+                caves: crate::caves::Caves::new(seed),
+                temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
+                humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
+                version: Version::V2(Box::new(NoiseV2::new(seed))),
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn generator(&self) -> Generator {
+        match self.version {
+            Version::V1(_) => Generator::Terrain,
+            Version::V2(_) => Generator::Terrain2,
+        }
+    }
+
+    pub(crate) fn biome_generator(&self) -> u8 {
+        match self.version {
+            Version::V1(_) => 2,
+            Version::V2(_) => 3,
+        }
+    }
+
+    fn density_line(&self, x: i32, z: i32) -> [f64; Y_POINTS] {
+        match &self.version {
+            Version::V1(noise) => noise.density_line(x, z),
+            Version::V2(noise) => noise.density_line(x, z),
+        }
+    }
 
     fn column(corners: [&[f64; Y_POINTS]; 4], tx: f64, tz: f64) -> [f64; Y_POINTS] {
         std::array::from_fn(|i| {
@@ -152,6 +458,20 @@ impl TerrainGenerator {
         ) > 0.0
     }
 
+    fn version_top(&self, line: &[f64; Y_POINTS]) -> i32 {
+        if let Version::V2(_) = self.version {
+            // 248 is the first lattice point above 205 + 2 + 10 + 30.
+            const UPPER: usize = ((V2_DENSE_TOP - MIN_Y) / CELL_Y) as usize;
+            for i in (0..UPPER).rev() {
+                if line[i] > 0.0 {
+                    return top_in_cell(MIN_Y + i as i32 * CELL_Y, line[i], line[i + 1]);
+                }
+            }
+            return MIN_Y;
+        }
+        Self::top(line)
+    }
+
     fn top(line: &[f64; Y_POINTS]) -> i32 {
         // The proven upper bound is BASE_MAX + DENSITY_MIN + DENSITY_RELIEF.
         (0..=(BASE_MAX + DENSITY_MIN + DENSITY_RELIEF) as i32)
@@ -162,6 +482,11 @@ impl TerrainGenerator {
 
     /// Geological surface height; unchanged by coatings and sea-surface ice.
     pub fn surface_y(&self, x: i32, z: i32) -> i32 {
+        if let Version::V2(noise) = &self.version {
+            if x % CELL_XZ == 0 && z % CELL_XZ == 0 {
+                return noise.lattice_top(x, z);
+            }
+        }
         let gx = x.div_euclid(CELL_XZ) * CELL_XZ;
         let gz = z.div_euclid(CELL_XZ) * CELL_XZ;
         let corners = [
@@ -170,7 +495,7 @@ impl TerrainGenerator {
             self.density_line(gx, gz + CELL_XZ),
             self.density_line(gx + CELL_XZ, gz + CELL_XZ),
         ];
-        Self::top(&Self::column(
+        self.version_top(&Self::column(
             corners.each_ref(),
             (x - gx) as f64 / CELL_XZ as f64,
             (z - gz) as f64 / CELL_XZ as f64,
@@ -207,7 +532,7 @@ impl TerrainGenerator {
                         .unwrap_or_else(|| self.density_line(point.0, point.1))
                 });
             }
-            let top = Self::top(&Self::column(
+            let top = self.version_top(&Self::column(
                 points.map(|point| &lines[&point]),
                 (x - gx) as f64 / CELL_XZ as f64,
                 (z - gz) as f64 / CELL_XZ as f64,
@@ -297,10 +622,18 @@ impl TerrainGenerator {
         1.0
     }
 
+    #[cfg(test)]
     fn climate_at(&self, x: i32, z: i32, top: i32) -> (f64, f64) {
+        match &self.version {
+            Version::V1(noise) => self.climate_v1(noise, x, z, top),
+            Version::V2(noise) => self.climate_v2(noise, x, z, top),
+        }
+    }
+
+    fn climate_v1(&self, noise: &NoiseV1, x: i32, z: i32, top: i32) -> (f64, f64) {
         let (x, z) = (x as f64, z as f64);
-        let wx = x + 18.0 * self.warp.sample2(x / 47.0, z / 47.0);
-        let wz = z + 18.0 * self.warp.sample2((x + 791.0) / 47.0, (z - 313.0) / 47.0);
+        let wx = x + 18.0 * noise.warp.sample2(x / 47.0, z / 47.0);
+        let wz = z + 18.0 * noise.warp.sample2((x + 791.0) / 47.0, (z - 313.0) / 47.0);
         let temperature =
             (Self::temperature_map(self.temperature.sample2(wx / 3000.0, wz / 3000.0))
                 - (top - 80).max(0) as f64 * 0.002)
@@ -309,8 +642,26 @@ impl TerrainGenerator {
         (temperature, humidity)
     }
 
+    fn climate_v2(&self, noise: &NoiseV2, x: i32, z: i32, top: i32) -> (f64, f64) {
+        let (x, z) = (x as f64, z as f64);
+        let wx = x + 20.0 * noise.warp.sample2(x / 50.0, z / 50.0);
+        let wz = z + 20.0 * noise.warp.sample2((x + 791.0) / 50.0, (z - 313.0) / 50.0);
+        let temperature =
+            (Self::temperature_map(self.temperature.sample2(wx / 2600.0, wz / 2600.0))
+                - (top - 90).max(0) as f64 * 0.0025)
+                .clamp(0.0, 1.0);
+        let humidity = Self::climate_map(self.humidity.sample2(wx / 1000.0, wz / 1000.0));
+        (temperature, humidity)
+    }
+
     pub(crate) fn biome_for_height(&self, x: i32, z: i32, top: i32) -> BiomeId {
-        let (temperature, humidity) = self.climate_at(x, z, top);
+        let noise = match &self.version {
+            Version::V1(noise) => noise,
+            Version::V2(noise) => {
+                return noise.biome_for_height(x, z, top, self.climate_v2(noise, x, z, top));
+            }
+        };
+        let (temperature, humidity) = self.climate_v1(noise, x, z, top);
         let kind = if top < SEA_LEVEL {
             // Cold water can freeze all the way to shore.
             if top >= SEA_LEVEL - 7 && temperature >= 0.38 {
@@ -352,7 +703,7 @@ impl TerrainGenerator {
             self.biome_for_height(
                 cx * 16 + i as i32 * 4 + 2,
                 cz * 16 + j as i32 * 4 + 2,
-                Self::top(&line),
+                self.version_top(&line),
             )
         })
     }
@@ -368,6 +719,33 @@ impl TerrainGenerator {
             b.surface
         } else {
             b.subsurface
+        }
+    }
+
+    pub(crate) fn tree_root_material(&self, b: &Biome, x: i32, z: i32, top: i32) -> bool {
+        match &self.version {
+            Version::V1(_) => {
+                matches!(
+                    b.surface,
+                    blocks::GRASS_BLOCK | blocks::COARSE_DIRT | blocks::SNOW_BLOCK
+                ) && Self::coating(b, top, top, false) == b.surface
+            }
+            Version::V2(noise) => {
+                let state = if b.patches.is_empty() {
+                    b.surface
+                } else {
+                    patched(b, noise.patch_value(x, z), b.surface)
+                };
+                matches!(
+                    state,
+                    blocks::GRASS_BLOCK
+                        | blocks::COARSE_DIRT
+                        | blocks::SNOW_BLOCK
+                        | blocks::PODZOL
+                        | blocks::MOSS_BLOCK
+                        | blocks::MUD
+                )
+            }
         }
     }
 
@@ -413,12 +791,12 @@ impl TerrainGenerator {
             )
         };
         let heights: [[i32; 18]; 18] = std::array::from_fn(|z| {
-            std::array::from_fn(|x| Self::top(&column(x as i32 - 1, z as i32 - 1)))
+            std::array::from_fn(|x| self.version_top(&column(x as i32 - 1, z as i32 - 1)))
         });
         let mut chunk = Chunk::empty(cx, cz);
         // Positive lattice endpoints bound every interpolated density below them.
         // Leave room for the surface coating before filling uniform stone sections.
-        let surface_depth = biomes::iter_for(2)
+        let surface_depth = biomes::iter_for(self.biome_generator())
             .map(|(_, b)| i32::from(b.depth))
             .max()
             .unwrap_or(0);
@@ -437,42 +815,7 @@ impl TerrainGenerator {
         for y in ((MIN_Y + 16)..filled_to).step_by(16) {
             chunk.sections[((y - MIN_Y) / 16) as usize] = Section::uniform(blocks::STONE);
         }
-        for z in 0..16 {
-            for x in 0..16 {
-                let line = column(x as i32, z as i32);
-                let top = heights[z + 1][x + 1];
-                let b = &BIOMES
-                    [self.biome_for_height(cx * 16 + x as i32, cz * 16 + z as i32, top) as usize];
-                let steep = [
-                    heights[z + 1][x],
-                    heights[z + 1][x + 2],
-                    heights[z][x + 1],
-                    heights[z + 2][x + 1],
-                ]
-                .iter()
-                .any(|&h| (h - top).abs() >= 3);
-                chunk.set(x, MIN_Y, z, blocks::BEDROCK);
-                for y in (MIN_Y + 1)..=top.max(SEA_LEVEL) {
-                    if y >= MIN_Y + 16 && y < filled_to {
-                        continue;
-                    }
-                    let state = if Self::solid(&line, y) {
-                        Self::coating(b, top, y, steep)
-                    } else if y <= SEA_LEVEL {
-                        if y == SEA_LEVEL && b.freeze {
-                            blocks::ICE
-                        } else {
-                            blocks::WATER
-                        }
-                    } else {
-                        blocks::AIR
-                    };
-                    if state != blocks::AIR {
-                        chunk.set(x, y, z, state);
-                    }
-                }
-            }
-        }
+        self.fill_columns(&mut chunk, &heights, column, filled_to);
         let mut surface = self.chunk_surface_sampler(cx, cz, &grid, &heights);
         let entrances = if caves || trees {
             self.entrances_for_chunk_with_surface(
@@ -497,6 +840,74 @@ impl TerrainGenerator {
             });
         }
         chunk
+    }
+
+    fn fill_columns(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        column: impl Fn(i32, i32) -> [f64; Y_POINTS],
+        filled_to: i32,
+    ) {
+        let (cx, cz) = (chunk.cx, chunk.cz);
+        for z in 0..16 {
+            for x in 0..16 {
+                let line = column(x as i32, z as i32);
+                let top = heights[z + 1][x + 1];
+                let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                let b = &BIOMES[self.biome_for_height(wx, wz, top) as usize];
+                let steep = [
+                    heights[z + 1][x],
+                    heights[z + 1][x + 2],
+                    heights[z][x + 1],
+                    heights[z + 2][x + 1],
+                ]
+                .iter()
+                .any(|&h| (h - top).abs() >= 3);
+                if let Version::V2(noise) = &self.version {
+                    let surface = SurfaceV2::new(noise, b, wx, wz, top, steep);
+                    Self::fill_column(chunk, (x, z), &line, top, filled_to, surface.ice, |y| {
+                        surface.coating(b.depth, top, y, steep)
+                    });
+                    for y in SEA_LEVEL + 1..=SEA_LEVEL + surface.floe_height {
+                        if chunk.get(x, y, z) == blocks::AIR {
+                            chunk.set(x, y, z, blocks::PACKED_ICE);
+                        }
+                    }
+                } else {
+                    let ice = if b.freeze { blocks::ICE } else { blocks::WATER };
+                    Self::fill_column(chunk, (x, z), &line, top, filled_to, ice, |y| {
+                        Self::coating(b, top, y, steep)
+                    });
+                }
+            }
+        }
+    }
+
+    fn fill_column(
+        chunk: &mut Chunk,
+        (x, z): (usize, usize),
+        line: &[f64; Y_POINTS],
+        top: i32,
+        filled_to: i32,
+        ice: BlockState,
+        coat: impl Fn(i32) -> BlockState,
+    ) {
+        chunk.set(x, MIN_Y, z, blocks::BEDROCK);
+        for y in (MIN_Y + 1..MIN_Y + 16).chain(filled_to..=top.max(SEA_LEVEL)) {
+            let state = if Self::solid(line, y) {
+                coat(y)
+            } else if y == SEA_LEVEL {
+                ice
+            } else if y < SEA_LEVEL {
+                blocks::WATER
+            } else {
+                blocks::AIR
+            };
+            if state != blocks::AIR {
+                chunk.set(x, y, z, state);
+            }
+        }
     }
 
     pub fn spawn_point(&self) -> [i32; 3] {
@@ -535,7 +946,15 @@ impl TerrainGenerator {
 
 /// FNV-1a of central and widely spaced chunk block IDs; independent of palettes.
 pub fn terrain_fingerprint(seed: i64) -> u64 {
-    let terrain = TerrainGenerator::new(seed);
+    fingerprint(&TerrainGenerator::new(seed))
+}
+
+/// FNV-1a of Terrain2 biomes and blocks at the same locations as Terrain.
+pub fn terrain2_fingerprint(seed: i64) -> u64 {
+    fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap())
+}
+
+fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     let mut hash = Fnv64::new();
     // Central 5x5 plus 24 spaced probes include ocean floors and mountain caps.
     for spacing in [1, 32] {
@@ -570,6 +989,304 @@ mod tests {
         caves::{Caves, CAVE_WATER_LEVEL},
         generate, spawn_point, surface_y, Generator,
     };
+
+    const V2_SEEDS: [i64; 3] = [0, 2026, -71];
+
+    fn terrain2(seed: i64) -> TerrainGenerator {
+        TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
+    }
+
+    #[test]
+    fn terrain2_entry_points_and_seed_variation() {
+        let gen = Generator::from_id(3);
+        let t = terrain2(2026);
+        assert_eq!(gen, Generator::Terrain2);
+        assert_eq!(t.generator(), gen);
+        assert_eq!(TerrainGenerator::new(2026).generator(), Generator::Terrain);
+        assert_eq!(Generator::from_id(u32::MAX), Generator::DebugHills);
+        for gen in [Generator::Flat, Generator::DebugHills] {
+            assert!(!gen.is_terrain());
+            assert!(TerrainGenerator::for_generator(gen, 2026).is_none());
+        }
+        assert!(gen.is_terrain() && Generator::Terrain.is_terrain());
+        for (cx, cz) in [(-1, -1), (17, -33)] {
+            let chunk = t.generate(cx, cz);
+            assert_eq!(chunk, generate(gen, 2026, cx, cz));
+            assert_ne!(chunk, generate(gen, 2027, cx, cz));
+            let cells = crate::biome_cells(gen, 2026, cx, cz);
+            assert_eq!(cells, t.biome_cells(cx, cz));
+            for (i, id) in cells.into_iter().enumerate() {
+                let x = cx * 16 + (i % 4) as i32 * 4 + 2;
+                let z = cz * 16 + (i / 4) as i32 * 4 + 2;
+                assert_eq!(id, crate::biome_at(gen, 2026, x, z));
+                assert_eq!(surface_y(gen, 2026, x, z), t.surface_y(x, z));
+            }
+        }
+
+        let [x, y, z] = spawn_point(gen, 2026);
+        assert_eq!([x, y, z], t.spawn_point());
+        assert_eq!(y - 1, t.surface_y(x, z));
+        assert!(y > SEA_LEVEL + 1);
+        let chunk = t.generate(x.div_euclid(16), z.div_euclid(16));
+        let (x, z) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
+        assert!(blocks::info(chunk.get(x, y - 1, z)).solid);
+        assert_eq!(chunk.get(x, y, z), blocks::AIR);
+        assert_eq!(chunk.get(x, y + 1, z), blocks::AIR);
+    }
+
+    #[test]
+    fn terrain2_grid_edges_and_geological_surfaces_match() {
+        let mut wet = 0;
+        let mut dry = 0;
+        for seed in V2_SEEDS {
+            let t = terrain2(seed);
+            for (cx, cz) in [(-1, -2), (0, 0), (31, -32)] {
+                let grid = t.grid(cx, cz);
+                let east = t.grid(cx + 1, cz);
+                let south = t.grid(cx, cz + 1);
+                for i in 0..5 {
+                    assert_eq!(grid[i * 5 + 4], east[i * 5]);
+                    assert_eq!(grid[20 + i], south[i]);
+                }
+
+                // Measure the geological surface before caves, entrances and trees.
+                let chunk = t.generate_features(cx, cz, false, false, false);
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                        let top = t.surface_y(wx, wz);
+                        let line = terrain_column(&t, wx, wz);
+                        let scanned_top = (0..=247)
+                            .rev()
+                            .find(|&y| TerrainGenerator::solid(&line, y))
+                            .unwrap();
+                        assert_eq!(top, scanned_top);
+                        assert_eq!(chunk.get(x, MIN_Y, z), blocks::BEDROCK);
+                        assert!(blocks::info(chunk.get(x, top, z)).solid);
+                        if top < SEA_LEVEL {
+                            wet += 1;
+                            let b = &BIOMES[t.biome_for_height(wx, wz, top) as usize];
+                            let state = chunk.get(x, top, z);
+                            assert!(
+                                state == b.underwater || b.patches.iter().any(|p| p.block == state)
+                            );
+                            for y in top + 1..SEA_LEVEL {
+                                assert_eq!(chunk.get(x, y, z), blocks::WATER);
+                            }
+                            assert!(match chunk.get(x, SEA_LEVEL, z) {
+                                blocks::WATER => !b.freeze,
+                                blocks::ICE => b.freeze,
+                                blocks::PACKED_ICE => b.ice_floes,
+                                _ => false,
+                            });
+                        } else {
+                            dry += 1;
+                            assert_eq!(chunk.get(x, top + 1, z), blocks::AIR);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wet > 0 && dry > 0);
+    }
+
+    #[test]
+    fn terrain2_height_and_river_distribution() {
+        const SAMPLES: usize = 64 * 64;
+        for seed in V2_SEEDS {
+            let t = terrain2(seed);
+            let (mut sea, mut river_on_land) = (0, 0);
+            let (mut min, mut max) = (i32::MAX, i32::MIN);
+            for z in (-2048..2048).step_by(64) {
+                for x in (-2048..2048).step_by(64) {
+                    let top = t.surface_y(x, z);
+                    min = min.min(top);
+                    max = max.max(top);
+                    if top < SEA_LEVEL {
+                        sea += 1;
+                    } else {
+                        let id = t.biome_for_height(x, z, top);
+                        river_on_land +=
+                            usize::from(BIOMES[id as usize].terrain == TerrainKind::River);
+                    }
+                }
+            }
+            let land = SAMPLES - sea;
+            eprintln!(
+                "terrain2 seed={seed}: sea={sea}/{SAMPLES} ({:.4}%), height={min}..={max}, river on land={river_on_land}/{land} ({:.4}%)",
+                sea as f64 * 100.0 / SAMPLES as f64,
+                river_on_land as f64 * 100.0 / land as f64,
+            );
+            assert!(
+                (15 * SAMPLES..=65 * SAMPLES).contains(&(sea * 100)),
+                "seed={seed}"
+            );
+            assert!(
+                min >= 10 && (151..=250).contains(&max),
+                "seed={seed}: {min}..={max}"
+            );
+            assert!(
+                river_on_land * 1000 >= 3 * land,
+                "seed={seed}: {river_on_land}/{land}"
+            );
+        }
+    }
+
+    #[test]
+    fn terrain2_visits_every_registered_biome() {
+        let mut counts = [0usize; BIOMES.len()];
+        for seed in V2_SEEDS {
+            let t = terrain2(seed);
+            for z in (-8192..8192).step_by(32) {
+                for x in (-8192..8192).step_by(32) {
+                    let id = t.biome_at(x, z) as usize;
+                    assert_eq!(BIOMES[id].generator, 3);
+                    counts[id] += 1;
+                }
+            }
+        }
+        let missing: Vec<_> = biomes::iter_for(3)
+            .filter_map(|(id, b)| (counts[id as usize] == 0).then_some(b.name))
+            .collect();
+        assert!(missing.is_empty(), "missing biomes: {missing:?}");
+    }
+
+    #[test]
+    fn terrain2_hot_and_cold_neighbours_are_rare() {
+        let hot = |b: &Biome| {
+            matches!(
+                b.name,
+                "dune_waste"
+                    | "amber_savanna"
+                    | "amber_plateau"
+                    | "red_mesa"
+                    | "verdant_tangle"
+                    | "warm_lagoon"
+            )
+        };
+        let cold = |b: &Biome| {
+            matches!(
+                b.name,
+                "tundra_flat"
+                    | "snowy_spruce"
+                    | "frost_tops"
+                    | "snow_peaks"
+                    | "floe_sea"
+                    | "ice_basin"
+                    | "ice_river"
+                    | "pebble_shore"
+            )
+        };
+        let land_or_beach = |b: &Biome| matches!(b.terrain, TerrainKind::Land | TerrainKind::Beach);
+        for seed in V2_SEEDS {
+            let t = terrain2(seed);
+            let grid: Vec<_> = (-128..128)
+                .flat_map(|z| {
+                    let t = &t;
+                    (-128..128).map(move |x| &BIOMES[t.biome_at(x * 16, z * 16) as usize])
+                })
+                .collect();
+            let (mut pairs, mut abrupt, mut all_abrupt) = (0, 0, 0);
+            for z in 0..256 {
+                for x in 0..256 {
+                    let a = grid[z * 256 + x];
+                    for (nx, nz) in [(x + 1, z), (x, z + 1)] {
+                        if nx >= 256 || nz >= 256 {
+                            continue;
+                        }
+                        let b = grid[nz * 256 + nx];
+                        let opposite = (hot(a) && cold(b)) || (cold(a) && hot(b));
+                        all_abrupt += usize::from(opposite);
+                        if a.terrain != TerrainKind::Mountain
+                            && b.terrain != TerrainKind::Mountain
+                            && (land_or_beach(a) || land_or_beach(b))
+                        {
+                            pairs += 1;
+                            abrupt += usize::from(opposite);
+                        }
+                    }
+                }
+            }
+            let all_pairs = 2 * 256 * 255;
+            eprintln!(
+                "terrain2 climate seed={seed}: {abrupt}/{pairs} ({:.4}%), all pairs {all_abrupt}/{all_pairs} ({:.4}%)",
+                abrupt as f64 * 100.0 / pairs as f64,
+                all_abrupt as f64 * 100.0 / all_pairs as f64,
+            );
+            assert!(pairs > 10000);
+            assert!(abrupt * 200 <= pairs, "seed={seed}: {abrupt}/{pairs}");
+            assert!(
+                all_abrupt * 200 <= all_pairs,
+                "seed={seed}: {all_abrupt}/{all_pairs}"
+            );
+        }
+    }
+
+    #[test]
+    fn terrain2_surface_recipes_appear_in_generated_chunks() {
+        let t = terrain2(0);
+        let Version::V2(noise) = &t.version else {
+            unreachable!()
+        };
+        for (name, cx, cz) in [
+            ("red_mesa", -483, -514),
+            ("floe_sea", -334, -514),
+            ("spruce_reach", -394, -514),
+            ("deep_basin", 90, -514),
+        ] {
+            let chunk = t.generate(cx, cz);
+            let mut found = false;
+            for z in 0..16 {
+                for x in 0..16 {
+                    let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                    let top = t.surface_y(wx, wz);
+                    let b = &BIOMES[t.biome_for_height(wx, wz, top) as usize];
+                    if b.name != name {
+                        continue;
+                    }
+                    match name {
+                        "red_mesa" => {
+                            let offset = (3.0
+                                * noise.band.sample2(wx as f64 / 64.0, wz as f64 / 64.0))
+                            .floor() as i32;
+                            let y = top - 1;
+                            let expected =
+                                b.bands[(y + offset).rem_euclid(b.bands.len() as i32) as usize];
+                            found |= chunk.get(x, y, z) == expected;
+                        }
+                        "floe_sea" if top < SEA_LEVEL => {
+                            let value = noise.patch_value(wx, wz);
+                            for (dy, threshold) in [(0, 0.70), (1, 0.82), (2, 0.90)] {
+                                assert_eq!(
+                                    chunk.get(x, SEA_LEVEL + dy, z),
+                                    if value > threshold {
+                                        blocks::PACKED_ICE
+                                    } else if dy == 0 {
+                                        blocks::ICE
+                                    } else {
+                                        blocks::AIR
+                                    },
+                                );
+                            }
+                            found |= value > 0.90;
+                        }
+                        "spruce_reach" => found |= chunk.get(x, top, z) == blocks::PODZOL,
+                        "deep_basin" => found |= chunk.get(x, top, z) == blocks::CLAY,
+                        _ => {}
+                    }
+                }
+            }
+            assert!(
+                found,
+                "missing surface recipe for {name} in chunk ({cx}, {cz})"
+            );
+        }
+    }
+
+    #[test]
+    fn terrain2_reference_fingerprint() {
+        assert_eq!(terrain2_fingerprint(2026), 0x8a62c414e453e787);
+    }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {
         let wet = !caves.is_lava_region(x, z);
@@ -619,7 +1336,7 @@ mod tests {
         assert_eq!(Generator::from_id(0), Generator::Flat);
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
-        for id in [3, 99, u32::MAX] {
+        for id in [4, 99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));

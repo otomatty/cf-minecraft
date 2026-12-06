@@ -435,10 +435,7 @@ impl TerrainGenerator {
         ]
         .into_iter()
         .any(|(x, z)| (height_at(x, z) - top).abs() >= 3);
-        if steep
-            || ![blocks::GRASS_BLOCK, blocks::COARSE_DIRT, blocks::SNOW_BLOCK].contains(&b.surface)
-            || Self::coating(b, top, top, steep) != b.surface
-        {
+        if steep || !self.tree_root_material(b, root.x, root.z, top) {
             return None;
         }
         let neighbors = [
@@ -489,7 +486,7 @@ impl TerrainGenerator {
         mut local_height: impl FnMut(i32, i32) -> i32,
     ) {
         let mut height_at = |x, z| local_height(x - cx * 16, z - cz * 16);
-        let max_density = biomes::iter_for(2)
+        let max_density = biomes::iter_for(self.biome_generator())
             .map(|(_, b)| b.tree_density)
             .fold(0.0, f64::max);
         // Four interior plots plus one halo plot on each side: exactly 6 x 6.
