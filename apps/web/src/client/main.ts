@@ -737,11 +737,11 @@ async function main(): Promise<void> {
 	}
 	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null): void {
 		const item = items.find(item => item.id === id);
-		paintIcon(c, item?.block ?? 0, tint);
+		paintIcon(c, item?.texture ? 0 : item?.block ?? 0, tint);
 		if (item?.texture) {
 			c.width = c.height = TEX_SIZE;
 			const pixels = renderer.texturePixels.get(item.texture);
-			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels), TEX_SIZE, TEX_SIZE), 0, 0);
+			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
 		}
 		const max = item?.durability ?? null;
 		if (item) c.title = item.name;
@@ -1540,7 +1540,10 @@ async function main(): Promise<void> {
 				}
 				return;
 			}
-			if (edit) setBlock(edit.x, edit.y, edit.z, edit.state);
+			if (edit && setBlock(edit.x, edit.y, edit.z, edit.state) && edit.upper) {
+				const { x, y, z, state } = edit.upper;
+				worldAudio.predictBlock(x, y, z, state);
+			}
 		} else if (button === 1) {
 			const item = pickBlockItem(registry[core.getBlock(hit.x, hit.y, hit.z)], items);
 			if (!item) return;

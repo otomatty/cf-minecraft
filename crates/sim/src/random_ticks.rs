@@ -196,12 +196,17 @@ impl Server {
             .filter(|&old| old != state)
         {
             self.abort_digs_at([x, y, z]);
+            let tall_plant = blocks::tall_plant_is_upper(old).is_some();
+            let survival = self.game_mode == GameMode::Survival;
             if blocks::is_water(state)
                 && blocks::info(old).washes_away
-                && (blocks::torch_face(old).is_none() || self.game_mode == GameMode::Survival)
+                && (survival || (!tall_plant && blocks::torch_face(old).is_none()))
             {
                 self.spawn_mining_drops_at_height([x, y, z], old, false, 0.5);
+            } else if tall_plant && survival {
+                self.spawn_mining_drops([x, y, z], old, exploded);
             }
+            self.remove_tall_plant_partner([x, y, z], old, exploded);
             self.finish_block_change([x, y, z], state, exploded);
         }
     }

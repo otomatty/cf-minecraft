@@ -73,12 +73,20 @@ const featuredColors = {
 	fern: [171, 171, 171], deadbush: [126, 88, 41], short_dry_grass: [176, 143, 75],
 	mushroom_brown: [143, 105, 77], mushroom_red: [202, 46, 42],
 	blue_ice: [116, 168, 253], emerald_ore: [23, 221, 98],
+	sunflower_bottom: [87, 128, 53], sunflower_top: [233, 182, 38],
+	tall_grass_bottom: [142, 142, 142], tall_grass_top: [184, 184, 184],
+	large_fern_bottom: [128, 128, 128], large_fern_top: [168, 168, 168],
+	rose_bush_bottom: [77, 113, 51], rose_bush_top: [192, 42, 61],
+	mycelium_top: [108, 91, 110], mycelium_side: [120, 94, 76],
+	mushroom_block_skin_red: [188, 47, 45], mushroom_block_skin_brown: [152, 116, 83],
+	mushroom_block_skin_stem: [193, 180, 161],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
 	ink_sac: [43, 37, 56],
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
+const mushroomBlockVariants = ["skin_brown", "skin_red", "inside", "skin_stem"].map(part => "mushroom_block_" + part);
 const toolMaterials = ["wood", "stone", "iron", "gold", "diamond", "netherite", "copper"];
 const cropItemPaths = {
 	baked_potato: "potato_baked", beetroot_seeds: "seeds_beetroot",
@@ -118,7 +126,8 @@ function fixturePng(name, item, color) {
 	const stage = ["wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe"].indexOf(name);
 	const cropAge = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name)?.[2];
 	const stem = name.endsWith("_stem_disconnected");
-	const flower = flowerNames.has(name);
+	const flower = flowerNames.has(name) || name === "sunflower_top" || name === "rose_bush_top";
+	const tallPlant = /^(sunflower|tall_grass|large_fern|rose_bush)_(bottom|top)$/.test(name);
 	const leaves = leafTextures.includes(name);
 	const denseLeaf = leaves && name.endsWith("_dense");
 	const frameShades = water ? [0, 36, -20] : [0];
@@ -139,6 +148,7 @@ function fixturePng(name, item, color) {
 			opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
 		}
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
+		else if (tallPlant) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
 		else if (["short_grass", "fern", "deadbush", "short_dry_grass"].includes(name)) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (name === "mushroom_brown" || name === "mushroom_red") opaque = (y >= 7 && y <= 10 && x >= 3 && x <= 12) || (y > 10 && x >= 7 && x <= 8);
@@ -634,6 +644,8 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + path + "_hanging.png", fixturePng(name, false, [105, 81, 44])]);
 		} else if (chestFaces.includes(name)) {
 			terrain.chest_inventory ??= { textures: chestFaces.map(face => folder + face) };
+		} else if (mushroomBlockVariants.includes(name)) {
+			terrain.mushroom_block ??= { textures: mushroomBlockVariants.map(variant => folder + variant) };
 		} else if (newTool) {
 			const tool = newTool[2];
 			items[tool] ??= { textures: toolMaterials.map(material => `${folder}${material}_${tool}`) };

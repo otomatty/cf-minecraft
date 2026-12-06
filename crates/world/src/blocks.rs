@@ -116,6 +116,14 @@ pub fn is_flower(state: BlockState) -> bool {
 
 pub fn has_grass_seed_drops(state: BlockState) -> bool {
     matches!(state, SHORT_GRASS | FERN | SHORT_DRY_GRASS)
+        || (TALL_GRASS..=LARGE_FERN + 1).contains(&state)
+}
+
+/// Whether a two-block plant state is its upper half.
+pub fn tall_plant_is_upper(state: BlockState) -> Option<bool> {
+    (SUNFLOWER..=ROSE_BUSH + 1)
+        .contains(&state)
+        .then(|| (state - SUNFLOWER) % 2 == 1)
 }
 
 pub fn is_sapling(state: BlockState) -> bool {
@@ -509,6 +517,9 @@ pub fn collision_boxes(
 }
 /// Server placement policy for block states and plant supports.
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if let Some(upper) = tall_plant_is_upper(new) {
+        return !upper && matches!(old, AIR | SHORT_GRASS) && occludes(below);
+    }
     if let Some(base) = crop_base(new) {
         return new == base && old == AIR && is_farmland(below);
     }
@@ -616,7 +627,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 287));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 299));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -654,7 +665,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 287));
+        assert_eq!((BED, COUNT), (86, 299));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

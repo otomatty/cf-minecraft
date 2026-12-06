@@ -1567,7 +1567,12 @@ pub extern "C" fn client_texture_names() -> usize {
     let names: Vec<_> = blocks::TEXTURES
         .iter()
         .copied()
-        .chain(world::items::ITEMS.iter().filter_map(|item| item.texture))
+        .chain(
+            world::items::ITEMS
+                .iter()
+                .filter_map(|item| item.texture)
+                .filter(|name| !blocks::TEXTURES.contains(name)),
+        )
         .collect();
     emit(state(), names.join("\n").into_bytes())
 }

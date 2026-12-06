@@ -528,6 +528,7 @@ plants = [
   { block = "fern", chance = 0.10 },
   { block = "brown_mushroom", chance = 0.008 },
   { block = "red_mushroom", chance = 0.004 },
+  { block = "large_fern", chance = 0.03 },
 ]
 
 [[biomes]]
@@ -581,6 +582,7 @@ trees = [
 plants = [
   { block = "short_grass", chance = 0.20 },
   { flowers = ["red_flower", "yellow_flower", "allium", "azure_bluet", "cornflower", "lily_of_the_valley", "oxeye_daisy", "orange_tulip", "pink_tulip", "red_tulip", "white_tulip"], chance = 0.16 },
+  { block = "rose_bush", chance = 0.01 },
 ]
 
 [[biomes]]
@@ -611,7 +613,9 @@ plants = [
   { block = "fern", chance = 0.04 },
   { block = "brown_mushroom", chance = 0.02 },
   { block = "red_mushroom", chance = 0.01 },
+  { block = "rose_bush", chance = 0.005 },
 ]
+huge_mushrooms = { chance = 0.02, height = [4, 6] }
 
 [[biomes]]
 name = "pale_thicket"
@@ -725,6 +729,7 @@ trees = [
 plants = [
   { block = "short_grass", chance = 0.25 },
   { block = "short_dry_grass", chance = 0.12 },
+  { block = "tall_grass", chance = 0.06 },
 ]
 
 [[biomes]]
@@ -755,6 +760,7 @@ trees = [
 plants = [
   { block = "short_grass", chance = 0.25 },
   { block = "fern", chance = 0.15 },
+  { block = "large_fern", chance = 0.04 },
 ]
 
 [[biomes]]
@@ -854,6 +860,7 @@ trees = [
 plants = [
   { block = "short_grass", chance = 0.30 },
   { flowers = ["cornflower", "azure_bluet", "oxeye_daisy", "allium"], chance = 0.12 },
+  { block = "tall_grass", chance = 0.04 },
 ]
 
 [[biomes]]
@@ -1219,4 +1226,90 @@ temperature = [0.00, 0.10]
 humidity = [0.45, 0.55]
 patches = [
   { block = "stone", min = 0.80 },
+]
+
+[[biomes]]
+name = "sunflower_plain"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.004
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [151, 193, 87]
+leaves_color = [112, 159, 72]
+water_color = [65, 139, 192]
+temperature = [0.50, 0.60]
+humidity = [0.37, 0.47]
+trees = [
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.18 },
+  { block = "tall_grass", chance = 0.10 },
+  { block = "sunflower", chance = 0.07 },
+  { flowers = ["yellow_flower", "oxeye_daisy"], chance = 0.02 },
+]
+
+[[biomes]]
+name = "old_spruce_reach"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.30
+tree_shape = "cone"
+tree_height = [9, 12]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [88, 151, 101]
+leaves_color = [60, 115, 83]
+water_color = [52, 111, 165]
+temperature = [0.15, 0.25]
+humidity = [0.75, 0.85]
+patches = [
+  { block = "podzol", min = 0.40 },
+  { block = "coarse_dirt", min = 0.80 },
+]
+trees = [
+  { wood = "spruce", shape = "cone", height = [9, 12], weight = 1 },
+]
+plants = [
+  { block = "large_fern", chance = 0.07 },
+  { block = "fern", chance = 0.10 },
+  { block = "short_grass", chance = 0.06 },
+  { block = "brown_mushroom", chance = 0.01 },
+]
+pillars = { block = "mossy_cobblestone", chance = 0.05, height = [3, 4], radius = [1, 1] }
+
+[[biomes]]
+name = "mushroom_isle"
+generator = 3
+climate_select = false
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "mycelium"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [147, 139, 163]
+leaves_color = [111, 132, 120]
+water_color = [69, 125, 180]
+temperature = [0.45, 0.55]
+humidity = [0.45, 0.55]
+huge_mushrooms = { chance = 0.20, height = [4, 7] }
+plants = [
+  { block = "red_mushroom", chance = 0.02 },
+  { block = "brown_mushroom", chance = 0.02 },
 ]

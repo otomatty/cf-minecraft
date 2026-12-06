@@ -295,7 +295,7 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
-Terrain2 の `terrain2_fingerprint(2026)` は **`5b3fd417a7d31022`**。
+Terrain2 の `terrain2_fingerprint(2026)` は **`fe2a16c472f239fe`**。
 Terrain と同じ 49 チャンクの後に、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) と、原点に最も近い村の周辺 13 チャンクを走査する。すでに走査したチャンクは重ねない。村の範囲は [村の生成](villages.md) を参照。
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で取得できる。

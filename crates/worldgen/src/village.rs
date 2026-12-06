@@ -142,8 +142,8 @@ impl Style {
                 style.plaza = MOSSY_STONE_BRICKS;
                 (JUNGLE_LOG, JUNGLE_PLANKS, GREEN_WOOL)
             }
-            "spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops" | "spike_field"
-            | "sharp_crest" => {
+            "spruce_reach" | "old_spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops"
+            | "spike_field" | "sharp_crest" => {
                 style.foundation = STONE_BRICKS;
                 style.roof = Roof::Gable(COBBLESTONE_STAIRS);
                 (SPRUCE_LOG, SPRUCE_PLANKS, RED_WOOL)
@@ -465,7 +465,7 @@ impl Village {
         }
     }
 
-    pub(crate) fn overlaps_pillar(&self, x: i32, z: i32, radius: i32) -> bool {
+    pub(crate) fn overlaps_decoration(&self, x: i32, z: i32, radius: i32) -> bool {
         let [cx, _, cz] = self.center;
         Bounds::village(cx, cz).intersects(
             [x.saturating_sub(radius), z.saturating_sub(radius)],
@@ -679,6 +679,11 @@ fn find_villages(
             if !CENTER_HEIGHT.contains(&height) || !suitable_surface(x, height, z, surface) {
                 continue;
             }
+            let biome = terrain.biome_for_height(x, z, height);
+            // The island is a special deep-ocean feature outside climate selection.
+            if biome == world::biomes::MUSHROOM_ISLE {
+                continue;
+            }
             let Bounds {
                 min: [min_x, min_z],
                 max: [max_x, max_z],
@@ -689,7 +694,7 @@ fn find_villages(
             // For Terrain2 the survey's dry Land/Highland kinds are exactly
             // heights 59..=139. Rivers end at 57 and beaches such as
             // rock_coast at 58. Mountains such as sharp_crest start at 140.
-            let biome = &BIOMES[terrain.biome_for_height(x, z, height) as usize];
+            let biome = &BIOMES[biome as usize];
             let style = Style::for_biome(biome.name, roll(key, STYLE_ROLL) & 1 != 0);
             villages.push(Village::new([x, height, z], style, key));
         }
