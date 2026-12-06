@@ -2,7 +2,7 @@ use jmath::mix_stafford13;
 use noise::Fbm;
 use world::{
     biomes::{self, Biome, BiomeId, TerrainKind, BIOMES},
-    blocks, BlockState, Chunk, Fnv64, Section, MIN_Y,
+    blocks, BlockState, Chunk, Fnv64, Section, HEIGHT, MIN_Y,
 };
 
 use crate::{column_hash, lattice, Generator};
@@ -1035,8 +1035,12 @@ impl TerrainGenerator {
                     if y > SEA_LEVEL {
                         let chunk = self.generate(x.div_euclid(16), z.div_euclid(16));
                         let (lx, lz) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
+                        let air_end = match self.version {
+                            Version::V1(_) => y + 3,
+                            Version::V2(_) => MIN_Y + HEIGHT,
+                        };
                         if blocks::info(chunk.get(lx, y, lz)).solid
-                            && (1..=2).all(|dy| chunk.get(lx, y + dy, lz) == blocks::AIR)
+                            && (y + 1..air_end).all(|air_y| chunk.get(lx, air_y, lz) == blocks::AIR)
                         {
                             return Some([x, y + 1, z]);
                         }
@@ -1755,6 +1759,31 @@ mod tests {
             .find(|g| g.surface_y(0, 0) <= SEA_LEVEL)
             .unwrap();
         assert_eq!(ocean.find_spawn(0), None);
+    }
+
+    #[test]
+    fn terrain2_spawn_has_clear_sky() {
+        for seed in [0, 7, 2026, -71] {
+            let t = terrain2(seed);
+            let [x, y, z] = t.spawn_point();
+            let chunk = t.generate(x.div_euclid(16), z.div_euclid(16));
+            let (lx, lz) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
+            assert!(
+                (SEA_LEVEL + 2..MIN_Y + HEIGHT).contains(&y),
+                "seed {seed}: spawn height {y} outside the dry range"
+            );
+            assert!(
+                blocks::info(chunk.get(lx, y - 1, lz)).solid,
+                "seed {seed}: spawn lacks a solid floor"
+            );
+            for block_y in y..MIN_Y + HEIGHT {
+                assert_eq!(
+                    chunk.get(lx, block_y, lz),
+                    blocks::AIR,
+                    "seed {seed}: spawn column obstructed at ({x}, {block_y}, {z})"
+                );
+            }
+        }
     }
 
     #[test]

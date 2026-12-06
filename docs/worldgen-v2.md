@@ -198,6 +198,8 @@ v2 の生成の最後に `crate::structures::place(terrain, chunk, cx, cz)` を�
 
 - `Generator::Terrain2`(番号 3)。`Generator::from_id(3)` で選ぶ。未知の番号は従来どおり DebugHills。
 - ローカルと Durable Object で、新規ワールドの既定は 3。既存ワールドは保存された番号を使い、生成方式が欠けている旧メタデータには 1 を補う。ローカルでは `?gen=terrain2` で 3、`?gen=terrain` で 2 を選べる。
+- v2 では、海面より上に固体の足場があり、その直上からワールドの最上段まで空気が続く列を出現地点に選ぶ。
+  木の葉や幹が頭上にかかる列は候補から外す。
 - F3 には生成方式の名前を `Terrain2` と表示する。タイトル画面の背景には 2 を使う。
 - サーバーは 2 と 3 で対応する `TerrainGenerator` を保持し、チャンク生成・バイオーム名・降水・水の凍結に使う。外部チャンク生成とバイオーム色の WASM キャッシュはシードと生成方式の組で切り替える。
 - 決定性の検査は native、Node の WASM、`--edge` で指定した Durable Object、`--browsers` で指定したブラウザーの `terrain2` 指紋も比較する。
