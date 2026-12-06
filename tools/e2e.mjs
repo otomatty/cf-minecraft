@@ -2350,6 +2350,38 @@ async function sleeping() {
 		await rightClick();
 		await waitForMessage("夜にならないと眠れません");
 		check(true, "sleep: using the bed in daylight shows the system message");
+
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="oak_door"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "oak_door");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => document.getElementById("block-picker").hidden);
+		await resumePointerLock(page, "door: resume after selecting the door");
+
+		const door = [sx - 1, y, z + 2];
+		const waitForDoor = open => page.waitForFunction(([x, y, z], open) => {
+			const api = window.__mc;
+			return ["lower", "upper"].every((half, dy) =>
+				api.stateName(api.getBlock(x, y + dy, z)) === `oak_door[facing=east,half=${half},open=${open}]`);
+		}, {}, door, open);
+		const aimDoor = async ground => {
+			await page.mouse.move(640, 360);
+			await page.evaluate(([x, y, z], ground) => {
+				const pitch = ground ? Math.atan2(1.62, 1) * 180 / Math.PI : 0;
+				// The north edge stays in the ray after the east-facing door opens.
+				window.__mc.setCamera(x + 1.5, y + 1.62, z + 0.1, 90, pitch);
+			}, door, ground);
+		};
+		await aimDoor(true);
+		await rightClick();
+		await waitForDoor(false);
+		await aimDoor(false);
+		await rightClick();
+		await waitForDoor(true);
+		await rightClick();
+		await waitForDoor(false);
+		check(true, "door: right-click places, opens, and closes both halves");
 		check(errors.length === 0, "sleep: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "sleep", err);

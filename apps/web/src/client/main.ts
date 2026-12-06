@@ -1517,14 +1517,24 @@ async function main(): Promise<void> {
 		}
 		if (!hit) return;
 		if (button === 2) {
-			const block = registry[core.getBlock(hit.x, hit.y, hit.z)];
+			const state = core.getBlock(hit.x, hit.y, hit.z);
+			const block = registry[state];
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
 			if (open || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);
 					sendPosition();
-					if (open && block?.name !== "bed") closePending = updateClosePending(closePending, { type: "use" });
+					if (open && block?.model === "door") {
+						const { x, y, z } = hit;
+						const partnerY = y + ((state - block.first) & 2 ? -1 : 1);
+						if (core.getBlock(x, partnerY, z) === (state ^ 2)) {
+							worldAudio.predictBlock(x, y, z, state ^ 1);
+							worldAudio.predictBlock(x, partnerY, z, state ^ 3);
+						}
+					} else if (open && block?.name !== "bed") {
+						closePending = updateClosePending(closePending, { type: "use" });
+					}
 					transport.send(core.encodeUseBlock(hit.x, hit.y, hit.z));
 				}
 				return;

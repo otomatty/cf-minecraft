@@ -301,6 +301,7 @@ export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
 	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
 		|| name?.endsWith("_stained_glass")
 		|| isSapling(name ?? "")
+		|| /^(door_.*_(lower|upper)|(cherry|mangrove)_door_(bottom|top))$/.test(name)
 		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }
 

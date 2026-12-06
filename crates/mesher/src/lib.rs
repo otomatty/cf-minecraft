@@ -181,6 +181,7 @@ pub fn mesh_section_layers(
                 }
                 let info = blocks::info(state);
                 let bed = blocks::bed_facing_part(state);
+                let door = blocks::door_side(state);
                 let torch = info.model == blocks::Model::Torch;
                 let backed_leaf_tex = if info.model == blocks::Model::Cube {
                     blocks::backed_leaf_texture(state)
@@ -258,9 +259,14 @@ pub fn mesh_section_layers(
                             n == if head { delta.map(|v| -v) } else { delta }
                                 && neighbor == blocks::bed_state(facing, !head)
                         });
+                        let joins_door = door.is_some()
+                            && matches!(f, UP | DOWN)
+                            && blocks::door_partner([x, y, z], state)
+                                == Some(([ax, ay, az], neighbor));
                         if boundary
                             && (blocks::occludes(neighbor)
                                 || joins_bed
+                                || joins_door
                                 || (same && info.cull_same && fluid_strip.is_none()))
                         {
                             continue;
@@ -320,6 +326,17 @@ pub fn mesh_section_layers(
                                 p[1] = top.y;
                             }
                             let (mut u, mut v) = uv(f, p);
+                            if let Some(side) = door {
+                                // When the panel swings, its outside faces into the
+                                // opening. Both broad faces share the same hinge edge.
+                                let front = if state & 1 == 0 { side } else { side ^ 1 };
+                                u = uv(front, p).0;
+                                if f <= UP {
+                                    let axis = if side < WEST { 2 } else { 0 };
+                                    let depth = (p[axis] - i32::from(bounds.min[axis])) as u32;
+                                    v = if f == UP { depth } else { 16 - depth };
+                                }
+                            }
                             if let Some((facing, _)) = bed {
                                 // Bed tiles are laid out with the head towards v = 0.
                                 if f == UP {
@@ -1283,6 +1300,44 @@ mod tests {
                 for v in q {
                     // Top edge of the block (y = 1) maps to the top row of the texture (v = 0).
                     assert_eq!(v.uv.1, 1 - v.pos[1] as u32);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn door_panels_mesh_on_the_facing_or_hinge_side() {
+        let [x, y, z] = [8, 8, 8];
+        for (facing, (closed, open)) in [(NORTH, WEST), (SOUTH, EAST), (WEST, SOUTH), (EAST, NORTH)]
+            .into_iter()
+            .enumerate()
+        {
+            for (opened, side) in [(false, closed), (true, open)] {
+                let mut padded = empty();
+                for dy in 0..=1 {
+                    padded[padded_index(x, y + dy, z)] =
+                        blocks::door_state(blocks::OAK_DOOR, facing, dy == 1, opened);
+                }
+                let mut out = Vec::new();
+                assert_eq!(mesh_section_layers(&padded, None, &mut out), [0, 10, 0]);
+                let axis = if side < WEST { 2 } else { 0 };
+                let origin = [x, y, z][axis] as u32 * 16;
+                let [outside, inside] = if side & 1 == 0 { [0, 3] } else { [16, 13] };
+                let mut planes = Vec::new();
+                for quad in out.as_chunks::<WORDS_PER_QUAD>().0 {
+                    let face = ((quad[0] >> 27) & 7) as usize;
+                    if face == side || face == side ^ 1 {
+                        let plane = if face == side { outside } else { inside };
+                        for vertex in quad.as_chunks::<2>().0 {
+                            assert_eq!((vertex[0] >> (9 * axis)) & 511, origin + plane);
+                        }
+                        planes.push((face, blocks::TEXTURES[(quad[1] & 4095) as usize]));
+                    }
+                }
+                assert_eq!(planes.len(), 4);
+                for face in [side, side ^ 1] {
+                    assert!(planes.contains(&(face, "door_wood_lower")));
+                    assert!(planes.contains(&(face, "door_wood_upper")));
                 }
             }
         }

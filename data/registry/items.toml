@@ -1813,3 +1813,51 @@ block = "dirt_path"
 name = "bookshelf"
 id = 565
 block = "bookshelf"
+
+[[items]]
+name = "oak_door"
+id = 566
+block = "oak_door"
+texture = "door_wood"
+
+[[items]]
+name = "spruce_door"
+id = 567
+block = "spruce_door"
+texture = "door_spruce"
+
+[[items]]
+name = "birch_door"
+id = 568
+block = "birch_door"
+texture = "door_birch"
+
+[[items]]
+name = "jungle_door"
+id = 569
+block = "jungle_door"
+texture = "door_jungle"
+
+[[items]]
+name = "acacia_door"
+id = 570
+block = "acacia_door"
+texture = "door_acacia"
+
+[[items]]
+name = "dark_oak_door"
+id = 571
+block = "dark_oak_door"
+texture = "door_dark_oak"
+
+[[items]]
+name = "cherry_door"
+id = 572
+block = "cherry_door"
+texture = "cherry_door"
+
+[[items]]
+name = "mangrove_door"
+id = 573
+block = "mangrove_door"
+texture = "mangrove_door"

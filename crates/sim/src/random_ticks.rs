@@ -202,6 +202,9 @@ impl Server {
             {
                 self.spawn_mining_drops_at_height([x, y, z], old, false, 0.5);
             }
+            if blocks::is_door(old) {
+                self.on_door_removed([x, y, z], old, exploded);
+            }
             self.finish_block_change([x, y, z], state, exploded);
         }
     }

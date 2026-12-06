@@ -18,6 +18,7 @@
 
 mod arrow;
 mod bed;
+mod door;
 mod egg;
 pub mod entity;
 mod entity_storage;
@@ -1521,24 +1522,28 @@ impl Server {
             }
             C2S::UseBucket { x, y, z } => self.use_bucket(id, [x, y, z]),
             C2S::UseBlock { x, y, z } => {
-                let (target, held) = {
+                let pos = [x, y, z];
+                let (allowed, held) = {
                     let client = &self.clients[&id];
-                    let pos = [x, y, z];
                     let allowed = client.joined
                         && client.inventory.screen == inventory::Screen::None
                         && self.within_reach(client.pos, pos);
-                    let target = allowed.then(|| self.world.get_block(x, y, z)).flatten();
                     let held = client
                         .inventory
                         .selected_stack()
                         .and_then(|stack| items::info(stack.item));
-                    (target, held)
+                    (allowed, held)
                 };
-                if target.is_some_and(blocks::is_bed) {
-                    self.use_bed(id, [x, y, z]);
+                let target = self.world.get_block(x, y, z);
+                if let Some(state) = target.filter(|&state| blocks::is_door(state)) {
+                    self.use_door(id, pos, state, allowed);
                     return;
                 }
-                let pos = [x, y, z];
+                let target = target.filter(|_| allowed);
+                if target.is_some_and(blocks::is_bed) {
+                    self.use_bed(id, pos);
+                    return;
+                }
                 let client = self.clients.get_mut(&id).unwrap();
                 client.inventory_dirty = true;
                 match target {
@@ -1703,6 +1708,10 @@ impl Server {
                     self.place_bed(id, [x, y, z], state);
                     return;
                 }
+                if blocks::is_door(state) {
+                    self.place_door(id, [x, y, z], state);
+                    return;
+                }
                 self.change_block(id, [x, y, z], state, true);
             }
         }
@@ -1748,6 +1757,8 @@ impl Server {
                 }
                 if clear_pair && blocks::is_bed(old) {
                     self.on_bed_removed([x, y, z], old, false);
+                } else if clear_pair && blocks::is_door(old) {
+                    self.on_door_removed([x, y, z], old, false);
                 }
                 self.finish_block_change([x, y, z], state, false);
                 self.harden_concrete_powder([x, y, z], state);
@@ -1802,6 +1813,8 @@ impl Server {
         }
         if blocks::is_bed(old) {
             self.on_bed_removed([x, y, z], old, true);
+        } else if blocks::is_door(old) {
+            self.on_door_removed([x, y, z], old, true);
         }
         self.finish_block_change([x, y, z], blocks::AIR, true);
     }
@@ -1813,6 +1826,12 @@ impl Server {
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);
+        if let Some(door) = self.world.get_block(x, y + 1, z).filter(|&above| {
+            matches!(blocks::door_facing_half_open(above), Some((_, false, _)))
+                && !self.world.has_full_face([x, y, z], 1)
+        }) {
+            self.break_unsupported_block([x, y + 1, z], door, exploded);
+        }
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
             // A horizontal neighbor can change a stair's corner geometry.
@@ -4224,6 +4243,103 @@ mod tests {
             .into_iter()
             .filter_map(|(_, p)| matches!(p, S2C::Inventory { .. }).then_some(p))
             .collect()
+    }
+
+    #[test]
+    fn doors_face_the_player_and_place_only_with_room_for_both_halves() {
+        let (mut s, [x, y, z]) = survival();
+        let pos = [x, y, z + 1];
+        let item = items::for_block(blocks::OAK_DOOR).unwrap();
+        let stack = Stack {
+            item,
+            count: 1,
+            damage: 0,
+        };
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(0, Some(stack))
+            .unwrap();
+        for (yaw, facing) in [(0.0, 0), (90.0, 3), (180.0, 1), (270.0, 2)] {
+            s.clients.get_mut(&1).unwrap().yaw = yaw;
+            let lower = blocks::door_state(blocks::OAK_DOOR, facing, false, false);
+            for blocked in [blocks::STONE, blocks::WATER] {
+                s.world.set_block(x, y + 1, z + 1, blocked);
+                edit(&mut s, pos, lower);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.get_block(x, y + 1, z + 1), Some(blocked));
+                assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
+            }
+            s.world.set_block(x, y + 1, z + 1, blocks::AIR);
+            for invalid in [lower ^ 1, lower ^ 2] {
+                edit(&mut s, pos, invalid);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.get_block(x, y + 1, z + 1), Some(blocks::AIR));
+            }
+            edit(&mut s, pos, blocks::OAK_DOOR);
+            s.tick();
+            assert_eq!(s.get_block(x, y, z + 1), Some(lower));
+            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower ^ 2));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+            s.world.set_block(x, y, z + 1, blocks::AIR);
+            s.world.set_block(x, y + 1, z + 1, blocks::AIR);
+            s.clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .set(0, Some(stack))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn using_either_door_half_swings_both_and_changes_player_clearance() {
+        let (mut s, [x, y, z]) = survival();
+        let z = z + 1;
+        let lower = blocks::OAK_DOOR;
+        s.world.set_block(x, y, z, lower);
+        s.world.set_block(x, y + 1, z, lower ^ 2);
+        let start = [f64::from(x) + 0.5, f64::from(y), f64::from(z) - 0.5];
+        let end = [start[0], start[1], start[2] + 2.0];
+        assert!(!movement_clear(&s.world, start, end));
+        for (clicked_y, open) in [(y + 1, 1), (y, 0)] {
+            s.handle_packet(1, &C2S::UseBlock { x, y: clicked_y, z }.encode());
+            s.tick();
+            assert_eq!(s.get_block(x, y, z), Some(lower + open));
+            assert_eq!(s.get_block(x, y + 1, z), Some(lower + 2 + open));
+            assert_eq!(movement_clear(&s.world, start, end), open == 1);
+        }
+    }
+
+    #[test]
+    fn mining_either_door_half_or_its_support_drops_one_door() {
+        for offset in [-1, 0, 1] {
+            let (mut s, [x, y, z]) = survival();
+            let z = z + 1;
+            let lower = blocks::BIRCH_DOOR + 1;
+            s.world.set_block(x, y - 1, z, blocks::OAK_PLANKS);
+            s.world.set_block(x, y, z, lower);
+            s.world.set_block(x, y + 1, z, lower ^ 2);
+            dig_start(&mut s, 1, [x, y + offset, z]);
+            for _ in 0..=items::mining(lower, None).unwrap().0 {
+                s.tick();
+            }
+            assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+            assert_eq!(s.get_block(x, y + 1, z), Some(blocks::AIR));
+            let door_item = items::for_block(lower).unwrap();
+            assert_eq!(
+                s.entities
+                    .values()
+                    .filter(|drop| drop.item == door_item)
+                    .map(|drop| u32::from(drop.count))
+                    .sum::<u32>(),
+                1
+            );
+            assert_eq!(s.entities.len(), if offset == -1 { 2 } else { 1 });
+        }
     }
 
     #[test]

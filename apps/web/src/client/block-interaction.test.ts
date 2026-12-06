@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 364);
+	assert.equal(registry.length, 492);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -362,6 +362,27 @@ test("bed facing follows yaw and always returns the foot", () => {
 	}
 });
 
+test("doors face the player, require air above, and use right-click without opening a menu", () => {
+	const door = id("oak_door");
+	for (const [yaw, facing] of [[0, "north"], [90, "east"], [180, "south"], [270, "west"]] as const) {
+		assert.equal(placementState(registry, door, hit(1), yaw, world())?.state,
+			id(`oak_door[facing=${facing},half=lower,open=false]`));
+	}
+	for (const blocked of [stone, id("water"), -1]) {
+		assert.equal(placementState(registry, door, hit(1), 0,
+			(x, y, z) => y === 0 ? blocked : world()(x, y, z)), null);
+	}
+	assert.equal(blockInteraction("oak_door", false), "open");
+	assert.equal(blockInteraction("oak_door", true), "place");
+});
+
+test("both door halves use cutout texture mipmaps", () => {
+	const layout = gameTextureLayout(core);
+	for (const block of registry.filter(block => block.model === "door")) {
+		assert.ok(usesCutoutMips(layout, layout.names.indexOf(block.texture)), block.stateName);
+	}
+});
+
 test("wheat seeds require air above either farmland state and plant at age zero", () => {
 	const seed = core.itemRegistry().find(item => item.name === "wheat_seeds");
 	const wheat = id("wheat[age=0]");
@@ -434,8 +455,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 441);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 185, requiredLimit: undefined });
+	assert.equal(count, 465);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 209, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {

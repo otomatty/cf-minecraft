@@ -11,7 +11,7 @@ pub(crate) struct BedRest {
 }
 
 /// Quadrants match stair placement: 0 south, 90 west, 180 north, 270 east.
-fn facing_from_yaw(yaw: f32) -> usize {
+pub(super) fn facing_from_yaw(yaw: f32) -> usize {
     let normalized = yaw.rem_euclid(360.0);
     let quadrant = ((normalized + 45.0) / 90.0).floor() as i32;
     [1usize, 2, 0, 3][quadrant.rem_euclid(4) as usize]
@@ -36,7 +36,7 @@ pub(crate) fn left_bed(client: &crate::Client, pos: [f64; 3]) -> bool {
 }
 
 impl Server {
-    fn reject_place(&mut self, id: u32, [x, y, z]: [i32; 3]) {
+    pub(super) fn reject_place(&mut self, id: u32, [x, y, z]: [i32; 3]) {
         self.stats.packets_rejected += 1;
         self.correct_block(id, x, y, z);
     }

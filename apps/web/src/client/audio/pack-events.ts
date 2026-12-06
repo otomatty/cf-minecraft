@@ -62,6 +62,8 @@ const effects = {
 	cave: "ambient.cave",
 	chestOpen: "random.chestopen",
 	chestClose: "random.chestclosed",
+	doorOpen: "open.wooden_door",
+	doorClose: "close.wooden_door",
 	bubblePop: "hud.bubble.pop",
 	screenOpen: "ui.drawer_open",
 	screenClose: "ui.drawer_close",
@@ -69,16 +71,19 @@ const effects = {
 } satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number] | "armorEquip">, string | null>;
 
 export const rainPackEvent = "ambient.weather.rain";
+const cherryDoor = { doorOpen: "open.cherry_wood_door", doorClose: "close.cherry_wood_door" };
 export const packSoundEvents: readonly string[] = [...new Set([
 	...Object.values(blocks).flat(),
 	...Object.values(mobs).flat(),
 	...Object.values(effects),
+	...Object.values(cherryDoor),
 	...[...Object.values(armorMaterials), "generic"].map(material => `armor.equip_${material}`),
 	rainPackEvent,
 	...Object.values(movementMaterials).flatMap(material => material === null ? [] : movementKinds.map(kind => `${kind}.${material}`)),
 ].filter(event => event !== null))];
 
 export function packSoundEvent(sound: Sound): string | null {
+	if ((sound.kind === "doorOpen" || sound.kind === "doorClose") && sound.cherry) return cherryDoor[sound.kind];
 	if (sound.kind === "armorEquip") return `armor.equip_${sound.material}`;
 	if ("material" in sound) {
 		if (sound.kind === "jump" || sound.kind === "land") {

@@ -169,12 +169,124 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
-            347, 350, 353, 356, 359, 362, 363, 364, 14
+            347, 350, 353, 356, 359, 362, 363, 492, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
     }
+}
+
+#[test]
+fn door_registry_order_pairs_and_items() {
+    use world::items;
+
+    for (wood_index, (name, first, textures, sprite)) in [
+        (
+            "oak_door",
+            OAK_DOOR,
+            ["door_wood_lower", "door_wood_upper"],
+            "door_wood",
+        ),
+        (
+            "spruce_door",
+            SPRUCE_DOOR,
+            ["door_spruce_lower", "door_spruce_upper"],
+            "door_spruce",
+        ),
+        (
+            "birch_door",
+            BIRCH_DOOR,
+            ["door_birch_lower", "door_birch_upper"],
+            "door_birch",
+        ),
+        (
+            "jungle_door",
+            JUNGLE_DOOR,
+            ["door_jungle_lower", "door_jungle_upper"],
+            "door_jungle",
+        ),
+        (
+            "acacia_door",
+            ACACIA_DOOR,
+            ["door_acacia_lower", "door_acacia_upper"],
+            "door_acacia",
+        ),
+        (
+            "dark_oak_door",
+            DARK_OAK_DOOR,
+            ["door_dark_oak_lower", "door_dark_oak_upper"],
+            "door_dark_oak",
+        ),
+        (
+            "cherry_door",
+            CHERRY_DOOR,
+            ["cherry_door_bottom", "cherry_door_top"],
+            "cherry_door",
+        ),
+        (
+            "mangrove_door",
+            MANGROVE_DOOR,
+            ["mangrove_door_bottom", "mangrove_door_top"],
+            "mangrove_door",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(first, 364 + wood_index as u16 * 16);
+        assert_eq!(
+            &TEXTURES[257 + wood_index * 2..259 + wood_index * 2],
+            &textures
+        );
+        let item = 566 + wood_index as u16;
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(first));
+        assert_eq!(items::info(item).unwrap().texture, Some(sprite));
+        assert_eq!(block(first).unwrap().count, 16);
+        let planks = info(OAK_PLANKS);
+        for (facing, direction) in ["north", "south", "west", "east"].into_iter().enumerate() {
+            for (half, half_name) in ["lower", "upper"].into_iter().enumerate() {
+                for (open, open_name) in ["false", "true"].into_iter().enumerate() {
+                    let state = first + (4 * facing + 2 * half + open) as u16;
+                    assert_eq!(door_state(first, facing, half == 1, open == 1), state);
+                    assert_eq!(
+                        door_facing_half_open(state),
+                        Some((facing, half == 1, open == 1))
+                    );
+                    assert_eq!(
+                        properties(state),
+                        [
+                            ("facing", direction),
+                            ("half", half_name),
+                            ("open", open_name)
+                        ]
+                    );
+                    assert_eq!(
+                        door_partner([1, 2, 3], state),
+                        Some(([1, if half == 0 { 3 } else { 1 }, 3], state ^ 2))
+                    );
+                    let door = info(state);
+                    assert_eq!(
+                        (door.model, door.layer, door.opacity),
+                        (Model::Door, RenderLayer::Cutout, 0)
+                    );
+                    assert!(door.solid && !door.occludes);
+                    assert_eq!(
+                        door.tex.map(|layer| TEXTURES[layer as usize]),
+                        [textures[half]; 6]
+                    );
+                    assert_eq!(
+                        (door.tool, door.min_tier, door.dig_ticks),
+                        (planks.tool, planks.min_tier, planks.dig_ticks)
+                    );
+                    assert_eq!(items::for_block(state), Some(item));
+                    assert_eq!(items::mining_drop(state), Some(item));
+                }
+            }
+        }
+    }
+    assert_eq!(door_partner([1, 2, 3], BED), None);
 }
 
 #[test]

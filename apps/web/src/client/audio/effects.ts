@@ -60,6 +60,8 @@ const effects: Record<OtherSound, Timbre> = {
 	click,
 	chestOpen: click,
 	chestClose: click,
+	doorOpen: click,
+	doorClose: click,
 	bubblePop: { duration: 0.08, tone: [900, 1500, 0.12, "sine"] },
 	screenOpen: { duration: 0.12, tone: [150, 270, 0.20, "triangle"], noise: [720, 0.25, "bandpass"] },
 	screenClose: { duration: 0.12, tone: [260, 110, 0.22, "triangle"], noise: [590, 0.25, "bandpass"] },

@@ -47,6 +47,7 @@ pub enum Model {
     Stairs,
     Fence,
     Torch,
+    Door,
 }
 
 #[derive(Clone, Copy)]
@@ -274,6 +275,34 @@ pub fn bed_partner(pos: [i32; 3], state: BlockState) -> Option<[i32; 3]> {
     Some([pos[0] + dx * sign, pos[1], pos[2] + dz * sign])
 }
 
+pub fn is_door(state: BlockState) -> bool {
+    info(state).model == Model::Door
+}
+
+/// Facing index is north, south, west, east, followed by upper and open flags.
+pub fn door_facing_half_open(state: BlockState) -> Option<(usize, bool, bool)> {
+    is_door(state).then(|| {
+        let offset = state - block(state).unwrap().first;
+        ((offset / 4) as usize, offset & 2 != 0, offset & 1 != 0)
+    })
+}
+
+pub fn door_state(first: BlockState, facing: usize, upper: bool, open: bool) -> BlockState {
+    first + facing as u16 * 4 + u16::from(upper) * 2 + u16::from(open)
+}
+
+pub fn door_partner([x, y, z]: [i32; 3], state: BlockState) -> Option<([i32; 3], BlockState)> {
+    let (_, upper, _) = door_facing_half_open(state)?;
+    Some(([x, y + if upper { -1 } else { 1 }, z], state ^ 2))
+}
+
+/// The face of the cell along which the door panel lies.
+pub fn door_side(state: BlockState) -> Option<usize> {
+    let (facing, _, open) = door_facing_half_open(state)?;
+    let left = [2, 3, 1, 0];
+    Some(2 + if open { left[facing] } else { facing })
+}
+
 /// Outward normals in face order: down, up, north, south, west, east.
 pub const FACE_NORMALS: [[i32; 3]; 6] = [
     [0, -1, 0],
@@ -379,6 +408,17 @@ pub fn shape_boxes(
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
         Model::Cross => PLANT.iter().copied().for_each(visit),
+        Model::Door => {
+            let side = door_side(state).unwrap();
+            let axis = if side < 4 { 2 } else { 0 };
+            let mut bounds = FULL_BOX;
+            if side & 1 == 0 {
+                bounds.max[axis] = 3;
+            } else {
+                bounds.min[axis] = 13;
+            }
+            visit(bounds);
+        }
         Model::Torch => {
             let mut bounds = TORCH_BOX;
             if purpose == ShapePurpose::Selection {
@@ -616,7 +656,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 364));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 492));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -654,7 +694,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 364));
+        assert_eq!((BED, COUNT), (86, 492));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {
