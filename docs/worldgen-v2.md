@@ -134,6 +134,15 @@ v1 と同じく、同じ地形の種類の中で、温度・湿度の代表点(�
 - `trees = [{ wood = "spruce", shape = "cone", height = [6, 9], weight = 3 }, ...]`: 木の種類。区画ごとに重みで 1 つ選ぶ。原木は `<wood>_log`、葉は `<wood>_leaves` の自然の状態(persistent=false)。形は v1 の `round`、`cone`、`broad`。`big = 0.5` のように大きな木の割合を指定できる(ジャングル)。
 - `plants = [{ block = "short_grass", chance = 0.30 }, { block = "fern", chance = 0.06 }, { flowers = ["allium", "pink_tulip"], chance = 0.04 }]`: 草花。列ごとのハッシュ u を chance の累積と比べて 1 つ選ぶ。`flowers` は 8×8 区画ごとのハッシュで 1 種類を選ぶので、同じ花がまとまって咲く。
 
+レジストリでは `generator` を `u8` で保持し、2 (既定) と 3 を受け付ける。ビルド時に 2 は従来の 5 地形、3 は全 8 地形それぞれに定義があることを検査する。次の任意項目は省略時に空のスライスまたは `false` になり、有効なレシピは `generator = 3` に定義する。
+
+- `patches: &'static [Patch]` の各要素は `block: BlockState` と `min: f64`。しきい値は 0〜1 で、配列を `min` の昇順にする。
+- `bands: &'static [BlockState]` は定義順のまま保持する。`ice_floes: bool` を有効にするには `freeze = true` が必要。
+- `trees: &'static [TreeKind]` は `wood` から原木・葉の先頭状態 (`log: BlockState`、`leaves: BlockState`) を引く。`shape: TreeShape` は round/cone/broad、`height: [u8; 2]` は `3 <= min <= max <= 12`、`weight: u16` は 1 以上、`big: f64` は 0〜1 (既定 0)。木の定義がある場合は `tree_density > 0` が必要。
+- `plants: &'static [Plant]` の各要素は `blocks: &'static [BlockState]` と `chance: f64`。`block` か空でない `flowers` の一方を指定し、確率は個別・合計ともに 0〜1 に収める。
+
+未知のブロック名やフィールドはビルドエラーになる。
+
 ### 草花の規則
 
 - 地表の 1 段上が空気で、地表が置ける土台のときだけ置く。草・シダ・花・キノコは草、ポドゾル、苔、土、粗い土の上。枯れ木と乾いた草は砂、赤い砂、粗い土、テラコッタの上。

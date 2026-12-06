@@ -585,7 +585,7 @@ fn snapshot() -> String {
 
 #[test]
 fn biome_ids_and_original_tint_palette_match() {
-    use world::biomes::BIOMES;
+    use world::biomes::iter_for;
 
     let expected = [
         ("mild_meadow", [124, 184, 84], [88, 152, 70], [62, 128, 200]),
@@ -627,8 +627,8 @@ fn biome_ids_and_original_tint_palette_match() {
             [58, 100, 176],
         ),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (biome, (name, grass, leaves, water)) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, biome), (name, grass, leaves, water)) in iter_for(2).zip(expected) {
         assert_eq!(biome.name, name);
         assert_eq!(biome.grass_color, grass);
         assert_eq!(biome.leaves_color, leaves);
@@ -638,7 +638,7 @@ fn biome_ids_and_original_tint_palette_match() {
 
 #[test]
 fn biome_tree_recipes_match_original_specification() {
-    use world::biomes::{TreeShape::*, BIOMES};
+    use world::biomes::{iter_for, TreeShape::*};
     let expected = [
         (0.03, Round, [4, 6]),
         (0.0, None, [0, 0]),
@@ -654,8 +654,8 @@ fn biome_tree_recipes_match_original_specification() {
         (0.01, Cone, [5, 7]),
         (0.0, None, [0, 0]),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (b, recipe) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, b), recipe) in iter_for(2).zip(expected) {
         assert_eq!(
             (b.tree_density, b.tree_shape, b.tree_height),
             recipe,

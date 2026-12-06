@@ -2646,7 +2646,16 @@ mod tests {
         client_new();
         let len = client_biome_precipitation();
         let bytes = unsafe { std::slice::from_raw_parts(client_out_ptr(), len) };
-        assert_eq!(bytes, [1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
+        assert_eq!(len, BIOMES.len());
+        assert_eq!(bytes[..13], [1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 2]);
+        for (id, (byte, biome)) in bytes.iter().zip(BIOMES).enumerate().skip(13) {
+            let expected = match biome.precipitation {
+                Precipitation::None => 0,
+                Precipitation::Rain => 1,
+                Precipitation::Snow => 2,
+            };
+            assert_eq!(*byte, expected, "biome {id} ({})", biome.name);
+        }
     }
 
     #[test]

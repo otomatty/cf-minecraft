@@ -2,7 +2,7 @@
 use jmath::mix_stafford13;
 use std::collections::VecDeque;
 use world::{
-    biomes::{TreeShape, BIOMES},
+    biomes::{self, TreeShape, BIOMES},
     blocks, BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
@@ -489,7 +489,9 @@ impl TerrainGenerator {
         mut local_height: impl FnMut(i32, i32) -> i32,
     ) {
         let mut height_at = |x, z| local_height(x - cx * 16, z - cz * 16);
-        let max_density = BIOMES.iter().map(|b| b.tree_density).fold(0.0, f64::max);
+        let max_density = biomes::iter_for(2)
+            .map(|(_, b)| b.tree_density)
+            .fold(0.0, f64::max);
         // Four interior plots plus one halo plot on each side: exactly 6 x 6.
         for qz in cz * 4 - 1..=cz * 4 + 4 {
             for qx in cx * 4 - 1..=cx * 4 + 4 {

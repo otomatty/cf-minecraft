@@ -418,7 +418,10 @@ impl TerrainGenerator {
         let mut chunk = Chunk::empty(cx, cz);
         // Positive lattice endpoints bound every interpolated density below them.
         // Leave room for the surface coating before filling uniform stone sections.
-        let surface_depth = BIOMES.iter().map(|b| i32::from(b.depth)).max().unwrap_or(0);
+        let surface_depth = biomes::iter_for(2)
+            .map(|(_, b)| i32::from(b.depth))
+            .max()
+            .unwrap_or(0);
         let lowest = grid
             .iter()
             .enumerate()
@@ -933,7 +936,11 @@ mod tests {
                     assert_eq!(BIOMES[id as usize].terrain, kind);
                     // Independent ordered scan also fixes how equal distances resolve.
                     let mut best = (f64::INFINITY, 0);
-                    for (i, b) in BIOMES.iter().enumerate().filter(|(_, b)| b.terrain == kind) {
+                    for (i, b) in BIOMES
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, b)| b.generator == 2 && b.terrain == kind)
+                    {
                         let d = (t - (b.temperature[0] + b.temperature[1]) / 2.0).powi(2)
                             + (h - (b.humidity[0] + b.humidity[1]) / 2.0).powi(2);
                         if d < best.0 {
@@ -1003,13 +1010,13 @@ mod tests {
                 }
             }
             eprintln!("biomes seed={seed}: {counts:?}");
-            for (i, b) in BIOMES.iter().enumerate() {
+            for (i, b) in BIOMES.iter().enumerate().filter(|(_, b)| b.generator == 2) {
                 if b.terrain == TerrainKind::Land {
                     assert!(counts[i] * 10 < land * 7);
                 }
             }
         }
-        for (i, b) in BIOMES.iter().enumerate() {
+        for (i, b) in BIOMES.iter().enumerate().filter(|(_, b)| b.generator == 2) {
             assert!(seen[i], "missing {}", b.name);
         }
     }
