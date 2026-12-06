@@ -2462,6 +2462,7 @@ async function main(): Promise<void> {
 				explosionParticles: renderedExplosionParticles,
 				particlesSpawned: { ...particlesSpawned },
 				fps,
+				playerTicks: movementTick,
 				...frameStats,
 				precipitationDrops,
 				weather: { raining: core.raining, strength: rain, precipitation: cameraPrecipitation },
