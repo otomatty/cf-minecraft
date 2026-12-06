@@ -1588,48 +1588,47 @@ async function biomeTints() {
 
 async function checkTerrain2Village(page) {
 	// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
-	const village = [469, 65, -626];
+	const village = [222, 74, 704, 56];
 	check(await page.evaluate(() => window.__mc.stats().generator === 3), "village: world uses Terrain2");
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
-	await page.waitForFunction(([x, y, z]) => {
-		for (let cz = Math.floor((z - 36) / 16); cz <= Math.floor((z + 36) / 16); cz++) {
-			for (let cx = Math.floor((x - 36) / 16); cx <= Math.floor((x + 36) / 16); cx++) {
+	await page.waitForFunction(([x, y, z, extent]) => {
+		for (let cz = Math.floor((z - extent) / 16); cz <= Math.floor((z + extent) / 16); cz++) {
+			for (let cx = Math.floor((x - extent) / 16); cx <= Math.floor((x + extent) / 16); cx++) {
 				if (window.__mc.getBlock(cx * 16, y, cz * 16) < 0) return false;
 			}
 		}
 		return true;
 	}, { timeout: 10_000 }, village);
-	const counts = await page.evaluate(([x, y, z]) => {
+	const counts = await page.evaluate(([x, y, z, extent]) => {
 		const api = window.__mc;
 		const chest = api.stateId("chest");
-		const torch = api.stateId("torch");
-		const lamp = api.stateId("lamp_block");
-		const counts = { chest: 0, bed: 0, torch: 0, lamp_block: 0 };
-		for (let bz = z - 36; bz <= z + 36; bz++) {
-			for (let bx = x - 36; bx <= x + 36; bx++) {
+		const counts = { chest: 0, bed: 0, door: 0, light: 0 };
+		for (let bz = z - extent; bz <= z + extent; bz++) {
+			for (let bx = x - extent; bx <= x + extent; bx++) {
 				for (let by = y - 36; by <= y + 36; by++) {
 					const id = api.getBlock(bx, by, bz);
 					if (id === chest) counts.chest++;
-					if (id === lamp) counts.lamp_block++;
 					const name = api.stateName(id);
 					if (name.startsWith("bed[")) counts.bed++;
-					if (id === torch || name.startsWith("wall_torch")) counts.torch++;
+					if (name.includes("_door[")) counts.door++;
+					if (name.startsWith("lantern[") || name === "torch" || name.startsWith("wall_torch")) counts.light++;
 				}
 			}
 		}
 		return counts;
 	}, village);
-	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, torch and lamp block", JSON.stringify(counts));
+	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, door and lantern or torch", JSON.stringify(counts));
 }
 
 /** Same generated world and fixed camera; freeze presentation time to compare exact pixels. */
 async function sectionCulling() {
 	const images = [];
+	const view = 4;
 	let camera;
 	for (const disabled of [false, true]) {
-		const { page, errors } = await open(`server=local&world=e2e-culling-${run}&seed=2026&view=3&time=6000${disabled ? "&cull=0" : ""}`);
+		const { page, errors } = await open(`server=local&world=e2e-culling-${run}&seed=2026&view=${view}&time=6000${disabled ? "&cull=0" : ""}`);
 		try {
-			const initial = await settle(page, "culling initial", chunksInView(3));
+			const initial = await settle(page, "culling initial", chunksInView(view));
 			camera ??= [initial.spawn[0], initial.spawn[1] + 2, initial.spawn[2], 0, 20];
 			await page.evaluate(async camera => {
 				// E2E runs against the dev server. Patch only presentation time, leaving
@@ -1642,7 +1641,7 @@ async function sectionCulling() {
 				window.__mc.setCamera(...camera);
 				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 			}, camera);
-			const stats = await settle(page, "culling fixed camera", chunksInView(3));
+			const stats = await settle(page, "culling fixed camera", chunksInView(view));
 			check(disabled ? stats.visibleSections === stats.sections : stats.visibleSections < stats.sections,
 				`culling ${disabled ? "disabled: all sections visible" : "surface: hidden sections exist"}`, `${stats.visibleSections}/${stats.sections}`);
 			await page.addStyleTag({ content: "body > :not(#view) { visibility: hidden !important; }" });

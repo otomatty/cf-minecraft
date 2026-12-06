@@ -8206,10 +8206,11 @@ mod chest_server_tests {
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
         let seed = 2026;
         let mut server = Server::new(seed, Generator::Terrain2);
-        let [x, _, z] = [469_i32, 65, -626_i32];
-        let (cx, cz) = ((z - 36).div_euclid(16)..=(z + 36).div_euclid(16))
+        let [x, _, z] = [222_i32, 74, 704_i32];
+        let extent = 56;
+        let (cx, cz) = ((z - extent).div_euclid(16)..=(z + extent).div_euclid(16))
             .flat_map(|cz| {
-                ((x - 36).div_euclid(16)..=(x + 36).div_euclid(16)).map(move |cx| (cx, cz))
+                ((x - extent).div_euclid(16)..=(x + extent).div_euclid(16)).map(move |cx| (cx, cz))
             })
             .find(|&(cx, cz)| {
                 server.generate_now(cx, cz);
