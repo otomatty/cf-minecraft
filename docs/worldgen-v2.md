@@ -1,6 +1,6 @@
 # 地形生成 v2 (Generator 3) の設計
 
-新しく作るワールドの既定にする予定の生成方式。番号 0〜2(Flat、DebugHills、Terrain)の生成結果は変えない。
+新しく作るワールドの既定の生成方式。番号 0〜2(Flat、DebugHills、Terrain)の生成結果は変えない。
 分類、名前、式、数値はすべて独自に決めたもので、他のゲームのバイオームの名前・分布・数値・地形の再現は目標にしない。
 見た目はプレイヤーが入れた公式 Bedrock Samples パックの画像を使う。
 
@@ -216,7 +216,8 @@ v1 の `terrain_bench`(seed 2026、625 チャンク)で平均約 1.0 ms/チャ�
 
 同じ 3 シードの 512×512 列を 32 ブロック間隔で調べ、generator 3 の全 29 種が出現した。地形のしきい値とバイオームの代表点は設計値を採用した。
 
-`cargo run --release -p worldgen --example terrain_bench` の実測値。seed 2026 の 625 チャンクを同じ実行で生成し、初期化時間を除いた。
+`cargo run --release -p worldgen --example terrain_bench` の実測値。seed 2026 の原点周辺 625 チャンクを同じ実行で生成し、初期化時間を除いた。
+どちらも村を含まず、Terrain は `generate`、Terrain2 は構造物なしの `generate_without_structures` で測った。村を足したときの増分は [docs/villages.md の「性能」の節](villages.md#性能)を参照。
 
 | 生成方式 | 平均 (ms/チャンク) | 最大 (ms/チャンク) |
 | --- | ---: | ---: |
