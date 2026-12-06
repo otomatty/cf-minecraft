@@ -66,6 +66,9 @@ textures = [
   "large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
   "mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
   "mushroom_block_skin_stem",
+  "seagrass_short", "kelp_top", "kelp_a",
+  "tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block",
+  "tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
   "sunflower_front", "sunflower_back",
 ]
 legacy_count = 14
@@ -2143,3 +2146,116 @@ texture = "mushroom_block_skin_stem"
 tool = "axe"
 min_tier = 0
 dig_ticks = 12
+
+[[blocks]]
+name = "seagrass"
+id = 299
+texture = "seagrass_short"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "kelp"
+id = 300
+texture = "kelp_top"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "kelp_plant"
+id = 301
+texture = "kelp_a"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+drop = "kelp"
+
+[[blocks]]
+name = "tube_coral_block"
+id = 302
+texture = "tube_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "brain_coral_block"
+id = 303
+texture = "brain_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "bubble_coral_block"
+id = 304
+texture = "bubble_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "fire_coral_block"
+id = 305
+texture = "fire_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "horn_coral_block"
+id = 306
+texture = "horn_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "tube_coral"
+id = 307
+texture = "tube_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "brain_coral"
+id = 308
+texture = "brain_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "bubble_coral"
+id = 309
+texture = "bubble_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "fire_coral"
+id = 310
+texture = "fire_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "horn_coral"
+id = 311
+texture = "horn_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0

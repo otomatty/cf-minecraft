@@ -4,7 +4,7 @@ import type { ParticleEvent } from "../particles.ts";
 import type { Vec3 } from "../math.ts";
 import type { BlockStateInfo } from "../placement.ts";
 import type { GameAudio } from "./engine.ts";
-import { armorMaterials, arrowHitPosition, arrowStopped, blockSound, creeperIgnited, isWater, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
+import { armorMaterials, arrowHitPosition, arrowStopped, blockSound, containsWater, creeperIgnited, materialFor, mobRemovalSound, playerSounds } from "./events.ts";
 import { initialMovementAudio, movementSounds } from "./movement-audio.ts";
 import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio, initialFluidAudio } from "./ambient-audio.ts";
 
@@ -119,7 +119,9 @@ export class WorldAudio {
 			this.predictedBlocks.delete(key);
 			const state = core.getBlock(...cell);
 			const before = this.registry[priorBlock], after = this.registry[state];
-			const sound = blockSound(before?.name, after?.name, !pending && audio.hasPackSound({ kind: "fizz" }));
+			const sound = before?.waterlogged && after?.waterlogged ? null
+				: blockSound(before?.name, before?.waterlogged && after?.name === "water" ? "air" : after?.name,
+					!pending && audio.hasPackSound({ kind: "fizz" }));
 			const source: Vec3 = [cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5];
 			if (sound) {
 				audio.play(sound, source);
@@ -232,20 +234,20 @@ export class WorldAudio {
 		this.hits.push({ position, at: now });
 	}
 
-	private blockAt(x: number, y: number, z: number): string | undefined {
-		return this.registry[this.core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))]?.name;
+	private blockAt(x: number, y: number, z: number) {
+		return this.registry[this.core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))];
 	}
 
 	private floorMaterial([x, y, z]: Vec3) {
-		const floor = this.blockAt(x, y - 0.05, z);
-		const block = floor && floor !== "air" ? floor : this.blockAt(x, y - 0.55, z);
+		const floor = this.blockAt(x, y - 0.05, z)?.name;
+		const block = floor && floor !== "air" ? floor : this.blockAt(x, y - 0.55, z)?.name;
 		return block && block !== "air" ? materialFor(block) : null;
 	}
 
 	move(before: Vec3, player: PlayerState, jump: boolean, now: number): void {
 		const [x, y, z] = player.position;
-		const inWater = isWater(this.blockAt(x, y + 0.4, z));
-		const wasInWater = isWater(this.blockAt(before[0], before[1] + 0.4, before[2]));
+		const inWater = containsWater(this.blockAt(x, y + 0.4, z));
+		const wasInWater = containsWater(this.blockAt(before[0], before[1] + 0.4, before[2]));
 		const result = movementSounds(this.movement, before[1], y, player.onGround, player.flying, jump, wasInWater, inWater);
 		this.movement = result.state;
 		if (result.splash) {
@@ -267,7 +269,7 @@ export class WorldAudio {
 			return;
 		}
 		const [x, y, z] = player.position;
-		const water = isWater(this.blockAt(x, y + 0.4, z));
+		const water = containsWater(this.blockAt(x, y + 0.4, z));
 		if (!player.onGround && !water) {
 			this.stepDistance = 0;
 			return;
@@ -292,7 +294,7 @@ export class WorldAudio {
 			this.resetCave();
 			return;
 		}
-		const fluids = fluidSounds(this.fluids, now, feet, (x, y, z) => this.blockAt(x, y, z), random,
+		const fluids = fluidSounds(this.fluids, now, feet, (x, y, z) => this.blockAt(x, y, z)?.name, random,
 			sound => (lavaParticles && sound.kind === "lavaPop") || this.audio.hasPackSound(sound));
 		this.fluids = fluids.state;
 		for (const { sound, position } of fluids.sounds) {

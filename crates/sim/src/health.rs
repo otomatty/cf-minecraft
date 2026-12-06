@@ -118,7 +118,7 @@ impl Health {
             }
         }
 
-        let submerged = eye.is_some_and(blocks::is_water);
+        let submerged = eye.is_some_and(blocks::contains_water);
         let out_of_air = submerged && self.vitals.air == 0;
         if submerged {
             self.vitals.air = self.vitals.air.saturating_sub(AIR_DRAIN);
@@ -226,7 +226,7 @@ pub(crate) fn track_fall(
     let Some(feet) = block_at(world, pos, 0.0) else {
         return 0;
     };
-    if blocks::is_fluid(feet) {
+    if blocks::contains_fluid(feet) {
         *fall_start_y = None;
     } else if landed {
         return fall_start_y.take().map_or(0, |start| {
@@ -234,7 +234,7 @@ pub(crate) fn track_fall(
         });
     } else if let Some(start) = *fall_start_y {
         *fall_start_y = Some(start.max(pos[1]));
-    } else if block_at(world, prev, 0.0).is_some_and(blocks::is_fluid) {
+    } else if block_at(world, prev, 0.0).is_some_and(blocks::contains_fluid) {
         *fall_start_y = Some(pos[1]);
     } else {
         *fall_start_y = Some(prev[1].max(pos[1]));

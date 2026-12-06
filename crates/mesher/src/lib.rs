@@ -100,7 +100,7 @@ struct FluidTop {
 }
 
 fn same_fluid(state: BlockState, neighbor: BlockState) -> bool {
-    (blocks::is_water(state) && blocks::is_water(neighbor))
+    (blocks::contains_water(state) && blocks::contains_water(neighbor))
         || (blocks::is_lava(state) && blocks::is_lava(neighbor))
 }
 
@@ -112,7 +112,7 @@ impl FluidTop {
                 lowered: false,
             }
         } else if matches!(
-            state,
+            blocks::fluid_state(state),
             blocks::WATER | blocks::FALLING_WATER | blocks::LAVA | blocks::FALLING_LAVA
         ) {
             Self {
@@ -180,17 +180,8 @@ pub fn mesh_section_layers(
                     continue;
                 }
                 let info = blocks::info(state);
-                let bed = blocks::bed_facing_part(state);
-                let torch = info.model == blocks::Model::Torch;
-                let backed_leaf_tex = if info.model == blocks::Model::Cube {
-                    blocks::backed_leaf_texture(state)
-                } else {
-                    None
-                };
-                let fluid_top =
-                    blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
-                let out = &mut layers[info.layer as usize];
                 if info.model.is_cross_plant() {
+                    let out = &mut layers[info.layer as usize];
                     let idx = padded_index(x, y, z);
                     let (sky, block) = light.map_or((15, 0), |(s, b)| (s[idx], b[idx]));
                     for plane in [
@@ -238,8 +229,22 @@ pub fn mesh_section_layers(
                             }
                         }
                     }
-                    continue;
+                    if !info.waterlogged {
+                        continue;
+                    }
                 }
+                let state = blocks::fluid_state(state);
+                let info = blocks::info(state);
+                let bed = blocks::bed_facing_part(state);
+                let torch = info.model == blocks::Model::Torch;
+                let backed_leaf_tex = if info.model == blocks::Model::Cube {
+                    blocks::backed_leaf_texture(state)
+                } else {
+                    None
+                };
+                let fluid_top =
+                    blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
+                let out = &mut layers[info.layer as usize];
                 boxes.clear();
                 blocks::shape_boxes(
                     state,
@@ -802,6 +807,45 @@ mod tests {
                 }
             }
             assert_eq!(lowered, 12); // Four top corners and two upper corners on each side.
+        }
+    }
+
+    #[test]
+    fn waterlogged_seagrass_adds_crosses_to_the_source_water_mesh() {
+        let center = padded_index(5, 5, 5);
+        let mut p = empty();
+        for [dx, dy, dz] in blocks::FACE_NORMALS {
+            p[padded_index(5 + dx, 5 + dy, 5 + dz)] = blocks::WATER;
+        }
+        for above in [blocks::WATER, blocks::AIR] {
+            p[padded_index(5, 6, 5)] = above;
+            p[center] = blocks::WATER;
+            let mut source = Vec::new();
+            let counts = mesh_section_layers(&p, None, &mut source);
+            p[center] = blocks::SEAGRASS;
+            let mut seagrass = Vec::new();
+            assert_eq!(
+                mesh_section_layers(&p, None, &mut seagrass),
+                [0, 4, counts[2]]
+            );
+            let (plant, water) = seagrass.split_at(4 * WORDS_PER_QUAD);
+            assert!(plant
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|v| { v[1] & 4095 == u32::from(blocks::info(blocks::SEAGRASS).tex[UP]) }));
+            assert_eq!(water, source);
+            let center_top = water.as_chunks::<WORDS_PER_QUAD>().0.iter().any(|q| {
+                (q[0] >> 27) & 7 == UP as u32
+                    && q.as_chunks::<2>().0.iter().all(|v| {
+                        let [x, y, z] = position(v);
+                        (80..=96).contains(&x)
+                            && y == 96
+                            && (80..=96).contains(&z)
+                            && v[1] >> 31 == 1
+                    })
+            });
+            assert_eq!(center_top, above == blocks::AIR);
         }
     }
 

@@ -39,6 +39,8 @@
 | fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | 0 |
 | sunflower, tall_grass, large_fern, rose_bush | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | 12 |
+| seagrass, kelp, kelp_plant, 各色の coral | 0 |
+| 各色の coral_block | 16 |
 | coal_ore | 90 |
 | copper_ore | 90 |
 | iron_ore | 90 |
@@ -129,6 +131,7 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | diamond_ore, emerald_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
 | packed_ice, blue_ice | pickaxe | 0 |
+| 各色の coral_block | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | axe | 0 |
@@ -152,6 +155,8 @@ DigStart 処理時に選択中のアイテムで時間とドロップ可否を�
 2 ブロックの植物は、片方を壊すか上書きすると両方が消える。片方が水に流されたときも同じ。サバイバルでは、ひまわりとバラの低木は同名のアイテムを 1 個落とし、背の高い草と大きなシダは短い草と同じ種の抽選を 1 回だけ行う。
 
 菌糸（`mycelium`）はシャベルで速く掘れ、土を 1 個落とす。赤色・茶色のキノコブロックとキノコの柄は斧で速く掘れる。キノコブロックは対応する色のキノコを 0〜2 個、柄は同名のアイテムを 1 個落とす。
+
+海草は何も落とさない。昆布の先端と茎は昆布を 1 個、サンゴの草状ブロックと立方体はそれぞれ同名のアイテムを 1 個落とす。水を含む植物のマスには水源が残る。[水を含むブロックの規則](water.md#水を含むブロック)
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
 

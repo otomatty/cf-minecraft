@@ -228,6 +228,7 @@ mod tests {
                     blocks::PUMPKIN_VINE => "pumpkin_seeds",
                     _ => unreachable!(),
                 },
+                blocks::KELP_PLANT => "kelp",
                 state if blocks::torch_face(state).is_some() => "torch",
                 _ => blocks::info(state).name,
             };

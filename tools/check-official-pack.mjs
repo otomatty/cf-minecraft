@@ -82,7 +82,9 @@ async function checkPack(path) {
 		"sunflower_bottom", "sunflower_top", "sunflower_front", "sunflower_back", "tall_grass_bottom", "tall_grass_top",
 		"large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
 		"mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
-		"mushroom_block_skin_stem",
+		"mushroom_block_skin_stem", "seagrass_short", "kelp_top", "kelp_a",
+		"tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block",
+		"tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
 		...colors.flatMap(color => ["dye", "stained_glass", "terracotta", "concrete", "concrete_powder"]
 			.map(material => `${color}_${material}`)),
 		...colors.filter(color => !["white", "gray", "brown", "black"].includes(color))

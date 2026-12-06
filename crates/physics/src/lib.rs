@@ -78,7 +78,7 @@ impl<F: Fn(i32, i32, i32) -> Option<u16>> CollisionWorld for BlockWorld<F> {
     }
 
     fn is_fluid(&self, x: i32, y: i32, z: i32) -> bool {
-        self.0(x, y, z).is_some_and(world::blocks::is_fluid)
+        self.0(x, y, z).is_some_and(world::blocks::contains_fluid)
     }
 }
 /// Per-box escape filtering preserves overlapping-placement behaviour.

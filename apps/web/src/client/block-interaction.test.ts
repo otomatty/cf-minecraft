@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 299);
+	assert.equal(registry.length, 312);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -367,6 +367,34 @@ test("tall plant placement predicts both halves and checks both cells and suppor
 	}
 });
 
+test("aquatic plants predict placement only in source water with support", () => {
+	const source = id("water");
+	const kelp = id("kelp");
+	const stem = id("kelp_plant");
+	for (const [state, block] of registry.slice(299).entries()) {
+		const selected = state + 299;
+		const tile = packTile(block.texture);
+		const aquatic = selected < 302 || selected > 306;
+		assert.equal(block.waterlogged, aquatic);
+		assert.equal(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(block.texture)), aquatic);
+		assert.equal(tile.some((value, i) => i % 4 === 3 && value === 0), aquatic);
+		if (!aquatic) continue;
+		const expected = { x: 0, y: -1, z: 0, state: selected };
+		assert.deepEqual(placementState(registry, selected, hit(1), 0, world(stone, source)), selected === stem ? null : expected);
+		for (const current of [air, id("flowing_water"), id("seagrass")]) {
+			assert.equal(placementState(registry, selected, hit(1), 0, world(stone, current)), null);
+		}
+		assert.equal(placementState(registry, selected, hit(1), 0, world(id("glass"), source)), null);
+	}
+	const expected = { x: 0, y: -1, z: 0, state: kelp };
+	assert.deepEqual(placementState(registry, kelp, hit(1), 0, world(kelp, source)), {
+		...expected, lower: { x: 0, y: -2, z: 0, state: stem },
+	});
+	assert.deepEqual(placementState(registry, kelp, hit(1), 0, world(stem, source)), expected);
+	assert.equal(placementState(registry, id("seagrass"), hit(1), 0, world(kelp, source)), null);
+	assert.equal(pickBlockItem(registry[stem], core.itemRegistry())?.block, kelp);
+});
+
 test("bed facing follows yaw and always returns the foot", () => {
 	const bed = id("bed");
 	const cases: [number, string][] = [
@@ -459,8 +487,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 456);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 200, requiredLimit: undefined });
+	assert.equal(count, 469);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 213, requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

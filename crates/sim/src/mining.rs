@@ -54,7 +54,12 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
             assert_eq!(s.get_block(x, y, z), Some(state));
             s.tick();
         }
-        assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+        let remains = if blocks::info(state).waterlogged {
+            blocks::WATER
+        } else {
+            blocks::AIR
+        };
+        assert_eq!(s.get_block(x, y, z), Some(remains));
         assert!(s.clients[&1].dig.is_none());
         assert_eq!(s.stats.blocks_changed, 1);
         match state {
@@ -88,6 +93,7 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     assert_eq!(drop.count, count);
                 }
             }
+            blocks::SEAGRASS => assert!(s.entities.is_empty()),
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
                 assert_produce_drops(&s, state);

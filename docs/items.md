@@ -280,6 +280,18 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 522 | `red_mushroom_block` | 296 |
 | 523 | `brown_mushroom_block` | 297 |
 | 524 | `mushroom_stem` | 298 |
+| 525 | `seagrass` | 299 |
+| 526 | `kelp` | 300 |
+| 527 | `tube_coral_block` | 302 |
+| 528 | `brain_coral_block` | 303 |
+| 529 | `bubble_coral_block` | 304 |
+| 530 | `fire_coral_block` | 305 |
+| 531 | `horn_coral_block` | 306 |
+| 532 | `tube_coral` | 307 |
+| 533 | `brain_coral` | 308 |
+| 534 | `bubble_coral` | 309 |
+| 535 | `fire_coral` | 310 |
+| 536 | `horn_coral` | 311 |
 
 アイテム ID 516 の `emerald` はブロックを置かない素材で、エメラルド鉱石を掘ると 1 個落ちる。今のところ使い道(レシピ)はない。
 
@@ -287,6 +299,8 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 2 ブロックの植物は遮蔽するブロックの上に、空気または短い草が縦に 2 マス並んでいるときに設置できる。1 個のアイテムで上下を置き、アイテムの絵には上半分のテクスチャを使う。
 ヒマワリのアイテムの絵には花の表のテクスチャ（`sunflower_front`）を使う。
+
+昆布アイテムは先端（300）を置く。茎（301）を壊しても昆布アイテムを落とす。海草はアイテムから置けるが、壊してもアイテムを落とさない。[水中での設置条件](water.md#水を含むブロック)
 
 ## 食べ物
 

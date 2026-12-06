@@ -1,4 +1,4 @@
-import { isWater } from "./audio/events.ts";
+import { containsWater } from "./audio/events.ts";
 import { FACE_NORMALS, type RayHit } from "./client-core.ts";
 import { writeSprite } from "./entities.ts";
 import type { Vec3 } from "./mobs/model.ts";
@@ -192,9 +192,9 @@ function waterHeight(water: BlockStateInfo | undefined): number {
 
 export function submerged([x, y, z]: Vec3, stateAt: BlockAt): boolean {
 	const water = stateAt([x, y, z]);
-	if (!isWater(water?.name)) return false;
+	if (!containsWater(water)) return false;
 	const cell = Math.floor(y);
-	return y < cell + waterHeight(water) || isWater(stateAt([x, cell + 1, z])?.name);
+	return y < cell + waterHeight(water) || containsWater(stateAt([x, cell + 1, z]));
 }
 
 /** Find the surface of the water column entered by the player's feet. */
@@ -202,7 +202,7 @@ export function splashSurface([x, feetY, z]: Vec3, stateAt: BlockAt): Vec3 {
 	let y = Math.floor(feetY + 0.4);
 	let water = stateAt([x, y, z]);
 	let above = stateAt([x, y + 1, z]);
-	while (isWater(above?.name)) {
+	while (containsWater(above)) {
 		y++;
 		water = above;
 		above = stateAt([x, y + 1, z]);

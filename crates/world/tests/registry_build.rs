@@ -93,6 +93,11 @@ fn data_errors_identify_the_problem() {
         ("model = \"cross\"", "model = \"unknown\"", "unknown model"),
         ("opacity = 1\n", "opacity = 16\n", "opacity/emission"),
         (
+            "name = \"stone\"",
+            "name = \"stone\"\nwaterlogged = true",
+            "waterlogged requires the cross model",
+        ),
+        (
             "texture = \"stone\"",
             "texture = \"missing\"",
             "unknown texture missing",
@@ -460,7 +465,12 @@ fn farming_preserves_existing_generated_block_entries() {
             .unwrap()
             .1;
         for line in entries.lines().take(count) {
-            add(line);
+            if line.starts_with("BlockInfo {") {
+                assert!(line.contains("waterlogged: false, "));
+                add(&line.replacen("waterlogged: false, ", "", 1));
+            } else {
+                add(line);
+            }
         }
     }
     // Fingerprint of the original atlas prefix, state constants, metadata and

@@ -1708,6 +1708,8 @@ impl Server {
                     self.correct_block(id, x, y, z);
                     if tall_plant_lower {
                         self.correct_block(id, x, y.saturating_add(1), z);
+                    } else if state == blocks::KELP {
+                        self.correct_block(id, x, y.saturating_sub(1), z);
                     }
                     return;
                 }
@@ -1718,6 +1720,9 @@ impl Server {
                 self.change_block(id, [x, y, z], state, true);
                 if tall_plant_lower {
                     self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
+                } else if state == blocks::KELP && self.get_block(x, y - 1, z) == Some(blocks::KELP)
+                {
+                    self.change_block_naturally([x, y - 1, z], blocks::KELP_PLANT);
                 }
             }
         }
@@ -1736,38 +1741,41 @@ impl Server {
         consume: bool,
         clear_pair: bool,
     ) {
-        if let Some(old) = self.world.set_block(x, y, z, state) {
-            if old != state {
-                self.drop_block_contents([x, y, z], old);
-                match state {
-                    blocks::FURNACE => {
-                        self.furnaces.insert([x, y, z], furnace::Furnace::default());
-                    }
-                    blocks::CHEST => {
-                        self.chests.insert([x, y, z], ChestSlots::default());
-                    }
-                    _ => {}
+        let Some(old) = self.world.get_block(x, y, z) else {
+            return;
+        };
+        let removing = state == blocks::AIR
+            || (blocks::info(old).waterlogged && !blocks::info(state).waterlogged);
+        let state = blocks::replacement_state(old, state);
+        if old != state && self.world.set_block(x, y, z, state).is_some() {
+            self.drop_block_contents([x, y, z], old);
+            match state {
+                blocks::FURNACE => {
+                    self.furnaces.insert([x, y, z], furnace::Furnace::default());
                 }
-
-                self.abort_digs_at([x, y, z]);
-                if self.game_mode == GameMode::Survival {
-                    if drops && (state == blocks::AIR || blocks::tall_plant_is_upper(old).is_some())
-                    {
-                        self.spawn_mining_drops([x, y, z], old, false);
-                    }
-                    if state != blocks::AIR && consume {
-                        let client = self.clients.get_mut(&id).unwrap();
-                        client.inventory.take_selected();
-                        client.inventory_dirty = true;
-                    }
+                blocks::CHEST => {
+                    self.chests.insert([x, y, z], ChestSlots::default());
                 }
-                if clear_pair && blocks::is_bed(old) {
-                    self.on_bed_removed([x, y, z], old, false);
-                }
-                self.remove_tall_plant_partner([x, y, z], old, false);
-                self.finish_block_change([x, y, z], state, false);
-                self.harden_concrete_powder([x, y, z], state);
+                _ => {}
             }
+
+            self.abort_digs_at([x, y, z]);
+            if self.game_mode == GameMode::Survival {
+                if drops && (removing || blocks::tall_plant_is_upper(old).is_some()) {
+                    self.spawn_mining_drops([x, y, z], old, false);
+                }
+                if !removing && consume {
+                    let client = self.clients.get_mut(&id).unwrap();
+                    client.inventory.take_selected();
+                    client.inventory_dirty = true;
+                }
+            }
+            if clear_pair && blocks::is_bed(old) {
+                self.on_bed_removed([x, y, z], old, false);
+            }
+            self.remove_tall_plant_partner([x, y, z], old, false);
+            self.finish_block_change([x, y, z], state, false);
+            self.harden_concrete_powder([x, y, z], state);
         }
     }
 
@@ -1805,12 +1813,15 @@ impl Server {
     /// Break a block as a survival dig would, including its container contents,
     /// without taking an item from a player's hand.
     fn break_exploded_block(&mut self, [x, y, z]: [i32; 3], drops: bool) {
-        let Some(old) = self.world.set_block(x, y, z, blocks::AIR) else {
+        let Some(old) = self
+            .world
+            .get_block(x, y, z)
+            .filter(|&old| old != blocks::AIR)
+        else {
             return;
         };
-        if old == blocks::AIR {
-            return;
-        }
+        let state = blocks::replacement_state(old, blocks::AIR);
+        self.world.set_block(x, y, z, state);
         self.drop_block_contents([x, y, z], old);
         self.abort_digs_at([x, y, z]);
         // A tall plant uses its usual harvest once when either half is destroyed.
@@ -1826,7 +1837,7 @@ impl Server {
             self.on_bed_removed([x, y, z], old, true);
         }
         self.remove_tall_plant_partner([x, y, z], old, true);
-        self.finish_block_change([x, y, z], blocks::AIR, true);
+        self.finish_block_change([x, y, z], state, true);
     }
 
     fn remove_tall_plant_partner(&mut self, [x, y, z]: [i32; 3], old: u16, exploded: bool) {

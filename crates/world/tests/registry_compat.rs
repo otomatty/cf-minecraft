@@ -152,6 +152,19 @@ fn registry_matches_pre_generation_snapshot() {
             RED_MUSHROOM_BLOCK,
             BROWN_MUSHROOM_BLOCK,
             MUSHROOM_STEM,
+            SEAGRASS,
+            KELP,
+            KELP_PLANT,
+            TUBE_CORAL_BLOCK,
+            BRAIN_CORAL_BLOCK,
+            BUBBLE_CORAL_BLOCK,
+            FIRE_CORAL_BLOCK,
+            HORN_CORAL_BLOCK,
+            TUBE_CORAL,
+            BRAIN_CORAL,
+            BUBBLE_CORAL,
+            FIRE_CORAL,
+            HORN_CORAL,
             COUNT,
             LEGACY_COUNT
         ],
@@ -163,7 +176,7 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
-            298, 299, 14
+            298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 14
         ]
     );
     for state in 0..COUNT {
@@ -385,6 +398,63 @@ fn tall_plants_and_mushroom_island_states_are_appended() {
     assert_eq!(items::block_loot(RED_MUSHROOM_BLOCK), &[(513, 0, 2)]);
     assert_eq!(items::block_loot(BROWN_MUSHROOM_BLOCK), &[(512, 0, 2)]);
     assert_eq!(items::mining_drop(MUSHROOM_STEM), Some(524));
+}
+
+#[test]
+fn aquatic_blocks_and_items_are_appended() {
+    use world::items::{self, ToolKind};
+
+    for (state, name, texture, item) in [
+        (299, "seagrass", "seagrass_short", Some(525)),
+        (300, "kelp", "kelp_top", Some(526)),
+        (301, "kelp_plant", "kelp_a", None),
+        (302, "tube_coral_block", "tube_coral_block", Some(527)),
+        (303, "brain_coral_block", "brain_coral_block", Some(528)),
+        (304, "bubble_coral_block", "bubble_coral_block", Some(529)),
+        (305, "fire_coral_block", "fire_coral_block", Some(530)),
+        (306, "horn_coral_block", "horn_coral_block", Some(531)),
+        (307, "tube_coral", "tube_coral", Some(532)),
+        (308, "brain_coral", "brain_coral", Some(533)),
+        (309, "bubble_coral", "bubble_coral", Some(534)),
+        (310, "fire_coral", "fire_coral", Some(535)),
+        (311, "horn_coral", "horn_coral", Some(536)),
+    ] {
+        let block = block(state).unwrap();
+        assert_eq!((block.name, block.first, block.count), (name, state, 1));
+        assert_eq!(state_name(state), name);
+        let info = info(state);
+        let waterlogged = !(302..=306).contains(&state);
+        assert_eq!(info.waterlogged, waterlogged);
+        assert_eq!(contains_water(state), waterlogged);
+        assert!(!is_water(state) && !info.washes_away);
+        assert_eq!(info.tex.map(|layer| TEXTURES[layer as usize]), [texture; 6]);
+        assert_eq!(info.tint, [false; 6]);
+        assert_eq!(info.min_tier, 0);
+        if waterlogged {
+            assert_eq!(info.model, Model::Cross);
+            assert_eq!(info.layer, RenderLayer::Cutout);
+            assert!(!info.occludes && !info.solid);
+            assert_eq!(info.opacity, self::info(WATER).opacity);
+            assert_eq!(info.dig_ticks, Some(0));
+            assert_eq!(info.tool, None);
+        } else {
+            assert!(is_full_opaque_cube(state));
+            assert_eq!(info.layer, RenderLayer::Opaque);
+            assert_eq!(info.dig_ticks, Some(16));
+            assert_eq!(info.tool, Some(ToolKind::Pickaxe));
+        }
+        assert_eq!(items::by_name(name), item);
+        if let Some(item) = item {
+            assert_eq!(items::info(item).unwrap().block, Some(state));
+        }
+        let drop = match state {
+            SEAGRASS => None,
+            KELP_PLANT => Some(526),
+            _ => item,
+        };
+        assert_eq!(items::mining_drop(state), drop);
+    }
+    assert_eq!(items::block_loot(SEAGRASS), &[(525, 0, 0)]);
 }
 
 #[test]

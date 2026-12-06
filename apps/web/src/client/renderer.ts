@@ -295,6 +295,8 @@ const cutoutBlockTextures = new Set([
 	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 	"sunflower_bottom", "sunflower_top", "sunflower_front", "sunflower_back", "tall_grass_bottom", "tall_grass_top",
 	"large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
+	"seagrass_short", "kelp_top", "kelp_a",
+	"tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);
 

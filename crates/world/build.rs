@@ -113,6 +113,8 @@ struct Block {
     falls: bool,
     #[serde(default)]
     washes_away: bool,
+    #[serde(default)]
+    waterlogged: bool,
     cull_same: Option<bool>,
     opacity: Option<u8>,
     #[serde(default)]
@@ -560,6 +562,16 @@ fn generate(root: &Path, dest: &Path) {
                 .unwrap_or(m == "cube" && b.layer == "opaque");
             let solid = b.solid.unwrap_or(m != "cross" && !sunflower_top);
             assert!(
+                !b.waterlogged || (b.model == "cross" && m == "cross" && !sunflower_top),
+                "blocks.toml: {}: waterlogged requires the cross model",
+                b.name
+            );
+            assert!(
+                !b.waterlogged || (!b.washes_away && !solid && !occludes),
+                "blocks.toml: {}: waterlogged blocks cannot be solid, occlude, or wash away",
+                b.name
+            );
+            assert!(
                 !b.falls || (m == "cube" && solid),
                 "blocks.toml: {}: falls requires a solid cube",
                 b.name
@@ -572,10 +584,18 @@ fn generate(root: &Path, dest: &Path) {
             let cull_same = b
                 .cull_same
                 .unwrap_or(m == "cube" && b.layer == "translucent");
-            let opacity = s
-                .opacity
-                .or(b.opacity)
-                .unwrap_or(if occludes { 15 } else { 0 });
+            let opacity = if b.waterlogged {
+                registry
+                    .blocks
+                    .iter()
+                    .find(|block| block.name == "water")
+                    .and_then(|water| water.opacity)
+                    .expect("blocks.toml: waterlogged blocks require water opacity")
+            } else {
+                s.opacity
+                    .or(b.opacity)
+                    .unwrap_or(if occludes { 15 } else { 0 })
+            };
             assert!(
                 opacity <= 15 && b.emission <= 15,
                 "blocks.toml: {}: opacity/emission must be 0..=15",
@@ -625,7 +645,7 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, waterlogged: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, b.waterlogged, cull_same, b.emission, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }

@@ -40,7 +40,7 @@ import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
 import { itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
-import { isWater } from "./audio/events.ts";
+import { containsWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
 import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
 	const audio = new GameAudio(camera, pack.sounds);
 	let particlePack = pack;
 	const stateAt = ([x, y, z]: readonly number[]) => registry[core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))];
-	const waterAt = (point: readonly number[]) => isWater(stateAt(point)?.name);
+	const waterAt = (point: readonly number[]) => containsWater(stateAt(point));
 	const defaultParticleTint: BlockItemTint = { grass: [...GRASS_TINT], leaves: [...LEAVES_TINT] };
 	const particleSource = {
 		frameCount: (effect: EffectName) => particlePack.effects.get(effect)?.length ?? 0,
@@ -1689,9 +1689,9 @@ async function main(): Promise<void> {
 				}
 				return;
 			}
-			if (edit && setBlock(edit.x, edit.y, edit.z, edit.state) && edit.upper) {
-				const { x, y, z, state } = edit.upper;
-				worldAudio.predictBlock(x, y, z, state);
+			if (edit && setBlock(edit.x, edit.y, edit.z, edit.state)) {
+				const other = edit.upper ?? edit.lower;
+				if (other) worldAudio.predictBlock(other.x, other.y, other.z, other.state);
 			}
 		} else if (button === 1) {
 			const item = pickBlockItem(registry[core.getBlock(hit.x, hit.y, hit.z)], items);

@@ -1792,3 +1792,70 @@ block = "brown_mushroom_block"
 name = "mushroom_stem"
 id = 524
 block = "mushroom_stem"
+
+[[items]]
+name = "seagrass"
+id = 525
+block = "seagrass"
+texture = "seagrass_short"
+
+[[items]]
+name = "kelp"
+id = 526
+block = "kelp"
+texture = "kelp_top"
+
+[[items]]
+name = "tube_coral_block"
+id = 527
+block = "tube_coral_block"
+
+[[items]]
+name = "brain_coral_block"
+id = 528
+block = "brain_coral_block"
+
+[[items]]
+name = "bubble_coral_block"
+id = 529
+block = "bubble_coral_block"
+
+[[items]]
+name = "fire_coral_block"
+id = 530
+block = "fire_coral_block"
+
+[[items]]
+name = "horn_coral_block"
+id = 531
+block = "horn_coral_block"
+
+[[items]]
+name = "tube_coral"
+id = 532
+block = "tube_coral"
+texture = "tube_coral"
+
+[[items]]
+name = "brain_coral"
+id = 533
+block = "brain_coral"
+texture = "brain_coral"
+
+[[items]]
+name = "bubble_coral"
+id = 534
+block = "bubble_coral"
+texture = "bubble_coral"
+
+[[items]]
+name = "fire_coral"
+id = 535
+block = "fire_coral"
+texture = "fire_coral"
+
+[[items]]
+name = "horn_coral"
+id = 536
+block = "horn_coral"
+texture = "horn_coral"

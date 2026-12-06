@@ -10,6 +10,7 @@ export interface BlockStateInfo {
 	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch";
 	occludes: boolean;
 	washesAway: boolean;
+	waterlogged?: boolean;
 	texture: string;
 	/** Texture names in mesher order: down, up, north, south, west, east. */
 	faces: [string, string, string, string, string, string];
@@ -51,7 +52,7 @@ export function placementState(
 	registry: readonly BlockStateInfo[], selected: number, hit: RayHit, yaw: number,
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
-): (BlockEdit & { upper?: BlockEdit }) | null {
+): (BlockEdit & { upper?: BlockEdit; lower?: BlockEdit }) | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
 	if (!block || block.name === "air" || !normal || !Number.isFinite(hit.hitY)) return null;
@@ -78,6 +79,18 @@ export function placementState(
 	const [x, y, z] = [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
 	const current = getBlock(x, y, z);
 	const currentName = registry[current]?.name;
+	if (block.waterlogged) {
+		if (currentName !== "water" || y < MIN_Y || y > maxBuildY || block.name === "kelp_plant") return null;
+		const below = registry[getBlock(x, y - 1, z)];
+		if (below?.occludes) return { x, y, z, state: block.first };
+		if (block.name !== "kelp") return null;
+		if (below?.name === "kelp_plant") return { x, y, z, state: block.first };
+		if (below?.name === "kelp") {
+			const stem = registry.findIndex(state => state.name === "kelp_plant");
+			if (stem >= 0) return { x, y, z, state: block.first, lower: { x, y: y - 1, z, state: stem } };
+		}
+		return null;
+	}
 	if (block.model === "torch") {
 		if (!["air", "short_grass", "water", "flowing_water"].includes(currentName)) return null;
 		const state = torchPlacement?.(hit);
