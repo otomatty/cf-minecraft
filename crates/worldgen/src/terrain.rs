@@ -1676,7 +1676,7 @@ mod tests {
 
     #[test]
     fn terrain2_reference_fingerprint() {
-        assert_eq!(terrain2_fingerprint(2026), 0x68971bbee8bb4c27);
+        assert_eq!(terrain2_fingerprint(2026), 0x045e356d35cb853b);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

@@ -95,7 +95,7 @@ impl Style {
                 COBBLESTONE_SLAB,
                 ACACIA_DOOR,
                 SANDSTONE,
-                SAND,
+                SANDSTONE,
             ),
             "red_mesa" => (
                 TERRACOTTA,
@@ -104,7 +104,7 @@ impl Style {
                 COBBLESTONE_SLAB,
                 ACACIA_DOOR,
                 RED_SANDSTONE,
-                RED_SAND,
+                RED_SANDSTONE,
             ),
             _ => (
                 OAK_LOG,
