@@ -1,10 +1,12 @@
 [[smelting]]
 input = "copper_ore"
 output = "copper_ingot"
+blast_furnace = true
 
 [[smelting]]
 input = "iron_ore"
 output = "iron_ingot"
+blast_furnace = true
 
 [[smelting]]
 input = "sand"
@@ -34,6 +36,7 @@ output = "cooked_mutton"
 [[smelting]]
 input = "gold_ore"
 output = "gold_ingot"
+blast_furnace = true
 
 [[smelting]]
 input = "potato"

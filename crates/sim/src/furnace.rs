@@ -2,10 +2,12 @@
 use crate::inventory::{subtract, Stack};
 use world::{
     io::{DecodeError, Reader, Writer},
-    items, smelting,
+    items,
+    smelting::FurnaceKind,
 };
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Furnace {
+    pub kind: FurnaceKind,
     pub slots: [Option<Stack>; 3],
     pub burn: u32,
     pub total: u32,
@@ -13,7 +15,7 @@ pub struct Furnace {
 }
 impl Furnace {
     pub fn tick(&mut self) {
-        let output = self.slots[0].and_then(|s| smelting::output(s.item));
+        let output = self.slots[0].and_then(|s| self.kind.output(s.item));
         let ready = output.is_some_and(|item| {
             self.slots[2]
                 .is_none_or(|s| s.item == item && s.count < items::info(item).unwrap().max_stack)
@@ -35,7 +37,7 @@ impl Furnace {
             return;
         }
         self.progress += 1;
-        if self.progress == smelting::SMELT_TICKS {
+        if self.progress == self.kind.ticks() {
             subtract(&mut self.slots[0], 1);
             self.slots[2] = Some(Stack {
                 item: output.unwrap(),
@@ -53,14 +55,21 @@ impl Furnace {
         w.raw(&self.total.to_be_bytes());
         w.u16(self.progress);
     }
-    pub fn read(r: &mut Reader<'_>, with_damage: bool) -> Result<Self, DecodeError> {
-        let mut f = Self::default();
+    pub fn read(
+        r: &mut Reader<'_>,
+        with_damage: bool,
+        kind: FurnaceKind,
+    ) -> Result<Self, DecodeError> {
+        let mut f = Self {
+            kind,
+            ..Self::default()
+        };
         for s in &mut f.slots {
             *s = Stack::read_slot(r, with_damage)?;
         }
         f.burn = r.i32()? as u32;
         f.total = r.i32()? as u32;
-        f.progress = r.u16()?.min(smelting::SMELT_TICKS - 1);
+        f.progress = r.u16()?.min(kind.ticks() - 1);
         if f.burn > f.total {
             return Err(DecodeError);
         }
@@ -71,6 +80,7 @@ impl Furnace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use world::smelting;
     #[test]
     fn reads_saved_durations_after_balance_changes() {
         let total = u32::MAX;
@@ -86,12 +96,13 @@ mod tests {
                 burn: total,
                 total,
                 progress,
+                ..Furnace::default()
             };
             let mut w = Writer::new();
             f.write(&mut w, false);
             f.progress = progress.min(smelting::SMELT_TICKS - 1);
             assert_eq!(
-                Furnace::read(&mut Reader::new(&w.finish()), false).unwrap(),
+                Furnace::read(&mut Reader::new(&w.finish()), false, FurnaceKind::Furnace).unwrap(),
                 f
             );
         }
@@ -106,7 +117,9 @@ mod tests {
             };
             let mut w = Writer::new();
             f.write(&mut w, false);
-            assert!(Furnace::read(&mut Reader::new(&w.finish()), false).is_err());
+            assert!(
+                Furnace::read(&mut Reader::new(&w.finish()), false, FurnaceKind::Furnace).is_err()
+            );
         }
     }
     fn stack(name: &str, count: u8) -> Option<Stack> {

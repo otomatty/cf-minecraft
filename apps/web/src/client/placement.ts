@@ -115,6 +115,7 @@ export function placementState(
 /** Right-click uses interactive blocks before placement, including with an empty hand. */
 export function blockInteraction(blockName: string | undefined, shift: boolean): "open" | "place" {
     return (blockName === "crafting_table" || blockName === "furnace" || blockName === "chest"
+        || blockName === "blast_furnace" || blockName === "smoker" || blockName === "barrel"
         || blockName === "bed" || blockName?.endsWith("_door")) && !shift ? "open" : "place";
 }
 
@@ -141,6 +142,7 @@ export function bucketTarget(
     if (!hit) return null;
     const { x, y, z, face } = hit;
     const target = blockAt(x, y, z);
+    if (!shift && target?.name === "cauldron" && (heldName === "bucket" || heldName === "water_bucket")) return [x, y, z];
     if (heldName === "bucket") return target?.name === "water" || target?.name === "lava" ? [x, y, z] : null;
     const normal = FACE_NORMALS[face];
     const flow = heldName === "water_bucket" ? "flowing_water" : heldName === "lava_bucket" ? "flowing_lava" : null;

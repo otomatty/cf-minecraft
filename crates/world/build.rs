@@ -25,6 +25,7 @@ struct Item {
     durability: Option<u16>,
     fuel: Option<u32>,
     food: Option<u8>,
+    compost_chance: Option<u8>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -675,6 +676,11 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             "items.toml: food must be 1..=20"
         );
         assert!(
+            item.compost_chance
+                .is_none_or(|value| (1..=100).contains(&value)),
+            "items.toml: compost_chance must be 1..=100"
+        );
+        assert!(
             names.insert(item.name.clone()),
             "items.toml: duplicate item {}",
             item.name
@@ -751,8 +757,8 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, durability: {:?} }},",
-            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.durability
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, compost_chance: {:?}, durability: {:?} }},",
+            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.compost_chance, item.durability
         )
         .unwrap();
     }
@@ -1155,11 +1161,13 @@ struct Smelting {
 struct Smelt {
     input: String,
     output: String,
+    #[serde(default)]
+    blast_furnace: bool,
 }
 fn generate_smelting(root: &Path, dest: &Path, items: &[Item]) {
     let data: Smelting = read(&root.join("smelting.toml"));
     let mut seen = BTreeSet::new();
-    let mut out = String::from("pub const RECIPES: &[(u16,u16)] = &[\n");
+    let mut out = String::from("const RECIPES: &[(u16,u16,bool)] = &[\n");
     for r in data.smelting {
         let resolve = |name: &str| {
             items
@@ -1171,7 +1179,7 @@ fn generate_smelting(root: &Path, dest: &Path, items: &[Item]) {
         let input = resolve(&r.input);
         let output = resolve(&r.output);
         assert!(seen.insert(input), "smelting.toml: duplicate input");
-        writeln!(out, "({input}, {output}),").unwrap();
+        writeln!(out, "({input}, {output}, {}),", r.blast_furnace).unwrap();
     }
     out.push_str("];\n");
     fs::write(dest.join("smelting.rs"), out).unwrap();

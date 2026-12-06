@@ -1,4 +1,4 @@
-import { bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
+import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, SMOKER_SCREEN, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
 import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
@@ -422,7 +422,11 @@ async function main(): Promise<void> {
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
 				const kind = !core.dead && ([1, 2, 3] as const).find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
 				if (kind) {
-					const view = kind === 3 ? chestView : kind === 2 ? furnaceView : tableView;
+					const view = inventoryViews[kind];
+					const title = core.screen === BLAST_FURNACE_SCREEN ? "溶鉱炉"
+						: core.screen === SMOKER_SCREEN ? "燻製器" : core.screen === BARREL_SCREEN ? "樽" : view.title;
+					view.heading.textContent = title;
+					view.screen.setAttribute("aria-label", title);
 					if (view.screen.hidden) openInventoryScreen(kind);
 				} else if (!tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) closeInventoryScreen(false);
 			}
@@ -1073,7 +1077,7 @@ async function main(): Promise<void> {
 		close.addEventListener("click", () => closeInventoryScreen());
 		screen.append(close);
 		document.body.append(screen);
-		return { screen, buttons, kind, gauges };
+		return { screen, title, heading, buttons, kind, gauges };
 	}
 	const inventoryView = createInventoryScreen(0);
 	const tableView = createInventoryScreen(1);
@@ -1109,9 +1113,10 @@ async function main(): Promise<void> {
 			}
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
+		const smeltTicks = core.screen === BLAST_FURNACE_SCREEN || core.screen === SMOKER_SCREEN ? 80 : 160;
 		for (const [index, { progress, art }] of furnaceView.gauges.entries()) {
 			const value = index === 0 ? remaining : smelt;
-			const max = index === 0 ? total : 160;
+			const max = index === 0 ? total : smeltTicks;
 			progress.max = Math.max(1, max);
 			progress.value = value;
 			progress.setAttribute("aria-valuenow", String(value));
@@ -1485,6 +1490,10 @@ async function main(): Promise<void> {
 		const stack = inventory[selectedSlot];
 		const held = stack && items.find(item => item.id === stack.item);
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
+		const state = hit ? core.getBlock(hit.x, hit.y, hit.z) : 0;
+		const targetBlock = hit ? registry[state] : undefined;
+		const compost = !shift && targetBlock?.name === "composter"
+			&& (state - targetBlock.first === 8 || !!held?.compostChance);
 		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
 			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target),
 			(x, y, z, face) => core.hasFullFace(x, y, z, face)) : null;
@@ -1496,8 +1505,7 @@ async function main(): Promise<void> {
 				transport.send(core.encodeUseEntity(mob));
 				return;
 			}
-			const targetBlock = hit ? registry[core.getBlock(hit.x, hit.y, hit.z)] : undefined;
-			if ((held?.name === "egg" || held?.armor) && blockInteraction(targetBlock?.name, shift) !== "open") {
+			if ((held?.name === "egg" || held?.armor) && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1507,7 +1515,7 @@ async function main(): Promise<void> {
 			const canDraw = held?.name === "bow" && (!survival || inventory.some(slot => slot !== null && slot.item === arrowItemId));
 			const canEat = held?.food && survival && core.food < MAX_FOOD && !edit;
 			const kind = canDraw ? "bow" : canEat ? "food" : null;
-			if (stack && kind && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
+			if (stack && kind && !compost && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
 				heldButtons.delete(2);
 				transport.send(core.encodeUseItem());
 				usingItem = { kind, item: stack.item, count: stack.count, startedAt: performance.now() };
@@ -1518,11 +1526,10 @@ async function main(): Promise<void> {
 		}
 		if (!hit) return;
 		if (button === 2) {
-			const state = core.getBlock(hit.x, hit.y, hit.z);
-			const block = registry[state];
+			const block = targetBlock;
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
-			if (open || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
+			if (open || compost || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);
 					sendPosition();

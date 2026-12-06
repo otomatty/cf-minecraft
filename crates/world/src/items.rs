@@ -47,6 +47,7 @@ pub struct Armor {
 pub struct ItemInfo {
     pub fuel: Option<u32>,
     pub food: Option<u8>,
+    pub compost_chance: Option<u8>,
     pub texture: Option<&'static str>,
     pub tool: Option<Tool>,
     pub armor: Option<Armor>,

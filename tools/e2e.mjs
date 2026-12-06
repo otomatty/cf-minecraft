@@ -2093,23 +2093,23 @@ async function furnaceSmelting() {
     } finally { await page.close(); }
 }
 
-async function chestStorage() {
-	const { page, errors } = await open(`server=local&world=e2e-chest-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
+async function chestStorage(container = "chest") {
+	const { page, errors } = await open(`server=local&world=e2e-${container}-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
 	try {
-		const { gameMode, generatorName, spawn } = await settle(page, "chest storage", chunksInView(3));
-		check(gameMode === "creative" && generatorName === "Flat", "chest: Flat creative world");
-		await resumePointerLock(page, "chest: initial pointer lock");
-		for (const [slot, name] of [[0, "chest"], [1, "iron_ore"]]) {
+		const { gameMode, generatorName, spawn } = await settle(page, `${container} storage`, chunksInView(3));
+		check(gameMode === "creative" && generatorName === "Flat", `${container}: Flat creative world`);
+		await resumePointerLock(page, `${container}: initial pointer lock`);
+		for (const [slot, name] of [[0, container], [1, "iron_ore"]]) {
 			await page.keyboard.press(`Digit${slot + 1}`);
 			await page.waitForFunction(slot => window.__mc.stats().selectedSlot === slot, {}, slot);
 			await page.keyboard.press("KeyE");
 			await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
 			await page.click(`#block-grid [data-block="${name}"]`);
 			await page.waitForFunction(name => document.querySelector("#hotbar canvas.selected")?.title === name, {}, name);
-			check(true, `chest: picker selects ${name}`);
+			check(true, `${container}: picker selects ${name}`);
 			await page.keyboard.press("KeyE");
 			await page.waitForFunction(() => document.getElementById("block-picker").hidden);
-			await resumePointerLock(page, `chest: resume after selecting ${name}`);
+			await resumePointerLock(page, `${container}: resume after selecting ${name}`);
 		}
 		const target = await page.evaluate(([sx, sy, sz]) => {
 			const api = window.__mc;
@@ -2135,25 +2135,27 @@ async function chestStorage() {
 		await page.waitForFunction(() => window.__mc.stats().selectedSlot === 0);
 		await aim(true);
 		await page.mouse.click(640, 360, { button: "right" });
-		await page.waitForFunction(target => window.__mc.getBlock(...target) === window.__mc.stateId("chest"), {}, target);
-		check(true, "chest: places chest on the ground");
+		await page.waitForFunction((target, name) => window.__mc.getBlock(...target) === window.__mc.stateId(name), {}, target, container);
+		if (container === "chest") check(true, "chest: places chest on the ground");
 
-		const openChest = async () => {
+		const openContainer = async () => {
 			await aim(false);
 			await page.mouse.click(640, 360, { button: "right" });
-			await page.waitForFunction(() => !document.getElementById("chest-screen").hidden
-				&& window.__mc.stats().screen === 3 && !document.pointerLockElement);
+			await page.waitForFunction(screen => !document.getElementById("chest-screen").hidden
+				&& window.__mc.stats().screen === screen && !document.pointerLockElement, {}, container === "barrel" ? 6 : 3);
 		};
-		await openChest();
-		check(true, "chest: right-click opens chest screen");
-		check(await page.$eval("#chest-screen", screen => {
-			const groups = [...screen.querySelectorAll(".inventory-slots")];
-			const slots = groups.map(group => [...group.querySelectorAll("[data-slot]")].map(button => Number(button.dataset.slot)));
-			return screen.querySelector("h2")?.textContent === "チェスト" && groups.length === 3
-				&& getComputedStyle(groups[0]).gridTemplateColumns.split(" ").length === 9
-				&& [[54, 27], [9, 27], [0, 9]].every(([start, length], i) =>
-					slots[i].length === length && slots[i].every((slot, j) => slot === start + j));
-		}), "chest: shows 27 chest slots in nine columns above inventory and hotbar");
+		await openContainer();
+		if (container === "chest") {
+			check(true, "chest: right-click opens chest screen");
+			check(await page.$eval("#chest-screen", screen => {
+				const groups = [...screen.querySelectorAll(".inventory-slots")];
+				const slots = groups.map(group => [...group.querySelectorAll("[data-slot]")].map(button => Number(button.dataset.slot)));
+				return screen.querySelector("h2")?.textContent === "チェスト" && groups.length === 3
+					&& getComputedStyle(groups[0]).gridTemplateColumns.split(" ").length === 9
+					&& [[54, 27], [9, 27], [0, 9]].every(([start, length], i) =>
+						slots[i].length === length && slots[i].every((slot, j) => slot === start + j));
+			}), "chest: shows 27 chest slots in nine columns above inventory and hotbar");
+		}
 		const slotButton = slot => `#chest-screen [data-slot="${slot}"]`;
 		const waitForSlot = (slot, count, name) => page.waitForFunction((selector, count, name) => {
 			const canvas = document.querySelector(selector);
@@ -2164,6 +2166,16 @@ async function chestStorage() {
 		await waitForSlot(1, 0);
 		await page.click(slotButton(54));
 		await waitForSlot(54, 1, "iron_ore");
+		if (container === "barrel") {
+			await page.click("#chest-screen > button:last-child");
+			await page.waitForFunction(() => document.getElementById("chest-screen").hidden && window.__mc.stats().screen === 0);
+			await resumePointerLock(page, "barrel: resume after closing");
+			await openContainer();
+			await waitForSlot(54, 1, "iron_ore");
+			check(await page.$eval("#chest-screen h2", heading => heading.textContent === "樽") && errors.length === 0,
+				"barrel: shows its title and keeps iron ore in slot 54 after reopening", errors.join(" | "));
+			return;
+		}
 		check(true, "chest: moves iron ore from hotbar into slot 54");
 
 		const shiftClick = async slot => {
@@ -2189,12 +2201,12 @@ async function chestStorage() {
 		await page.waitForFunction(() => document.getElementById("chest-screen").hidden && window.__mc.stats().screen === 0);
 		check(true, "chest: closes chest screen");
 		await resumePointerLock(page, "chest: resume after closing chest");
-		await openChest();
+		await openContainer();
 		await waitForSlot(54, 1, "iron_ore");
 		check(true, "chest: iron ore remains in slot 54 after reopening");
 		check(errors.length === 0, "chest: no page errors", errors.join(" | "));
 	} catch (err) {
-		await diagnoseFailure(page, "chest", err);
+		await diagnoseFailure(page, container, err);
 		throw err;
 	} finally { await page.close(); }
 }
@@ -4551,6 +4563,7 @@ async function fullRun() {
 	await farming();
 	await furnaceSmelting();
 	await chestStorage();
+	await chestStorage("barrel");
 	await armor();
 	await sleeping();
 	await spiders();

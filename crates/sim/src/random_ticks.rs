@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 use jmath::{mix_stafford13, JavaRandom};
 use world::{blocks, items, Fnv64, World, HEIGHT, MIN_Y};
 
-use crate::{players_keep_chunk, saplings, GameMode, Server};
+use crate::{players_keep_chunk, saplings, workstations::CAULDRON_FULL, GameMode, Server};
 
 pub const RANDOM_TICKS_PER_SECTION: u32 = 3;
 const LEAF_SUPPORT_DISTANCE: u8 = 6;
@@ -48,8 +48,11 @@ impl Server {
         }
     }
 
-    fn random_tick_at(&mut self, [x, y, z]: [i32; 3], hash: u64) {
+    pub(super) fn random_tick_at(&mut self, [x, y, z]: [i32; 3], hash: u64) {
         match self.world.get_block(x, y, z) {
+            Some(state) if (blocks::CAULDRON..CAULDRON_FULL).contains(&state) => {
+                self.tick_cauldron([x, y, z], state, hash);
+            }
             Some(blocks::GRASS_BLOCK) => self.tick_grass([x, y, z], hash),
             Some(blocks::OAK_LEAVES) if !leaf_has_support(&self.world, [x, y, z]) => {
                 self.change_block_naturally([x, y, z], blocks::AIR);

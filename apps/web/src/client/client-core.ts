@@ -8,7 +8,7 @@ import type { DigBounds } from "./dig.ts";
 // Wrapper around the client WebAssembly module (crates/wasm-client): the
 // local mirror of the world, packet codec, mesher and ray casts.
 
-export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
+export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; compostChance?: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
 export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
 

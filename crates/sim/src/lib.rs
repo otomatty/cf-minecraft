@@ -32,6 +32,7 @@ mod saplings;
 pub mod scenario;
 mod water;
 mod weather;
+mod workstations;
 use inventory::{Inventory, Stack};
 pub use random_ticks::RANDOM_TICKS_PER_SECTION;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,8 +48,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use protocol::{
     ChatKind, DeathCause, ARMOR_SLOT_COUNT, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C,
 };
-use world::io::Reader;
+use workstations::{is_barrel, is_storage_container, COMPOST_READY};
 use world::{blocks, items, Chunk, Fnv64, World, HEIGHT, MIN_Y};
+use world::{io::Reader, smelting::FurnaceKind};
 use worldgen::Generator;
 
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -341,6 +343,7 @@ struct SavedChunk {
 }
 
 pub struct Server {
+    compost_attempts: u32,
     scheduled_blocks: BTreeSet<(i64, [i32; 3])>,
     scheduled_block_times: BTreeMap<[i32; 3], i64>,
     furnaces: BTreeMap<[i32; 3], furnace::Furnace>,
@@ -405,6 +408,7 @@ impl Server {
         let terrain = worldgen::TerrainGenerator::for_generator(generator, seed);
         let [x, y, z] = worldgen::spawn_point(generator, seed);
         Self {
+            compost_attempts: 0,
             scheduled_blocks: BTreeSet::new(),
             scheduled_block_times: BTreeMap::new(),
             furnaces: BTreeMap::new(),
@@ -453,7 +457,27 @@ impl Server {
             .map(|c| c.inventory.to_bytes(c.health.vitals, c.respawn))
     }
 
+    fn inventory_screen_id(&self, screen: inventory::Screen) -> u8 {
+        match screen {
+            inventory::Screen::None => 0,
+            inventory::Screen::CraftingTable { .. } => 1,
+            inventory::Screen::Furnace { pos } => match self.furnaces.get(&pos).map(|f| f.kind) {
+                Some(FurnaceKind::BlastFurnace) => protocol::SCREEN_BLAST_FURNACE,
+                Some(FurnaceKind::Smoker) => protocol::SCREEN_SMOKER,
+                _ => 2,
+            },
+            inventory::Screen::Chest { pos: [x, y, z] } => {
+                if self.get_block(x, y, z).is_some_and(is_barrel) {
+                    protocol::SCREEN_BARREL
+                } else {
+                    3
+                }
+            }
+        }
+    }
+
     fn send_inventory(&mut self, id: u32) {
+        let screen = self.inventory_screen_id(self.clients[&id].inventory.screen);
         let client = self.clients.get_mut(&id).expect("client");
         client.inventory_dirty = false;
         let f = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
@@ -475,12 +499,7 @@ impl Server {
                 burn: f.burn.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
                 total: f.total.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
                 progress: f.progress,
-                screen: match client.inventory.screen {
-                    inventory::Screen::None => 0,
-                    inventory::Screen::CraftingTable { .. } => 1,
-                    inventory::Screen::Furnace { .. } => 2,
-                    inventory::Screen::Chest { .. } => 3,
-                },
+                screen,
                 table: client.inventory.table.map(|s| s.map(Stack::wire)),
                 crafting: client.inventory.crafting.map(|s| s.map(Stack::wire)),
                 result: client.inventory.result().map(Stack::wire),
@@ -1157,10 +1176,12 @@ impl Server {
             || client.inventory.crafting.iter().any(Option::is_some)
             || client.inventory.table.iter().any(Option::is_some)
             || client.inventory.screen != inventory::Screen::None;
+        let screen = client.inventory.screen;
         let overflow = client.inventory.return_crafting();
         client.inventory_dirty |= had_transient;
         let pos = client.pos;
         self.drop_carried_stacks(overflow, pos);
+        self.refresh_barrel(screen);
     }
 
     fn drop_carried_stacks(&mut self, stacks: impl IntoIterator<Item = Stack>, pos: [f64; 3]) {
@@ -1303,6 +1324,7 @@ impl Server {
     }
 
     pub fn tick(&mut self) {
+        self.compost_attempts = 0;
         // Expire immunity before processing attacks, so a new hit keeps all ten ticks.
         for mob in self.mobs.values_mut() {
             mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
@@ -1498,7 +1520,7 @@ impl Server {
                 }
                 let client = self.clients.get_mut(&id).unwrap();
                 let result = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
-                    let f = self.furnaces.entry(pos).or_default();
+                    let f = self.furnaces.get_mut(&pos).expect("open furnace");
                     let before = f.clone();
                     let result = client.inventory.click_furnace(f, slot, button, shift);
                     if *f != before {
@@ -1548,14 +1570,30 @@ impl Server {
                 }
                 let client = self.clients.get_mut(&id).unwrap();
                 client.inventory_dirty = true;
+                let furnace_kind = target.and_then(FurnaceKind::for_block);
                 match target {
-                    Some(blocks::CHEST) => {
+                    Some(state) if is_storage_container(state) => {
                         self.chests.entry(pos).or_default();
-                        client.inventory.screen = inventory::Screen::Chest { pos };
+                        let screen = inventory::Screen::Chest { pos };
+                        client.inventory.screen = screen;
+                        self.refresh_barrel(screen);
                     }
-                    Some(blocks::FURNACE) => {
-                        self.furnaces.entry(pos).or_default();
+                    _ if let Some(kind) = furnace_kind => {
+                        self.furnaces
+                            .entry(pos)
+                            .or_insert_with(|| furnace::Furnace {
+                                kind,
+                                ..furnace::Furnace::default()
+                            });
                         client.inventory.screen = inventory::Screen::Furnace { pos };
+                    }
+                    Some(state @ blocks::COMPOSTER..=COMPOST_READY) => {
+                        self.use_composter(
+                            id,
+                            pos,
+                            state,
+                            held.and_then(|item| item.compost_chance),
+                        );
                     }
                     Some(blocks::CRAFTING_TABLE) => {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
@@ -1737,14 +1775,16 @@ impl Server {
         if let Some(old) = self.world.set_block(x, y, z, state) {
             if old != state {
                 self.drop_block_contents([x, y, z], old);
-                match state {
-                    blocks::FURNACE => {
-                        self.furnaces.insert([x, y, z], furnace::Furnace::default());
-                    }
-                    blocks::CHEST => {
-                        self.chests.insert([x, y, z], ChestSlots::default());
-                    }
-                    _ => {}
+                if let Some(kind) = FurnaceKind::for_block(state) {
+                    self.furnaces.insert(
+                        [x, y, z],
+                        furnace::Furnace {
+                            kind,
+                            ..furnace::Furnace::default()
+                        },
+                    );
+                } else if is_storage_container(state) {
+                    self.chests.insert([x, y, z], ChestSlots::default());
                 }
 
                 self.abort_digs_at([x, y, z]);
@@ -1771,18 +1811,26 @@ impl Server {
     }
 
     fn drop_block_contents(&mut self, pos: [i32; 3], old: u16) {
-        match old {
-            blocks::FURNACE => {
-                if let Some(furnace) = self.furnaces.remove(&pos) {
-                    self.drop_container_slots(pos, furnace.slots);
+        if FurnaceKind::for_block(old).is_some() {
+            if let Some(furnace) = self.furnaces.remove(&pos) {
+                self.drop_container_slots(pos, furnace.slots);
+            }
+        } else if is_storage_container(old) {
+            if let Some(chest) = self.chests.remove(&pos) {
+                self.drop_container_slots(pos, chest);
+            }
+            if is_barrel(old) {
+                let viewers: Vec<_> = self
+                    .clients
+                    .iter()
+                    .filter_map(|(&id, client)| {
+                        (client.inventory.screen == inventory::Screen::Chest { pos }).then_some(id)
+                    })
+                    .collect();
+                for id in viewers {
+                    self.return_crafting(id);
                 }
             }
-            blocks::CHEST => {
-                if let Some(chest) = self.chests.remove(&pos) {
-                    self.drop_container_slots(pos, chest);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -2292,12 +2340,18 @@ impl Server {
         match client.inventory.screen {
             inventory::Screen::None => true,
             inventory::Screen::Chest { pos: [x, y, z] } => {
-                self.world.get_block(x, y, z) == Some(blocks::CHEST)
+                self.world
+                    .get_block(x, y, z)
+                    .is_some_and(is_storage_container)
                     && self.within_reach(client.pos, [x, y, z])
             }
             inventory::Screen::Furnace { pos: [x, y, z] } => {
-                self.world.get_block(x, y, z) == Some(blocks::FURNACE)
-                    && self.within_reach(client.pos, [x, y, z])
+                self.furnaces.get(&[x, y, z]).is_some_and(|f| {
+                    self.world
+                        .get_block(x, y, z)
+                        .and_then(FurnaceKind::for_block)
+                        == Some(f.kind)
+                }) && self.within_reach(client.pos, [x, y, z])
             }
             inventory::Screen::CraftingTable { pos: [x, y, z] } => {
                 self.world.get_block(x, y, z) == Some(blocks::CRAFTING_TABLE)
@@ -2326,11 +2380,18 @@ impl Server {
             let before = f.clone();
             f.tick();
             if *f != before {
-                changed.push(pos);
+                let lit = (f.kind != FurnaceKind::Furnace && (before.burn == 0) != (f.burn == 0))
+                    .then_some(f.burn != 0);
+                changed.push((pos, lit));
             }
         }
-        for pos in changed {
+        for (pos @ [x, y, z], lit) in changed {
             self.container_changed(pos, inventory::Screen::Furnace { pos });
+            if let Some(lit) = lit {
+                if let Some(state) = self.get_block(x, y, z) {
+                    self.set_workstation_state(pos, (state & !1) | u16::from(lit));
+                }
+            }
         }
     }
     fn tick_screens(&mut self) {
@@ -2792,7 +2853,7 @@ impl Server {
             world::PalettedContainer::read(&mut r, blocks::COUNT)?;
         }
         let prefix = bytes.len() - r.remaining();
-        let chunk = Chunk::read(cx, cz, &mut Reader::new(&bytes[..prefix]))?;
+        let mut chunk = Chunk::read(cx, cz, &mut Reader::new(&bytes[..prefix]))?;
         let mut furnaces = BTreeMap::new();
         if r.remaining() > 0 {
             let header = r.varint()?;
@@ -2814,11 +2875,10 @@ impl Server {
                     y,
                     cz.wrapping_mul(16).wrapping_add(z as i32),
                 ];
-                if chunk.get(x as usize, y, z as usize) != blocks::FURNACE {
-                    return Err(DecodeError);
-                }
+                let kind = FurnaceKind::for_block(chunk.get(x as usize, y, z as usize))
+                    .ok_or(DecodeError)?;
                 if furnaces
-                    .insert(p, furnace::Furnace::read(&mut r, with_damage)?)
+                    .insert(p, furnace::Furnace::read(&mut r, with_damage, kind)?)
                     .is_some()
                 {
                     return Err(DecodeError);
@@ -2862,7 +2922,7 @@ impl Server {
                 if x >= 16
                     || z >= 16
                     || !(MIN_Y..MIN_Y + HEIGHT).contains(&y)
-                    || chunk.get(usize::from(x), y, usize::from(z)) != blocks::CHEST
+                    || !is_storage_container(chunk.get(usize::from(x), y, usize::from(z)))
                 {
                     return Err(DecodeError);
                 }
@@ -2880,6 +2940,7 @@ impl Server {
                 }
             }
         }
+        workstations::close_loaded_barrels(&mut chunk);
         Ok(SavedChunk {
             chunk,
             furnaces,
@@ -2932,12 +2993,7 @@ impl Server {
                 h.u8(slot.map_or(0, |s| s.count));
                 h.bytes(&slot.map_or(0, |s| s.damage).to_be_bytes());
             }
-            h.u8(match client.inventory.screen {
-                inventory::Screen::None => 0,
-                inventory::Screen::CraftingTable { .. } => 1,
-                inventory::Screen::Furnace { .. } => 2,
-                inventory::Screen::Chest { .. } => 3,
-            });
+            h.u8(self.inventory_screen_id(client.inventory.screen));
             if let inventory::Screen::CraftingTable { pos }
             | inventory::Screen::Furnace { pos }
             | inventory::Screen::Chest { pos } = client.inventory.screen

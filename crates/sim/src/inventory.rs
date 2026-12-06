@@ -489,7 +489,7 @@ impl Inventory {
         if shift {
             if slot < 36 {
                 if let Some(s) = self.slots[slot as usize] {
-                    let target = if world::smelting::output(s.item).is_some() {
+                    let target = if f.kind.output(s.item).is_some() {
                         Some(0)
                     } else if items::info(s.item).unwrap().fuel.is_some() {
                         Some(1)

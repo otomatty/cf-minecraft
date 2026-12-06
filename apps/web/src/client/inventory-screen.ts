@@ -12,6 +12,9 @@ export const TABLE_ROWS = [INVENTORY_ROWS[0], INVENTORY_ROWS[1],
 export const FURNACE_ROWS = [INVENTORY_ROWS[0], INVENTORY_ROWS[1], [51, 52], [53]];
 export const CHEST_ROWS = [Array.from({ length: 27 }, (_, i) => i + 54), INVENTORY_ROWS[0], INVENTORY_ROWS[1]];
 export type InventoryScreenKind = 0 | 1 | 2 | 3;
+export const BLAST_FURNACE_SCREEN = 4;
+export const SMOKER_SCREEN = 5;
+export const BARREL_SCREEN = 6;
 export const SCREEN_ROWS = [INVENTORY_ROWS, TABLE_ROWS, FURNACE_ROWS, CHEST_ROWS] as const;
 
 /** Most wire slots, including chest slots 54–80, match the display array. Table crafting skips cursor 41. */
@@ -49,5 +52,6 @@ export function updateClosePending(
 }
 
 export function containerScreenVisible({ screen, closePending }: { screen: number; closePending: boolean }, kind: Exclude<InventoryScreenKind, 0>): boolean {
-    return screen === kind && !closePending;
+    const layout = screen === BARREL_SCREEN ? 3 : screen === BLAST_FURNACE_SCREEN || screen === SMOKER_SCREEN ? 2 : screen;
+    return layout === kind && !closePending;
 }

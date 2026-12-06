@@ -1790,13 +1790,14 @@ pub extern "C" fn client_item_registry() -> usize {
         }
         write!(
             out,
-            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"durability\":{},\"armor\":{}}}",
+            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"compostChance\":{},\"durability\":{},\"armor\":{}}}",
             item.id,
             item.name,
             item.max_stack,
             item.block.map_or("null".into(), |b| b.to_string()),
             item.texture.map_or("null".into(), |t| format!("{t:?}")),
             item.food.map_or("null".into(), |value| value.to_string()),
+            item.compost_chance.map_or("null".into(), |value| value.to_string()),
             item.durability.map_or("null".into(), |value| value.to_string()),
             item.armor.map_or("null".into(), |armor| format!(
                 "{{\"slot\":{},\"defense\":{}}}",

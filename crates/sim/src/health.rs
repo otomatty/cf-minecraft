@@ -498,8 +498,10 @@ impl Server {
         let client = self.clients.get_mut(&id).unwrap();
         client.inventory_dirty = true;
         let pos = client.pos;
+        let screen = client.inventory.screen;
         let stacks: Vec<_> = client.inventory.take_all().collect();
         self.drop_carried_stacks(stacks, pos);
+        self.refresh_barrel(screen);
     }
 }
 

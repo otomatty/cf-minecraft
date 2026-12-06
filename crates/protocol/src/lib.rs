@@ -8,7 +8,10 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
+pub const SCREEN_BLAST_FURNACE: u8 = 4;
+pub const SCREEN_SMOKER: u8 = 5;
+pub const SCREEN_BARREL: u8 = 6;
 /// Item ID, count, and accumulated damage.
 pub type ItemStack = (u16, u8, u16);
 
@@ -1353,7 +1356,7 @@ impl S2C {
                     *slot = read_stack(&mut r)?;
                 }
                 let screen = r.u8()?;
-                if screen > 3 {
+                if screen > SCREEN_BARREL {
                     return Err(DecodeError);
                 }
                 let mut table = [None; 9];
@@ -1364,11 +1367,18 @@ impl S2C {
                 let burn = r.u16()?;
                 let total = r.u16()?;
                 let progress = r.u16()?;
+                let smelt_ticks = match screen {
+                    2 => world::smelting::SMELT_TICKS,
+                    SCREEN_BLAST_FURNACE | SCREEN_SMOKER => world::smelting::FAST_SMELT_TICKS,
+                    _ => 0,
+                };
                 if burn > total
                     || total > MAX_FURNACE_DISPLAY_TICKS
-                    || progress >= world::smelting::SMELT_TICKS
-                    || (screen != 2
-                        && (furnace != [None; 3] || burn != 0 || total != 0 || progress != 0))
+                    || if smelt_ticks == 0 {
+                        furnace != [None; 3] || burn != 0 || total != 0 || progress != 0
+                    } else {
+                        progress >= smelt_ticks
+                    }
                 {
                     return Err(DecodeError);
                 }
@@ -1376,7 +1386,7 @@ impl S2C {
                 for slot in chest.iter_mut() {
                     *slot = read_stack(&mut r)?;
                 }
-                if screen != 3 && chest.iter().any(Option::is_some) {
+                if !matches!(screen, 3 | SCREEN_BARREL) && chest.iter().any(Option::is_some) {
                     return Err(DecodeError);
                 }
                 let mut armor = [None; ARMOR_SLOT_COUNT];
@@ -1746,7 +1756,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2003,7 +2013,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2022,7 +2032,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2252,7 +2262,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2268,7 +2278,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2284,7 +2294,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2319,7 +2329,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2357,7 +2367,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2381,7 +2391,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2473,7 +2483,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2487,7 +2497,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -2644,7 +2654,7 @@ mod tests {
         };
         let bytes = p.encode();
         assert_eq!(S2C::decode(&bytes), Ok(p));
-        for screen in 4..=255 {
+        for screen in SCREEN_BARREL + 1..=u8::MAX {
             let mut bad = bytes.clone();
             bad[213] = screen;
             assert!(S2C::decode(&bad).is_err());
@@ -2690,6 +2700,15 @@ mod tests {
         }
         let bytes = p.encode();
         assert_eq!(S2C::decode(&bytes), Ok(p));
+        for screen in [SCREEN_BLAST_FURNACE, SCREEN_SMOKER] {
+            let mut fast = bytes.clone();
+            fast[213] = screen;
+            assert!(
+                matches!(S2C::decode(&fast), Ok(S2C::Inventory { screen: actual, .. }) if actual == screen)
+            );
+            fast[278..280].copy_from_slice(&world::smelting::FAST_SMELT_TICKS.to_be_bytes());
+            assert!(S2C::decode(&fast).is_err());
+        }
         for (offset, value) in [
             (213, 0),
             (259, 255),
@@ -2798,6 +2817,11 @@ mod tests {
         assert_eq!(&bytes[280..285], &[0, 1, 64, 0, 0]);
         assert_eq!(&bytes[413..415], &[0, 28]);
         assert_eq!(S2C::decode(&bytes), Ok(packet));
+        let mut barrel = bytes.clone();
+        barrel[213] = SCREEN_BARREL;
+        assert!(
+            matches!(S2C::decode(&barrel), Ok(S2C::Inventory { screen: SCREEN_BARREL, chest: actual, .. }) if *actual == chest)
+        );
         for (offset, value) in [(213, 0), (213, 1), (213, 2), (213, 4), (282, 65), (414, 48)] {
             let mut bad = bytes.clone();
             bad[offset] = value;
@@ -2879,7 +2903,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 40);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);
