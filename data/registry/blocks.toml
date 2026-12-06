@@ -61,6 +61,7 @@ textures = [
   "redsandstone_top", "redsandstone_side", "redsandstone_bottom",
   "mud", "clay", "ice_packed", "moss_block", "calcite", "tuff",
   "fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
+  "blue_ice", "emerald_ore",
 ]
 legacy_count = 14
 
@@ -2035,3 +2036,20 @@ model = "cross"
 layer = "cutout"
 washes_away = true
 dig_ticks = 0
+
+[[blocks]]
+name = "blue_ice"
+id = 285
+texture = "blue_ice"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 14
+
+[[blocks]]
+name = "emerald_ore"
+id = 286
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 100
+drop = "emerald"
+texture = "emerald_ore"

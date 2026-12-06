@@ -32,6 +32,7 @@
 | ice | 12 |
 | coarse_dirt | 12 |
 | podzol, red_sand, mud, clay, packed_ice | 12 |
+| blue_ice | 14 |
 | moss_block | 8 |
 | red_sandstone, calcite | 50 |
 | tuff | 70 |
@@ -40,7 +41,7 @@
 | copper_ore | 90 |
 | iron_ore | 90 |
 | gold_ore | 90 |
-| diamond_ore | 100 |
+| diamond_ore, emerald_ore | 100 |
 | stone_bricks, mossy_stone_bricks, cracked_stone_bricks, chiseled_stone_bricks | 70 |
 | andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone | 70 |
 | smooth_stone | 80 |
@@ -123,9 +124,9 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone, coal_block | pickaxe | 1 |
 | copper_ore, iron_ore, copper_block, iron_block | pickaxe | 2 |
 | gold_ore, gold_block | pickaxe | 3 |
-| diamond_ore, diamond_block, obsidian | pickaxe | 4 |
+| diamond_ore, emerald_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
-| packed_ice | pickaxe | 0 |
+| packed_ice, blue_ice | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |

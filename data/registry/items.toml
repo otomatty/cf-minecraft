@@ -1733,3 +1733,18 @@ block = "brown_mushroom"
 name = "red_mushroom"
 id = 513
 block = "red_mushroom"
+
+[[items]]
+name = "blue_ice"
+id = 514
+block = "blue_ice"
+
+[[items]]
+name = "emerald_ore"
+id = 515
+block = "emerald_ore"
+
+[[items]]
+name = "emerald"
+id = 516
+texture = "emerald"
