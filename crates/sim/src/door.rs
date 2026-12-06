@@ -29,7 +29,7 @@ impl Server {
     }
 
     pub(super) fn use_door(&mut self, id: u32, pos: [i32; 3], state: u16, allowed: bool) {
-        let (partner @ [px, py, pz], other) = blocks::door_partner(pos, state).unwrap();
+        let ([px, py, pz], other) = blocks::door_partner(pos, state).unwrap();
         if !allowed
             || !self.clients[&id].sent.contains(&(px >> 4, pz >> 4))
             || self.world.get_block(px, py, pz) != Some(other)
@@ -38,6 +38,19 @@ impl Server {
             self.correct_block(id, pos[0], pos[1], pos[2]);
             self.correct_block(id, px, py, pz);
             return;
+        }
+        self.villager_doors.remove(&[px, py.min(pos[1]), pz]);
+        self.toggle_door(pos, state);
+    }
+
+    pub(super) fn toggle_door(&mut self, pos: [i32; 3], state: u16) -> bool {
+        let Some((partner @ [px, py, pz], other)) = blocks::door_partner(pos, state) else {
+            return false;
+        };
+        if self.world.get_block(pos[0], pos[1], pos[2]) != Some(state)
+            || self.world.get_block(px, py, pz) != Some(other)
+        {
+            return false;
         }
         let mut updates = [(pos, state ^ 1), (partner, other ^ 1)];
         updates.sort_by_key(|(pos, _)| pos[1]);
@@ -48,6 +61,7 @@ impl Server {
             self.abort_digs_at(pos);
             self.finish_block_change(pos, new, false);
         }
+        true
     }
 
     pub(super) fn on_door_removed(&mut self, pos: [i32; 3], old: u16, exploded: bool) {

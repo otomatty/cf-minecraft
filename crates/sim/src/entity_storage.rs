@@ -15,6 +15,7 @@ const ANIMAL: u8 = 0;
 const ITEM: u8 = 1;
 const DAMAGED_ITEM: u8 = 2;
 const SHEEP: u8 = 3;
+const VILLAGER: u8 = 4;
 const MIN_RECORD_BYTES: usize = 1 + 2 + 1 + 6 * 8 + 2 * 4;
 
 pub(super) enum SavedEntity<M = Mob, I = Entity> {
@@ -61,7 +62,9 @@ pub(super) fn read_saved_entities(
     let mut entities = Vec::new();
     for _ in 0..count {
         entities.push(match r.u8()? {
-            tag @ (ANIMAL | SHEEP) => SavedEntity::Animal(Mob::read_saved(chunk, r, tag == SHEEP)?),
+            tag @ (ANIMAL | SHEEP | VILLAGER) => {
+                SavedEntity::Animal(Mob::read_saved(chunk, r, tag == SHEEP, tag == VILLAGER)?)
+            }
             tag @ (ITEM | DAMAGED_ITEM) => {
                 let item = r.u16()?;
                 let count = r.u8()?;
@@ -109,7 +112,7 @@ impl Server {
             .mobs
             .iter()
             .filter(|(_, mob)| {
-                mob.is_animal()
+                mob.is_persistent()
                     && valid_position(chunk, mob.pos())
                     && valid_velocity(mob.velocity())
             })
@@ -125,10 +128,10 @@ impl Server {
         for (_, entity) in entities {
             match entity {
                 SavedEntity::Animal(mob) => {
-                    w.u8(if mob.kind == MobKind::Sheep {
-                        SHEEP
-                    } else {
-                        ANIMAL
+                    w.u8(match mob.kind {
+                        MobKind::Sheep => SHEEP,
+                        MobKind::Villager => VILLAGER,
+                        _ => ANIMAL,
                     });
                     mob.write_saved(w);
                 }
@@ -171,7 +174,7 @@ impl Server {
         let chunks = self.entities.values().map(Entity::chunk).chain(
             self.mobs
                 .values()
-                .filter(|mob| mob.is_animal())
+                .filter(|mob| mob.is_persistent())
                 .map(Mob::chunk),
         );
         let mut waiting_for_chunk = std::collections::BTreeSet::new();

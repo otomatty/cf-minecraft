@@ -2,7 +2,7 @@ import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-co
 import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
-import { armorSkins, armorSkinSize, entityNames, type EntityAssetKey } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
@@ -391,7 +391,8 @@ export const effectNames = Object.keys(effectSources) as EffectName[];
 export const MAX_EFFECT_FRAMES = 64;
 
 const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const
-	: name === "player" ? [name, "player/slim"] as const : [name] as const);
+	: name === "player" ? [name, "player/slim"] as const
+		: name === "villager" ? [name, ...villagerClothingAssets] as const : [name] as const);
 const alexTexturePath = "textures/entity/alex";
 const effectArtGroups = [
 	["fire"], ["explosion", "smoke"],
@@ -588,7 +589,7 @@ export async function importTexturePack(
 		});
 		let done = 0;
 		const entityEntries = entityNames.flatMap(name => {
-			const entry = files.get(resource + `entity/${name}.entity.json`);
+			const entry = files.get(resource + `entity/${name === "villager" ? "villager_v2" : name}.entity.json`);
 			return entry ? [{ name, entry }] : [];
 		});
 		const effectEntries = effectNames.map(name => [name, effectSources[name]] as const).filter(([name, path]) => name === "fire"
@@ -706,7 +707,7 @@ export async function importTexturePack(
 				const client = record(document) && document["minecraft:client_entity"];
 				const description = record(client) && client.description;
 				if (record(description) && record(description.textures) && record(description.geometry)) {
-					const path = texturePath(description.textures.default);
+					const path = texturePath(name === "villager" ? description.textures.base : description.textures.default);
 					const texture = path && await readNative(path);
 					if (texture) {
 						const id = description.geometry.default;
@@ -745,6 +746,17 @@ export async function importTexturePack(
 			for (const { name, id, texture } of requests) {
 				const asset = resolveGeometry(id, definitions, texture);
 				if (asset) entities.set(name, asset);
+			}
+			const villager = entities.get("villager");
+			if (villager) for (const key of villagerClothingAssets) {
+				try {
+					const texture = await readNative(`textures/entity/villager2/${key.slice("villager/".length)}`);
+					if (texture?.width === villager.texture.width && texture.height === villager.texture.height) {
+						entities.set(key, { ...villager, texture });
+					}
+				} catch {
+					// A damaged overlay leaves the base and other overlays available.
+				}
 			}
 		}
 		const entityCount = entityEntries.length + Number(hasAlexSkin);

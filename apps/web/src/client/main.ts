@@ -2007,6 +2007,8 @@ async function main(): Promise<void> {
 					burning: mob.burning,
 					woolColor: mob.woolColor,
 					sheared: mob.sheared,
+					profession: mob.profession,
+					villagerBiome: mob.villagerBiome,
 					light: core.entityLight(position),
 				};
 			});

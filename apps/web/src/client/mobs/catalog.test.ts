@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { entityAssetKeys, entityNames, entityPoses, playerArmorCubes, skeletonBow } from "./catalog.ts";
+import { entityAssetKeys, entityNames, entityPoses, playerArmorCubes, skeletonBow, villagerClothingAssets } from "./catalog.ts";
 import { prepareEntityModels } from "../entities.ts";
 import { cubeFaces, geometryDefinitions, resolveGeometry, type MobCube } from "./model.ts";
 import { decodedFixturePack } from "../../../test/texture-pack-fixture.mjs";
@@ -43,7 +43,8 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.equal(fixture.entities.size, entityAssetKeys.length);
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
-		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32, 64 * 64, 64 * 64].map(area => area * 4));
+		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32,
+			64 * 64, 64 * 64, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64)].map(area => area * 4));
 });
 
 for (const name of entityNames) {

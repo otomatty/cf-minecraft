@@ -189,6 +189,7 @@ const OPERATOR_HELP: &[&str] = &[
     "/time add <1〜24000>: 時刻を進めます",
     "/weather <clear|rain> [秒数]: 天候を変えます",
     "/seed: シードを表示します",
+    "/summon villager: クリエイティブで村人を出現させます",
 ];
 
 struct Client {
@@ -344,6 +345,7 @@ struct SavedChunk {
     chests: BTreeMap<[i32; 3], ChestSlots>,
     scheduled_blocks: Vec<(u16, [i32; 3])>,
     entities: Vec<entity_storage::SavedEntity>,
+    workplace_claims: BTreeMap<[i32; 3], mob::WorkplaceClaim>,
 }
 
 pub struct Server {
@@ -354,6 +356,9 @@ pub struct Server {
     chests: BTreeMap<[i32; 3], ChestSlots>,
     entities: BTreeMap<u32, entity::Entity>,
     mobs: BTreeMap<u32, mob::Mob>,
+    villager_doors: BTreeMap<[i32; 3], mob::OpenedDoor>,
+    workplace_claims: BTreeMap<[i32; 3], mob::WorkplaceClaim>,
+    workplace_releases: BTreeMap<[i32; 3], (i64, u32)>,
     arrows: BTreeMap<u32, arrow::Arrow>,
     eggs: BTreeMap<u32, egg::Egg>,
     next_entity_id: u32,
@@ -419,6 +424,9 @@ impl Server {
             chests: BTreeMap::new(),
             entities: BTreeMap::new(),
             mobs: BTreeMap::new(),
+            villager_doors: BTreeMap::new(),
+            workplace_claims: BTreeMap::new(),
+            workplace_releases: BTreeMap::new(),
             arrows: BTreeMap::new(),
             eggs: BTreeMap::new(),
             next_entity_id: 1,
@@ -859,7 +867,10 @@ impl Server {
 
     /// Biome at the last server-accepted player column (spawn before connection).
     pub fn client_biome(&self, id: u32) -> &'static str {
-        let [x, _, z] = self.client_position(id).unwrap_or(self.spawn);
+        self.biome_at_position(self.client_position(id).unwrap_or(self.spawn))
+    }
+
+    fn biome_at_position(&self, [x, _, z]: [f64; 3]) -> &'static str {
         let biome = match &self.terrain {
             Some(t) => t.biome_at(x.floor() as i32, z.floor() as i32),
             None => worldgen::biome_at(
@@ -1063,6 +1074,12 @@ impl Server {
                 return;
             }
             self.command_weather(id, args);
+        } else if name.eq_ignore_ascii_case("summon") {
+            if !operator || self.game_mode != GameMode::Creative {
+                self.reply(id, "このコマンドを使う権限がありません");
+                return;
+            }
+            self.command_summon(id, args);
         } else if name.eq_ignore_ascii_case("seed") {
             if !operator {
                 self.reply(id, "このコマンドを使う権限がありません");
@@ -1930,6 +1947,7 @@ impl Server {
     }
 
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
+        self.on_workplace_block_changed([x, y, z], state);
         self.stats.blocks_changed += 1;
         self.broadcast_block(x, y, z, state);
         self.schedule_fluid_neighbors([x, y, z], state);
@@ -2778,7 +2796,7 @@ impl Server {
         // Transient entities in otherwise unloadable chunks despawn on schedule.
         if !waiting_for_save.is_empty() {
             self.mobs.retain(|_, mob| {
-                mob.is_animal() || waiting_for_save.binary_search(&mob.chunk()).is_err()
+                mob.is_persistent() || waiting_for_save.binary_search(&mob.chunk()).is_err()
             });
             self.arrows
                 .retain(|_, arrow| waiting_for_save.binary_search(&arrow.chunk()).is_err());
@@ -2795,6 +2813,7 @@ impl Server {
             self.scheduled_block_times.retain(|&pos, _| keep(pos));
         }
         for &(cx, cz) in removed {
+            self.forget_villager_chunk((cx, cz));
             self.world.remove_chunk(cx, cz);
             self.furnaces
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
@@ -2843,6 +2862,7 @@ impl Server {
                 chests,
                 scheduled_blocks,
                 entities,
+                workplace_claims,
             }) if entities.len() as u64 <= self.remaining_entity_ids() => {
                 for (delay, pos) in scheduled_blocks {
                     self.queue_scheduled_tick(pos, self.game_time.saturating_add(i64::from(delay)));
@@ -2850,6 +2870,7 @@ impl Server {
                 self.furnaces.extend(furnaces);
                 self.chests.extend(chests);
                 self.world.insert_chunk(chunk);
+                self.restore_workplace_claims(c, workplace_claims);
                 for entity in entities {
                     let id = self.allocate_entity_id().unwrap();
                     match entity {
@@ -2866,7 +2887,7 @@ impl Server {
                 true
             }
             _ => {
-                self.stored.remove(&c);
+                self.chunk_missing(cx, cz);
                 false
             }
         }
@@ -2876,6 +2897,7 @@ impl Server {
     pub fn chunk_missing(&mut self, cx: i32, cz: i32) {
         self.requested.remove(&(cx, cz));
         self.stored.remove(&(cx, cz));
+        self.restore_workplace_claims((cx, cz), BTreeMap::new());
     }
 
     /// Next chunk that needs saving, serialized. The chunk counts as saved
@@ -2890,7 +2912,7 @@ impl Server {
         self.stored.insert((chunk.cx, chunk.cz));
         let (cx, cz) = (chunk.cx, chunk.cz);
         let mut w = world::io::Writer::new();
-        w.raw(&chunk.to_bytes());
+        self.write_villager_chunk_blocks(&self.world.chunks[&(cx, cz)], &mut w);
         let entries: Vec<_> = self
             .furnaces
             .iter()
@@ -2937,6 +2959,7 @@ impl Server {
                 Stack::write_slot(slot, &mut w, true);
             }
         }
+        self.write_workplace_claims(c, &mut w);
         self.entity_changes.remove(&c);
         self.entity_dirty.remove(&c);
         if self.entity_unloads.remove(&c) && !players_keep_chunk(&self.clients, cx, cz) {
@@ -3017,7 +3040,7 @@ impl Server {
         if r.remaining() > 0 {
             const RECORD_LEN: usize = 6 + CHEST_SLOT_COUNT * 5;
             let count = r.varint()? as usize;
-            if count > 16 * 16 * HEIGHT as usize || r.remaining() != count * RECORD_LEN {
+            if count > 16 * 16 * HEIGHT as usize || r.remaining() < count * RECORD_LEN {
                 return Err(DecodeError);
             }
             for _ in 0..count {
@@ -3045,6 +3068,7 @@ impl Server {
                 }
             }
         }
+        let workplace_claims = mob::WorkplaceClaim::read_chunk(&chunk, &mut r)?;
         workstations::close_loaded_barrels(&mut chunk);
         Ok(SavedChunk {
             chunk,
@@ -3052,6 +3076,7 @@ impl Server {
             scheduled_blocks,
             entities,
             chests,
+            workplace_claims,
         })
     }
     pub fn dirty_chunks(&self) -> usize {
@@ -3203,6 +3228,8 @@ impl Server {
             h.u8(e.on_ground as u8);
         }
         self.hash_mobs(&mut h);
+        self.hash_villager_doors(&mut h);
+        self.hash_workplaces(&mut h);
         self.hash_arrows(&mut h);
         self.hash_eggs(&mut h);
         self.world.hash_into(&mut h);

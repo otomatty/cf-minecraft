@@ -4221,6 +4221,38 @@ async function squids() {
 	} finally { await page.close(); }
 }
 
+async function villagers() {
+	const { page, errors } = await open(`server=local&world=e2e-villagers-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
+	try {
+		await settle(page, "villager", chunksInView(2));
+		await resumePointerLock(page, "villager: summon");
+		await page.keyboard.press("Slash");
+		await page.waitForFunction(() => document.activeElement?.id === "chat-input");
+		await page.keyboard.type("summon villager");
+		await page.keyboard.press("Enter");
+		const villager = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 10 && mob.profession === 0),
+			{ timeout: LOAD_TIMEOUT });
+		const { id, position } = await villager.jsonValue();
+		await villager.dispose();
+		const job = await page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			const pos = [Math.floor(x) + 1, Math.floor(y), Math.floor(z)];
+			if (!api.setBlock(...pos, api.stateId("blast_furnace"))) throw new Error("villager: could not place blast furnace");
+			return pos;
+		}, position);
+		await page.waitForFunction(([x, y, z]) => window.__mc.getBlock(x, y, z) !== 0, {}, job);
+		await page.waitForFunction(id => window.__mc.stats().mobs.some(mob => mob.id === id && mob.kind === 10 && mob.profession === 1),
+			{ timeout: 15000, polling: 100 }, id);
+		check(true, "villager: the summoned villager became an armorer beside a blast furnace", `id ${id}`);
+		check(errors.length === 0, "villager: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "villager", err);
+		throw err;
+	} finally {
+		await page.close();
+	}
+}
+
 async function bats() {
 	const { page, errors } = await open(`server=local&world=e2e-bats-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
@@ -4621,6 +4653,7 @@ async function fullRun() {
 	await spiders();
 	await squids();
 	await bats();
+	await villagers();
 	await pvp();
 	await armorRender();
 	await skins();

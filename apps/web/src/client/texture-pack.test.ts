@@ -662,7 +662,7 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);
-	assert.equal(pack.entities.size, 13);
+	assert.equal(pack.entities.size, 34);
 	assert.ok(pack.entities.has("spider"));
 	const squid = pack.entities.get("squid")!;
 	assert.deepEqual([squid.texture.width, squid.texture.height, squid.uvWidth, squid.uvHeight], [64, 32, 64, 32]);
@@ -760,7 +760,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	const missingArt = packArtDimensions.size - pack.art.size;
-	const missing = `この版のパックに無い素材が ${22 + missingArt + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${23 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);

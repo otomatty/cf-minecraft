@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -26,6 +26,7 @@ const mobHitboxes = [
 	{ width: 1.4, height: 0.9 },
 	{ width: 0.8, height: 0.8 },
 	{ width: 0.5, height: 0.9 },
+	{ width: 0.6, height: 1.95 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 interface TargetPosition {
@@ -212,6 +213,8 @@ export interface RenderMob extends RenderPose {
 	burning?: boolean;
 	woolColor?: WoolColor;
 	sheared?: boolean;
+	profession?: number;
+	villagerBiome?: number;
 }
 
 export interface RenderPlayer extends RenderPose {
@@ -327,11 +330,15 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const arm = bone.name === "rightArm" || bone.name === "leftArm";
 		const legacyArm = custom === "legacySlim" && arm;
 		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone, uvWidth, uvHeight, legacyArm));
+		const clothing = name === "villager" && !marker && !bone.neverRender ? [0.06, 0.12].map(offset =>
+			(bone.cubes ?? []).map(cube => compileCube({
+				...cube, inflate: (cube.inflate ?? bone.inflate ?? 0) + offset,
+			}, bone, uvWidth, uvHeight))) : [];
 		const armor = name === "player" ? playerArmorCubes(bone).map(({ slot, cube }) => ({
 			slot, cube: compileCube(cube, bone, atlasWidth, atlasHeight, arm),
 		})) : [];
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
-		return { bone, parent, rotation, walkPitch, walkYaw, swimYaw, cubes, armor };
+		return { bone, parent, rotation, walkPitch, walkYaw, swimYaw, cubes, armor, clothing };
 	});
 	const floats = bones.reduce((sum, { cubes }) => sum +
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
@@ -389,9 +396,17 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		} else if (name === "spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
-		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" });
+		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" || name === "villager" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
+	const clothingLayer = (key: string) => {
+		const texture = assets.get(key)?.texture;
+		const base = assets.get("villager")?.texture;
+		if (!texture || !base || texture.width !== base.width || texture.height !== base.height) return undefined;
+		return skins.push(texture) - 1;
+	};
+	const villagerBiomes = villagerBiomeAssets.map(clothingLayer);
+	const villagerProfessions = villagerProfessionAssets.map(clothingLayer);
 	const player = compile("player", playerHitbox, "player", classicAsset);
 	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
@@ -418,7 +433,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		armorLayers.set(path, skins.length);
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
-	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep };
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep, villagerBiomes, villagerProfessions };
 }
 
 export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
@@ -436,14 +451,17 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
 	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
-		if (!("kind" in mob)) return playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin);
+		if (!("kind" in mob)) return { ...(playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin)), overlays: [] };
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
-		return { model, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
+		const overlays = mob.kind === 10 && mob.profession ? [
+			models.villagerBiomes[mob.villagerBiome ?? 0], models.villagerProfessions[mob.profession - 1],
+		] : [];
+		return { model, overlays, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
 	});
-	const out = new Float32Array(draws.reduce((sum, { model }) => sum + model.floats, 0));
+	const out = new Float32Array(draws.reduce((sum, { model, overlays }) => sum + model.floats * (1 + overlays.filter(layer => layer !== undefined).length), 0));
 	let i = 0;
 	for (const [index, mob] of mobs.entries()) {
-		const { model: { bones, drawOrder, scale, floor, centerZ, marker, hasBow }, layer: skinLayer } = draws[index];
+		const { model: { bones, drawOrder, scale, floor, centerZ, marker, hasBow }, layer: skinLayer, overlays } = draws[index];
 		const headPitch = "pitch" in mob ? mob.pitch : 0;
 		const fuse = Math.min(("fuse" in mob ? mob.fuse : undefined) ?? 0, 30);
 		const swell = marker ? 1 : 1 + 0.2 * fuse / 30;
@@ -514,6 +532,14 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 				const skin = armor[slot];
 				const layer = skin && models.armorLayers.get(skin);
 				if (layer !== undefined) writeCube(cube, pose, layer, armorVertices, armorVertices.length);
+			}
+		}
+		for (const [overlay, layer] of overlays.entries()) {
+			if (layer === undefined) continue;
+			for (const boneIndex of drawOrder) {
+				for (const cube of bones[boneIndex].clothing[overlay] ?? []) {
+					i = writeCube(cube, poses[boneIndex], layer, out, i);
+				}
 			}
 		}
 	}
