@@ -1,4 +1,5 @@
 # 村の生成(生成方式 3)
+この文書は今の村(v1)。作り直しの設計は [村の作り直し(v2)の設計](villages-v2.md)。
 
 村は独自の規則で配置し、建物には `data/registry/blocks.toml` にあるブロックを使う。
 配置と建物の実装は `crates/worldgen/src/village.rs`。チャンクへの組み込みは `crates/worldgen/src/structures.rs`。
