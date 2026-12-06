@@ -13,7 +13,7 @@ test("standard buttons, action bindings and display labels", () => {
 		use: [6], attack: [7], view: [8], menu: [9], sprint: [10], chat: [12], drop: [13],
 	});
 	assert.deepEqual(Object.keys(PAD_ACTION_LABELS), Object.keys(PAD_ACTIONS));
-	assert.match(PAD_ACTION_LABELS.view, /予約/);
+	assert.equal(PAD_ACTION_LABELS.view, "視点の切り替え");
 	assert.deepEqual(Object.values(PAD).map(padButtonLabel), [
 		"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu",
 		"L スティック押し込み", "R スティック押し込み", "十字 ↑", "十字 ↓", "十字 ←", "十字 →",

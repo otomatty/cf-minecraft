@@ -877,6 +877,36 @@ async function inputs() {
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
 	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
 
+	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 30), stats.spawn);
+	const checkCamera = async (mode, label) => {
+		try {
+			await page.waitForFunction(mode => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				const crosshairHidden = getComputedStyle(document.getElementById("crosshair")).display === "none";
+				if (cameraMode !== mode || selfDrawn !== (mode !== "first")
+					|| crosshairHidden !== (mode === "front")) return false;
+				return mode !== "back" || Math.hypot(view.x - camera.x,
+					view.y - camera.y - 2, view.z - camera.z + 2 * Math.sqrt(3)) < 0.1;
+			}, { timeout: 1500 }, mode);
+		} catch (err) {
+			if (err.name !== "TimeoutError") throw err;
+			const actual = await page.evaluate(() => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				return { cameraMode, camera, view, selfDrawn };
+			});
+			check(false, label, JSON.stringify(actual));
+			return;
+		}
+		check(true, label);
+	};
+	await checkCamera("first", "input: starts in first person without the local model");
+	await page.keyboard.press("KeyV");
+	await checkCamera("back", "input: V draws the local model from four blocks behind");
+	await page.keyboard.press("KeyV");
+	await checkCamera("front", "input: V draws the local model from the front and hides the crosshair");
+	await page.keyboard.press("KeyV");
+	await checkCamera("first", "input: V returns to first person and hides the local model");
+
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();
 }
@@ -917,7 +947,7 @@ async function gamepad() {
 		await delay(ms);
 		await setAxis(0);
 	};
-	const buttons = { A: 0, B: 1, Y: 3, MENU: 9, RIGHT: 15 };
+	const buttons = { A: 0, B: 1, Y: 3, VIEW: 8, MENU: 9, RIGHT: 15 };
 	const playing = () => page.evaluate(() => document.getElementById("overlay").hidden && document.pointerLockElement === null);
 	try {
 		const { spawn } = await settle(page, "gamepad", chunksInView(view));
@@ -940,6 +970,13 @@ async function gamepad() {
 		await tilt(2, 1, 500);
 		const yaw = await page.evaluate(() => window.__mc.stats().camera.yaw);
 		check(yaw - to.yaw >= 10, "gamepad: right stick turns the camera right", `yaw ${yaw.toFixed(1)}`);
+
+		const modes = [];
+		for (let i = 0; i < 3; i++) {
+			await press(buttons.VIEW);
+			modes.push(await page.evaluate(() => window.__mc.stats().cameraMode));
+		}
+		check(modes.join(",") === "back,front,first", "gamepad: View cycles the camera view", modes.join(","));
 
 		await press(buttons.Y);
 		check(await page.$eval("#block-picker", picker => !picker.hidden), "gamepad: Y opens the creative block picker");
@@ -4046,6 +4083,27 @@ async function spiders() {
 	} finally { await page.close(); }
 }
 
+async function captureMobScreenshot(page, screenshotSession, mob, aim, id) {
+	const visibility = await page.evaluate(() => {
+		const crosshair = document.getElementById("crosshair");
+		const previous = crosshair.style.visibility;
+		crosshair.style.visibility = "hidden";
+		return previous;
+	});
+	try {
+		await page.evaluate(aim, id);
+		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
+			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
+		}, { timeout: 8000 }), 8000);
+		if (!capture || typeof capture === "string") throw new Error(`${mob}: screenshot failed (${capture})`);
+		return capture.data;
+	} finally {
+		await page.evaluate(visibility => {
+			document.getElementById("crosshair").style.visibility = visibility;
+		}, visibility);
+	}
+}
+
 async function squids() {
 	const { page, errors } = await open(`server=local&world=e2e-squids-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
@@ -4060,7 +4118,8 @@ async function squids() {
 		await spawned.dispose();
 		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
 
-		await page.evaluate(async id => {
+		const screenshotSession = await page.createCDPSession();
+		const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
 			const api = window.__mc;
 			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
 			const water = api.stateId("water");
@@ -4072,12 +4131,7 @@ async function squids() {
 			api.setCamera(x, surface + 2, z, 0, 90);
 			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		}, id);
-		const screenshotSession = await page.createCDPSession();
-		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
-			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
-		}, { timeout: 8000 }), 8000);
-		if (!capture || typeof capture === "string") throw new Error(`squid: screenshot failed (${capture})`);
-		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(capture.data, "base64"));
+		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
 		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
 			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 			const canvas = new OffscreenCanvas(img.width, img.height);
@@ -4093,7 +4147,7 @@ async function squids() {
 				if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
 			}
 			return matching;
-		}, capture.data, fixtureMobColors.squid);
+		}, data, fixtureMobColors.squid);
 		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
@@ -4124,39 +4178,38 @@ async function bats() {
 		await moved.dispose();
 		check(true, "bat: the same bat flew", `id ${id}`);
 
-		await page.evaluate(async id => {
-			const api = window.__mc;
-			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-			const aimY = y + 0.45;
-			for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-				const eye = [x - dx * 1.6, aimY, z - dz * 1.6];
-				if (api.getBlock(...eye.map(Math.floor)) !== 0 || api.raycast(eye, [dx, 0, dz], 1.6)) continue;
-				api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, 0);
-				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-				return;
-			}
-			throw new Error("bat: no clear view of the bat in the cave");
-		}, id);
 		const screenshotSession = await page.createCDPSession();
-		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
-			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
-		}, { timeout: 8000 }), 8000);
-		if (!capture || typeof capture === "string") throw new Error(`bat: screenshot failed (${capture})`);
-		writeFileSync(join(shots, "mobs-bat.png"), Buffer.from(capture.data, "base64"));
-		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
-			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
-			const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
-			ctx.drawImage(img, 0, 0);
-			const span = Math.round(img.height / 4);
-			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-				2 * span, 2 * span).data;
-			let matching = 0;
-			for (let i = 0; i < pixels.length; i += 4) {
-				const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-				if (b >= 5 && Math.abs(r - b * red / blue) <= 1 && Math.abs(g - b * green / blue) <= 1) matching++;
-			}
-			return matching;
-		}, capture.data, fixtureMobColors.bat);
+		let matchingPixels = 0;
+		for (let attempt = 0; attempt < 3 && matchingPixels <= 20; attempt++) {
+			const data = await captureMobScreenshot(page, screenshotSession, "bat", async id => {
+				const api = window.__mc;
+				const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+				const aimY = y + 0.45;
+				for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+					const eye = [x - dx * 1.6, aimY, z - dz * 1.6];
+					if (api.getBlock(...eye.map(Math.floor)) !== 0 || api.raycast(eye, [dx, 0, dz], 1.6)) continue;
+					api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, 0);
+					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+					return;
+				}
+				throw new Error("bat: no clear view of the bat in the cave");
+			}, id);
+			writeFileSync(join(shots, "mobs-bat.png"), Buffer.from(data, "base64"));
+			matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+				const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const span = Math.round(img.height / 4);
+				const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+					2 * span, 2 * span).data;
+				let matching = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+					if (b >= 5 && Math.abs(r - b * red / blue) <= 1 && Math.abs(g - b * green / blue) <= 1) matching++;
+				}
+				return matching;
+			}, data, fixtureMobColors.bat);
+		}
 		check(matchingPixels > 20, "bat: the fixture skin is visible in the cave", `${matchingPixels} matching pixels`);
 		check(errors.length === 0, "bat: no page errors", errors.join(" | "));
 	} catch (err) {

@@ -25,7 +25,7 @@ export const PAD_ACTION_LABELS = {
 	hotbarNext: "ホットバーの次のスロット",
 	use: "置く・使う（長押しで繰り返し）",
 	attack: "壊す・攻撃（長押しで掘り続ける）",
-	view: "視点の切り替え（予約）",
+	view: "視点の切り替え",
 	menu: "メニュー",
 	sprint: "ダッシュ（移動をやめると解除）",
 	chat: "チャット",
