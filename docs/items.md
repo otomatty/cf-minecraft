@@ -164,7 +164,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 ### プロトコル 37
 
-`ClickSlot` は 0〜84 を受け付ける。防具枠 81〜84 を操作できるのは `screen = 0` のとき。`Inventory` は画面にかかわらずチェストの後ろに防具 4 枠を載せる。`PlayerArmor`（S2C `0x21`）は接続 ID（u32）と頭・胴・脚・足のアイテム ID（各 u16、空は 0）をビッグエンディアンで送る。他プレイヤーの `PlayerSpawn` 直後と、そのプレイヤーの防具欄が変わった tick に同期する。本人の防具は `Inventory` から取得する。
+`ClickSlot` は 0〜84 を受け付ける。防具枠 81〜84 を操作できるのは `screen = 0` のとき。`Inventory` は画面にかかわらずチェストの後ろに防具 4 枠を載せる。`PlayerArmor`（S2C `0x21`）は接続 ID（u32）と頭・胴・脚・足のアイテム ID（各 u16、空は 0）をビッグエンディアンで送る。他プレイヤーの防具は、そのプレイヤーが見えている相手にだけ同期する。新しく見えた相手には `PlayerSpawn` の直後に送り、引き続き見えている相手には防具欄のアイテム ID が変わった tick にだけ送る（耐久値だけの変化では送らない）。本人の防具は `Inventory` から取得する。
 
 クライアント WASM の `client_slot_item`、`client_slot_count`、`client_slot_damage` では 81〜84 が防具。アイテムレジストリの `armor` は `{ slot, defense }` または `null` で、部位は頭から足の順に 0〜3。他プレイヤーは `client_player_armor(id, slot)` でアイテム ID を取得する。サーバー WASM の ABI は 11。
 
