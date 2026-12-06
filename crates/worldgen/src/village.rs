@@ -125,7 +125,7 @@ impl Style {
             wool: WHITE_WOOL,
         };
         (style.log, style.wall, style.wool) = match name {
-            "birch_glade" => (BIRCH_LOG, BIRCH_PLANKS, WHITE_WOOL),
+            "birch_glade" | "tall_birchwood" => (BIRCH_LOG, BIRCH_PLANKS, WHITE_WOOL),
             "flower_lea" | "windy_downs" | "high_meadow" if alternate => {
                 (BIRCH_LOG, BIRCH_PLANKS, WHITE_WOOL)
             }
@@ -133,31 +133,29 @@ impl Style {
             "blossom_vale" => (CHERRY_LOG, CHERRY_PLANKS, PINK_WOOL),
             "pale_thicket" => (PALE_OAK_LOG, PALE_OAK_PLANKS, WHITE_WOOL),
             "mire_flats" => (MANGROVE_LOG, MANGROVE_PLANKS, BROWN_WOOL),
-            "amber_savanna" | "amber_plateau" => {
+            "amber_savanna" | "amber_plateau" | "mesa_woods" => {
                 style.roof = Roof::Gable(COBBLESTONE_STAIRS);
                 (ACACIA_LOG, ACACIA_PLANKS, ORANGE_WOOL)
             }
-            "verdant_tangle" => {
+            "verdant_tangle" | "sparse_tangle" => {
                 style.foundation = MOSSY_COBBLESTONE;
                 style.plaza = MOSSY_STONE_BRICKS;
                 (JUNGLE_LOG, JUNGLE_PLANKS, GREEN_WOOL)
             }
-            "spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops" => {
+            "spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops" | "spike_field"
+            | "sharp_crest" => {
                 style.foundation = STONE_BRICKS;
                 style.roof = Roof::Gable(COBBLESTONE_STAIRS);
                 (SPRUCE_LOG, SPRUCE_PLANKS, RED_WOOL)
             }
-            "dune_waste" | "red_mesa" => {
-                let sandstone = if name == "red_mesa" {
-                    RED_SANDSTONE
-                } else {
-                    SANDSTONE
-                };
+            "dune_waste" | "red_mesa" | "spire_badlands" => {
+                let red = name != "dune_waste";
+                let sandstone = if red { RED_SANDSTONE } else { SANDSTONE };
                 style.foundation = sandstone;
                 style.roof = Roof::Flat;
                 style.plaza = SMOOTH_STONE;
                 style.road = SMOOTH_STONE;
-                if name == "red_mesa" {
+                if red {
                     (ORANGE_TERRACOTTA, sandstone, RED_WOOL)
                 } else {
                     (TERRACOTTA, sandstone, YELLOW_WOOL)
@@ -467,6 +465,14 @@ impl Village {
         }
     }
 
+    pub(crate) fn overlaps_pillar(&self, x: i32, z: i32, radius: i32) -> bool {
+        let [cx, _, cz] = self.center;
+        Bounds::village(cx, cz).intersects(
+            [x.saturating_sub(radius), z.saturating_sub(radius)],
+            [x.saturating_add(radius), z.saturating_add(radius)],
+        )
+    }
+
     fn lots(&self, bounds: Bounds, surface: &mut impl FnMut(i32, i32) -> i32) -> Vec<Lot> {
         let [x, h0, z] = self.center;
         let mut lots = Vec::new();
@@ -681,7 +687,8 @@ fn find_villages(
                 continue;
             }
             // For Terrain2 the survey's dry Land/Highland kinds are exactly
-            // heights 59..=139. Rivers end at 57, and beaches at 58.
+            // heights 59..=139. Rivers end at 57 and beaches such as
+            // rock_coast at 58. Mountains such as sharp_crest start at 140.
             let biome = &BIOMES[terrain.biome_for_height(x, z, height) as usize];
             let style = Style::for_biome(biome.name, roll(key, STYLE_ROLL) & 1 != 0);
             villages.push(Village::new([x, height, z], style, key));

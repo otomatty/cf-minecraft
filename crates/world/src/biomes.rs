@@ -52,6 +52,19 @@ pub struct Plant {
     pub chance: f64,
 }
 
+/// Free-standing columns rising from the surface (ice spikes, rock spires).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pillars {
+    /// None: each block follows the biome's bands at its height.
+    pub block: Option<BlockState>,
+    pub accent: BlockState,
+    pub accent_chance: f64,
+    /// Probability per 8x8-block plot.
+    pub chance: f64,
+    pub height: [u8; 2],
+    pub radius: [u8; 2],
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Biome {
     pub generator: u8,
@@ -78,6 +91,7 @@ pub struct Biome {
     pub ice_floes: bool,
     pub trees: &'static [TreeKind],
     pub plants: &'static [Plant],
+    pub pillars: Option<Pillars>,
 }
 
 include!(concat!(env!("OUT_DIR"), "/biomes.rs"));
@@ -137,9 +151,9 @@ mod tests {
             "bare_ridge",
             "white_crest",
         ];
-        assert_eq!(BIOMES.len(), 42);
+        assert_eq!(BIOMES.len(), 51);
         assert_eq!(iter_for(2).len(), 13);
-        assert_eq!(iter_for(3).len(), 29);
+        assert_eq!(iter_for(3).len(), 38);
         for (b, name) in BIOMES.iter().zip(original_names) {
             assert_eq!(b.name, name);
             assert_eq!(b.generator, 2);

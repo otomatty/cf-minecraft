@@ -142,6 +142,8 @@ fn registry_matches_pre_generation_snapshot() {
             SHORT_DRY_GRASS,
             BROWN_MUSHROOM,
             RED_MUSHROOM,
+            BLUE_ICE,
+            EMERALD_ORE,
             COUNT,
             LEGACY_COUNT
         ],
@@ -152,7 +154,7 @@ fn registry_matches_pre_generation_snapshot() {
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
-            277, 278, 279, 280, 281, 282, 283, 284, 285, 14
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 14
         ]
     );
     for state in 0..COUNT {
@@ -236,6 +238,37 @@ fn terrain_v2_items_place_the_appended_states() {
         (2, 2, false, 1)
     );
     assert_eq!(recipe.ingredients, &[Item(501); 4]);
+}
+
+#[test]
+fn terrain_v2_ice_and_emerald_blocks_are_appended() {
+    use world::items;
+
+    for (state, name, texture, id) in [
+        (BLUE_ICE, "blue_ice", "blue_ice", 514),
+        (EMERALD_ORE, "emerald_ore", "emerald_ore", 515),
+    ] {
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.model, block.layer),
+            (Model::Cube, RenderLayer::Opaque)
+        );
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::for_block(state), Some(id));
+    }
+    assert_eq!((BLUE_ICE, EMERALD_ORE), (285, 286));
+    assert_eq!(items::mining_drop(BLUE_ICE), Some(514));
+    let emerald = items::by_name("emerald").unwrap();
+    assert_eq!(emerald, 516);
+    assert_eq!(items::info(emerald).unwrap().block, None);
+    assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
 }
 
 #[test]
