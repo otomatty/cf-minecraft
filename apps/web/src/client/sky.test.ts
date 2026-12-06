@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lightmap, celestialAngle, parseStartTime, partialDayTicks, skyState } from "./sky.ts";
 import { moonSheetOrder } from "./texture-pack.ts";
-import { preparePackTextures } from "./renderer.ts";
+import { preparePackTextures, terrainShader } from "./renderer.ts";
 import { decodedFixturePack, fixtureArtRGB } from "../../test/texture-pack-fixture.mjs";
 
 test("celestial angle follows the published cosine correction and repeats daily", () => {
@@ -17,6 +17,44 @@ test("celestial angle follows the published cosine correction and repeats daily"
 	const before = skyState(5999.999);
 	const after = skyState(6000.001);
 	assert.ok(Math.abs(before.sunHeight - after.sunHeight) < 1e-8);
+});
+
+// CPU reference for the terrain vertex shader's sunflowerAngle.
+function sunflowerNormal(celestial: number): [number, number, number] {
+	const a = celestial * 2 * Math.PI;
+	const sunHeight = Math.cos(a);
+	const restAngle = 20 * Math.PI / 180;
+	const t = Math.max(0, Math.min(1, (sunHeight + 0.2) / 0.2));
+	const sunAngle = Math.atan2(Math.max(0, sunHeight), -Math.sin(a));
+	const angle = restAngle + (sunAngle - restAngle) * t * t * (3 - 2 * t);
+	return [Math.cos(angle), Math.sin(angle), 0];
+}
+
+test("sunflower faces the daytime sun and returns smoothly to east at night", () => {
+	const near = (actual: number[], expected: number[], tolerance = 1e-12) => {
+		assert.ok(actual.every((value, i) => Math.abs(value - expected[i]) < tolerance),
+			`${actual} differs from ${expected}`);
+	};
+	const restAngle = Math.PI / 9;
+	const rest = [Math.cos(restAngle), Math.sin(restAngle), 0];
+	near(sunflowerNormal(0.75), [1, 0, 0]); // Sunrise.
+	near(sunflowerNormal(0), [0, 1, 0]); // Noon.
+	near(sunflowerNormal(0.25), [-1, 0, 0]); // Sunset.
+	near(sunflowerNormal(0.5), rest); // Midnight.
+	for (const horizon of [0.25, 0.75]) {
+		near(sunflowerNormal(horizon - 1e-7), sunflowerNormal(horizon + 1e-7), 1e-6);
+	}
+	const twilight = Math.asin(0.1) / (2 * Math.PI);
+	const duskAngle = (Math.PI + restAngle) / 2;
+	near(sunflowerNormal(0.25 + twilight), [Math.cos(duskAngle), Math.sin(duskAngle), 0]);
+	near(sunflowerNormal(0.75 - twilight), [Math.cos(restAngle / 2), Math.sin(restAngle / 2), 0]);
+});
+
+test("terrain vertex shader rotates marked sunflower faces with the sky angle", () => {
+	const shader = terrainShader({ names: [], spriteStart: 0 });
+	assert.match(shader, /fn sunflowerAngle\(celestial: f32\)/);
+	assert.match(shader, /let flower = face >= 6u;/);
+	assert.match(shader, /if \(flower\) \{\s*let angle = sunflowerAngle\(g\.celestial\.x\);/);
 });
 
 test("noon is bright, midnight has stars and a nonzero terrain brightness floor", () => {

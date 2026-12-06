@@ -123,28 +123,54 @@ fn rotatedBlockUV(world: vec3<i32>, face: u32, uv: vec2<f32>) -> vec2<f32> {
 	}
 }
 
+fn sunflowerAngle(celestial: f32) -> f32 {
+	let a = celestial * 6.283185307;
+	let sunHeight = cos(a);
+	let restAngle = 0.34906585; // 20 degrees above east.
+	if (sunHeight <= -0.2) { return restAngle; }
+	let sunAngle = atan2(max(0.0, sunHeight), -sin(a));
+	return mix(restAngle, sunAngle, smoothstep(-0.2, 0.0, sunHeight));
+}
+
 @vertex
 fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut {
 	var local = vec3<f32>(f32(a.x & 511u), f32((a.x >> 9u) & 511u), f32((a.x >> 18u) & 511u)) / 16.0;
 	local.y -= f32(a.y >> 31u) / 9.0;
 	let face = (a.x >> 27u) & 7u;
 	let ao = (a.x >> 30u) & 3u;
-	let rel = vec3<f32>(origins[section].xyz - g.camBlock.xyz) + local - g.camFrac.xyz;
+	let flower = face >= 6u;
+	var uv = vec2<f32>(f32((a.y >> 21u) & 31u), f32((a.y >> 26u) & 31u)) / 16.0;
 
 	// Direction order: down, up, north, south, west, east.
 	var faceShade = array<f32, 6>(0.5, 1.0, 0.8, 0.8, 0.6, 0.6);
 	var aoShade = array<f32, 4>(0.4, 0.6, 0.8, 1.0);
+	var shade: f32;
+	if (flower) {
+		let angle = sunflowerAngle(g.celestial.x);
+		let normal = vec2<f32>(cos(angle), sin(angle));
+		// The packed east-facing plane encodes its stem pivot in x, y and v.
+		let offsetY = 0.5 - uv.y;
+		let pivot = vec2<f32>(local.x, local.y - offsetY);
+		let xy = pivot + vec2<f32>(-normal.y, normal.x) * offsetY;
+		local = vec3<f32>(xy, local.z);
+		let normalY = select(normal.y, -normal.y, face == 7u);
+		shade = faceShade[5] * normal.x * normal.x
+			+ select(faceShade[0], faceShade[1], normalY >= 0.0) * normalY * normalY;
+	} else {
+		shade = faceShade[face];
+		// Crop water side UVs at the displaced height, including a strip's lower edge.
+		if (face >= 2u) { uv.y += f32(a.y >> 31u) / 9.0; }
+	}
 
+	let rel = vec3<f32>(origins[section].xyz - g.camBlock.xyz) + local - g.camFrac.xyz;
 	var out: VOut;
 	out.pos = g.viewProj * vec4<f32>(rel, 1.0);
-	out.uv = vec2<f32>(f32((a.y >> 21u) & 31u), f32((a.y >> 26u) & 31u)) / 16.0;
-	// Crop water side UVs at the displaced height, including a strip's lower edge.
-	if (face >= 2u) { out.uv.y += f32(a.y >> 31u) / 9.0; }
-	out.shade = faceShade[face] * aoShade[ao];
+	out.uv = uv;
+	out.shade = shade * aoShade[ao];
 	out.rel = rel;
 	let layer = a.y & 4095u;
 	out.layer = materialLayer(layer);
-	if (__ISOTROPIC_FACE__) {
+	if (!flower && (__ISOTROPIC_FACE__)) {
 		out.uv = rotatedBlockUV(origins[section].xyz + vec3<i32>(local), face, out.uv);
 	}
 	out.tintColor = vec3<f32>(1.0);

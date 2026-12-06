@@ -62,7 +62,9 @@ tint = ["top", "side"]
 `model` は省略時 `cube`。ほかに `bottom_slab`、`top_slab`、`cross`、`stairs`、`fence` がある。
 `layer` は省略時 `opaque`。ほかに `cutout`、`translucent` がある。
 花などの `cross` を cutout 描画する場合は `layer = "cutout"` を明示する。
-ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に、状態の `flower_textures`（表、裏の順）を使う東に傾いた花の面を重ねる。
+ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に `flower_textures`（表、裏の順）を使う花の面を重ねる。
+昼は頂点シェーダーが花の付け根を通る南北軸の周りに花の面を回し、表を太陽に向ける。
+夜は東の水平より約20°上を向き、太陽の高さが −0.2 から 0 の間で、夜の向きと地平線の向きをなめらかにつなぐ。
 箱の座標、草花の箱、階段の角とフェンス接続の計算は Rust に残す。
 
 | フィールド | 省略時の値 |

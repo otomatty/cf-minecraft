@@ -9,6 +9,8 @@
 //! word 0: x:9 | y:9 | z:9 | face:3 | ao:2 (position in sixteenths, 0..=256)
 //! word 1: texture layer:12 | tint:1 | sky:4 | block:4 | u:5 | v:5 | fluid_top:1
 //! ```
+//! Face codes 6 and 7 mark a sunflower head's front and back. Its section-local
+//! pivot in XY is encoded by x and y + v - 8; rotation leaves z unchanged.
 //! Four vertices per quad, counter-clockwise seen from outside. The index
 //! pattern `0 1 2, 0 2 3` is shared by all quads; when ambient occlusion asks
 //! for the other diagonal the vertices are emitted rotated by one.
@@ -33,6 +35,8 @@ pub const NORTH: usize = 2;
 pub const SOUTH: usize = 3;
 pub const WEST: usize = 4;
 pub const EAST: usize = 5;
+const SUNFLOWER_FRONT: usize = 6;
+const SUNFLOWER_BACK: usize = 7;
 
 struct Face {
     normal: [i32; 3],
@@ -207,17 +211,18 @@ pub fn mesh_section_layers(
                         }
                     }
                     if let blocks::Model::SunflowerTop { front, back } = info.model {
-                        // A 16-unit square tilted east by about 22.5°, rounded to sixteenths.
-                        let plane = [[7, 1, 0], [13, 16, 0], [13, 16, 16], [7, 1, 16]];
-                        for (face, texture, order) in
-                            [(EAST, front, [0, 1, 2, 3]), (WEST, back, [3, 2, 1, 0])]
-                        {
+                        // An east-facing square centered on the stem at [8, 8, 8].
+                        let plane = [[8, 0, 0], [8, 16, 0], [8, 16, 16], [8, 0, 16]];
+                        for (marker, face, texture, order) in [
+                            (SUNFLOWER_FRONT, EAST, front, [0, 1, 2, 3]),
+                            (SUNFLOWER_BACK, WEST, back, [3, 2, 1, 0]),
+                        ] {
                             for j in order {
                                 let p = plane[j];
                                 let (u, _) = uv(face, p);
                                 out.extend(pack(
                                     [x * 16 + p[0], y * 16 + p[1], z * 16 + p[2]],
-                                    face,
+                                    marker,
                                     3,
                                     (u, if j == 0 || j == 3 { 16 } else { 0 }),
                                     texture,
@@ -723,21 +728,29 @@ mod tests {
         let (quads, []) = out.as_chunks::<WORDS_PER_QUAD>() else {
             panic!("expected complete quads");
         };
-        assert!(quads[4..8]
+        assert!(quads[..8]
             .iter()
             .flat_map(|q| q.as_chunks::<2>().0)
-            .all(|v| { blocks::TEXTURES[(v[1] & 4095) as usize] == "sunflower_top" }));
+            .enumerate()
+            .all(|(i, v)| {
+                let texture = if i < 16 {
+                    "sunflower_bottom"
+                } else {
+                    "sunflower_top"
+                };
+                (v[0] >> 27) & 7 == UP as u32 && blocks::TEXTURES[(v[1] & 4095) as usize] == texture
+            }));
         let front = [
-            [247, 241, 240],
-            [253, 256, 240],
-            [253, 256, 256],
-            [247, 241, 256],
+            [248, 240, 240],
+            [248, 256, 240],
+            [248, 256, 256],
+            [248, 240, 256],
         ];
         let mut back = front;
         back.reverse();
         for (face, texture, positions, quad) in [
-            (EAST, "sunflower_front", front, &quads[8]),
-            (WEST, "sunflower_back", back, &quads[9]),
+            (SUNFLOWER_FRONT, "sunflower_front", front, &quads[8]),
+            (SUNFLOWER_BACK, "sunflower_back", back, &quads[9]),
         ] {
             for ((v, p), (u, tex_v)) in quad.as_chunks::<2>().0.iter().zip(positions).zip([
                 (16, 16),
@@ -753,6 +766,10 @@ mod tests {
                 assert_eq!((v[1] >> 13) & 15, 7);
                 assert_eq!((v[1] >> 17) & 15, 11);
                 assert_eq!(((v[1] >> 21) & 31, (v[1] >> 26) & 31), (u, tex_v));
+                assert_eq!(
+                    [position(v)[0], position(v)[1] + ((v[1] >> 26) & 31) - 8],
+                    [248, 248]
+                );
             }
         }
     }
