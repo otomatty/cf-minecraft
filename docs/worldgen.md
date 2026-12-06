@@ -1109,3 +1109,12 @@ transfer で返す。Worker の起動を確認してから外部生成を有効�
 シナリオは外部生成を使用しない。プロトコル・保存形式の変更はない。
 本番では生成 1 回ごとに Worker の呼び出しが増える。RPC が同じ isolate で実行される場合は
 CPU の分散にならないことがあるため、呼び出し数・CPU 使用量・遅延を実測する。
+
+本番での効果の測り方（issue #76）: `ChunkGen.generate` は生成したバイト列と isolate ごとの乱数 ID を返し、
+WorldDO は自分の ID と比べて同じ isolate・別の isolate の件数を数える。Service Binding の呼び出し先は既定で
+呼び出し元と同じスレッドで動くため（[Cloudflare Docs: Service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/)）、
+同じ isolate なら並列化の効果は無く、残る効果は生成が RPC 単位に分かれて tick が間に入れることだけになる。
+読み込み中の tick の遅れは Analytics Engine の生成バーストの点（`docs/metrics.md`）で、読み込みにかかる時間は
+`node tools/tick-probe.mjs --mode load` で、`GEN_OFFLOAD` の 1 と 0 を交互にデプロイして比べる。
+ローカルの workerd（視距離 6、1 人、新しいワールド）では、169 チャンクすべてが同じ isolate で生成され、
+読み込み時間は外部生成 2280〜2325 ms、同期生成 1391〜1437 ms だった。本番の数値は計測後にここへ書く。

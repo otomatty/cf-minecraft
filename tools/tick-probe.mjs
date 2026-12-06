@@ -3,10 +3,14 @@
 //
 //   node tools/tick-probe.mjs [--edge http://localhost:5173] [--world probe]
 //                             [--players 1] [--seconds 30] [--view 6]
-//                             [--mode measure|edit|verify]
+//                             [--mode measure|load|edit|verify]
 //   MC_ACCESS_TOKEN=... node tools/tick-probe.mjs --edge https://<デプロイ先>
 //
 // measure  players walk and edit blocks; reports tick cadence and traffic
+// load     players join a new world and stand still; reports how long the
+//          surrounding chunks take to arrive and the tick rate meanwhile
+//          (issue #76). Loading has settled after --settle ms (default 3000)
+//          without a new chunk; --seconds is the time limit.
 // edit     one player places a marker block, then leaves
 // verify   one player joins and checks the marker block is still there
 //
@@ -29,6 +33,7 @@ const players = Number(arg("players", "1"));
 const seconds = Number(arg("seconds", "30"));
 const view = Number(arg("view", "6"));
 const mode = arg("mode", "measure");
+const settleMs = Number(arg("settle", "3000"));
 const accessToken = process.env.MC_ACCESS_TOKEN ?? "";
 
 const clientModule = new WebAssembly.Module(readFileSync(join(root, "apps/web/src/wasm/client.wasm")));
@@ -71,12 +76,16 @@ function connect(index) {
 		const id = core.packet(data);
 		if (id === S2C.Welcome) {
 			p.joined = true;
+			p.welcomeAt = performance.now();
 			const [x, , z] = core.spawn;
 			// Spread the players out so each loads its own area.
 			p.pos = [x + index * 300, 240, z]; // Above Terrain's maximum; keep spread-out probes clear of mountains.
 			ws.send(core.encodeTeleport(...p.pos));
 		} else if (id === S2C.PlayerCorrect) p.pos = core.playerPosition;
-		else if (id === S2C.ChunkData) p.chunks++;
+		else if (id === S2C.ChunkData) {
+			p.chunks++;
+			p.lastChunkAt = performance.now();
+		}
 		else if (id === S2C.BlockUpdate) p.blockUpdates++;
 		else if (id === S2C.TimeUpdate) p.times.push([performance.now(), core.gameTime]);
 	};
@@ -127,6 +136,46 @@ async function metrics() {
 	return (await fetch(`${edge}/api/worlds/${world}/metrics`, { headers })).json();
 }
 
+/** Game ticks per wall-clock second and the worst TimeUpdate drift, from [ms, gameTime] samples. */
+function cadence(times) {
+	const first = times[0];
+	const last = times[times.length - 1];
+	const tps = times.length > 1 ? ((last[1] - first[1]) / (last[0] - first[0])) * 1000 : 0;
+	// Jitter of the once-per-second time packet around its ideal 1000 ms spacing.
+	const gaps = times.slice(1).map((t, i) => t[0] - times[i][0]);
+	const worst = gaps.reduce((m, g) => Math.max(m, Math.abs(g - 1000)), 0);
+	return { tps: Math.round(tps * 1000) / 1000, timeUpdates: times.length, worstSecondDriftMs: Math.round(worst * 10) / 10 };
+}
+
+async function load() {
+	const all = Array.from({ length: players }, (_, i) => connect(i));
+	await Promise.all(all.map((p) => p.opened));
+	await waitFor(() => all.every((p) => p.joined), "welcome");
+	const settled = () => {
+		if (!all.every((p) => p.lastChunkAt !== undefined)) return false;
+		return performance.now() - Math.max(...all.map((p) => p.lastChunkAt)) >= settleMs;
+	};
+	await waitFor(settled, "chunks to settle", seconds * 1000);
+	const server = await metrics();
+	for (const p of all) p.ws.close();
+
+	const perPlayer = all.map((p) => ({
+		loadMs: Math.round(p.lastChunkAt - p.welcomeAt),
+		chunks: p.chunks,
+		chunksPerSecond: Math.round((p.chunks / ((p.lastChunkAt - p.welcomeAt) / 1000)) * 10) / 10,
+		// Only TimeUpdates received while chunks were still arriving.
+		...cadence(p.times.filter(([at]) => at <= p.lastChunkAt)),
+		closed: p.closed,
+	}));
+	console.log(JSON.stringify({ mode, world, players, view, settleMs, perPlayer, server }, null, 2));
+	if (perPlayer.some((p) => p.closed)) {
+		console.error("FAIL: a connection dropped while loading");
+		process.exit(1);
+	}
+	const slowest = Math.max(...perPlayer.map((p) => p.loadMs));
+	console.log(`OK: ${players} player(s) loaded their surroundings in ${slowest} ms (generation: ${server.generationMode ?? "unknown"})`);
+}
+
 async function measure() {
 	const all = Array.from({ length: players }, (_, i) => connect(i));
 	await Promise.all(all.map((p) => p.opened));
@@ -150,16 +199,8 @@ async function measure() {
 	for (const p of all) p.ws.close();
 
 	const perPlayer = all.map((p) => {
-		const first = p.times[0];
-		const last = p.times[p.times.length - 1];
-		const tps = p.times.length > 1 ? ((last[1] - first[1]) / (last[0] - first[0])) * 1000 : 0;
-		// Jitter of the once-per-second time packet around its ideal 1000 ms spacing.
-		const gaps = p.times.slice(1).map((t, i) => t[0] - p.times[i][0]);
-		const worst = gaps.reduce((m, g) => Math.max(m, Math.abs(g - 1000)), 0);
 		return {
-			tps: Math.round(tps * 1000) / 1000,
-			timeUpdates: p.times.length,
-			worstSecondDriftMs: Math.round(worst * 10) / 10,
+			...cadence(p.times),
 			chunks: p.chunks,
 			blockUpdates: p.blockUpdates,
 			kibPerSecond: Math.round(p.bytes / 1024 / seconds),
@@ -200,4 +241,5 @@ async function marker(write) {
 
 await ensureAccess();
 if (mode === "measure") await measure();
+else if (mode === "load") await load();
 else await marker(mode === "edit");

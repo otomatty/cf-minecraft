@@ -40,6 +40,7 @@ registerHooks({
 });
 
 const { WorldDO } = await import("./world-do.ts");
+const { isolateId } = await import("./isolate.ts");
 
 function fixture(t, synchronousClose = false, legacy = false, metrics?: AnalyticsEngineDataset) {
 	const closed: [number, string][] = [];
@@ -1574,7 +1575,7 @@ test("DO writes one metrics point per minute with players connected", async t =>
 	assert.equal(writeDataPoint.mock.callCount(), 1);
 	const [point] = writeDataPoint.mock.calls[0].arguments;
 	assert.deepEqual(point.indexes, ["lobby"]);
-	assert.deepEqual(point.blobs, ["lobby"]);
+	assert.deepEqual(point.blobs, ["lobby", "sync", "periodic", ""]);
 	assert.equal(point.doubles?.[0], 1);
 	tick(59_999);
 	assert.equal(writeDataPoint.mock.callCount(), 1);
@@ -1655,7 +1656,7 @@ for (const mode of ["external", "disabled", "missing", "rejected"]) {
 		if (mode !== "missing") f.context.exports = { ChunkGen: {
 			async generate(seed, generator, cx, cz) {
 				if (mode === "rejected") throw new Error("RPC failed");
-				return gen.generate(BigInt(seed), generator, cx, cz);
+				return { bytes: gen.generate(BigInt(seed), generator, cx, cz), isolate: isolateId() };
 			},
 		} };
 		await f.join("dev:player");
@@ -1677,7 +1678,15 @@ for (const mode of ["external", "disabled", "missing", "rejected"]) {
 			}
 		}
 		assert.ok(client.chunkCount > 0);
-		if (mode === "external") assert.ok(f.world.metrics().generation.delivered > 0);
+		const metrics = f.world.metrics();
+		if (mode === "external") {
+			assert.ok(metrics.generation.delivered > 0);
+			assert.equal(metrics.generationMode, "external");
+			assert.equal(metrics.generationIsolates.same, metrics.generation.delivered);
+			assert.equal(metrics.generationIsolates.other, 0);
+		}
+		if (mode === "disabled") assert.equal(metrics.generationMode, "sync");
+		if (mode === "missing" || mode === "rejected") assert.equal(metrics.generationMode, "failed");
 		if (mode === "rejected") {
 			assert.ok(f.world.metrics().generation.fallback > 0);
 			assert.equal(warnings.mock.callCount(), 1);
@@ -1696,7 +1705,7 @@ test("ChunkGen validates RPC arguments and reuses a generation-only WASM core", 
 	]) await assert.rejects(() => entry.generate(...args));
 	const expected = ChunkGenCore.fromModule(storageModule);
 	for (const seed of ["-9223372036854775808", "9223372036854775807", "2026"])
-		assert.deepEqual(await entry.generate(seed, Generator.Flat, -2, 3), expected.generate(BigInt(seed), Generator.Flat, -2, 3));
+		assert.deepEqual(await entry.generate(seed, Generator.Flat, -2, 3), { bytes: expected.generate(BigInt(seed), Generator.Flat, -2, 3), isolate: isolateId() });
 });
 
 test("DO disables unresponsive generation and streams synchronous fallback chunks after timeout", async t => {
@@ -1707,10 +1716,10 @@ test("DO disables unresponsive generation and streams synchronous fallback chunk
 	delete f.world.ensureCore;
 	f.world.setMeta("seed", "2026");
 	f.world.setMeta("generator", String(Generator.Flat));
-	const pending: Array<{ cx: number; cz: number; resolve(bytes: Uint8Array): void }> = [];
+	const pending: Array<{ cx: number; cz: number; resolve(chunk: { bytes: Uint8Array; isolate: string }): void }> = [];
 	f.context.exports = { ChunkGen: {
 		generate(_seed, _generator, cx, cz) {
-			return new Promise<Uint8Array>(resolve => pending.push({ cx, cz, resolve }));
+			return new Promise<{ bytes: Uint8Array; isolate: string }>(resolve => pending.push({ cx, cz, resolve }));
 		},
 	} };
 	await f.join("dev:player");
@@ -1736,12 +1745,66 @@ test("DO disables unresponsive generation and streams synchronous fallback chunk
 	assert.equal(f.world.metrics().generation.fallback, 8);
 	assert.ok(client.chunkCount > 0, "timed-out chunks stream synchronously in the same tick");
 	const gen = ChunkGenCore.fromModule(storageModule);
-	for (const request of pending) request.resolve(gen.generate(2026n, Generator.Flat, request.cx, request.cz));
+	for (const request of pending) request.resolve({ bytes: gen.generate(2026n, Generator.Flat, request.cx, request.cz), isolate: isolateId() });
 	await new Promise(resolve => setImmediate(resolve));
 	for (let i = 0; i < 10; i++) step();
 	assert.equal(pending.length, 8, "no RPCs issued after timeout");
 	assert.equal(f.world.metrics().generation.delivered, 0);
+	assert.equal(f.world.metrics().generationMode, "failed");
 	assert.equal(warnings.mock.callCount(), 1);
+});
+
+test("DO counts external generations that ran in another isolate", async t => {
+	const f = fixture(t);
+	delete f.world.ensureCore;
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	const gen = ChunkGenCore.fromModule(storageModule);
+	let calls = 0;
+	f.context.exports = { ChunkGen: {
+		async generate(seed, generator, cx, cz) {
+			return { bytes: gen.generate(BigInt(seed), generator, cx, cz), isolate: calls++ % 2 ? isolateId() : "elsewhere" };
+		},
+	} };
+	await f.join("dev:player");
+	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+	f.world.core.packet(1, client.encodeHello(2));
+	f.world.step();
+	await new Promise(resolve => setImmediate(resolve));
+	f.world.step();
+	assert.deepEqual(f.world.metrics().generationIsolates, { same: 4, other: 4 });
+});
+
+test("DO writes a burst point when the loaded chunk count stops growing", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const writeDataPoint = t.mock.fn((_point: AnalyticsEngineDataPoint) => {});
+	const f = fixture(t, false, false, { writeDataPoint });
+	delete f.world.ensureCore;
+	delete f.world.startTicking;
+	f.world.env.GEN_OFFLOAD = "0";
+	f.world.env.VERSION = { id: "v-test", tag: "", timestamp: "" };
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	t.after(() => f.world.stopTicking());
+	assert.equal((await f.join("dev:player")).status, 101);
+	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+	f.world.core.packet(1, client.encodeHello(2));
+	const bursts = () => writeDataPoint.mock.calls.map(call => call.arguments[0]).filter(point => point.blobs?.[2] === "burst");
+	for (let i = 0; i < 40 && bursts().length === 0; i++) {
+		now += 50;
+		f.world.onTimer();
+	}
+	const [point] = bursts();
+	assert.ok(point, "a burst point is written once loading settles");
+	assert.deepEqual(point.indexes, ["lobby"]);
+	assert.deepEqual(point.blobs, ["lobby", "sync", "burst", "v-test"]);
+	const [players, durationMs, chunks, , , maxGap, skipped] = point.doubles;
+	assert.equal(players, 1);
+	assert.ok(durationMs >= 50);
+	assert.equal(chunks, f.world.core.loadedChunks);
+	assert.equal(maxGap, 50);
+	assert.equal(skipped, 0);
 });
 
 test("DO decodes display names and sends presence and messages through the WASM codecs", async t => {
