@@ -159,6 +159,28 @@ states = [
 
 ランタンは床の上面に置くか天井の下面から吊り、どちらも発光 15。梯子は壁の側面に貼る。いずれも支持面全体が必要で、支えがなくなると外れる。梯子のあるセルに体が重なる間は、前進かジャンプで `LADDER_CLIMB_SPEED = 0.20` ブロック/tick で上る。しゃがむと上下に止まり、それ以外は `LADDER_DESCENT_SPEED = 0.08` で下りる。梯子に触れると落下距離をリセットする。[プレイヤー物理](physics.md#梯子)
 
+村 v3 で道具のブロック 13 種と、エメラルド・飲み物を追加した。操作と職の対応は [道具のブロック](crafting.md#道具のブロック) と [村人](mobs.md#村人) を参照。
+
+| ブロック・アイテム名 | 状態 ID | 状態の順 | アイテム ID |
+| --- | --- | --- | ---: |
+| `blast_furnace` | 502〜509 | `facing` 4 方向、各向きで `lit` の false → true | 578 |
+| `smoker` | 510〜517 | `facing` 4 方向、各向きで `lit` の false → true | 579 |
+| `grindstone` | 518〜521 | `facing` 4 方向 | 580 |
+| `smithing_table` | 522 | プロパティなし | 581 |
+| `stonecutter` | 523〜526 | `facing` 4 方向 | 582 |
+| `loom` | 527〜530 | `facing` 4 方向 | 583 |
+| `fletching_table` | 531 | プロパティなし | 584 |
+| `cartography_table` | 532 | プロパティなし | 585 |
+| `lectern` | 533〜536 | `facing` 4 方向 | 586 |
+| `cauldron` | 537〜540 | `level` 0〜3 | 587 |
+| `brewing_stand` | 541 | プロパティなし | 588 |
+| `composter` | 542〜550 | `level` 0〜8 | 589 |
+| `barrel` | 551〜562 | `facing` は up → down → north → south → west → east、各向きで `open` の false → true | 590 |
+| `emerald` | — | — | 591 |
+| `drink` | — | — | 592 |
+
+4 方向の `facing` は north → south → west → east の順。溶鉱炉・燻製器は点火状態で発光 13。
+
 ### バイオーム
 
 `biomes.toml` に `[[biomes]]` を追加する。出力は `world::biomes::BIOMES`。
@@ -338,7 +360,7 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
-Terrain2 の `terrain2_fingerprint(2026)` は **`045e356d35cb853b`**。同じ 49 チャンクに続けて、最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを調べる。重複は省く。[村の生成](villages.md#決定性と指紋)
+Terrain2 の `terrain2_fingerprint(2026)` は **`8346e56ef438ffb4`**。同じ 49 チャンクに続けて、最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを調べる。重複は省く。[村の生成](villages.md#決定性と指紋)
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で取得できる。
 `pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2 の一致を検査する。
