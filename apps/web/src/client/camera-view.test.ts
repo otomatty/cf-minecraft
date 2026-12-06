@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockSolidAt, cameraDirection, CAMERA_CLEARANCE, CAMERA_PROBE_STEP, clearDistance, followDistance, nextCameraMode, THIRD_PERSON_DISTANCE, viewCamera } from "./camera-view.ts";
+import { cameraDirection, CAMERA_CLEARANCE, clearDistance, followDistance, nextCameraMode, THIRD_PERSON_DISTANCE, viewCamera } from "./camera-view.ts";
 
 const eye = { x: 1, y: 2, z: 3, yaw: -90, pitch: 30 };
 
@@ -28,16 +28,14 @@ test("back and front offset along the look direction and front looks back at the
 	assert.equal(viewCamera({ ...eye, yaw: -270 }, "front", 4).yaw, 270);
 });
 
-test("camera probes stop before a wall, including clearance off the center line", () => {
+test("camera stops before a wall and reaches its maximum distance in open space", () => {
 	const origin = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
 	const direction = cameraDirection(origin, "front");
 	assert.equal(clearDistance(origin, direction, THIRD_PERSON_DISTANCE, () => false), THIRD_PERSON_DISTANCE);
 	assert.equal(clearDistance(origin, direction, THIRD_PERSON_DISTANCE, () => true), 0);
-	const wall = clearDistance(origin, direction, THIRD_PERSON_DISTANCE, (_x, _y, z) => z >= 2);
-	assert.ok(wall < 2 - CAMERA_CLEARANCE && wall >= 2 - CAMERA_CLEARANCE - CAMERA_PROBE_STEP);
-	const sideWall = clearDistance(origin, direction, THIRD_PERSON_DISTANCE, (x, _y, z) => x <= -CAMERA_CLEARANCE && z >= 2);
-	assert.ok(Math.abs(sideWall - (2 - CAMERA_PROBE_STEP)) < 1e-9);
-	assert.equal(clearDistance(origin, direction, 0.03, (_x, _y, z) => z > 0.22), 0);
+	const wall = clearDistance(origin, direction, THIRD_PERSON_DISTANCE, (_min, max) => max[2] > 2);
+	assert.equal(wall, 2 - CAMERA_CLEARANCE);
+	assert.equal(clearDistance(origin, direction, 0.03, (_min, max) => max[2] > 0.22), 0);
 });
 
 test("following distance moves inward immediately and outward up to the clear distance", () => {
@@ -46,18 +44,9 @@ test("following distance moves inward immediately and outward up to the clear di
 	assert.equal(followDistance(3.75, 4, 0.125), 4);
 });
 
-test("block probes use cell-relative sixteenths and ignore empty boxes", () => {
-	const solidAt = blockSolidAt([
-		{ name: "air", model: "cube", boxes: [] },
-		{ name: "stone_slab", model: "boxes", boxes: [[[0, 0, 0], [16, 8, 16]]] },
-		{ name: "water", model: "cube", boxes: [[[0, 0, 0], [16, 16, 16]]] },
-		{ name: "red_flower", model: "cross", boxes: [[[0, 0, 0], [16, 16, 16]]] },
-	], x => x === -1 ? 1 : x);
-	assert.equal(solidAt(-0.5, -0.75, 0.5), true);
-	assert.equal(solidAt(-0.5, -0.25, 0.5), false);
-	assert.equal(solidAt(0.5, 0.25, 0.5), false);
-	assert.equal(solidAt(2.5, 0.25, 0.5), false);
-	assert.equal(solidAt(3.5, 0.25, 0.5), false);
-	assert.equal(solidAt(4.5, 0.25, 0.5), false);
-	assert.equal(clearDistance({ x: 0.5, y: 0.5, z: 0.5 }, [0, 0, 1], THIRD_PERSON_DISTANCE, solidAt), THIRD_PERSON_DISTANCE);
+test("camera stops when the clearance box reaches a wall off the center line", () => {
+	const wallMin = [-1, 0.1, 2], wallMax = [-0.1, 1, 3];
+	const distance = clearDistance({ x: 0, y: 0, z: 0 }, [0, 0, 1], THIRD_PERSON_DISTANCE, (min, max) =>
+		wallMin.every((edge, axis) => max[axis] > edge && min[axis] < wallMax[axis]));
+	assert.equal(distance, 2 - CAMERA_CLEARANCE);
 });

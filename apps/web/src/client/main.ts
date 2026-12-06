@@ -24,7 +24,7 @@ import { Generator, ServerCore } from "../shared/server-core.ts";
 import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
 import { advancePlayerFrame, type InventorySlot, type PlayerSkin, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
-import { blockSolidAt, cameraDirection, clearDistance, followDistance, HIDE_SELF_DISTANCE, nextCameraMode, SELF_PLAYER_ID, THIRD_PERSON_DISTANCE, viewCamera, type CameraMode } from "./camera-view.ts";
+import { cameraDirection, clearDistance, followDistance, HIDE_SELF_DISTANCE, nextCameraMode, SELF_PLAYER_ID, THIRD_PERSON_DISTANCE, viewCamera, type CameraMode } from "./camera-view.ts";
 import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, LOCKABLE_CODES, loadSettings, matchesKey, mouseDegrees, saveSettings, sprintKey, validKey } from "./input-settings.ts";
 import { PAD, PAD_ACTIONS, PAD_ACTION_LABELS, PadButtons, lookDelta, padButtonLabel, snapshotPad, stickToMove } from "./gamepad.ts";
 import { chooseActivePad, padHasInput, startPadNavigation } from "./gamepad-nav.ts";
@@ -229,7 +229,7 @@ async function main(): Promise<void> {
 	let view = camera;
 	let cameraDistance = 0;
 	let selfSkin = STEVE_SKIN;
-	const solidAt = blockSolidAt(registry, (x, y, z) => core.getBlock(x, y, z));
+	const boxBlocked = core.boxBlocked.bind(core);
 	const crosshair = $("crosshair");
 	function toggleCamera(): void {
 		cameraMode = nextCameraMode(cameraMode);
@@ -2184,7 +2184,7 @@ async function main(): Promise<void> {
 		if (joined) move(dt, now);
 		viewMode = !joined || autopilot || core.dead || core.sleeping ? "first" : cameraMode;
 		cameraDistance = viewMode === "first" ? 0 : followDistance(cameraDistance,
-			clearDistance(camera, cameraDirection(camera, viewMode), THIRD_PERSON_DISTANCE, solidAt), dt);
+			clearDistance(camera, cameraDirection(camera, viewMode), THIRD_PERSON_DISTANCE, boxBlocked), dt);
 		view = viewCamera(camera, viewMode, cameraDistance);
 		crosshair.hidden = viewMode === "front";
 
