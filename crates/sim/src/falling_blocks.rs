@@ -13,13 +13,16 @@ fn is_concrete_powder(state: u16) -> bool {
 }
 
 impl Server {
-    pub(super) fn harden_concrete_powder(&mut self, pos: [i32; 3], state: u16) {
-        if is_concrete_powder(state)
-            && neighbors(pos).any(|[x, y, z]| self.get_block(x, y, z).is_some_and(blocks::is_water))
+    pub(super) fn harden_concrete_powder(&mut self, pos: [i32; 3], state: u16) -> bool {
+        if !is_concrete_powder(state)
+            || !neighbors(pos)
+                .any(|[x, y, z]| self.get_block(x, y, z).is_some_and(blocks::is_water))
         {
-            let color = state - blocks::WHITE_CONCRETE_POWDER;
-            self.change_block_naturally(pos, blocks::WHITE_CONCRETE + color);
+            return false;
         }
+        let color = state - blocks::WHITE_CONCRETE_POWDER;
+        self.change_block_naturally(pos, blocks::WHITE_CONCRETE + color);
+        true
     }
 
     pub(super) fn schedule_falling_blocks(&mut self, [x, y, z]: [i32; 3], state: u16) {
@@ -38,9 +41,11 @@ impl Server {
     }
 
     pub(super) fn tick_falling_block(&mut self, [x, y, z]: [i32; 3], state: u16) {
+        if self.harden_concrete_powder([x, y, z], state) {
+            return;
+        }
         if y > MIN_Y {
             if !self.get_block(x, y - 1, z).is_some_and(is_open) {
-                self.harden_concrete_powder([x, y, z], state);
                 return;
             }
             // Fill the destination before clearing the source to avoid treating
@@ -149,6 +154,19 @@ mod tests {
                     }
                 )
         }));
+    }
+
+    #[test]
+    fn falling_powder_hardens_above_an_isolated_water_source() {
+        let mut server = setup(GameMode::Creative);
+        put(&mut server, 80, blocks::WATER);
+        edit(&mut server, 82, blocks::CYAN_CONCRETE_POWDER);
+
+        advance(&mut server, FALL_DELAY);
+        assert_eq!(at(&server, 81), blocks::CYAN_CONCRETE_POWDER);
+        advance(&mut server, FALL_DELAY);
+        assert_eq!(at(&server, 81), blocks::CYAN_CONCRETE);
+        assert_eq!(at(&server, 80), blocks::WATER);
     }
 
     #[test]

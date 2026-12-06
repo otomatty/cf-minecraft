@@ -200,7 +200,7 @@ struct Client {
     /// Host-supplied appearance. Not persisted and not part of `state_hash`.
     skin: protocol::PlayerSkin,
     inventory: Inventory,
-    synced_armor: [Option<Stack>; ARMOR_SLOT_COUNT],
+    synced_armor: [u16; ARMOR_SLOT_COUNT],
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
@@ -866,7 +866,9 @@ impl Server {
                 visible_eggs: BTreeMap::new(),
                 egg_cooldown: 0,
                 visible_players: BTreeMap::new(),
-                synced_armor: *inventory.armor(),
+                synced_armor: inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item)),
                 inventory,
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
@@ -1214,23 +1216,20 @@ impl Server {
             armor: [u16; ARMOR_SLOT_COUNT],
             chunk: ChunkPos,
         }
-        let armor_updates: Vec<_> = self
-            .clients
-            .iter_mut()
-            .filter(|(_, client)| client.joined && &client.synced_armor != client.inventory.armor())
-            .map(|(&id, client)| {
-                client.synced_armor = *client.inventory.armor();
-                let items = client
-                    .synced_armor
-                    .map(|slot| slot.map_or(0, |stack| stack.item));
-                (id, S2C::PlayerArmor { id, items }.encode())
-            })
-            .collect();
+        let mut armor_updates = Vec::new();
         let players: BTreeMap<u32, Nearby> = self
             .clients
-            .iter()
+            .iter_mut()
             .filter(|(_, client)| client.joined && !client.health.vitals.dead)
             .map(|(&id, client)| {
+                let armor = client
+                    .inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item));
+                if client.synced_armor != armor {
+                    client.synced_armor = armor;
+                    armor_updates.push((id, S2C::PlayerArmor { id, items: armor }.encode()));
+                }
                 (
                     id,
                     Nearby {
@@ -1239,10 +1238,7 @@ impl Server {
                         yaw: client.yaw,
                         pitch: client.pitch,
                         skin: client.skin,
-                        armor: client
-                            .inventory
-                            .armor()
-                            .map(|slot| slot.map_or(0, |stack| stack.item)),
+                        armor,
                         chunk: client.center(),
                     },
                 )
@@ -1295,9 +1291,7 @@ impl Server {
             }
             for (id, packet) in &armor_updates {
                 // A newly visible player already sent armor immediately after their spawn.
-                if *id != viewer
-                    && (!visible.contains_key(id) || client.visible_players.contains_key(id))
-                {
+                if visible.contains_key(id) && client.visible_players.contains_key(id) {
                     self.outbox.push((viewer, packet.clone()));
                 }
             }
@@ -3886,6 +3880,113 @@ mod tests {
             ]
         );
         assert!(s.clients[&3].visible_players.is_empty());
+    }
+
+    fn queue_helmet(s: &mut Server, id: u32, item: u16) {
+        s.clients.get_mut(&id).unwrap().inventory.cursor = Some(Stack {
+            item,
+            count: 1,
+            damage: 0,
+        });
+        s.handle_packet(
+            id,
+            &C2S::ClickSlot {
+                slot: protocol::ARMOR_SLOT_START,
+                button: 0,
+                shift: false,
+            }
+            .encode(),
+        );
+    }
+
+    fn armor_packets(s: &mut Server) -> Vec<(u32, S2C)> {
+        s.take_outbox()
+            .into_iter()
+            .filter_map(|(viewer, bytes)| match S2C::decode(&bytes).unwrap() {
+                packet @ S2C::PlayerArmor { .. } => Some((viewer, packet)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn armor_wear_does_not_sync_an_unchanged_item_id() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let helmet = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, helmet);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [helmet, 0, 0, 0]
+                }
+            )]
+        );
+
+        let inventory = &mut s.clients.get_mut(&2).unwrap().inventory;
+        assert_eq!(inventory.wear_armor(), 0);
+        assert_eq!(inventory.armor()[0].unwrap().damage, 1);
+        s.tick();
+        assert!(armor_packets(&mut s).is_empty());
+    }
+
+    #[test]
+    fn armor_changes_sync_only_to_viewers_who_can_see_the_player() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let near = s.clients[&1].pos;
+        s.clients.get_mut(&1).unwrap().pos[0] += 80.0;
+        s.tick();
+        assert!(!s.clients[&1].in_view(s.clients[&2].center()));
+        assert!(!s.clients[&1].visible_players.contains_key(&2));
+        s.take_outbox();
+
+        let leather = items::by_name("leather_helmet").unwrap();
+        queue_helmet(&mut s, 2, leather);
+        s.tick();
+        assert_eq!(s.clients[&2].inventory.armor()[0].unwrap().item, leather);
+        assert!(armor_packets(&mut s).is_empty());
+
+        s.clients.get_mut(&1).unwrap().pos = near;
+        s.tick();
+        assert!(s.clients[&1].visible_players.contains_key(&2));
+        let armor = S2C::PlayerArmor {
+            id: 2,
+            items: [leather, 0, 0, 0],
+        }
+        .encode();
+        assert!(s.take_outbox().windows(2).any(|pair| {
+            pair[0].0 == 1
+                && matches!(S2C::decode(&pair[0].1), Ok(S2C::PlayerSpawn { id: 2, .. }))
+                && pair[1].0 == 1
+                && pair[1].1 == armor
+        }));
+
+        let iron = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, iron);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [iron, 0, 0, 0]
+                }
+            )]
+        );
     }
 
     #[test]

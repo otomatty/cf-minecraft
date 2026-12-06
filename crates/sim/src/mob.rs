@@ -1021,7 +1021,10 @@ impl Mob {
         self.body.on_ground = false;
         let center = block_at(world, before, spec(self.kind).head_offset);
         self.body.in_water = center.is_some_and(blocks::is_water);
-        if center.is_some_and(blocks::is_fluid) {
+        if bat_flight_cells(before)
+            .into_iter()
+            .any(|[x, y, z]| world.get_block(x, y, z).is_some_and(blocks::is_fluid))
+        {
             let delta = physics::resolve(&mob_collisions(world), self.bounds(), [0.0, 0.05, 0.0]);
             self.body.position[1] += delta[1];
             self.body.velocity = delta;
@@ -2977,6 +2980,21 @@ mod tests {
                 }
             ));
         }
+    }
+
+    #[test]
+    fn bat_clears_the_water_at_its_feet_before_flying_again() {
+        let mut world = bat_cave();
+        let start = [5.5, 2.0, 5.5];
+        world.set_block(5, 2, 5, blocks::WATER);
+        let mut bat = Mob::new(MobKind::Bat, start);
+
+        for time in 1..=24 {
+            assert_eq!(bat.tick(&world, 5, 7, time, None), None);
+        }
+
+        assert!(bat.pos()[1] >= 3.0);
+        assert!(bat_can_fly_at(&world, bat.pos()));
     }
 
     #[test]
