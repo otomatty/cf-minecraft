@@ -377,12 +377,14 @@ fn omitted_defaults_match_explicit_values() {
 }
 
 #[test]
-fn only_sand_and_gravel_fall() {
+fn only_sand_gravel_and_concrete_powder_fall() {
     use world::blocks;
     let falling: Vec<_> = (0..blocks::COUNT)
         .filter(|&state| blocks::info(state).falls)
         .collect();
-    assert_eq!(falling, [blocks::SAND, blocks::GRAVEL]);
+    let mut expected = vec![blocks::SAND, blocks::GRAVEL];
+    expected.extend(blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER);
+    assert_eq!(falling, expected);
 }
 
 #[test]
@@ -584,6 +586,13 @@ fn crafting_recipe_validation() {
         ("[\"#\", \"#\"]", "[\"?\", \"#\"]", "character missing"),
         ("key = {", "key = { \"x\" = \"oak_log\",", "unused key"),
         ("[\"oak_log\"]", "[]", "ingredients length"),
+        ("\"#planks\"", "\"#missing\"", "unknown group missing"),
+        (
+            "planks = [\"oak_planks\"",
+            "planks = [\"missing\"",
+            "unknown item missing",
+        ),
+        ("[groups]", "[groups]\nunused = []", "empty group unused"),
         ("[\"#\", \"#\"]", "[\"####\"]", "pattern width"),
         (
             "[\"#\", \"#\"]",
@@ -598,10 +607,15 @@ fn crafting_recipe_validation() {
     }
     for duplicate in [
         "[[recipes]]\ningredients = [\"oak_log\"]\nresult = { item = \"stick\", count = 1 }",
-        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"oak_planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\npattern = [\" x\", \" x\"]\nkey = { x = \"#planks\" }\nresult = { item = \"stick\", count = 1 }",
+        "[[recipes]]\ningredients = [\"cornflower\", \"oak_sapling\"]\nresult = { item = \"stick\", count = 1 }",
     ] {
         assert!(generate_recipes_fixture(BLOCKS,BIOMES,items,&format!("{recipes}\n{duplicate}")).unwrap_err().contains("duplicate recipe"));
     }
+    let mixed = format!(
+        "{recipes}\n[[recipes]]\ningredients = [\"#planks\", \"oak_planks\"]\nresult = {{ item = \"stick\", count = 1 }}"
+    );
+    generate_recipes_fixture(BLOCKS, BIOMES, items, &mixed).unwrap();
 }
 
 #[test]

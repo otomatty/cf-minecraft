@@ -110,6 +110,18 @@ pub fn is_oak_leaves(state: BlockState) -> bool {
     matches!(state, OAK_LEAVES | PLACED_OAK_LEAVES)
 }
 
+pub fn is_flower(state: BlockState) -> bool {
+    matches!(state, RED_FLOWER | YELLOW_FLOWER | ALLIUM..=WHITE_TULIP)
+}
+
+pub fn is_sapling(state: BlockState) -> bool {
+    matches!(properties(state), [("stage", "0" | "1")])
+}
+
+pub fn supports_sapling(state: BlockState) -> bool {
+    matches!(state, GRASS_BLOCK | DIRT | COARSE_DIRT) || is_farmland(state)
+}
+
 pub const FALLING_WATER: BlockState = FLOWING_WATER + 7;
 
 pub fn is_flowing_water(state: BlockState) -> bool {
@@ -491,10 +503,16 @@ pub fn collision_boxes(
     shape_boxes(state, neighbor, ShapePurpose::Collision, |b| boxes.push(b));
     boxes
 }
-/// Server placement policy: crops start at age zero in air above farmland.
+/// Server placement policy for block states and plant supports.
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
     if let Some(base) = crop_base(new) {
         return new == base && old == AIR && is_farmland(below);
+    }
+    if is_sapling(new) {
+        return properties(new) == [("stage", "0")] && supports_sapling(below);
+    }
+    if backed_leaf_texture(new).is_some() && properties(new) == [("persistent", "false")] {
+        return false;
     }
     is_valid(new) && (info(new).model != Model::Cross || occludes(below))
 }
@@ -588,7 +606,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 117));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 271));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -626,7 +644,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 117));
+        assert_eq!((BED, COUNT), (86, 271));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

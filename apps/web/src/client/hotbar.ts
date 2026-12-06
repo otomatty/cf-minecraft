@@ -17,7 +17,7 @@ export function pickBlockItem<T extends { name: string; block: number | null }>(
 	if (!block || block.first === 0) return undefined;
 	return items.find(item => item.block === block.first)
 		?? (block.name === "wall_torch" ? items.find(item => item.name === "torch") : undefined)
-		?? (block.name === "oak_leaves" ? items.find(item => item.name === block.name) : undefined);
+		?? (block.name.endsWith("_leaves") ? items.find(item => item.name === block.name) : undefined);
 }
 
 export function durabilityBar(damage: number, max: number | null): { fraction: number; color: string } | null {
