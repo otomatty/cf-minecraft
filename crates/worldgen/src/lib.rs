@@ -6,9 +6,12 @@
 mod caves;
 mod entrances;
 mod ores;
+mod structures;
 mod terrain;
 mod trees;
-pub use terrain::{terrain2_fingerprint, terrain_fingerprint, TerrainGenerator, SEA_LEVEL};
+pub use terrain::{
+    terrain2_fingerprint, terrain_fingerprint, ColumnInfo, TerrainGenerator, SEA_LEVEL,
+};
 
 use jmath::mix_stafford13;
 use world::{biomes::BiomeId, blocks, Chunk, Section, MIN_Y};
@@ -82,12 +85,14 @@ fn generate_flat(cx: i32, cz: i32) -> Chunk {
     chunk
 }
 
+fn column_hash(seed: i64, x: i64, z: i64, salt: u64) -> u64 {
+    let h = mix_stafford13(seed as u64 ^ salt ^ (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    mix_stafford13(h ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+}
+
 /// Uniform value in [0, 1) for a lattice point.
 fn lattice(seed: i64, x: i64, z: i64, salt: u64) -> f64 {
-    let mut h = seed as u64 ^ salt;
-    h = mix_stafford13(h ^ (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-    h = mix_stafford13(h ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
-    (h >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    (column_hash(seed, x, z, salt) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
 
 /// Smoothed value noise in [0, 1). Only +, -, *, floor: exact on every host.

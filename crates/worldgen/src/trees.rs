@@ -2,11 +2,11 @@
 use jmath::mix_stafford13;
 use std::collections::VecDeque;
 use world::{
-    biomes::{self, TreeShape, BIOMES},
+    biomes::{self, TreeKind, TreeShape, BIOMES},
     blocks, BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{entrances::Entrance, TerrainGenerator, SEA_LEVEL};
+use crate::{entrances::Entrance, Generator, TerrainGenerator, SEA_LEVEL};
 
 pub(crate) const PLOT_SIZE: i32 = 4;
 pub(crate) const MAX_CROWN_RADIUS: i32 = 3;
@@ -44,9 +44,36 @@ impl Candidate {
     }
 }
 
+const LEGACY_OAK: TreeKind = TreeKind {
+    log: blocks::OAK_LOG,
+    leaves: blocks::OAK_LEAVES,
+    shape: TreeShape::Round,
+    height: [4, 6],
+    weight: 1,
+    big: 0.0,
+};
+
+fn choose_kind(kinds: &[TreeKind], variation: u64) -> Option<TreeKind> {
+    if kinds.is_empty() {
+        return None;
+    }
+    let total: u64 = kinds.iter().map(|kind| u64::from(kind.weight)).sum();
+    let mut roll = mix_stafford13(variation ^ 0x68ce_25a9_b7f4_d013) % total;
+    for &kind in kinds {
+        let weight = u64::from(kind.weight);
+        if roll < weight {
+            return Some(kind);
+        }
+        roll -= weight;
+    }
+    unreachable!("tree weights sum to the selection range")
+}
+
 #[derive(Debug)]
 struct Tree {
     root: Candidate,
+    log: BlockState,
+    leaves: BlockState,
     top: i32,
     height: i32,
     shape: TreeShape,
@@ -56,13 +83,19 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(root: Candidate, top: i32, shape: TreeShape, [min, max]: [u8; 2]) -> Self {
+    fn new(root: Candidate, top: i32, kind: TreeKind, v2: bool) -> Self {
+        let shape = kind.shape;
         let size = mix_stafford13(root.variation ^ 0x834e_06a7_d1c2_5fb9);
-        let large = shape == TreeShape::Round && size.is_multiple_of(40);
+        let large = shape == TreeShape::Round
+            && if v2 {
+                (size >> 11) as f64 * (1.0 / (1u64 << 53) as f64) < kind.big
+            } else {
+                size.is_multiple_of(40)
+            };
         let height = if large {
-            i32::from(max) + 3 + (size / 40 % 3) as i32
+            i32::from(kind.height[1]) + 3 + (size / 40 % 3) as i32
         } else {
-            Self::normal_height(root, [min, max])
+            Self::normal_height(root, kind.height)
         };
         let tip = if shape == TreeShape::Cone {
             1 + ((root.variation >> 8) & 1) as i32
@@ -71,6 +104,8 @@ impl Tree {
         };
         Self {
             root,
+            log: kind.log,
+            leaves: kind.leaves,
             top,
             height,
             shape,
@@ -129,15 +164,15 @@ impl Tree {
         };
         let bent = (dx, dz) != (0, 0);
         for y in self.top + 1..=crown - i32::from(bent) {
-            put(0, y, 0, blocks::OAK_LOG);
+            put(0, y, 0, self.log);
         }
         if self.legacy {
             self.legacy_crown(crown, &mut put);
             return;
         }
         if bent {
-            put(dx, crown - 1, dz, blocks::OAK_LOG);
-            put(dx, crown, dz, blocks::OAK_LOG);
+            put(dx, crown - 1, dz, self.log);
+            put(dx, crown, dz, self.log);
         }
         match self.shape {
             TreeShape::Round if self.large => self.large_crown(crown, &mut put),
@@ -147,7 +182,7 @@ impl Tree {
                 let corners = mix_stafford13(self.root.variation ^ 0x5e92_1a76_b40d_3fc8);
                 for (dy, &radius) in radii.iter().enumerate() {
                     let y = bottom + dy as i32;
-                    Self::square_layer(
+                    self.square_layer(
                         (0, 0),
                         y,
                         radius,
@@ -166,7 +201,7 @@ impl Tree {
                 // Give the upper tier a smaller peak when there is room below it.
                 let mut peak = if crown - bottom >= 4 { 2 } else { width };
                 for y in (bottom..=crown).rev() {
-                    Self::square_layer((0, 0), y, radius, |_| true, &mut put);
+                    self.square_layer((0, 0), y, radius, |_| true, &mut put);
                     if radius == peak {
                         radius = (radius - retreat).max(1);
                         peak = width;
@@ -175,12 +210,12 @@ impl Tree {
                     }
                 }
                 for dy in 1..=self.tip {
-                    put(0, crown + dy, 0, blocks::OAK_LEAVES);
+                    put(0, crown + dy, 0, self.leaves);
                 }
             }
             TreeShape::Broad => {
-                Self::square_layer((dx, dz), crown, 3 - i32::from(bent), |_| true, &mut put);
-                Self::square_layer((dx, dz), crown + 1, 2 - i32::from(bent), |_| true, &mut put);
+                self.square_layer((dx, dz), crown, 3 - i32::from(bent), |_| true, &mut put);
+                self.square_layer((dx, dz), crown + 1, 2 - i32::from(bent), |_| true, &mut put);
             }
             TreeShape::None => unreachable!(),
         }
@@ -257,9 +292,9 @@ impl Tree {
                 return;
             }
             let cell = &mut cells[iy][iz][ix];
-            if *cell != blocks::OAK_LOG {
+            if *cell != self.log {
                 *cell = state;
-                if state == blocks::OAK_LOG {
+                if state == self.log {
                     emit(x, y, z, state);
                     queue.push_back(([ix as i32, iy as i32, iz as i32], 0));
                 }
@@ -281,10 +316,10 @@ impl Tree {
                     .get_mut(ny as usize)
                     .and_then(|layer| layer.get_mut(nz as usize))
                     .and_then(|row| row.get_mut(nx as usize))
-                    .filter(|cell| **cell == blocks::OAK_LEAVES)
+                    .filter(|cell| **cell == self.leaves)
                 {
                     *cell = blocks::AIR;
-                    emit(x0 + nx, y0 + ny, z0 + nz, blocks::OAK_LEAVES);
+                    emit(x0 + nx, y0 + ny, z0 + nz, self.leaves);
                     queue.push_back(([nx, ny, nz], distance + 1));
                 }
             }
@@ -305,7 +340,7 @@ impl Tree {
                     {
                         continue;
                     }
-                    put(dx, y, dz, blocks::OAK_LEAVES);
+                    put(dx, y, dz, self.leaves);
                 }
             }
         };
@@ -327,6 +362,7 @@ impl Tree {
     }
 
     fn square_layer(
+        &self,
         (cx, cz): (i32, i32),
         y: i32,
         radius: i32,
@@ -341,7 +377,7 @@ impl Tree {
                 {
                     continue;
                 }
-                put(cx + dx, y, cz + dz, blocks::OAK_LEAVES);
+                put(cx + dx, y, cz + dz, self.leaves);
             }
         }
     }
@@ -361,7 +397,7 @@ impl Tree {
     fn large_crown(&self, crown: i32, put: &mut impl FnMut(i32, i32, i32, BlockState)) {
         let style = self.branch_style();
         let start = ((style >> 8) & 3) as usize;
-        Self::leaf_cluster(
+        self.leaf_cluster(
             (0, 0),
             crown,
             if start & 1 == 0 { (3, 2) } else { (2, 3) },
@@ -376,20 +412,21 @@ impl Tree {
             let length = 1 + ((style >> (12 + branch)) & 1) as i32;
             let mut y = first + ((last - first) * branch + intervals / 2) / intervals;
             for step in 1..=length {
-                put(dx * step, y, dz * step, blocks::OAK_LOG);
+                put(dx * step, y, dz * step, self.log);
                 // Reserve one level for each remaining step.
                 let rise = (crown - y - (length - step)).clamp(0, 2);
                 for _ in 0..rise {
                     y += 1;
-                    put(dx * step, y, dz * step, blocks::OAK_LOG);
+                    put(dx * step, y, dz * step, self.log);
                 }
             }
             let axes = if dx == 0 { (1, 2) } else { (2, 1) };
-            Self::leaf_cluster((dx * length, dz * length), y, axes, put);
+            self.leaf_cluster((dx * length, dz * length), y, axes, put);
         }
     }
 
     fn leaf_cluster(
+        &self,
         (cx, cz): (i32, i32),
         y: i32,
         (rx, rz): (i32, i32),
@@ -404,7 +441,7 @@ impl Tree {
                     if x.abs().max(z.abs()) <= MAX_CROWN_RADIUS
                         && (dx * b).pow(2) + (dz * a).pow(2) <= (a * b).pow(2)
                     {
-                        put(x, y + dy, z, blocks::OAK_LEAVES);
+                        put(x, y + dy, z, self.leaves);
                     }
                 }
             }
@@ -424,9 +461,22 @@ impl TerrainGenerator {
             return None;
         }
         let b = &BIOMES[self.biome_for_height(root.x, root.z, top) as usize];
-        if root.r >= b.tree_density || b.tree_shape == TreeShape::None {
+        if root.r >= b.tree_density {
             return None;
         }
+        let v2 = self.generator() == Generator::Terrain2;
+        let kind = if v2 {
+            choose_kind(b.trees, root.variation)?
+        } else {
+            if b.tree_shape == TreeShape::None {
+                return None;
+            }
+            TreeKind {
+                shape: b.tree_shape,
+                height: b.tree_height,
+                ..LEGACY_OAK
+            }
+        };
         let steep = [
             (root.x - 1, root.z),
             (root.x + 1, root.z),
@@ -453,13 +503,13 @@ impl TerrainGenerator {
         {
             return None;
         }
-        let tree = Tree::new(root, top, b.tree_shape, b.tree_height);
+        let tree = Tree::new(root, top, kind, v2);
         if entrances.is_empty() && tree.fits_world() {
             return Some(tree);
         }
 
         let legacy = Tree {
-            height: Tree::normal_height(root, b.tree_height),
+            height: Tree::normal_height(root, kind.height),
             large: false,
             legacy: true,
             ..tree
@@ -506,7 +556,12 @@ impl TerrainGenerator {
                         if (0..16).contains(&x) && (0..16).contains(&z) {
                             let old = chunk.get(x as usize, y, z as usize);
                             if old == blocks::AIR
-                                || (state == blocks::OAK_LOG && old == blocks::OAK_LEAVES)
+                                || (state == tree.log
+                                    && (blocks::is_oak_leaves(old)
+                                        || matches!(
+                                            blocks::properties(old),
+                                            [("persistent", "false" | "true")]
+                                        )))
                             {
                                 chunk.set(x as usize, y, z as usize, state);
                             }
@@ -537,7 +592,83 @@ impl TerrainGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn terrain2_mixed_biomes_grow_each_registered_tree_kind() {
+        type BiomeSamples = (&'static str, &'static [(i32, i32)]);
+        let samples: [(i64, [BiomeSamples; 5]); 3] = [
+            (
+                0,
+                [
+                    ("spruce_reach", &[(-284, -491), (-41, -491), (-410, -482)]),
+                    ("birch_glade", &[(319, -500), (-419, -482), (202, -482)]),
+                    ("verdant_tangle", &[(166, -500), (175, -500), (184, -500)]),
+                    ("broadleaf_wood", &[(337, -500), (184, -491), (193, -482)]),
+                    ("dune_waste", &[(-482, -500), (31, -500), (247, -500)]),
+                ],
+            ),
+            (
+                2026,
+                [
+                    ("spruce_reach", &[(211, -500), (211, -491), (220, -491)]),
+                    ("birch_glade", &[(103, -491), (94, -482), (436, -455)]),
+                    ("verdant_tangle", &[(-500, -500), (337, -500), (-95, -491)]),
+                    (
+                        "broadleaf_wood",
+                        &[(364, -500), (373, -500), (382, -500), (-194, -491)],
+                    ),
+                    ("dune_waste", &[(-122, -500), (-50, -500), (-131, -491)]),
+                ],
+            ),
+            (
+                -71,
+                [
+                    ("spruce_reach", &[(-167, -500), (-158, -500), (166, -482)]),
+                    ("birch_glade", &[(148, -482), (-383, -473), (265, -464)]),
+                    ("verdant_tangle", &[(13, -500), (76, -500), (337, -455)]),
+                    (
+                        "broadleaf_wood",
+                        &[(-464, -500), (-401, -500), (-230, -500)],
+                    ),
+                    ("dune_waste", &[(94, -491), (94, -482), (94, -473)]),
+                ],
+            ),
+        ];
+        let all_logs: BTreeSet<_> = biomes::iter_for(3)
+            .flat_map(|(_, biome)| biome.trees.iter().map(|kind| kind.log))
+            .collect();
+        for (seed, samples) in samples {
+            let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
+            let mut surface = terrain.surface_sampler();
+            for (name, positions) in samples {
+                let mut seen = BTreeSet::new();
+                let (id, biome) = biomes::iter_for(3).find(|(_, b)| b.name == name).unwrap();
+                for &(cx, cz) in positions {
+                    // Include all roots whose crowns can reach the chunk.
+                    for dz in -MAX_CROWN_RADIUS..16 + MAX_CROWN_RADIUS {
+                        for dx in -MAX_CROWN_RADIUS..16 + MAX_CROWN_RADIUS {
+                            let (x, z) = (cx * 16 + dx, cz * 16 + dz);
+                            assert_eq!(terrain.biome_for_height(x, z, surface(x, z)), id);
+                        }
+                    }
+                    let chunk = terrain.generate(cx, cz);
+                    for section in &chunk.sections {
+                        for &log in &all_logs {
+                            if section.states.count(|state| state == log) > 0 {
+                                seen.insert(log);
+                            }
+                        }
+                    }
+                }
+                assert_eq!(
+                    seen,
+                    biome.trees.iter().map(|kind| kind.log).collect(),
+                    "seed={seed}, biome={name}",
+                );
+            }
+        }
+    }
 
     #[test]
     fn generated_tree_shapes_have_leaf_paths_to_logs_within_six_steps() {
@@ -769,8 +900,12 @@ mod tests {
                 variation: mix_stafford13(variation),
             },
             100,
-            shape,
-            [height, height],
+            TreeKind {
+                shape,
+                height: [height, height],
+                ..LEGACY_OAK
+            },
+            false,
         )
     }
 
