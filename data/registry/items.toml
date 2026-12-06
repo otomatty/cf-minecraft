@@ -1883,3 +1883,80 @@ texture = "villagebell"
 name = "ladder"
 id = 577
 block = "ladder"
+
+[[items]]
+name = "blast_furnace"
+id = 578
+block = "blast_furnace"
+
+[[items]]
+name = "smoker"
+id = 579
+block = "smoker"
+
+[[items]]
+name = "grindstone"
+id = 580
+block = "grindstone"
+
+[[items]]
+name = "smithing_table"
+id = 581
+block = "smithing_table"
+
+[[items]]
+name = "stonecutter"
+id = 582
+block = "stonecutter"
+
+[[items]]
+name = "loom"
+id = 583
+block = "loom"
+
+[[items]]
+name = "fletching_table"
+id = 584
+block = "fletching_table"
+
+[[items]]
+name = "cartography_table"
+id = 585
+block = "cartography_table"
+
+[[items]]
+name = "lectern"
+id = 586
+block = "lectern"
+
+[[items]]
+name = "cauldron"
+id = 587
+block = "cauldron"
+texture = "cauldron_item"
+
+[[items]]
+name = "brewing_stand"
+id = 588
+block = "brewing_stand"
+texture = "brewing_stand_item"
+
+[[items]]
+name = "composter"
+id = 589
+block = "composter"
+
+[[items]]
+name = "barrel"
+id = 590
+block = "barrel"
+
+[[items]]
+name = "emerald"
+id = 591
+texture = "emerald"
+
+[[items]]
+name = "drink"
+id = 592
+texture = "honey_bottle"

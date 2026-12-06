@@ -85,6 +85,7 @@ struct Globals {
 @group(0) @binding(7) var tintSampler: sampler;
 @group(0) @binding(8) var<storage, read> materialLayers: array<u32>;
 @group(0) @binding(9) var texOverflow: texture_2d_array<f32>;
+@group(0) @binding(10) var texLast: texture_2d_array<f32>;
 
 fn materialLayer(layer: u32) -> u32 {
 	if (layer < arrayLength(&materialLayers)) { return materialLayers[layer]; }
@@ -210,12 +211,16 @@ fn vsDrop(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) 
 
 fn sampleAtlas(uv: vec2<f32>, layer: u32) -> vec4<f32> {
 	let firstLayers = textureNumLayers(tex);
+	let secondLayers = textureNumLayers(texOverflow);
+	let thirdStart = firstLayers + secondLayers;
 	let firstLayer = min(layer, firstLayers - 1u);
-	let secondLayer = min(max(layer, firstLayers) - firstLayers, textureNumLayers(texOverflow) - 1u);
-	// Sample both arrays in uniform control flow for implicit mip selection.
+	let secondLayer = min(max(layer, firstLayers) - firstLayers, secondLayers - 1u);
+	let thirdLayer = min(max(layer, thirdStart) - thirdStart, textureNumLayers(texLast) - 1u);
+	// Sample the arrays in uniform control flow for implicit mip selection.
 	let first = textureSample(tex, samp, uv, firstLayer);
 	let second = textureSample(texOverflow, samp, uv, secondLayer);
-	return select(first, second, layer >= firstLayers);
+	let third = textureSample(texLast, samp, uv, thirdLayer);
+	return select(select(first, second, layer >= firstLayers), third, layer >= thirdStart);
 }
 
 @fragment
@@ -295,6 +300,9 @@ const cutoutBlockTextures = new Set([
 	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 	"lantern", "ladder",
+	"grindstone_pivot", "grindstone_round", "grindstone_side",
+	"stonecutter2_side", "stonecutter2_saw", "cauldron_top", "cauldron_bottom", "brewing_stand",
+	"composter_top", "compost", "compost_ready",
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
@@ -314,7 +322,7 @@ export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {
 
 const waterNames = ["water", "water_flow"];
 const DEFAULT_MAX_TEXTURE_ARRAY_LAYERS = 256;
-export const BLOCK_ATLAS_LABELS = ["block atlas", "block atlas overflow"] as const;
+export const BLOCK_ATLAS_LABELS = ["block atlas", "block atlas overflow", "block atlas overflow 2"] as const;
 
 export function textureArrayLayerCount(names: readonly string[]): number {
 	const waterLayers = waterNames.some(name => names.includes(name)) ? waterNames.length * WATER_FRAME_COUNT : 0;
@@ -322,13 +330,13 @@ export function textureArrayLayerCount(names: readonly string[]): number {
 }
 
 export function planTextureArrays(needed: number, adapterLimit: number) {
-	if (needed > 2 * adapterLimit) {
+	if (needed > BLOCK_ATLAS_LABELS.length * adapterLimit) {
 		throw new Error(`ブロック用テクスチャに ${needed} 層必要ですが、この WebGPU アダプターの上限は ${adapterLimit} 層です。`);
 	}
 	const firstLayers = Math.min(needed, adapterLimit);
 	return {
-		firstLayers,
-		secondLayers: Math.max(1, needed - firstLayers),
+		layers: Array.from({ length: Math.ceil(needed / adapterLimit) },
+			(_, i) => Math.min(needed - i * adapterLimit, adapterLimit)),
 		requiredLimit: firstLayers > DEFAULT_MAX_TEXTURE_ARRAY_LAYERS ? firstLayers : undefined,
 	};
 }
@@ -596,7 +604,7 @@ export class Renderer {
 	private readonly heldItemTextures: ReadonlyMap<string, number>;
 
 	private constructor(canvas: HTMLCanvasElement, device: GPUDevice, adapterInfo: string, layout: TextureLayout,
-		{ firstLayers, secondLayers }: ReturnType<typeof planTextureArrays>, playerNames: PlayerNames, pack?: TexturePack, options?: RendererOptions) {
+		{ layers: atlasLayers }: ReturnType<typeof planTextureArrays>, playerNames: PlayerNames, pack?: TexturePack, options?: RendererOptions) {
 		const { names: textureNames } = layout;
 		this.playerNames = playerNames;
 		this.heldItemTextures = new Map(textureNames.map((name, index) => [name, index]));
@@ -646,8 +654,7 @@ export class Renderer {
 			textureBindingViewDimension: "2d-array",
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 		});
-		const texture = createBlockArray(firstLayers, BLOCK_ATLAS_LABELS[0]);
-		const textureOverflow = layerCount > firstLayers ? createBlockArray(secondLayers, BLOCK_ATLAS_LABELS[1]) : undefined;
+		const textures = atlasLayers.map((layers, i) => createBlockArray(layers, BLOCK_ATLAS_LABELS[i]));
 		const dummyAtlas = device.createTexture({
 			size: [1, 1, 1], format: "rgba8unorm", textureBindingViewDimension: "2d-array",
 			usage: GPUTextureUsage.TEXTURE_BINDING,
@@ -714,8 +721,11 @@ export class Renderer {
 			effectArt = nextEffects;
 
 			const layers = [...tiles, ...cracks.map(pixels => pixels ?? transparent), ...water, missingTile];
-			uploadAtlas(texture, layers.slice(0, firstLayers), 0);
-			if (textureOverflow) uploadAtlas(textureOverflow, layers.slice(firstLayers), firstLayers);
+			let start = 0;
+			for (const [i, texture] of textures.entries()) {
+				uploadAtlas(texture, layers.slice(start, start + atlasLayers[i]), start);
+				start += atlasLayers[i];
+			}
 			// The luminous core occupies roughly 10 of the 32 source pixels.
 			this.sunSize = sun ? 0.13 * 3 : 0;
 			this.moonSize = moon ? 0.10 * 3 : 0;
@@ -797,6 +807,7 @@ export class Renderer {
 			{ binding: 7, visibility: GPUShaderStage.VERTEX, sampler: {} },
 			{ binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
 			{ binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
+			{ binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: "2d-array" } },
 		] });
 		const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [terrainLayout] });
 		const terrainPipeline = (layer: number, constants: Record<string, number> = { renderLayer: layer }) => device.createRenderPipeline({
@@ -865,7 +876,7 @@ export class Renderer {
 		this.tintTexture = device.createTexture({ size: [256, 256, 3], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 		const lightSampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
 		const tintSampler = device.createSampler({ addressModeU: "repeat", addressModeV: "repeat", minFilter: "linear", magFilter: "linear" });
-		const bindAtlas = (atlas: GPUTexture, overflow = dummyAtlas) => device.createBindGroup({
+		const bindAtlas = (atlas: GPUTexture, overflow?: GPUTexture, last?: GPUTexture) => device.createBindGroup({
 			layout: terrainLayout,
 			entries: [
 				{ binding: 0, resource: { buffer: this.globals } },
@@ -877,10 +888,11 @@ export class Renderer {
 				{ binding: 6, resource: this.tintTexture.createView({ dimension: "2d-array" }) },
 				{ binding: 7, resource: tintSampler },
 				{ binding: 8, resource: { buffer: materialLayers } },
-				{ binding: 9, resource: overflow },
+				{ binding: 9, resource: overflow?.createView({ dimension: "2d-array" }) ?? dummyAtlas },
+				{ binding: 10, resource: last?.createView({ dimension: "2d-array" }) ?? dummyAtlas },
 			],
 		});
-		this.terrainBind = bindAtlas(texture, textureOverflow?.createView({ dimension: "2d-array" }));
+		this.terrainBind = bindAtlas(textures[0], textures[1], textures[2]);
 		const customSkins = device.createTexture({
 			size: [SKIN_SIZE, SKIN_SIZE, MAX_CUSTOM_SKINS], format: "rgba8unorm",
 			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,

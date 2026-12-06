@@ -52,6 +52,12 @@ pub enum Model {
     Anvil,
     Bell,
     Ladder,
+    Grindstone,
+    Stonecutter,
+    Lectern,
+    Cauldron,
+    BrewingStand,
+    Composter,
 }
 
 #[derive(Clone, Copy)]
@@ -317,6 +323,33 @@ pub const FACE_NORMALS: [[i32; 3]; 6] = [
     [1, 0, 0],
 ];
 
+/// Rotate a north-facing point in block sixteenths to a cardinal facing.
+pub fn rotate_horizontal([x, y, z]: [i32; 3], facing: usize) -> [i32; 3] {
+    match facing {
+        1 => [16 - x, y, 16 - z],
+        2 => [z, y, 16 - x],
+        3 => [16 - z, y, x],
+        _ => [x, y, z],
+    }
+}
+
+fn workstation_facing_layout(state: BlockState) -> Option<(BlockState, u16)> {
+    match block(state)?.first {
+        first @ (BLAST_FURNACE | SMOKER) => Some((first, 2)),
+        first @ (GRINDSTONE | STONECUTTER | LOOM | LECTERN) => Some((first, 1)),
+        _ => None,
+    }
+}
+
+pub fn workstation_for_facing(state: BlockState, facing: usize) -> BlockState {
+    if !(BLAST_FURNACE..CAULDRON).contains(&state) {
+        return state;
+    }
+    workstation_facing_layout(state).map_or(state, |(first, stride)| {
+        first + facing as u16 * stride + (state - first) % stride
+    })
+}
+
 pub fn torch_for_face(face: usize) -> Option<BlockState> {
     match face {
         1 => Some(TORCH),
@@ -434,6 +467,62 @@ fn aligned_box(min: [u8; 3], max: [u8; 3], along_x: bool) -> Box16 {
     bounds
 }
 
+fn workstation_boxes(state: BlockState, purpose: ShapePurpose, mut visit: impl FnMut(Box16)) {
+    let base = block(state).unwrap().first;
+    let facing = usize::from(state - base);
+    let mut oriented = |min: [u8; 3], max: [u8; 3]| {
+        let a = rotate_horizontal(min.map(i32::from), facing);
+        let b = rotate_horizontal(max.map(i32::from), facing);
+        visit(Box16 {
+            min: std::array::from_fn(|axis| a[axis].min(b[axis]) as u8),
+            max: std::array::from_fn(|axis| a[axis].max(b[axis]) as u8),
+        });
+    };
+    let render = purpose == ShapePurpose::Render;
+    match base {
+        GRINDSTONE if render => {
+            oriented([1, 0, 6], [4, 9, 10]);
+            oriented([12, 0, 6], [15, 9, 10]);
+            oriented([1, 9, 3], [4, 15, 13]);
+            oriented([12, 9, 3], [15, 15, 13]);
+            oriented([4, 4, 2], [12, 16, 14]);
+        }
+        GRINDSTONE => oriented([1, 0, 2], [15, 16, 14]),
+        STONECUTTER if render => {
+            oriented([0, 0, 0], [16, 9, 16]);
+            oriented([0, 9, 8], [16, 16, 8]);
+        }
+        STONECUTTER => visit(FULL_BOX),
+        LECTERN if render => {
+            oriented([1, 0, 1], [15, 2, 15]);
+            oriented([5, 2, 5], [11, 10, 11]);
+            oriented([1, 10, 1], [15, 12, 6]);
+            oriented([1, 10, 6], [15, 14, 10]);
+            oriented([1, 10, 10], [15, 16, 15]);
+        }
+        LECTERN => oriented([1, 0, 1], [15, 16, 15]),
+        BREWING_STAND => visit(Box16 {
+            min: [1, 0, 1],
+            max: [15, if render { 2 } else { 16 }, 15],
+        }),
+        CAULDRON | COMPOSTER if render => {
+            let (floor, rim) = if base == CAULDRON { (4, 3) } else { (2, 2) };
+            let far = 16 - rim;
+            for (min, max) in [
+                ([0, 0, 0], [16, floor, 16]),
+                ([0, floor, 0], [16, 16, rim]),
+                ([0, floor, far], [16, 16, 16]),
+                ([0, floor, rim], [rim, 16, far]),
+                ([far, floor, rim], [16, 16, far]),
+            ] {
+                visit(Box16 { min, max });
+            }
+        }
+        CAULDRON | COMPOSTER => visit(FULL_BOX),
+        _ => unreachable!(),
+    }
+}
+
 pub fn shape_boxes(
     state: BlockState,
     neighbor: impl Fn(i32, i32, i32) -> BlockState,
@@ -450,6 +539,12 @@ pub fn shape_boxes(
     match info(state).model {
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
+        Model::Grindstone
+        | Model::Stonecutter
+        | Model::Lectern
+        | Model::Cauldron
+        | Model::BrewingStand
+        | Model::Composter => workstation_boxes(state, purpose, visit),
         Model::Cross => PLANT.iter().copied().for_each(visit),
         Model::Door => visit(wall_panel(door_side(state).unwrap(), 3)),
         Model::Ladder => visit(wall_panel(attachment_face(state).unwrap() ^ 1, 1)),
@@ -632,6 +727,12 @@ pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
     if backed_leaf_texture(new).is_some() && properties(new) == [("persistent", "false")] {
         return false;
     }
+    if (BLAST_FURNACE..BARREL + 12).contains(&new) {
+        let active = info(new).emission != 0
+            || contained_surface_texture(new).is_some()
+            || (new >= BARREL && !(new - BARREL).is_multiple_of(2));
+        return !active && (matches!(old, AIR | SHORT_GRASS) || is_water(old));
+    }
     is_valid(new) && (info(new).model != Model::Cross || occludes(below))
 }
 
@@ -724,12 +825,12 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 502));
+        assert_eq!((TORCH, WALL_TORCH), (77, 78));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
         assert_eq!(torch_for_face(6), None);
-        for (face, state) in (1..6).zip(TORCH..COUNT) {
+        for (face, state) in (1..6).zip(TORCH..WALL_TORCH + 4) {
             let torch = info(state);
             assert_eq!(torch_for_face(face), Some(state));
             assert_eq!(torch_face(state), Some(face));
@@ -762,7 +863,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 502));
+        assert_eq!(BED, 86);
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

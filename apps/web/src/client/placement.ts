@@ -7,7 +7,8 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder";
+	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
+		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
 	washesAway: boolean;
 	texture: string;
@@ -17,6 +18,9 @@ export interface BlockStateInfo {
 }
 
 const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
+const workstationFacing = new Map([
+	["blast_furnace", 2], ["smoker", 2], ["grindstone", 1], ["stonecutter", 1], ["loom", 1], ["lectern", 1],
+]);
 
 export const flowerNames = new Set([
 	"red_flower", "yellow_flower", "allium", "azure_bluet", "blue_orchid", "cornflower", "lily_of_the_valley",
@@ -54,7 +58,8 @@ export function placementState(
 	const bed = block.name === "bed";
 	const door = block.model === "door";
 	const axial = block.model === "anvil" || block.model === "bell";
-	if ((stairs || bed || door || axial) && !Number.isFinite(yaw)) return null;
+	const facingStride = workstationFacing.get(block.name);
+	if ((stairs || bed || door || axial || facingStride) && !Number.isFinite(yaw)) return null;
 	const target = getBlock(hit.x, hit.y, hit.z);
 	if (slab && registry[target]?.first === block.first
 		&& ((target === block.first && hit.face === 1) || (target === block.first + 1 && hit.face === 0))) {
@@ -79,12 +84,14 @@ export function placementState(
 		return { x, y, z, state: block.first + Number(hanging) };
 	}
 	let state = block.stateName.endsWith("[persistent=true]") ? selected : block.first;
-	if (stairs || bed || door || axial) {
+	if (stairs || bed || door || axial || facingStride) {
 		const normalized = ((yaw % 360) + 360) % 360;
 		const quadrant = Math.floor((normalized + 45) / 90) % 4;
 		// Door offsets reverse the facing used by stairs and beds.
-		state += axial ? 1 - quadrant % 2 : (door ? [0, 12, 4, 8] : [2, 4, 0, 6])[quadrant];
+		state += axial ? 1 - quadrant % 2 : door || facingStride
+			? [0, 3, 1, 2][quadrant] * (facingStride ?? 4) : [2, 4, 0, 6][quadrant];
 	}
+	if (block.name === "barrel") state += (hit.face < 2 ? hit.face ^ 1 : hit.face) * 2;
 	if (door && getBlock(x, y + 1, z) !== 0) return null;
 	if (slab || stairs) state += hit.face === 0 || (hit.face > 1 && hit.hitY >= 0.5) ? 1 : 0;
 	if (slab && registry[current]?.first === block.first && current < block.first + 2 && current !== state) {

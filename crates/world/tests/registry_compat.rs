@@ -169,7 +169,7 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
-            347, 350, 353, 356, 359, 362, 363, 502, 14
+            347, 350, 353, 356, 359, 362, 363, 563, 14
         ]
     );
     for state in 0..COUNT {
@@ -360,8 +360,12 @@ fn village_decorations_keep_state_order_items_and_materials() {
     ] {
         assert_eq!(collision_boxes(state, |_, _, _| AIR), [Box16 { min, max }]);
     }
+    let next_layer = TEXTURES
+        .iter()
+        .position(|name| *name == "blast_furnace_front_off")
+        .unwrap();
     assert_eq!(
-        &TEXTURES[TEXTURES.len() - 8..],
+        &TEXTURES[next_layer - 8..next_layer],
         &[
             "mangrove_door_top",
             "lantern",
@@ -373,6 +377,82 @@ fn village_decorations_keep_state_order_items_and_materials() {
             "ladder",
         ]
     );
+}
+
+#[test]
+fn workstation_state_order_items_and_mining() {
+    use world::items::{self, ToolKind};
+
+    let horizontal = ["north", "south", "west", "east"];
+    for (item_offset, (first, name, states, tool, tier, ticks)) in [
+        (502, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
+        (510, "smoker", 8, ToolKind::Pickaxe, 1, 70),
+        (518, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
+        (522, "smithing_table", 1, ToolKind::Axe, 0, 50),
+        (523, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
+        (527, "loom", 4, ToolKind::Axe, 0, 50),
+        (531, "fletching_table", 1, ToolKind::Axe, 0, 50),
+        (532, "cartography_table", 1, ToolKind::Axe, 0, 50),
+        (533, "lectern", 4, ToolKind::Axe, 0, 50),
+        (537, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
+        (541, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
+        (542, "composter", 9, ToolKind::Axe, 0, 40),
+        (551, "barrel", 12, ToolKind::Axe, 0, 50),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 578 + item_offset as u16;
+        let item = items::info(id).unwrap();
+        assert_eq!((item.name, item.block), (name, Some(first)));
+        let pick = items::by_name("wooden_pickaxe").unwrap();
+        let axe = items::by_name("wooden_axe").unwrap();
+        for offset in 0..states {
+            let state = first + offset;
+            let index = offset as usize;
+            let on = index % 2 == 1;
+            let suffix = match name {
+                "blast_furnace" | "smoker" => {
+                    format!("[facing={},lit={on}]", horizontal[index / 2])
+                }
+                "grindstone" | "stonecutter" | "loom" | "lectern" => {
+                    format!("[facing={}]", horizontal[index])
+                }
+                "cauldron" | "composter" => format!("[level={index}]"),
+                "barrel" => format!(
+                    "[facing={},open={on}]",
+                    ["up", "down", "north", "south", "west", "east"][index / 2]
+                ),
+                _ => String::new(),
+            };
+            assert_eq!(state_name(state), format!("{name}{suffix}"));
+            assert_eq!(block(state).unwrap().count, states);
+            assert_eq!(items::for_block(state), Some(id));
+            assert_eq!(items::mining_drop(state), Some(id));
+            let info = info(state);
+            assert_eq!(
+                (info.tool, info.min_tier, info.dig_ticks),
+                (Some(tool), tier, Some(ticks))
+            );
+            let (with_tool, drops) = items::mining(
+                state,
+                Some(if tool == ToolKind::Pickaxe { pick } else { axe }),
+            )
+            .unwrap();
+            let (by_hand, hand_drops) = items::mining(state, None).unwrap();
+            assert!(drops && with_tool < by_hand);
+            assert_eq!(hand_drops, tier == 0);
+            assert_eq!(info.emission, if states == 8 && on { 13 } else { 0 });
+            assert_eq!(collision_boxes(state, |_, _, _| AIR).len(), 1);
+        }
+    }
+    for (id, name, sprite) in [(591, "emerald", "emerald"), (592, "drink", "honey_bottle")] {
+        let item = items::info(id).unwrap();
+        assert_eq!(
+            (item.name, item.block, item.texture, item.food),
+            (name, None, Some(sprite), None)
+        );
+    }
 }
 
 #[test]

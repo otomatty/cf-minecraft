@@ -116,8 +116,34 @@ test("decorations select their support face or yaw axis", () => {
 	assert.equal(place("bell", 1, 180)?.state, 497);
 });
 
+test("workstations face the player and barrels follow the clicked face normal", () => {
+	for (const [yaw, facing] of [[0, "north"], [90, "east"], [180, "south"], [270, "west"]] as const) {
+		for (const name of ["blast_furnace", "smoker", "grindstone", "stonecutter", "loom", "lectern"]) {
+			const lit = name === "blast_furnace" || name === "smoker";
+			const suffix = lit ? ",lit=false" : "";
+			const placed = placementState(registry, id(name) + Number(lit), hit(5), yaw - 360, world());
+			assert.equal(placed?.state, id(`${name}[facing=${facing}${suffix}]`));
+		}
+	}
+	for (const [face, facing] of ["down", "up", "north", "south", "west", "east"].entries()) {
+		const placed = placementState(registry, id("barrel") + 1, hit(face), 90, world(stone, air, air));
+		assert.equal(placed?.state, id(`barrel[facing=${facing},open=false]`));
+	}
+	for (const name of ["cauldron", "composter"]) {
+		assert.equal(placementState(registry, id(`${name}[level=2]`), hit(1), 0, world())?.state, id(name));
+	}
+	assert.equal(placementState(registry, id("brewing_stand"), hit(5), 0, world(stone, air, air))?.state, id("brewing_stand"));
+});
+
+test("the fixture supplies workstation details, contents and item sprites", () => {
+	for (const name of ["stonecutter2_saw", "brewing_stand", "cauldron_inner", "cauldron_water",
+		"compost", "compost_ready", "barrel_top_open", "cauldron_item", "brewing_stand_item", "emerald", "honey_bottle"]) {
+		assert.equal(packTile(name).length, 16 * 16 * 4, name);
+	}
+});
+
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 502);
+	assert.equal(registry.length, 563);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -475,8 +501,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 474);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 218, requiredLimit: undefined });
+	assert.equal(count, 529);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 17], requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {

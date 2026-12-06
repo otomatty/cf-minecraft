@@ -34,23 +34,25 @@ test("the registry texture array includes block and item layers, cracks, water a
 });
 
 test("the atlas plan respects the adapter limit and requests only limits above the default", () => {
-	for (const [needed, limit, firstLayers, secondLayers, requiredLimit] of [
-		[283, 256, 256, 27, undefined],
-		[512, 256, 256, 256, undefined],
-		[283, 8192, 283, 1, 283],
-		[600, 512, 512, 88, 512],
-		[257, 256, 256, 1, undefined],
-		[256, 8192, 256, 1, undefined],
-		[190, 256, 190, 1, undefined],
+	for (const [needed, limit, layers, requiredLimit] of [
+		[283, 256, [256, 27], undefined],
+		[512, 256, [256, 256], undefined],
+		[513, 256, [256, 256, 1], undefined],
+		[768, 256, [256, 256, 256], undefined],
+		[283, 8192, [283], 283],
+		[600, 512, [512, 88], 512],
+		[257, 256, [256, 1], undefined],
+		[256, 8192, [256], undefined],
+		[190, 256, [190], undefined],
 	] as const) {
-		assert.deepEqual(planTextureArrays(needed, limit), { firstLayers, secondLayers, requiredLimit });
+		assert.deepEqual(planTextureArrays(needed, limit), { layers, requiredLimit });
 	}
-	assert.throws(() => planTextureArrays(513, 256), {
-		message: "ブロック用テクスチャに 513 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
+	assert.throws(() => planTextureArrays(769, 256), {
+		message: "ブロック用テクスチャに 769 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
 	});
 });
 
-test("an atlas that exceeds two arrays reports the required and available limits", async (t) => {
+test("an atlas that exceeds three arrays reports the required and available limits", async (t) => {
 	Object.defineProperty(navigator, "gpu", { configurable: true, value: {
 		requestAdapter: async () => ({
 			limits: { maxTextureArrayLayers: 256 },
@@ -58,9 +60,9 @@ test("an atlas that exceeds two arrays reports the required and available limits
 		}),
 	} });
 	t.after(() => Reflect.deleteProperty(navigator, "gpu"));
-	const layout = { names: Array<string>(502).fill("stone"), spriteStart: 502 };
+	const layout = { names: Array<string>(758).fill("stone"), spriteStart: 758 };
 	await assert.rejects(Renderer.create({} as HTMLCanvasElement, layout, null!), {
-		message: "ブロック用テクスチャに 513 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
+		message: "ブロック用テクスチャに 769 層必要ですが、この WebGPU アダプターの上限は 256 層です。",
 	});
 });
 
@@ -156,34 +158,38 @@ async function checkAtlasRendering(t: TestContext, adapterLimit: number) {
 	};
 	const primary = boundTexture(renderer["terrainBind"], 2);
 	const overflow = boundTexture(renderer["terrainBind"], 9);
+	const last = boundTexture(renderer["terrainBind"], 10);
 	const dummy = boundTexture(renderer["customSkinBind"], 9);
 	assert.deepEqual(dummy.descriptor.size, [1, 1, 1]);
 	assert.equal(dummy.descriptor.textureBindingViewDimension, "2d-array");
 	assert.equal(boundTexture(renderer["mobBind"]!, 9), dummy);
 	assert.equal(boundTexture(renderer["effectBind"]!, 9), dummy);
-	assert.deepEqual(primary.descriptor.size, [TEX_SIZE, TEX_SIZE, firstLayers]);
-	if (firstLayers === layerCount) {
-		assert.equal(overflow, dummy);
-		assert.equal(atlasWrites.size, 1);
-	} else {
-		assert.deepEqual(overflow.descriptor.size, [TEX_SIZE, TEX_SIZE, layerCount - firstLayers]);
-		assert.equal(atlasWrites.size, 2);
+	for (const group of [renderer["customSkinBind"], renderer["mobBind"]!, renderer["effectBind"]!]) {
+		assert.equal(boundTexture(group, 10), dummy);
 	}
+	const pages = [primary, overflow, last];
+	const counts = planTextureArrays(layerCount, adapterLimit).layers;
+	assert.equal(atlasWrites.size, counts.length);
 	renderer.applyTexturePack(fixture);
-	for (const [texture, writes] of atlasWrites) {
-		const count = texture === primary ? firstLayers : layerCount - firstLayers;
+	const tileBytes = TEX_SIZE ** 2 * 4;
+	const expectedLayers = [...atlas.tiles, ...atlas.cracks.map(tile => tile ?? new Uint8Array(tileBytes)), ...atlas.water, missingTile];
+	let start = 0;
+	for (const [i, texture] of pages.entries()) {
+		const count = counts[i];
+		if (!count) {
+			assert.equal(texture, dummy);
+			continue;
+		}
+		assert.deepEqual(texture.descriptor.size, [TEX_SIZE, TEX_SIZE, count]);
+		const writes = atlasWrites.get(texture)!;
 		assert.deepEqual([...writes.keys()], [0, 1, 2, 3, 4]);
 		for (const [level, pixels] of writes) assert.equal(pixels.length, count * 4 * (TEX_SIZE >> level) ** 2);
+		const baseMip = writes.get(0)!;
+		assert.deepEqual(baseMip.slice(0, tileBytes), expectedLayers[start]);
+		assert.deepEqual(baseMip.slice(-tileBytes), expectedLayers[start + count - 1]);
+		start += count;
 	}
-	const firstBaseMip = atlasWrites.get(primary)!.get(0)!;
-	const lastBaseMip = atlasWrites.get(firstLayers === layerCount ? primary : overflow)!.get(0)!;
-	const tileBytes = TEX_SIZE ** 2 * 4;
-	assert.deepEqual(lastBaseMip.slice(-tileBytes), missingTile);
-	if (firstLayers < layerCount) {
-		const expectedLayers = [...atlas.tiles, ...atlas.cracks.map(tile => tile ?? new Uint8Array(tileBytes)), ...atlas.water, missingTile];
-		assert.deepEqual(firstBaseMip.slice(-tileBytes), expectedLayers[firstLayers - 1]);
-		assert.deepEqual(lastBaseMip.slice(0, tileBytes), expectedLayers[firstLayers]);
-	}
+	assert.equal(start, layerCount);
 }
 
 for (const adapterLimit of [256, 512]) {
@@ -191,11 +197,12 @@ for (const adapterLimit of [256, 512]) {
 		t => checkAtlasRendering(t, adapterLimit));
 }
 
-test("the terrain shader samples both arrays with clamped layer indices before selecting", () => {
+test("the terrain shader samples all atlas arrays with clamped layer indices before selecting", () => {
 	const shader = terrainShader({ names: [], spriteStart: 0 });
 	assert.match(shader, /let firstLayer = min\(layer, firstLayers - 1u\);/);
-	assert.match(shader, /let secondLayer = min\(max\(layer, firstLayers\) - firstLayers, textureNumLayers\(texOverflow\) - 1u\);/);
-	assert.match(shader, /let first = textureSample\(tex, samp, uv, firstLayer\);\s+let second = textureSample\(texOverflow, samp, uv, secondLayer\);\s+return select\(first, second, layer >= firstLayers\);/);
+	assert.match(shader, /let secondLayer = min\(max\(layer, firstLayers\) - firstLayers, secondLayers - 1u\);/);
+	assert.match(shader, /let thirdLayer = min\(max\(layer, thirdStart\) - thirdStart, textureNumLayers\(texLast\) - 1u\);/);
+	assert.match(shader, /let first = textureSample\(tex, samp, uv, firstLayer\);\s+let second = textureSample\(texOverflow, samp, uv, secondLayer\);\s+let third = textureSample\(texLast, samp, uv, thirdLayer\);\s+return select\(select\(first, second, layer >= firstLayers\), third, layer >= thirdStart\);/);
 	assert.match(shader, /pixel = sampleAtlas\(in.uv, in.layer\);/);
 });
 

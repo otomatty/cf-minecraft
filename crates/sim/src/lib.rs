@@ -1714,6 +1714,8 @@ impl Server {
                     self.place_door(id, [x, y, z], state);
                     return;
                 }
+                let facing = bed::facing_from_yaw(self.clients[&id].yaw) ^ 1;
+                let state = blocks::workstation_for_facing(state, facing);
                 self.change_block(id, [x, y, z], state, true);
             }
         }
@@ -4295,6 +4297,59 @@ mod tests {
                 .inventory
                 .set(0, Some(stack))
                 .unwrap();
+        }
+    }
+
+    #[test]
+    fn workstations_place_inactive_and_face_the_player_or_the_clicked_side() {
+        let (mut s, [x, y, z]) = survival();
+        let pos = [x, y, z + 1];
+        for (selected, invalid, placed) in [
+            (
+                blocks::BLAST_FURNACE,
+                Some(blocks::BLAST_FURNACE + 1),
+                blocks::BLAST_FURNACE + 6,
+            ),
+            (blocks::SMOKER, Some(blocks::SMOKER + 1), blocks::SMOKER + 6),
+            (blocks::GRINDSTONE, None, blocks::GRINDSTONE + 3),
+            (blocks::STONECUTTER, None, blocks::STONECUTTER + 3),
+            (blocks::LOOM, None, blocks::LOOM + 3),
+            (blocks::LECTERN, None, blocks::LECTERN + 3),
+            (
+                blocks::CAULDRON,
+                Some(blocks::CAULDRON + 3),
+                blocks::CAULDRON,
+            ),
+            (
+                blocks::COMPOSTER,
+                Some(blocks::COMPOSTER + 8),
+                blocks::COMPOSTER,
+            ),
+            (
+                blocks::BARREL + 2,
+                Some(blocks::BARREL + 3),
+                blocks::BARREL + 2,
+            ),
+        ] {
+            let client = s.clients.get_mut(&1).unwrap();
+            client.yaw = 90.0;
+            let stack = Some(Stack {
+                item: items::for_block(selected).unwrap(),
+                count: 1,
+                damage: 0,
+            });
+            client.inventory.set(0, stack).unwrap();
+            if let Some(state) = invalid {
+                edit(&mut s, pos, state);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.clients[&1].inventory.selected_stack(), stack);
+            }
+            edit(&mut s, pos, selected);
+            s.tick();
+            assert_eq!(s.get_block(x, y, z + 1), Some(placed));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+            s.world.set_block(x, y, z + 1, blocks::AIR);
         }
     }
 

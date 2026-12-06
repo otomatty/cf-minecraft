@@ -147,6 +147,13 @@ function fixturePng(name, item, color) {
 		else if (stem) opaque = y > 3 && (x === 7 || x === 8);
 		else if (name === "ladder") opaque = x === 2 || x === 3 || x === 12 || x === 13
 			|| (x > 0 && x < 15 && (y % 4 === 1 || y % 4 === 2));
+		else if (name === "brewing_stand") opaque = x === 7 || x === 8 || (y >= 5 && y <= 10 && x >= 3 && x <= 12);
+		else if (name === "stonecutter2_side") opaque = y >= 7;
+		else if (name === "stonecutter2_saw") opaque = y >= 9 && Math.abs(x - 7.5) < y - 7;
+		else if (name === "cauldron_top" || name === "composter_top") {
+			const rim = name === "cauldron_top" ? 3 : 2;
+			opaque = Math.min(x, y, 15 - x, 15 - y) < rim;
+		} else if (name === "compost" || name === "compost_ready") opaque = Math.min(x, y, 15 - x, 15 - y) >= 2;
 		if (!opaque) return [0, 0, 0, 0];
 		const shade = frameShades[Math.floor(row / size)] + (color ? 0 : ((x * 13 + y * 7 + hash) % 31) - 15);
 		if (leaves && tintedLeafTextures.includes(name) && !color) {
@@ -582,9 +589,10 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const item = itemNames.has(name);
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
-		if (name === "lantern_item") {
-			items.lantern = { textures: folder + "lantern" };
-			images.push(["resource_pack/" + folder + "lantern.png", fixturePng(name, true, colors[name])]);
+		if (item && ["lantern_item", "cauldron_item", "brewing_stand_item"].includes(name)) {
+			const key = name.slice(0, -5);
+			items[key] = { textures: folder + key };
+			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);

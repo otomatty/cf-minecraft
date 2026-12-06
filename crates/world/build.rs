@@ -119,6 +119,7 @@ struct Block {
     emission: u8,
     texture: Option<String>,
     backed_leaf_texture: Option<String>,
+    detail: Option<String>,
     #[serde(alias = "up")]
     top: Option<String>,
     #[serde(alias = "down")]
@@ -152,9 +153,13 @@ struct State {
     model: Option<String>,
     occludes: Option<bool>,
     opacity: Option<u8>,
+    emission: Option<u8>,
     texture: Option<String>,
+    surface: Option<String>,
     #[serde(alias = "up")]
     top: Option<String>,
+    #[serde(alias = "down")]
+    bottom: Option<String>,
     north: Option<String>,
     south: Option<String>,
     west: Option<String>,
@@ -290,6 +295,7 @@ impl Block {
             &self.east,
             &state.texture,
             &state.top,
+            &state.bottom,
             &state.north,
             &state.south,
             &state.west,
@@ -301,7 +307,7 @@ impl Block {
             self.texture_index(name, atlas);
         }
         [
-            self.bottom.as_ref(),
+            state.bottom.as_ref().or(self.bottom.as_ref()),
             state.top.as_ref().or(self.top.as_ref()),
             state.north.as_ref().or(self.north.as_ref()),
             state.south.as_ref().or(self.south.as_ref()),
@@ -377,6 +383,12 @@ fn model(s: &str) -> &'static str {
         "anvil" => "Model::Anvil",
         "bell" => "Model::Bell",
         "ladder" => "Model::Ladder",
+        "grindstone" => "Model::Grindstone",
+        "stonecutter" => "Model::Stonecutter",
+        "lectern" => "Model::Lectern",
+        "cauldron" => "Model::Cauldron",
+        "brewing_stand" => "Model::BrewingStand",
+        "composter" => "Model::Composter",
         _ => panic!("blocks.toml: unknown model {s:?}"),
     }
 }
@@ -465,6 +477,8 @@ fn generate(root: &Path, dest: &Path) {
     let mut props = String::new();
     let mut blocks = String::new();
     let mut backed_leaf_textures = String::new();
+    let mut model_details = String::new();
+    let mut contained_surfaces = String::new();
     let mut count = 0usize;
     let mut state_names = BTreeSet::new();
     for b in &registry.blocks {
@@ -482,6 +496,10 @@ fn generate(root: &Path, dest: &Path) {
         let tint = b.tint();
         let backed_leaf_tex = b
             .backed_leaf_texture
+            .as_deref()
+            .map(|name| b.texture_index(name, textures));
+        let detail = b
+            .detail
             .as_deref()
             .map(|name| b.texture_index(name, textures));
         let layer = match b.layer.as_str() {
@@ -530,8 +548,9 @@ fn generate(root: &Path, dest: &Path) {
                 .opacity
                 .or(b.opacity)
                 .unwrap_or(if occludes { 15 } else { 0 });
+            let emission = s.emission.unwrap_or(b.emission);
             assert!(
-                opacity <= 15 && b.emission <= 15,
+                opacity <= 15 && emission <= 15 && b.emission <= 15,
                 "blocks.toml: {}: opacity/emission must be 0..=15",
                 b.name
             );
@@ -579,9 +598,16 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, model(m), occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, model(m), occludes, solid, b.falls, b.washes_away, cull_same, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
+            }
+            if let Some(tex) = detail {
+                writeln!(model_details, "{count} => Some({tex}),").unwrap();
+            }
+            if let Some(surface) = &s.surface {
+                let tex = b.texture_index(surface, textures);
+                writeln!(contained_surfaces, "{count} => Some({tex}),").unwrap();
             }
             let pairs: Vec<_> = s
                 .properties
@@ -614,6 +640,18 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         {backed_leaf_textures}
         _ => None,
     }}
+}}"
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "/// Material for an interior wall, blade, or cross.
+pub fn model_detail(state: BlockState) -> Option<u16> {{
+    match state {{ {model_details} _ => None }}
+}}
+/// Material for a state-dependent surface inside a container.
+pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
+    match state {{ {contained_surfaces} _ => None }}
 }}"
     )
     .unwrap();

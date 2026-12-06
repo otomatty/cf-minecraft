@@ -82,6 +82,8 @@ const bindings = new Map<string, Binding>([
 	["brown_wool", ["wool_colored_brown", "wool_colored_brown"]], ["black_wool", ["wool_colored_black", "wool_colored_black"]],
 	["torch", ["torch_on", "torch_on"]], ["torch_item", ["torch", "torch"]],
 	["lantern_item", ["lantern", "lantern"]],
+	["cauldron_item", ["cauldron", "cauldron"]],
+	["brewing_stand_item", ["brewing_stand", "brewing_stand"]],
 	["wheat_seeds", ["seeds_wheat", "seeds_wheat"]], ["bow", ["bow_standby", "bow_standby"]],
 	["string", ["string", "string"]],
 	["ink_sac", ["dye_powder", "dye_powder_black", 0]],
