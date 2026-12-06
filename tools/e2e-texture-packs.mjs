@@ -586,7 +586,7 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 		assert.deepEqual(await pixels(a), beforeRejectedReplacement);
 		assert.equal(await a.evaluate(() => window.__mc.stats().joined), true);
 
-		// Only same-origin game/module GETs, never a pack filename, image upload, or pack endpoint.
+		// Allow same-origin GETs for the game, its modules, and the player's own skin settings.
 		for (const [method, target, body] of traffic) {
 			if (!/^https?:/.test(target)) continue;
 			const url = new URL(target);
@@ -596,7 +596,7 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 			if (target === "https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+1p:wght@400;500;700&display=swap") continue;
 			if (url.origin === "https://fonts.gstatic.com" && /^\/s\/(?:dotgothic16|mplus1p)\/[\w./-]+\.woff2$/.test(url.pathname) && !url.search) continue;
 			assert.equal(url.origin, new URL(edge).origin);
-			assert(/^\/(?:$|play(?:\.html)?$|api\/me$|@|src\/|node_modules\/|favicon\.ico$)/.test(url.pathname), target);
+			assert(/^\/(?:$|play(?:\.html)?$|api\/me$|api\/skin$|@|src\/|node_modules\/|favicon\.ico$)/.test(url.pathname), target);
 		}
 		// Packet kinds and lengths in this scenario: hello, position, set block, teleport, creative slot.
 		const lengths = new Map([[0, 3], [1, 33], [2, 14], [3, 25], [5, 5]]);

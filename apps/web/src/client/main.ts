@@ -23,7 +23,8 @@ import { TintMap, tintBudgetMs, type CellTint } from "./tint-map.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
-import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
+import { advancePlayerFrame, type InventorySlot, type PlayerSkin, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
+import { blockSolidAt, cameraDirection, clearDistance, followDistance, HIDE_SELF_DISTANCE, nextCameraMode, SELF_PLAYER_ID, THIRD_PERSON_DISTANCE, viewCamera, type CameraMode } from "./camera-view.ts";
 import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, LOCKABLE_CODES, loadSettings, matchesKey, mouseDegrees, saveSettings, sprintKey, validKey } from "./input-settings.ts";
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
@@ -55,6 +56,8 @@ const EYE_HEIGHT = 1.62;
 const REACH = 5;
 const LEFT_REPEAT_MS = 250;
 const MOB_HURT_MS = 500;
+const PLAYER_MOVING_DISTANCE_SQUARED = 0.01 ** 2;
+const STEVE_SKIN: PlayerSkin = { kind: "steve", model: "classic", hash: null };
 const BOW_MAX_DRAW = 20;
 const DOUBLE_TAP_TICKS = 7;
 const MESH_BUDGET_MS = 4;
@@ -110,10 +113,11 @@ interface DebugHandle {
 	ready: boolean;
 	error: string | null;
 	frames: number;
-	stats(): Record<string, unknown>;
+	stats(): Record<string, unknown> & Partial<{ cameraMode: CameraMode; view: Camera; selfDrawn: boolean }>;
 	tint(x: number, z: number): CellTint | null;
 	sendRawPosition(x: number, y: number, z: number): void;
 	setCamera(x: number, y: number, z: number, yaw: number, pitch: number): void;
+	toggleCamera(): void;
 	setDayTime(tick: number): boolean;
 	setBlock(x: number, y: number, z: number, block: number): boolean;
 	getBlock(x: number, y: number, z: number): number;
@@ -139,6 +143,22 @@ async function playSession(): Promise<{ open?: boolean; user?: object | null }> 
 	if (response.status === 503) throw new Error("本番の認証設定が未完了です");
 	if (!response.ok) throw new Error(`ログイン確認に失敗しました (${response.status})`);
 	return response.json();
+}
+
+async function loadSelfSkin(): Promise<PlayerSkin> {
+	try {
+		const response = await fetch("/api/skin");
+		if (!response.ok) return STEVE_SKIN;
+		const skin: unknown = await response.json();
+		if (typeof skin === "object" && skin !== null && "kind" in skin && "model" in skin && "hash" in skin) {
+			const { kind, model, hash } = skin;
+			if (kind === "steve" && model === "classic" && hash === null) return STEVE_SKIN;
+			if (kind === "alex" && model === "slim" && hash === null) return { kind, model, hash };
+			if (kind === "custom" && (model === "classic" || model === "slim")
+				&& typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash)) return { kind, model, hash };
+		}
+	} catch { /* Keep Steve when the skin cannot be loaded. */ }
+	return STEVE_SKIN;
 }
 
 async function canEnterWorld(): Promise<boolean> {
@@ -200,6 +220,17 @@ async function main(): Promise<void> {
 	}
 
 	const camera: Camera = { x: 0.5, y: 80, z: 0.5, yaw: 0, pitch: 20 };
+	let cameraMode: CameraMode = "first";
+	let viewMode: CameraMode = "first";
+	let view = camera;
+	let cameraDistance = 0;
+	let selfSkin = STEVE_SKIN;
+	const solidAt = blockSolidAt(registry, (x, y, z) => core.getBlock(x, y, z));
+	const crosshair = $("crosshair");
+	function toggleCamera(): void {
+		cameraMode = nextCameraMode(cameraMode);
+		if (cameraMode === "first") cameraDistance = 0;
+	}
 	const audio = new GameAudio(camera, pack.sounds);
 	let particlePack = pack;
 	const stateAt = ([x, y, z]: readonly number[]) => registry[core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))];
@@ -293,7 +324,7 @@ async function main(): Promise<void> {
 	const generatorName = () => generator === null ? "unknown" : generator === Generator.Flat ? "Flat" : generator === Generator.Terrain ? "Terrain" : "DebugHills";
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
-	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0 };
+	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, selfDrawn: false };
 	let timeReceivedAt = performance.now();
 	let fps = 0;
 	const entityReceivedAt = new Map<number, number>();
@@ -460,6 +491,7 @@ async function main(): Promise<void> {
 				const wasJoined = joined;
 				if (!joined) {
 					joined = true;
+					if (serverKind === "ws") void loadSelfSkin().then(skin => { selfSkin = skin; });
 					const [sx, sy, sz] = core.spawn;
 					camera.x = sx;
 					camera.y = sy + EYE_HEIGHT + (autopilot ? 14 : 2);
@@ -824,7 +856,7 @@ async function main(): Promise<void> {
 	}
 	const warning = $<HTMLElement>("settings-warning");
 	let capturing: Action | null = null;
-	const labels: Record<Action, string> = { forward: "前進", backward: "後退", left: "左", right: "右", up: "ジャンプ / 上昇", down: "スニーク / 下降", sprint: "ダッシュ", fullscreen: "全画面", inventory: "ブロック選択", drop: "アイテムを捨てる", chat: "チャット" };
+	const labels: Record<Action, string> = { forward: "前進", backward: "後退", left: "左", right: "右", up: "ジャンプ / 上昇", down: "スニーク / 下降", sprint: "ダッシュ", fullscreen: "全画面", inventory: "ブロック選択", drop: "アイテムを捨てる", chat: "チャット", camera: "視点の切り替え" };
 	const bindingButtons = new Map<Action, HTMLButtonElement>();
 	function refreshSettings(): void {
 		for (const [action, button] of bindingButtons) {
@@ -909,7 +941,7 @@ async function main(): Promise<void> {
 				["壊す", ["左クリック"]], ["置く", ["右クリック"]], ["見ているブロックを持つ", ["中クリック"]],
 				["ブロック一覧", [key("inventory")]], ["ホットバーの切替", ["1〜9 / ホイール"]],
 			]],
-			["画面", [["メニュー", [kbd("Esc")]], ["全画面", [key("fullscreen")]], ["チャット", chatKeys]]],
+			["画面", [["メニュー", [kbd("Esc")]], ["全画面", [key("fullscreen")]], [labels.camera, [key("camera")]], ["チャット", chatKeys]]],
 			["開発者向け", [["決定論チェック", [kbd("F8")]]]],
 		];
 		$("controls-groups").replaceChildren(...groups.map(([title, rows]) => {
@@ -1384,6 +1416,11 @@ async function main(): Promise<void> {
 		if (matchesKey(e.code, settings.keys.drop) && locked() && joined && connection === "open") {
 			e.preventDefault();
 			if (!e.repeat) transport.send(core.encodeDropItem(forward(camera.yaw, camera.pitch)));
+			return;
+		}
+		if (matchesKey(e.code, settings.keys.camera) && locked() && joined) {
+			e.preventDefault();
+			if (!e.repeat) toggleCamera();
 			return;
 		}
 		if (e.code === "F8") {
@@ -1869,6 +1906,7 @@ async function main(): Promise<void> {
 			`${fps.toFixed(0)} fps`,
 			`XYZ: ${camera.x.toFixed(2)} / ${(camera.y - EYE_HEIGHT).toFixed(2)} / ${camera.z.toFixed(2)}   Chunk: ${Math.floor(camera.x) >> 4} ${Math.floor(camera.z) >> 4}`,
 			`Facing: ${FACING[Math.round(yaw / 90) % 4]}  (${yaw.toFixed(1)} / ${camera.pitch.toFixed(1)})`,
+			`Camera: ${viewMode}`,
 			`Sections: ${frame.drawn}/${core.chunkCount * 24} drawn  visible ${core.visibleSections}  ${frame.quads} quads  mesh queue ${core.dirtyCount} pending + ${meshPool.inFlight} in flight + ${meshPool.pendingResults} awaiting upload  chunks ${core.chunkCount}`,
 			`Server: ${transport.kind} "${worldName}"${connection === "reconnecting" ? "  reconnecting" : ""}  TPS ${measuredTps().toFixed(2)}` +
 				(serverStats
@@ -1912,11 +1950,16 @@ async function main(): Promise<void> {
 		let block: RayHit | null = null;
 		let mob: number | null = null;
 		let player: number | null = null;
-		if (joined) {
-			move(dt, now);
+		if (joined) move(dt, now);
+		viewMode = !joined || autopilot || core.dead || core.sleeping ? "first" : cameraMode;
+		cameraDistance = viewMode === "first" ? 0 : followDistance(cameraDistance,
+			clearDistance(camera, cameraDirection(camera, viewMode), THIRD_PERSON_DISTANCE, solidAt), dt);
+		view = viewCamera(camera, viewMode, cameraDistance);
+		crosshair.hidden = viewMode === "front";
 
+		if (joined) {
 			removeUnloaded();
-			const visible = core.updateVisibility(camera.x, camera.y, camera.z, params.get("cull") !== "0");
+			const visible = core.updateVisibility(view.x, view.y, view.z, params.get("cull") !== "0");
 			if (visible !== undefined) renderer.visibleSections = visible;
 			lightMs = lightPool.step(camera.x, camera.z);
 			const pop = () => core.popDirty(camera.x, camera.y, camera.z);
@@ -1960,7 +2003,7 @@ async function main(): Promise<void> {
 					id, name, yaw, pitch, skin,
 					armor: core.playerArmor(id).map(item => armorSkins.get(item)),
 					position: interpolated,
-					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
+					moving: elapsed < 150 && dx * dx + dz * dz >= PLAYER_MOVING_DISTANCE_SQUARED,
 					light: core.entityLight(interpolated),
 				};
 			});
@@ -2083,10 +2126,24 @@ async function main(): Promise<void> {
 			}
 		} else nextBubble = 0;
 		particles = updateParticles(particles, now, waterAt);
+		let playersToDraw = renderPlayers;
+		if (viewMode !== "first" && cameraDistance >= HIDE_SELF_DISTANCE) {
+			const feet: Vec3 = [camera.x, camera.y - EYE_HEIGHT, camera.z];
+			const dx = position[0] - previousPosition[0], dz = position[2] - previousPosition[2];
+			playersToDraw = [...renderPlayers, {
+				id: SELF_PLAYER_ID, self: true, name: "",
+				position: feet, yaw: camera.yaw, pitch: camera.pitch,
+				moving: dx * dx + dz * dz >= PLAYER_MOVING_DISTANCE_SQUARED,
+				light: core.entityLight(feet),
+				skin: selfSkin,
+				// Both local inventory and PlayerArmor use head, chest, legs, feet.
+				armor: core.armor.map(slot => slot ? armorSkins.get(slot.item) : undefined),
+			}];
+		}
 		frame = renderer.render(
-			camera, viewDistance, target, fov, dayTime,
-			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, renderPlayers,
-			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z) },
+			view, viewDistance, target, fov, dayTime,
+			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, playersToDraw,
+			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z), eye },
 		);
 		renderedExplosionParticles = particles.filter(particle => now >= particle.startedAt &&
 			(particle.kind === "explosionFlash" || particle.kind === "explosionSmoke")).length;
@@ -2169,6 +2226,8 @@ async function main(): Promise<void> {
 				server: serverStats,
 				adapter: renderer.adapterInfo,
 				camera: { ...camera },
+				cameraMode: viewMode,
+				view: { ...view },
 				spawn: core.spawn,
 				generator,
 				generatorName: generatorName(),
@@ -2181,6 +2240,7 @@ async function main(): Promise<void> {
 			Object.assign(camera, { x, y, z, yaw, pitch });
 			resetPlayer();
 		},
+		toggleCamera,
 		setDayTime: tick => {
 			if (!import.meta.env.DEV || connection !== "open" || !(transport instanceof LocalTransport)
 				|| !Number.isInteger(tick) || tick < 0 || tick >= 24000) return false;
@@ -2210,6 +2270,7 @@ window.__mc = {
 	tint: () => null,
 	sendRawPosition: () => {},
 	setCamera: () => {},
+	toggleCamera: () => {},
 	setDayTime: () => false,
 	setBlock: () => false,
 	getBlock: () => -1,
