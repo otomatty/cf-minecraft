@@ -1,3 +1,4 @@
+import { isTerrainGenerator } from "../shared/server-core.ts";
 import { GRASS_TINT, LEAVES_TINT, WATER_TINT } from "./textures.ts";
 
 export interface TintRect {
@@ -67,7 +68,7 @@ export class TintMap {
 	}
 
 	update(cameraChunkX: number, cameraChunkZ: number, radius: number, budgetMs = 1): void {
-		if (this.seed === null || this.generator !== 2) return;
+		if (this.seed === null || !isTerrainGenerator(this.generator)) return;
 		// A square wider than 64 chunks cannot fit in this torus simultaneously.
 		if (!Number.isInteger(radius) || radius < 0 || radius > 31) throw new RangeError("Tint radius must be 0..31");
 		const region = `${cameraChunkX},${cameraChunkZ},${radius}`;

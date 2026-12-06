@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { hashToHex, SERVER_ABI_VERSION, ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { ChunkGenCore, Generator, hashToHex, SERVER_ABI_VERSION, ServerCore } from "../apps/web/src/shared/server-core.ts";
 
 const browserEngines = new Map([
 	["chromium", "V8"],
@@ -109,28 +109,43 @@ const results = [];
 const run = promisify(execFile);
 
 const native = join(root, "target/release/native-server");
+let villageProbe;
 if (existsSync(native)) {
-	const [scenario, probe, terrainProbe] = await Promise.all([
+	const [scenario, probe, terrainProbe, villages] = await Promise.all([
 		run(native, ["scenario", seed, String(ticks)], { encoding: "utf8" }),
 		run(native, ["noise", seed], { encoding: "utf8" }),
 		run(native, ["terrain", seed], { encoding: "utf8" }),
+		run(native, ["villages", seed], { encoding: "utf8" }),
 	]);
 	const out = JSON.parse(scenario.stdout);
 	const noise = probe.stdout.trim();
-	results.push({ host: "native (x86-64)", hash: out.hash, noise, terrain: terrainProbe.stdout.trim() });
+	villageProbe = JSON.parse(villages.stdout);
+	results.push({ host: "native (x86-64)", hash: out.hash, noise, terrain: terrainProbe.stdout.trim(), villages: villageProbe.fingerprint });
 } else {
-	console.warn("skipped native: build it with `cargo build --release -p native-server`");
+	console.warn("skipped native and the villages comparison: build native with `cargo build --release -p native-server`");
 }
 
 const wasm = readFileSync(join(root, "apps/web/src/wasm/server.wasm"));
-const core = ServerCore.fromModule(new WebAssembly.Module(wasm));
+const module = new WebAssembly.Module(wasm);
+const core = ServerCore.fromModule(module);
 const nodeSeed = BigInt(seed);
 const nodeFingerprints = {
 	hash: core.runScenario(nodeSeed, ticks),
 	noise: core.noiseFingerprint(nodeSeed),
 	terrain: core.terrainFingerprint(nodeSeed),
 };
-results.push({ host: `node ${process.version} (wasm)`, ...nodeFingerprints });
+const nodeResult = { host: `node ${process.version} (wasm)`, ...nodeFingerprints };
+if (villageProbe) {
+	const gen = ChunkGenCore.fromModule(module);
+	let hash = 0xcbf29ce484222325n;
+	for (const [cx, cz] of villageProbe.chunks) {
+		for (const byte of gen.generate(nodeSeed, Generator.TerrainVillages, cx, cz)) {
+			hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+		}
+	}
+	nodeResult.villages = hashToHex(hash);
+}
+results.push(nodeResult);
 
 if (edge) {
 	const res = await fetch(`${edge}/api/debug/scenario?seed=${seed}&ticks=${ticks}`);
@@ -153,7 +168,14 @@ if (browsers.length > 0) {
 	}
 }
 
-for (const r of results) console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}  ${r.host}`);
+for (const r of results) {
+	const villages = r.villages === undefined ? "" : `  villages=${r.villages}`;
+	console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}${villages}  ${r.host}`);
+}
+if (villageProbe && nodeResult.villages !== villageProbe.fingerprint) {
+	console.error(`MISMATCH: villages for seed ${seed} (native ${villageProbe.fingerprint}, Node WASM ${nodeResult.villages})`);
+	process.exit(1);
+}
 const distinct = new Set(results.map((r) => r.hash));
 if (results.length < 2) {
 	console.error("need at least two hosts to compare");

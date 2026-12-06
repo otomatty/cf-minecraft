@@ -73,7 +73,7 @@ test("camera movement calculates only newly exposed chunks and drops old pending
 test("seed and generator changes restore every default texel; unknown and non-Terrain never calculate", () => {
 	const { map, calls } = fixture();
 	map.update(0, 0, 0, 10);
-	for (const [seed, generator] of [[7n, 2], [7n, 0], [7n, 1], [null, null], [7n, null]]) {
+	for (const [seed, generator] of [[7n, 2], [7n, 3], [7n, 0], [7n, 1], [null, null], [7n, null]]) {
 		map.setWorld(seed, generator);
 		assert.equal(map.tint(0, 0), null);
 		const rects = map.takeUploads();
@@ -86,7 +86,7 @@ test("seed and generator changes restore every default texel; unknown and non-Te
 		}
 		const before = calls.length;
 		map.update(0, 0, 0, 10);
-		assert.equal(calls.length - before, generator === 2 ? 1 : 0);
+		assert.equal(calls.length - before, generator === 2 || generator === 3 ? 1 : 0);
 		map.takeUploads();
 		map.setWorld(seed, generator);
 		assert.deepEqual(map.takeUploads(), []);

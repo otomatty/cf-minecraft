@@ -818,6 +818,10 @@ mod tests {
                 let [x, _, z] = v.center;
                 (x * x + z * z, z, x)
             });
+            if seed == 2026 {
+                // The biome tint E2E visits this village.
+                assert_eq!(villages[0].center, [-319, 68, -82]);
+            }
             for village in villages.into_iter().take(if seed == 2026 { 2 } else { 1 }) {
                 let [x, h0, z] = village.center;
                 assert!(CENTER_HEIGHT.contains(&h0));

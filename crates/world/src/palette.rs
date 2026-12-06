@@ -41,6 +41,11 @@ impl PalettedContainer {
         (self.bits == 0).then(|| self.palette[0])
     }
 
+    /// Whether this state could occur. Direct storage has no palette to consult.
+    pub fn may_contain(&self, state: BlockState) -> bool {
+        self.bits == DIRECT_BITS || self.palette.contains(&state)
+    }
+
     #[inline]
     fn raw_get(&self, i: usize) -> u32 {
         let b = self.bits as usize;

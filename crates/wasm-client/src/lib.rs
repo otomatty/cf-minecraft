@@ -166,8 +166,7 @@ pub extern "C" fn tint_biome_cells(seed: i64, generator: u32, cx: i32, cz: i32) 
     let generator = Generator::from_id(generator);
     let cells = if generator.is_terrain() {
         if tint.terrain.as_ref().map(|(cached_seed, _)| *cached_seed) != Some(seed) {
-            tint.terrain =
-                TerrainGenerator::for_generator(generator, seed).map(|terrain| (seed, terrain));
+            tint.terrain = Some((seed, TerrainGenerator::new(seed)));
         }
         tint.terrain.as_ref().unwrap().1.biome_cells(cx, cz)
     } else {

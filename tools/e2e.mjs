@@ -539,7 +539,7 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === 2, `${kind}: new world uses Terrain`, `${drawn.generatorName}`);
+	check(drawn.generator === 3, `${kind}: new world uses TerrainVillages`, `${drawn.generatorName}`);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
@@ -839,7 +839,7 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === 2, "input: movement and mouse placement run on Terrain");
+	check(stats.generator === 3, "input: movement and mouse placement run on TerrainVillages");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
 
 	await page.mouse.down({ button: "left" });
@@ -1456,7 +1456,7 @@ async function biomeTints() {
 	}));
 	const { page, errors } = await open(`server=local&world=e2e-tint-${run}&mode=creative&seed=2026&view=3&time=6000`);
 	try {
-		await settle(page, "tint Terrain", chunksInView(3));
+		await settle(page, "tint TerrainVillages", chunksInView(3));
 		await page.waitForFunction(() => {
 			const p = window.__mc.playerPosition();
 			return window.__mc.tint(p[0], p[2]) !== null;
@@ -1564,7 +1564,39 @@ async function biomeTints() {
 		check(JSON.stringify(iconColors[0]) !== JSON.stringify(iconColors[1]), "tint: grass hotbar icon changes between biome cells", JSON.stringify(iconColors));
 		check(JSON.stringify(sideColors[0]) !== JSON.stringify(sideColors[1]), "tint: pack grass fringe changes between biome cells", JSON.stringify(sideColors));
 		check(dirtColors[0][3] === 255 && JSON.stringify(dirtColors[0]) === JSON.stringify(dirtColors[1]), "tint: pack soil stays opaque and keeps its colour between biome cells", JSON.stringify(dirtColors));
-		check(errors.length === 0, "tint: no Terrain page errors", errors.slice(0, 3).join(" | "));
+		// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
+		const village = [-319, 68, -82];
+		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
+		await page.waitForFunction(([x, y, z]) => {
+			for (let cz = Math.floor((z - 36) / 16); cz <= Math.floor((z + 36) / 16); cz++) {
+				for (let cx = Math.floor((x - 36) / 16); cx <= Math.floor((x + 36) / 16); cx++) {
+					if (window.__mc.getBlock(cx * 16, y, cz * 16) < 0) return false;
+				}
+			}
+			return true;
+		}, { timeout: 10_000 }, village);
+		const villageBlocks = await page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			const chest = api.stateId("chest");
+			const torch = api.stateId("torch");
+			const lamp = api.stateId("lamp_block");
+			const counts = { chest: 0, bed: 0, torch: 0, lamp_block: 0 };
+			for (let bz = z - 36; bz <= z + 36; bz++) {
+				for (let bx = x - 36; bx <= x + 36; bx++) {
+					for (let by = y - 36; by <= y + 36; by++) {
+						const id = api.getBlock(bx, by, bz);
+						const name = api.stateName(id);
+						if (id === chest) counts.chest++;
+						if (name.startsWith("bed[")) counts.bed++;
+						if (id === torch || name.startsWith("wall_torch")) counts.torch++;
+						if (id === lamp) counts.lamp_block++;
+					}
+				}
+			}
+			return counts;
+		}, village);
+		check(Object.values(villageBlocks).every(count => count > 0), "village: seed 2026 has a chest, bed, torch and lamp block", JSON.stringify(villageBlocks));
+		check(errors.length === 0, "tint: no TerrainVillages page errors", errors.slice(0, 3).join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "tint-terrain", err);
 		throw err;

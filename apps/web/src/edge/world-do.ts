@@ -189,7 +189,7 @@ export class WorldDO extends DurableObject<Env> {
 			// The host chooses the seed; from here on the core is deterministic.
 			seedText = crypto.getRandomValues(new BigInt64Array(1))[0].toString();
 		}
-		this.generator = isNew ? Generator.Terrain : Number(this.meta("generator") ?? Generator.DebugHills);
+		this.generator = isNew ? Generator.TerrainVillages : Number(this.meta("generator") ?? Generator.DebugHills);
 		// Persist legacy migration too; seed absence always starts a new Terrain world.
 		this.ctx.storage.transactionSync(() => {
 			this.setMeta("seed", seedText!);

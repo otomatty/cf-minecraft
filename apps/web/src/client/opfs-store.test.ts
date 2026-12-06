@@ -655,21 +655,24 @@ test("real WASM standalone compression uses the fixed native bytes and decodes e
 });
 
 
-test("OPFS selects Terrain only for new worlds and persists the saved choice", async () => {
+test("OPFS uses the requested generator for new worlds and persists the saved choice", async () => {
 	const dir = new MemoryDirectory();
 	let store = await open(dir);
-	assert.equal((await store.initializeMeta("2026", Generator.Terrain)).generator, Generator.Terrain);
+	assert.equal((await store.initializeMeta("2026", Generator.TerrainVillages)).generator, Generator.TerrainVillages);
 	dir.crash();
 	store = await open(dir);
-	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain);
+	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.TerrainVillages);
 	assert.equal((await store.readMeta())!.seed, "2026");
 	const legacy = new MemoryDirectory();
 	legacy.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42"})));
 	const oldStore = await open(legacy);
-	assert.equal((await oldStore.initializeMeta("7", Generator.Terrain)).generator, Generator.DebugHills);
+	assert.equal((await oldStore.initializeMeta("7", Generator.TerrainVillages)).generator, Generator.DebugHills);
 	assert.equal((await oldStore.readMeta())!.seed, "42");
 	const freshFlat = await open(new MemoryDirectory());
 	assert.equal((await freshFlat.initializeMeta("1", Generator.Flat)).generator, Generator.Flat);
+	const savedTerrain = new MemoryDirectory();
+	savedTerrain.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42", generator: 2})));
+	assert.equal((await (await open(savedTerrain)).initializeMeta("7", Generator.TerrainVillages)).generator, Generator.Terrain);
 });
 
 test("concurrent stores initialize one world's metadata under the shared lock", async () => {

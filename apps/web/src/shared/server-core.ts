@@ -61,7 +61,11 @@ export function parseWeather(value: unknown): bigint | null {
 	return ticks >= 1n && ticks <= MAX_SAVED_WEATHER_TICKS ? data : null;
 }
 
-export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2 } as const;
+export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, TerrainVillages: 3 } as const;
+
+export function isTerrainGenerator(generator: number | null): boolean {
+	return generator === Generator.Terrain || generator === Generator.TerrainVillages;
+}
 
 export interface PlayerSkin {
 	kind: "steve" | "alex" | "custom";
