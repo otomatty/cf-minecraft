@@ -13,17 +13,19 @@ import { digVertices, type RenderDig } from "./dig.ts";
 // arithmetic before anything becomes a float. Rendering stays exact at the
 // world border.
 
-import { explosionVertices, flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_EXPLOSION_PARTICLES, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type ExplosionParticle, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
+import { vineTint } from "./block-tints.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
+import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
 import { skyState, lightmap } from "./sky.ts";
 import { cloudMesh, CLOUD_TEXTURE_SIZE, CLOUD_VERTEX_FLOATS, visibleCloudTiles } from "./cloud-mesh.ts";
 import { MAX_PRECIPITATION_VERTICES, PRECIPITATION_VERTEX_FLOATS, PRECIPITATION_VERTICES_PER_DROP, precipitationVertices, type PrecipitationField } from "./precipitation.ts";
 import { type RayHit, MIN_Y, WORDS_PER_QUAD } from "./client-core.ts";
 import { boxInFrustum, forward, right, frustumPlanes, viewProjection, type Vec3 } from "./math.ts";
 import { downsample, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
-import { crackPaths, moonSheetOrder, type TexturePack } from "./texture-pack.ts";
+import { crackPaths, effectNames, moonSheetOrder, type EffectName, type TexturePack } from "./texture-pack.ts";
 import type { PlayerNames } from "./player-names.ts";
 
 const MAX_SECTIONS = 16384;
@@ -145,21 +147,26 @@ fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut 
 	}
 	out.tintColor = vec3<f32>(1.0);
 	if (((a.y >> 12u) & 1u) == 1u && out.layer == layer) {
-		var tintLayer = 0;
-		if (__LEAVES_LAYERS__) { tintLayer = 1; }
-		if (out.layer == __WATER_LAYER__u || out.layer == __FLOW_LAYER__u) {
-			tintLayer = 2;
-			out.layer = select(g.waterLayers.x, g.waterLayers.y, out.layer == __FLOW_LAYER__u);
+		switch out.layer {
+			__VINE_TINT_CASES__
+			default: {
+				var tintLayer = 0;
+				if (__LEAVES_LAYERS__) { tintLayer = 1; }
+				if (out.layer == __WATER_LAYER__u || out.layer == __FLOW_LAYER__u) {
+					tintLayer = 2;
+					out.layer = select(g.waterLayers.x, g.waterLayers.y, out.layer == __FLOW_LAYER__u);
+				}
+				let worldXZ = vec2<f32>(origins[section].xz & vec2<i32>(1023)) + local.xz;
+				let uv = worldXZ / 4.0 / 256.0;
+				let step = 1.0 / 256.0;
+				out.tintColor = (
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, -step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, -step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, step), tintLayer, 0.0).rgb +
+					textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, step), tintLayer, 0.0).rgb
+				) * 0.25;
+			}
 		}
-		let worldXZ = vec2<f32>(origins[section].xz & vec2<i32>(1023)) + local.xz;
-		let uv = worldXZ / 4.0 / 256.0;
-		let step = 1.0 / 256.0;
-		out.tintColor = (
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, -step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, -step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(-step, step), tintLayer, 0.0).rgb +
-			textureSampleLevel(tintTex, tintSampler, uv + vec2<f32>(step, step), tintLayer, 0.0).rgb
-		) * 0.25;
 	}
 	out.light = (vec2<f32>(f32((a.y >> 17u) & 15u), f32((a.y >> 13u) & 15u)) + vec2<f32>(0.5)) / 16.0;
 	return out;
@@ -201,7 +208,16 @@ fn vsDrop(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) 
 
 @fragment
 fn fs(in: VOut) -> @location(0) vec4<f32> {
-	let pixel = textureSample(tex, samp, in.uv, in.layer);
+	var pixel: vec4<f32>;
+	if (entityPass == 3u) {
+		// A layer holds 8 by 8 isolated frames. Clamp to the frame's own texels.
+		let cell = vec2<u32>(in.layer % 8u, (in.layer / 8u) % 8u);
+		let frameSize = textureDimensions(tex) / 8u;
+		let texel = min(vec2<u32>(in.uv * vec2<f32>(frameSize)), frameSize - 1u);
+		pixel = textureLoad(tex, vec2<i32>(cell * frameSize + texel), i32(in.layer / 64u), 0);
+	} else {
+		pixel = textureSample(tex, samp, in.uv, in.layer);
+	}
 	var color = pixel.rgb;
 	var shade = in.shade;
 	var grassSide = false;
@@ -222,7 +238,10 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 		color = color * in.tintColor;
 	}
 	if (entityPass != 3u) {
-		color = color * abs(shade) * textureSample(lightTex, lightSampler, in.light).rgb;
+		color *= abs(shade);
+	}
+	if (entityPass != 3u || in.light.x < 1.0) {
+		color *= textureSampleLevel(lightTex, lightSampler, in.light, 0.0).rgb;
 	}
 	if (renderLayer == 1u && !(entityPass == 1u && grassSide) && select(pixel.a < 0.5, __DROP_ALPHA_TEST__, entityPass == 1u)) { discard; }
 	if (cloudClip != 0u) {
@@ -243,12 +262,19 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 	const allFaces = matches(["dirt", "coarse_dirt", "sand", "snow_block"]);
 	const leaves = ["oak_leaves", "oak_leaves_dense"];
 	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leaves]);
+	const vineCases = textureNames.flatMap((name, layer) => {
+		const tint = vineTint(name);
+		if (!tint) return [];
+		const rgb = tint.map(channel => (channel / 255).toFixed(6)).join(", ");
+		return [`case ${layer}u: { out.tintColor = vec3<f32>(${rgb}); }`];
+	}).join("\n");
 	// Missing names use an impossible packed texture index rather than tinting layer zero.
 	return TERRAIN_WGSL
 		.replace("__ISOTROPIC_FACE__", `${allFaces} || (face <= 1u && (${caps}))`)
 		.replace("__GRASS_SIDE_LAYER__", String(textureNames.indexOf("grass_block_side") >>> 0))
 		.replace("__DROP_ALPHA_TEST__", dropAlphaTest({ names: textureNames, spriteStart }))
 		.replace("__LEAVES_LAYERS__", matches(leaves))
+		.replace("__VINE_TINT_CASES__", vineCases)
 		.replaceAll("__FLOW_LAYER__", String(textureNames.indexOf("water_flow") >>> 0))
 		.replace("__WATER_LAYER__", String(textureNames.indexOf("water") >>> 0));
 }
@@ -259,7 +285,9 @@ const cutoutBlockTextures = new Set([
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
-	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(layout.names[layer]);
+	const name = layout.names[layer];
+	return (layer >= layout.spriteStart && layer < layout.names.length) || cutoutBlockTextures.has(name)
+		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
 }
 
 export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {
@@ -517,9 +545,7 @@ export class Renderer {
 	private readonly globalsF32 = new Float32Array(this.globalsData);
 	private readonly globalsI32 = new Int32Array(this.globalsData);
 	private readonly firstWaterFrame: number;
-	private flame: readonly [number, number] = [0, 0];
-	private explosion: readonly [number, number] = [0, 0];
-	private smoke: readonly [number, number] = [0, 0];
+	private effectFrames = new Map<EffectName, readonly [number, number]>();
 	private sunSize = 0;
 	private moonSize = 0;
 	private hasClouds = false;
@@ -608,23 +634,22 @@ export class Renderer {
 			if (tiles.length) device.queue.writeBuffer(materialLayers, 0,
 				Uint32Array.from(tiles, (pixels, layer) => pixels === missingTile ? missingLayer : layer));
 			const effects: Uint8Array[] = [solidEffect];
-			const appendFrames = (name: "fire" | "explosion" | "smoke"): readonly [number, number] => {
-				const start = effects.length;
+			this.effectFrames.clear();
+			for (const name of effectNames) {
 				const frames = pack?.effects.get(name) ?? [];
+				this.effectFrames.set(name, [effects.length, frames.length]);
 				effects.push(...frames);
-				return [start, frames.length];
-			};
-			this.flame = appendFrames("fire");
-			// With no frames, flameVertices samples the first layer directly.
-			if (!this.flame[1]) effects.push(missingTile);
-			this.explosion = appendFrames("explosion");
-			this.smoke = appendFrames("smoke");
+				// Burning mobs retain their fallback sprite.
+				if (name === "fire" && !frames.length) effects.push(missingTile);
+			}
+			const effectSide = TEX_SIZE * 8;
 			const nextEffects = device.createTexture({
-				size: [TEX_SIZE, TEX_SIZE, Math.max(2, effects.length)], format: "rgba8unorm",
+				size: [effectSide, effectSide, Math.max(2, Math.ceil(effects.length / 64))], format: "rgba8unorm",
 				usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 			});
-			for (const [layer, pixels] of effects.entries()) {
-				device.queue.writeTexture({ texture: nextEffects, origin: [0, 0, layer] }, pixels,
+			for (const [frame, pixels] of effects.entries()) {
+				const origin = [frame % 8 * TEX_SIZE, Math.floor(frame / 8) % 8 * TEX_SIZE, Math.floor(frame / 64)];
+				device.queue.writeTexture({ texture: nextEffects, origin }, pixels,
 					{ bytesPerRow: TEX_SIZE * 4 }, [TEX_SIZE, TEX_SIZE, 1]);
 			}
 			this.effectBind = bindAtlas(nextEffects);
@@ -779,7 +804,7 @@ export class Renderer {
 		// Each drop uses up to 36 vertices and each held item uses up to 12.
 		const itemBytes = MAX_RENDER_ITEMS * (36 + 12) * ITEM_VERTEX_FLOATS * 4;
 		// Each burning mob uses two double-sided quads and each particle uses one.
-		const effectBytes = (MAX_RENDER_ITEMS * 24 + MAX_EXPLOSION_PARTICLES * 12) * 36;
+		const effectBytes = MAX_RENDER_ITEMS * 24 * 36 + MAX_PARTICLES * 12 * ITEM_VERTEX_FLOATS * 4;
 		this.itemBuffer = device.createBuffer({ size: itemBytes + effectBytes, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
 		this.terrain = terrainPipeline(0);
 		this.cutout = terrainPipeline(1);
@@ -990,7 +1015,7 @@ export class Renderer {
 	 * `viewDistance` is in chunks and drives fog and the far plane.
 	 * `dayTime` includes the presentation-only partial tick from time packet arrivals.
 	 */
-	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly ExplosionParticle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField): FrameStats {
+	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField): FrameStats {
 		this.resize();
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight), { bytesPerRow: 64 }, [16, 16]);
@@ -1065,11 +1090,13 @@ export class Renderer {
 		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins);
 		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins);
 		const itemData = itemVertices(limitRenderItems(items), eye, now, heldItems);
-		const flameData = flameVertices(visibleMobs, eye, now, ...this.flame);
-		const explosionData = explosionVertices(particles, eye, side, up, now, this.explosion, this.smoke, 0);
+		const flameData = flameVertices(visibleMobs, eye, now, ...(this.effectFrames.get("fire") ?? [0, 0] as const));
+		const { effects, fragments } = particleVertices(particles, eye, side, up, now, this.effectFrames);
 		if (itemData.length) this.device.queue.writeBuffer(this.itemBuffer, 0, itemData);
-		if (flameData.length) this.device.queue.writeBuffer(this.itemBuffer, itemData.byteLength, flameData);
-		if (explosionData.length) this.device.queue.writeBuffer(this.itemBuffer, itemData.byteLength + flameData.byteLength, explosionData);
+		if (fragments.length) this.device.queue.writeBuffer(this.itemBuffer, itemData.byteLength, fragments);
+		const effectOffset = itemData.byteLength + fragments.byteLength;
+		if (flameData.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset, flameData);
+		if (effects.length) this.device.queue.writeBuffer(this.itemBuffer, effectOffset + flameData.byteLength, effects);
 		const entityBytes = mobData.byteLength + customData.byteLength;
 		if (entityBytes) {
 			if (!this.mobBuffer || this.mobBuffer.size < entityBytes) {
@@ -1137,11 +1164,11 @@ export class Renderer {
 		};
 		for (const [layer, pipeline] of [this.terrain, this.cutout, this.translucent].entries()) {
 			if (layer === 2) {
-				if (itemData.length) {
+				if (itemData.length || fragments.length) {
 					pass.setPipeline(this.items);
 					pass.setBindGroup(0, this.terrainBind);
 					pass.setVertexBuffer(0, this.itemBuffer);
-					pass.draw(itemData.length / ITEM_VERTEX_FLOATS);
+					pass.draw((itemData.length + fragments.length) / ITEM_VERTEX_FLOATS);
 				}
 				if (this.mobBind && this.mobBuffer && mobData.length) {
 					pass.setPipeline(this.mobs);
@@ -1155,11 +1182,11 @@ export class Renderer {
 					pass.setVertexBuffer(0, this.mobBuffer, mobData.byteLength);
 					pass.draw(customData.length / 9);
 				}
-				const effectVertices = (flameData.length + explosionData.length) / 9;
+				const effectVertices = (flameData.length + effects.length) / 9;
 				if (effectVertices && this.effectBind) {
 					pass.setPipeline(this.flames);
 					pass.setBindGroup(0, this.effectBind);
-					pass.setVertexBuffer(0, this.itemBuffer, itemData.byteLength);
+					pass.setVertexBuffer(0, this.itemBuffer, effectOffset);
 					pass.draw(effectVertices);
 				}
 				if (this.hasClouds && this.cloudBuffer) {

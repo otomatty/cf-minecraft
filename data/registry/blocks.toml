@@ -16,6 +16,12 @@ textures = [
   "chest_top", "chest_side", "chest_front",
   "bed_feet_top", "bed_head_top", "bed_feet_side", "bed_head_side", "bed_feet_end", "bed_head_end",
   "diamond_ore",
+  "carrots_0", "carrots_1", "carrots_2", "carrots_3",
+  "potatoes_0", "potatoes_1", "potatoes_2", "potatoes_3",
+  "beetroots_0", "beetroots_1", "beetroots_2", "beetroots_3",
+  "melon_vine_0", "melon_vine_1", "melon_vine_2", "melon_vine_3",
+  "pumpkin_vine_0", "pumpkin_vine_1", "pumpkin_vine_2", "pumpkin_vine_3",
+  "melon_side", "melon_top", "pumpkin_side", "pumpkin_top",
 ]
 legacy_count = 14
 
@@ -540,3 +546,100 @@ min_tier = 4
 dig_ticks = 100
 drop = "diamond"
 texture = "diamond_ore"
+
+[[blocks]]
+name = "carrots"
+id = 95
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "carrots_0"
+states = [
+  { properties = [["age", "0"]] },
+  { properties = [["age", "1"]], texture = "carrots_1" },
+  { properties = [["age", "2"]], texture = "carrots_2" },
+  { properties = [["age", "3"]], texture = "carrots_3" },
+]
+
+[[blocks]]
+name = "potatoes"
+id = 99
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "potatoes_0"
+states = [
+  { properties = [["age", "0"]] },
+  { properties = [["age", "1"]], texture = "potatoes_1" },
+  { properties = [["age", "2"]], texture = "potatoes_2" },
+  { properties = [["age", "3"]], texture = "potatoes_3" },
+]
+
+[[blocks]]
+name = "beetroots"
+id = 103
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "beetroots_0"
+states = [
+  { properties = [["age", "0"]] },
+  { properties = [["age", "1"]], texture = "beetroots_1" },
+  { properties = [["age", "2"]], texture = "beetroots_2" },
+  { properties = [["age", "3"]], texture = "beetroots_3" },
+]
+
+[[blocks]]
+name = "melon_vine"
+id = 107
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "melon_vine_0"
+tint = true
+states = [
+  { properties = [["age", "0"]] },
+  { properties = [["age", "1"]], texture = "melon_vine_1" },
+  { properties = [["age", "2"]], texture = "melon_vine_2" },
+  { properties = [["age", "3"]], texture = "melon_vine_3" },
+]
+
+[[blocks]]
+name = "pumpkin_vine"
+id = 111
+washes_away = true
+dig_ticks = 0
+model = "cross"
+layer = "cutout"
+texture = "pumpkin_vine_0"
+tint = true
+states = [
+  { properties = [["age", "0"]] },
+  { properties = [["age", "1"]], texture = "pumpkin_vine_1" },
+  { properties = [["age", "2"]], texture = "pumpkin_vine_2" },
+  { properties = [["age", "3"]], texture = "pumpkin_vine_3" },
+]
+
+[[blocks]]
+name = "melon"
+id = 115
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+side = "melon_side"
+top = "melon_top"
+bottom = "melon_top"
+
+[[blocks]]
+name = "pumpkin"
+id = 116
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+side = "pumpkin_side"
+top = "pumpkin_top"
+bottom = "pumpkin_top"

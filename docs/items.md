@@ -45,7 +45,7 @@
 | --- | --- | --- |
 | Mob | [`loot.toml`](../data/registry/loot.toml) に全種類のドロップを定義し、項目ごとに最小〜最大（両端を含む）から一様に個数を選ぶ。 | [Mob のルートテーブル](mobs.md#ルートテーブル) |
 | ブロック | [`blocks.toml`](../data/registry/blocks.toml) の `drop` が落とすアイテムを指定し、採掘時は道具の種類と段階の条件を適用する。 | [道具とドロップ条件](mining.md#道具とドロップ条件) |
-| 個別の規則 | 地形の葉はリンゴを抽選し、作物は成長段階に応じて落とす。爆発で壊れたブロックは 1/3 の確率で落とし物を出す。溶岩で死んだ Mob の肉は焼いた肉になる。 | [葉](random-ticks.md#葉)、[作物](farming.md#小麦の種と成長)、[爆発](mobs.md#クリーパーと爆発⑦-3c)、[溶岩](mobs.md#環境からのダメージ) |
+| 個別の規則 | 地形の葉はリンゴを抽選し、作物は成長段階に応じて落とす。爆発で壊れたブロックは 1/3 の確率で落とし物を出す。溶岩で死んだ Mob の肉は焼いた肉になる。 | [葉](random-ticks.md#葉)、[作物](farming.md#収穫と支え)、[爆発](mobs.md#クリーパーと爆発⑦-3c)、[溶岩](mobs.md#環境からのダメージ) |
 
 ブロックの通常ドロップは 1 ブロックにつき 1 種類のアイテムを指定する規則で足りるため、`loot.toml` への統合は不要。
 
@@ -134,6 +134,13 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | --- | --- | --- | --- | --- |
 | 54 | wheat_seeds（小麦の種） | 54（小麦の段階 0） | wheat_seeds | 64 |
 | 55 | wheat（小麦） | なし | wheat | 64 |
+| 97 | carrot（ニンジン） | 95（段階 0） | carrot | 64 |
+| 98 | potato（ジャガイモ） | 99（段階 0） | potato | 64 |
+| 101 | beetroot_seeds（ビートの種） | 103（段階 0） | beetroot_seeds | 64 |
+| 103 | melon_seeds（スイカの種） | 107（つるの段階 0） | melon_seeds | 64 |
+| 104 | pumpkin_seeds（カボチャの種） | 111（つるの段階 0） | pumpkin_seeds | 64 |
+| 106 | melon（スイカの実） | 115 | ブロックの面 | 64 |
+| 107 | pumpkin（カボチャの実） | 116 | ブロックの面 | 64 |
 
 ## 食べ物
 
@@ -149,6 +156,12 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 68 | cooked_chicken（焼いた鶏肉） | cooked_chicken | 64 | 6 |
 | 71 | raw_mutton（生の羊肉） | raw_mutton | 64 | 2 |
 | 72 | cooked_mutton（焼いた羊肉） | cooked_mutton | 64 | 6 |
+| 97 | carrot（ニンジン） | carrot | 64 | 3 |
+| 98 | potato（ジャガイモ） | potato | 64 | 1 |
+| 99 | baked_potato（焼いたジャガイモ） | baked_potato | 64 | 5 |
+| 100 | beetroot（ビート） | beetroot | 64 | 2 |
+| 102 | melon_slice（スイカの切り身） | melon_slice | 64 | 2 |
+| 105 | pumpkin_pie（カボチャパイ） | pumpkin_pie | 64 | 8 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
 

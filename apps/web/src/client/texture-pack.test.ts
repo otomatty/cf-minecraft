@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
-import { appleRGB, decodeFixtureArt, fixtureArtEntries, fixtureArtRGB, fixtureBedEntries, fixtureEntityEntries, fixturePack, packEntries, solidPng, testEntries, zipBytes } from "../../test/texture-pack-fixture.mjs";
+import { appleRGB, decodeFixtureArt, fixtureArtEntries, fixtureArtRGB, fixtureBedEntries, fixtureEffects, fixtureEntityEntries, fixturePack, packEntries, solidPng, testEntries, zipBytes } from "../../test/texture-pack-fixture.mjs";
 import { pcm16Fsb } from "../../test/fsb-fixture.mjs";
 import { MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
@@ -569,6 +569,7 @@ test("generated browser fixture covers every registry name through the importer"
 	};
 	const pack = await importTexturePack(zip, layout, undefined, decode, decodeFixtureArt);
 	assert.deepEqual(new Set(pack.tiles.keys()), names);
+	assert.deepEqual([...pack.sounds!.keys()], packSoundEvents);
 	const minerals = await importTexturePack(zip, { names: mineralNames, spriteStart: 1 }, undefined,
 		(bytes, width) => decodeFixtureArt(bytes, width, width), decodeFixtureArt);
 	for (const name of mineralNames) {
@@ -586,7 +587,10 @@ test("generated browser fixture covers every registry name through the importer"
 	const alexChest = (23 * 64 + 22) * 4;
 	assert.deepEqual(slim.texture.pixels.slice(alexChest, alexChest + 4), Uint8Array.of(237, 127, 44, 255));
 	assert.ok(pack.requested?.includes("entity:player/slim"));
-	assert.deepEqual([...pack.effects].map(([name, frames]) => [name, frames.length]), [["fire", 3], ["explosion", 3], ["smoke", 3]]);
+	assert.deepEqual([...pack.effects].map(([name, frames]) => [name, frames.length]), [
+		["fire", 3], ["explosion", 3], ["smoke", 3], ["waterSplash", 4], ["rainSplash", 4],
+		["flame", 1], ["crit", 3], ["lavaSpark", 1], ["deathPuff", 3], ["bubble", 1],
+	]);
 	assert.deepEqual(missingEntityArt(pack), []);
 	assert.equal(packMissingNotice(pack, layout.names), "");
 	assert.deepEqual(installedPack(structuredClone({ pack }), layout.names), pack);
@@ -662,7 +666,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.cracks.filter(Boolean).length, 1);
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
-	const missing = `この版のパックに無い素材が ${34 + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${41 + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -724,4 +728,35 @@ test("particle frames use their declared texture, UV origin, dimensions and nega
 	assert.deepEqual(readPixel(smoke[1], 4, 2), [208, 208, 208, 255]);
 	assert.deepEqual(readPixel(smoke[2], 4, 2), [167, 167, 167, 255]);
 	assert.equal(readPixel(smoke[0], 0, 0)[3], 0);
+});
+
+test("splash UV expressions select four distinct cells and reject unsupported expressions", async () => {
+	const entries = fixtureEffects().map(([path, data]) => [
+		"sample/" + path,
+		path.endsWith("rain_splash.json") ? String(data).replace("Math.Round", "Math.Floor") : data,
+	]);
+	const pack = await importTexturePack(await file([...testEntries, ...entries]), blocksOnly(["stone"]), undefined,
+		async () => tile, decodeFixtureArt);
+	const frames = pack.effects.get("waterSplash")!;
+	assert.equal(frames.length, 4);
+	assert.deepEqual(frames.map(frame => frame[(4 * 16 + 4) * 4]), [85, 120, 155, 190]);
+	assert.ok(!pack.effects.has("rainSplash"));
+	assert.ok(missingEntityArt(pack).includes("rainSplash"));
+});
+
+test("installed packs from before the new effects load and report the seven new assets", async () => {
+	const { instance } = await WebAssembly.instantiate(await readFile(new URL("../wasm/client.wasm", import.meta.url)), {});
+	const layout = gameTextureLayout(new ClientCore(instance));
+	const pack = await importTexturePack(new File([await fixturePack()], "fixture.zip"), layout,
+		undefined, async () => tile, decodeFixtureArt);
+	const legacyEffects = new Set(["fire", "explosion", "smoke"]);
+	const old = {
+		...pack,
+		effects: new Map([...pack.effects].filter(([name]) => legacyEffects.has(name))),
+		requested: pack.requested!.filter(key => !key.startsWith("effect:") || legacyEffects.has(key.slice(7))),
+	};
+	const installed = installedPack(structuredClone({ pack: old }), layout.names)!;
+	assert.deepEqual(installed, old);
+	assert.deepEqual(missingEntityArt(installed), ["waterSplash", "rainSplash", "flame", "crit", "lavaSpark", "deathPuff", "bubble"]);
+	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい素材が 7 件増えました。同じ ZIP を入れ直すと使えます");
 });

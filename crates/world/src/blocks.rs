@@ -156,6 +156,7 @@ pub fn fluid_surface_height(state: BlockState, above: BlockState) -> Option<f64>
 
 pub const MOIST_FARMLAND: BlockState = FARMLAND + 1;
 pub const RIPE_WHEAT: BlockState = WHEAT + 7;
+pub const CROP_STAGES: BlockState = 4;
 
 pub fn is_farmland(state: BlockState) -> bool {
     matches!(state, FARMLAND | MOIST_FARMLAND)
@@ -163,6 +164,21 @@ pub fn is_farmland(state: BlockState) -> bool {
 
 pub fn is_wheat(state: BlockState) -> bool {
     (WHEAT..=RIPE_WHEAT).contains(&state)
+}
+
+pub fn crop_base(state: BlockState) -> Option<BlockState> {
+    if is_wheat(state) {
+        Some(WHEAT)
+    } else if (CARROTS..MELON).contains(&state) {
+        // The five crops before the fruit blocks each have four consecutive states.
+        Some(state - (state - CARROTS) % CROP_STAGES)
+    } else {
+        None
+    }
+}
+
+pub fn is_crop(state: BlockState) -> bool {
+    crop_base(state).is_some()
 }
 
 /// A block owns a contiguous range; its first state is the inventory default.
@@ -475,10 +491,10 @@ pub fn collision_boxes(
     shape_boxes(state, neighbor, ShapePurpose::Collision, |b| boxes.push(b));
     boxes
 }
-/// Server placement policy: plants need support and wheat is planted as seed.
+/// Server placement policy: crops start at age zero in air above farmland.
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
-    if is_wheat(new) {
-        return new == WHEAT && old == AIR && is_farmland(below);
+    if let Some(base) = crop_base(new) {
+        return new == base && old == AIR && is_farmland(below);
     }
     is_valid(new) && (info(new).model != Model::Cross || occludes(below))
 }
@@ -572,7 +588,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 95));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 117));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -610,7 +626,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 95));
+        assert_eq!((BED, COUNT), (86, 117));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

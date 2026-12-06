@@ -23,18 +23,20 @@ import { TintMap, tintBudgetMs, type CellTint } from "./tint-map.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
-import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTextureLayout, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
+import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
 import { ACTIONS, type Action, defaultSettings, keyLabel, duplicateKeys, effectiveKeyConflicts, implicitEnterOpensChat, implicitSlashOpensChat, keyOpensChat, LOCKABLE_CODES, loadSettings, matchesKey, mouseDegrees, saveSettings, sprintKey, validKey } from "./input-settings.ts";
 import { appendChatInput, appendChatLine, CHAT_VISIBLE_MS, formatChatLine, limitChatInput, recallChatInput, visibleChatLines, type ChatInputRecall, type TimedChatLine } from "./chat.ts";
 import { loadInstalledPack, setupTexturePack } from "./texture-pack-settings.ts";
 import { setupSkinSettings } from "./skin-settings.ts";
-import type { TexturePack } from "./texture-pack.ts";
+import type { EffectName, TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
 import { blockInteraction, bucketTarget, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
-import { dropBlockFaces, interpolateEntity, MAX_EXPLOSION_PARTICLES, mobBeforeBlock, playerBeforeTargets, spawnExplosionParticles, type ExplosionParticle, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
+import { isWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
 import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
@@ -42,7 +44,7 @@ import type { Precipitation } from "./precipitation.ts";
 import { parseStartTime, partialDayTicks } from "./sky.ts";
 import { TEX_SIZE, textureIconPixels } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
-import { blockItemTint, type BlockItemTint } from "./block-tints.ts";
+import { blockItemTint, GRASS_TINT, LEAVES_TINT, type BlockItemTint } from "./block-tints.ts";
 import { LocalTransport, type ServerStats, type Transport, type TransportHandlers, WebSocketTransport } from "./transport.ts";
 import { pageCacheActions, type PageCacheAction } from "./page-cache.ts";
 import { bubbleCount, deathCauses, foodStates, heartStates, MAX_AIR, MAX_FOOD } from "./vitals.ts";
@@ -197,7 +199,36 @@ async function main(): Promise<void> {
 
 	const camera: Camera = { x: 0.5, y: 80, z: 0.5, yaw: 0, pitch: 20 };
 	const audio = new GameAudio(camera, pack.sounds);
-	const worldAudio = new WorldAudio(core, registry, audio);
+	let particlePack = pack;
+	const stateAt = ([x, y, z]: readonly number[]) => registry[core.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))];
+	const waterAt = (point: readonly number[]) => isWater(stateAt(point)?.name);
+	const defaultParticleTint: BlockItemTint = { grass: [...GRASS_TINT], leaves: [...LEAVES_TINT] };
+	const particleSource = {
+		frameCount: (effect: EffectName) => particlePack.effects.get(effect)?.length ?? 0,
+		fragment: (state: number, [x, , z]: readonly number[]) => {
+			const name = registry[state]?.faces[2];
+			if (!name || !particlePack.tiles.has(name)) return;
+			const texture = textureNames.indexOf(name);
+			if (texture >= 0) return { texture, tint: blockItemTint(name, tintMap.tint(x, z) ?? defaultParticleTint) };
+		},
+		light: (point: readonly number[]) => core.entityLight(point),
+	};
+	let particles: Particle[] = [];
+	const particlesSpawned = Object.fromEntries(particleKinds.map(kind => [kind, 0])) as Record<ParticleKind, number>;
+	let torches: ReturnType<typeof torchCells> = [];
+	let nextTorchScan = 0, nextBubble = 0, rainRemainder = 0;
+
+	function emitParticles(event: ParticleEvent, now: number): void {
+		if (event.kind === "waterSplash") {
+			if (!particleSource.frameCount("waterSplash")) return;
+			event = { ...event, position: splashSurface(event.position, stateAt) };
+		}
+		const spawned = spawnParticles(event, now, Math.random, particleSource);
+		if (!spawned.length) return;
+		for (const { kind } of spawned) particlesSpawned[kind]++;
+		particles = appendParticles(particles, spawned);
+	}
+	const worldAudio = new WorldAudio(core, registry, audio, emitParticles);
 	let position: [number, number, number] = [camera.x, camera.y - EYE_HEIGHT, camera.z];
 	let previousPosition = [...position];
 	let movementTime = 0;
@@ -227,7 +258,6 @@ async function main(): Promise<void> {
 	let lastKnockback: { seq: number; velocity: Vec3; position: readonly number[]; receivedAt: number; positionsCorrected: number } | null = null;
 	let explosionsReceived = 0;
 	let lastExplosion: { seq: number; center: Vec3; receivedAt: number } | null = null;
-	let explosionParticles: ExplosionParticle[] = [];
 	let renderedExplosionParticles = 0;
 	let closed: string | null = null;
 	let selected = 1;
@@ -324,6 +354,9 @@ async function main(): Promise<void> {
 			weatherReady = false;
 			previousHealth = null;
 			worldAudio.reset();
+			particles = [];
+			torches = [];
+			nextTorchScan = nextBubble = rainRemainder = 0;
 			if (transport.kind !== "local") generator = null;
 			tintMap.setWorld(null, null);
 			if (opened) {
@@ -362,8 +395,7 @@ async function main(): Promise<void> {
 				for (let center = core.takeExplosion(); center; center = core.takeExplosion()) {
 					explosionsReceived++;
 					lastExplosion = { seq, center, receivedAt: now };
-					explosionParticles.push(...spawnExplosionParticles(center, now));
-					explosionParticles.splice(0, Math.max(0, explosionParticles.length - MAX_EXPLOSION_PARTICLES));
+					emitParticles({ kind: "explosion", position: center }, now);
 				}
 				return;
 			}
@@ -1068,17 +1100,23 @@ async function main(): Promise<void> {
 		inventoryScreen.hidden = kind !== 0;
 		tableScreen.hidden = kind !== 1;
 		furnaceScreen.hidden = kind !== 2;
-		chestScreen.hidden = kind !== 3;
+		setChestScreenVisible(kind === 3);
 		picker.hidden = true;
 		overlay.hidden = true;
 		paintInventoryScreen();
 		if (locked()) document.exitPointerLock();
 	}
+	function setChestScreenVisible(visible: boolean): void {
+		const hidden = !visible;
+		if (chestScreen.hidden === hidden) return;
+		chestScreen.hidden = hidden;
+		audio.play({ kind: visible ? "chestOpen" : "chestClose" });
+	}
 	function hideInventoryScreens(): void {
 		inventoryScreen.hidden = true;
 		tableScreen.hidden = true;
 		furnaceScreen.hidden = true;
-		chestScreen.hidden = true;
+		setChestScreenVisible(false);
 		cursorIcon.hidden = true;
 	}
 	function closeInventoryScreen(send = true): void {
@@ -1108,7 +1146,8 @@ async function main(): Promise<void> {
 		pickerButtons.push(button);
 	});
 	setupTexturePack($("textures-tab-panel"), layout, pack, next => {
-		skinPreviewPack = next;
+		skinPreviewPack = particlePack = next;
+		particles = [];
 		audio.setPackSounds(next.sounds);
 		renderer.applyTexturePack(next);
 		applyHudPack(next);
@@ -1419,6 +1458,8 @@ async function main(): Promise<void> {
 		const stack = inventory[selectedSlot];
 		const held = stack && items.find(item => item.id === stack.item);
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
+		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
+			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
 			const mob = useEntityTarget(held?.name, aimedMobId(hit));
 			if (mob !== null) {
@@ -1436,7 +1477,7 @@ async function main(): Promise<void> {
 			}
 			const survival = core.gameMode === "survival";
 			const canDraw = held?.name === "bow" && (!survival || inventory.some(slot => slot !== null && slot.item === arrowItemId));
-			const canEat = held?.food && survival && core.food < MAX_FOOD;
+			const canEat = held?.food && survival && core.food < MAX_FOOD && !edit;
 			const kind = canDraw ? "bow" : canEat ? "food" : null;
 			if (stack && kind && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
 				heldButtons.delete(2);
@@ -1472,9 +1513,6 @@ async function main(): Promise<void> {
 				}
 				return;
 			}
-			if (!selected) return;
-			const edit = placementState(registry, selected, hit, camera.yaw,
-				(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target));
 			if (edit) setBlock(edit.x, edit.y, edit.z, edit.state);
 		} else if (button === 1) {
 			const item = pickBlockItem(registry[core.getBlock(hit.x, hit.y, hit.z)], items);
@@ -1527,6 +1565,7 @@ async function main(): Promise<void> {
 	window.addEventListener("pagehide", (event) => {
 		pageHidden = true;
 		audio.setVisible(false);
+		worldAudio.resetCave();
 		const persistence = transport instanceof LocalTransport ? transport.persistence : undefined;
 		for (const action of pageCacheActions("pagehide", event.persisted, transport.kind, { persistence })) runPageCacheAction(action);
 	});
@@ -1537,7 +1576,10 @@ async function main(): Promise<void> {
 	});
 	document.addEventListener("visibilitychange", () => {
 		audio.setVisible(!pageHidden && !document.hidden);
-		if (document.visibilityState === "hidden") transport.flush();
+		if (document.visibilityState === "hidden") {
+			worldAudio.resetCave();
+			transport.flush();
+		}
 	});
 
 	// ---- simulation of the camera ---------------------------------------
@@ -1568,6 +1610,7 @@ async function main(): Promise<void> {
 				&& (sprinting || pressed(sprintKey(settings, keyboardLocked && document.fullscreenElement === document.documentElement)));
 			const jump = pendingJump || pressed(settings.keys.up);
 			const state = core.tickPlayer(fwd, strafe, camera.yaw, jump, sprint, pressed(settings.keys.down));
+			if (connection === "open") worldAudio.move(position, state, jump, performance.now());
 			worldAudio.walk(position, state, connection === "open" && Boolean(fwd || strafe || jump));
 			pendingJump = false;
 			position = state.position;
@@ -1835,7 +1878,18 @@ async function main(): Promise<void> {
 				else { const t = command.target; sendPosition(); transport.send(core.encodeDigStart(t.x,t.y,t.z)); }
 			}
 		}
-		worldAudio.dig(mining ? dig.active : null, now);
+		const eye: Vec3 = [camera.x, camera.y, camera.z];
+		const particleAmbient = joined && connection === "open" && !core.dead && !pageHidden && !document.hidden;
+		if (worldAudio.dig(mining ? dig.active : null, now) && dig.active && block) {
+			const face = miningFace(block, eye, forward(camera.yaw, camera.pitch));
+			emitParticles({ kind: "miningFragment", state: dig.active.state, ...face }, now);
+		}
+		const lavaPop = worldAudio.ambient(now, position, eye, renderMobs, particleAmbient, Math.random,
+			Boolean(particleSource.frameCount("lavaSpark") || particleSource.frameCount("smoke")));
+		if (lavaPop) {
+			emitParticles({ kind: "lavaSpark", position: lavaPop }, now);
+			emitParticles({ kind: "lavaSmoke", position: lavaPop }, now);
+		}
 		if (interactive) {
 			for (const [button, next] of heldButtons) {
 				if (now < next) continue;
@@ -1892,14 +1946,40 @@ async function main(): Promise<void> {
 		cameraPrecipitation = precipitationAt(cameraX, cameraZ);
 		const rainHeight = rain > 0 && cameraPrecipitation === "rain" ? core.rainHeight(cameraX, cameraZ) : null;
 		audio.updateRain(rainHeight === null ? 0 : rain * (camera.y >= rainHeight ? 1 : 0.35));
-		explosionParticles = explosionParticles.filter(particle => now < particle.startedAt + particle.lifetime);
-		const renderParticles = explosionParticles.filter(particle => now >= particle.startedAt);
+		if (particleAmbient && rainHeight !== null && camera.y >= rainHeight && particleSource.frameCount("rainSplash")) {
+			const budget = Math.min(MAX_PARTICLES, rainRemainder + 40 * rain * frameDtMs / 1000);
+			const count = Math.floor(budget);
+			rainRemainder = budget - count;
+			for (const event of rainSplashes(eye, count, Math.random, (x, z) => {
+				const height = precipitationAt(x, z) === "rain" ? core.rainHeight(x, z) : null;
+				return height === MIN_Y ? null : height;
+			})) emitParticles(event, now);
+		} else rainRemainder = 0;
+
+		if (particleAmbient && (particleSource.frameCount("flame") || particleSource.frameCount("smoke"))) {
+			if (now >= nextTorchScan) {
+				torches = torchCells(eye, stateAt);
+				nextTorchScan = now + 1000;
+			}
+			for (const event of torchParticles(torches, eye, now - frameDtMs, now)) emitParticles(event, now);
+		}
+
+		if (particleAmbient && particleSource.frameCount("bubble") && submerged(eye, stateAt)) {
+			if (now >= nextBubble) {
+				const [dx, dy, dz] = forward(camera.yaw, camera.pitch);
+				const front: Vec3 = [eye[0] + 0.3 * dx, eye[1] + 0.3 * dy, eye[2] + 0.3 * dz];
+				emitParticles({ kind: "bubble", position: submerged(front, stateAt) ? front : eye }, now);
+				nextBubble = now + 400;
+			}
+		} else nextBubble = 0;
+		particles = updateParticles(particles, now, waterAt);
 		frame = renderer.render(
 			camera, viewDistance, target, fov, dayTime,
-			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, renderParticles, renderPlayers,
+			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, renderPlayers,
 			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z) },
 		);
-		renderedExplosionParticles = renderParticles.length;
+		renderedExplosionParticles = particles.filter(particle => now >= particle.startedAt &&
+			(particle.kind === "explosionFlash" || particle.kind === "explosionSmoke")).length;
 		window.__mc.frames++;
 
 		frames++;
@@ -1955,6 +2035,7 @@ async function main(): Promise<void> {
 				lastExplosion,
 				lastExplosionCenter: lastExplosion?.center ?? null,
 				explosionParticles: renderedExplosionParticles,
+				particlesSpawned: { ...particlesSpawned },
 				fps,
 				...frameStats,
 				precipitationDrops,

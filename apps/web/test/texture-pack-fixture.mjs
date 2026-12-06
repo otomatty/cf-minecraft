@@ -62,6 +62,10 @@ const featuredColors = {
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
 const toolMaterials = ["wood", "stone", "iron", "gold", "diamond", "netherite", "copper"];
+const cropItemPaths = {
+	baked_potato: "potato_baked", beetroot_seeds: "seeds_beetroot",
+	melon_slice: "melon", melon_seeds: "seeds_melon", pumpkin_seeds: "seeds_pumpkin",
+};
 
 function rgbaPng(width, height, pixel) {
 	const header = Buffer.alloc(13);
@@ -94,13 +98,15 @@ function fixturePng(name, item, color) {
 	const water = name === "water" || name === "water_flow";
 	const size = name === "water_flow" ? 32 : 16;
 	const stage = ["wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe"].indexOf(name);
+	const cropAge = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name)?.[2];
+	const stem = name.endsWith("_stem_disconnected");
 	const frameShades = water ? [0, 36, -20] : [0];
 	const ore = name.endsWith("_ore");
 	const tool = /_(pickaxe|axe|shovel|hoe)$/.exec(name)?.[1];
 	const pattern = name.endsWith("_wool") ? "white_wool" : ore ? "stone" : name;
 	const hash = crc32(Buffer.from(pattern));
 	const colorHash = ore ? crc32(Buffer.from(name)) : hash;
-	const rgb = color ?? featuredColors[name] ?? [0, 8, 16].map(shift => 55 + ((hash >>> shift) % 157));
+	const rgb = color ?? featuredColors[name] ?? (stem ? [192, 192, 192] : [0, 8, 16].map(shift => 55 + ((hash >>> shift) % 157)));
 	return rgbaPng(size, size * frameShades.length, (x, row) => {
 		const y = row % size;
 		let opaque = true;
@@ -112,6 +118,8 @@ function fixturePng(name, item, color) {
 		else if (name.endsWith("_flower")) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
 		else if (name === "short_grass") opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
+		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
+		else if (stem) opaque = y > 3 && (x === 7 || x === 8);
 		if (!opaque) return [0, 0, 0, 0];
 		const shade = frameShades[Math.floor(row / size)] + (color ? 0 : ((x * 13 + y * 7 + hash) % 31) - 15);
 		if (name === "oak_leaves_dense" && !color) {
@@ -430,24 +438,29 @@ export function fixtureEntityEntries() {
 	return entries;
 }
 
-function fixtureEffects() {
+export function fixtureEffects() {
 	const texture = "textures/particle/fixture_effects";
 	const sheet = rgbaPng(32, 32, (x, y) => {
 		const u = x % 8, v = y % 8;
 		if (u === 0 || v === 0 || u === 7 || v === 7 || (u + v) % 7 === 0) return [0, 0, 0, 0];
 		if (y < 8) return [251, 212, 96, 255];
+		if (y >= 24) return [[252, 126, 45, 255], [255, 231, 123, 255], [220, 94, 31, 255], [194, 229, 250, 255]][Math.floor(x / 8)];
+		if (y >= 16) return [85 + Math.floor(x / 8) * 35, 175, 238, 255];
 		return Array(3).fill(fixtureSmokeShades[(u + v + Math.floor(x / 8)) % 3]).concat(255);
 	});
-	const particle = (base_UV, step_UV) => JSON.stringify({
+	const particle = uv => JSON.stringify({
 		particle_effect: {
 			description: { basic_render_parameters: { texture } },
 			components: { "minecraft:particle_appearance_billboard": {
-				uv: { texture_width: 32, texture_height: 32, flipbook: {
-					base_UV, size_UV: [8, 8], step_UV, max_frame: 3, stretch_to_lifetime: true,
-				} },
+				uv: { texture_width: 32, texture_height: 32, ...uv },
 			} },
 		},
 	});
+	const flipbook = (base_UV, step_UV) => ({ flipbook: {
+		base_UV, size_UV: [8, 8], step_UV, max_frame: 3, stretch_to_lifetime: true,
+	} });
+	const cell = (x, y) => ({ uv: [x, y], uv_size: [8, 8] });
+	const splash = cell("0+Math.Round(variable.particle_random_1*3.0)*8", 16);
 	return [
 		["resource_pack/textures/blocks/fire_0.png", rgbaPng(16, 48, (x, row) => {
 			const frame = Math.floor(row / 16), y = row % 16;
@@ -455,8 +468,15 @@ function fixtureEffects() {
 			return gap < 2 + y / 3 && y > 3 + gap ? [252, 126 + 9 * ((x + y) % 7), 45, 255] : [0, 0, 0, 0];
 		})],
 		["resource_pack/" + texture + ".png", sheet],
-		["resource_pack/particles/large_explosion_level.json", particle([8, 0], [8, 0])],
-		["resource_pack/particles/basic_smoke.json", particle([24, 8], [-8, 0])],
+		["resource_pack/particles/large_explosion_level.json", particle(flipbook([8, 0], [8, 0]))],
+		["resource_pack/particles/basic_smoke.json", particle(flipbook([24, 8], [-8, 0]))],
+		["resource_pack/particles/water_splash.json", particle(splash)],
+		["resource_pack/particles/rain_splash.json", particle(splash)],
+		["resource_pack/particles/basic_flame.json", particle(cell(0, 24))],
+		["resource_pack/particles/critical_hit.json", particle(flipbook([8, 24], [8, 0]))],
+		["resource_pack/particles/lava_particle.json", particle(cell(16, 24))],
+		["resource_pack/particles/explosion_death.json", particle(flipbook([0, 8], [8, 0]))],
+		["resource_pack/particles/basic_bubble.json", particle(cell(24, 24))],
 	];
 }
 
@@ -494,6 +514,31 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
+		const crop = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name);
+		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);
+		if (crop) {
+			const [, block, age] = crop;
+			const key = block === "beetroots" ? "beetroot" : block;
+			const paths = Array.from({ length: 4 }, (_, i) => `${folder}${block}_stage_${i}`);
+			terrain[key] = { textures: paths };
+			images.push(["resource_pack/" + paths[Number(age)] + ".png", fixturePng(name, false, colors[name])]);
+			continue;
+		}
+		if (vine) {
+			const [, fruit, age] = vine;
+			const stem = `${fruit}_stem_disconnected`;
+			if (age === "0") {
+				terrain[`${fruit}_stem`] = { textures: [folder + stem] };
+				images.push(["resource_pack/" + folder + stem + ".png", fixturePng(stem, false, colors[name])]);
+			}
+			continue;
+		}
+		if (item && Object.hasOwn(cropItemPaths, name)) {
+			const key = cropItemPaths[name];
+			items[key] = { textures: folder + key };
+			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		const path = folder + ({ grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
 		if (name === "oak_leaves_dense") continue; // The opaque tile is the second oak_leaves variant.
 		if (name === "oak_leaves") {
