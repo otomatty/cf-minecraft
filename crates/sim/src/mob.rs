@@ -361,6 +361,14 @@ impl Mob {
         }
     }
 
+    fn spec(&self) -> &'static MobSpec {
+        if self.is_baby_villager() {
+            &villager::CHILD_SPEC
+        } else {
+            spec(self.kind)
+        }
+    }
+
     pub fn pos(&self) -> [f64; 3] {
         self.body.position
     }
@@ -406,6 +414,7 @@ impl Mob {
         }
         if let Some(villager) = &self.villager {
             villager.write(w);
+            villager.write_residence(w);
         }
     }
 
@@ -724,7 +733,7 @@ impl Mob {
         daytime: bool,
         rain_reaches: impl FnOnce(i32, i32, i32) -> bool,
     ) -> bool {
-        if !spec(self.kind).burns_in_sunlight || self.hostile.is_none() {
+        if !self.spec().burns_in_sunlight || self.hostile.is_none() {
             return false;
         }
         daytime && self.exposed_to_sky(world) && {
@@ -735,9 +744,7 @@ impl Mob {
 
     fn exposed_to_sky(&self, world: &World) -> bool {
         let pos = self.pos();
-        self.health != 0
-            && pos[1] >= VOID_Y
-            && sees_sunlight(world, pos, spec(self.kind).head_offset)
+        self.health != 0 && pos[1] >= VOID_Y && sees_sunlight(world, pos, self.spec().head_offset)
     }
 
     fn can_target(&self, world: &World, night: bool) -> bool {
@@ -790,7 +797,7 @@ impl Mob {
 
     fn eye(&self) -> [f64; 3] {
         let [x, y, z] = self.pos();
-        [x, y + spec(self.kind).head_offset, z]
+        [x, y + self.spec().head_offset, z]
     }
 
     fn shoot(&mut self, world: &World, mut target: [f64; 3]) -> Option<Arrow> {
@@ -815,7 +822,7 @@ impl Mob {
         let pos = self.pos();
         let collisions = mob_collisions(world);
         let grounded = self.body.is_grounded(&collisions);
-        let spec = spec(self.kind);
+        let spec = self.spec();
         let fall = track_fall(world, before, pos, &mut self.fall_start_y, grounded);
         let mut cause = None;
         if spec.takes_fall_damage && self.take_damage(fall) {
@@ -900,7 +907,7 @@ impl Mob {
             }
         }
 
-        let spec = spec(self.kind);
+        let spec = self.spec();
         let idle_input = input;
         let movement = if egg_knockback {
             None
@@ -1072,7 +1079,7 @@ impl Mob {
         let before = self.pos();
         self.egg_knockback = false;
         self.body.on_ground = false;
-        let center = block_at(world, before, spec(self.kind).head_offset);
+        let center = block_at(world, before, self.spec().head_offset);
         self.body.in_water = center.is_some_and(blocks::is_water);
         if bat_flight_cells(before)
             .into_iter()
@@ -1913,7 +1920,9 @@ impl Server {
             return;
         };
         if mob.kind == MobKind::Villager {
-            self.open_trading(player, id);
+            if !mob.is_baby_villager() && !self.feed_villager(player, id) {
+                self.open_trading(player, id);
+            }
             return;
         }
         if mob.kind != MobKind::Sheep
@@ -1946,7 +1955,7 @@ impl Server {
         if let Some((pos, birth)) = mob.workplace_release() {
             self.release_workplace(pos, birth);
         }
-        let spec = spec(mob.kind);
+        let spec = mob.spec();
         let pos = if burned { mob.last_dry_pos } else { mob.pos() };
         for (index, &(item, min, max)) in spec.loot.iter().enumerate() {
             let item = if mob.kind == MobKind::Sheep && Some(item) == items::by_name("white_wool") {
@@ -1995,34 +2004,33 @@ impl Server {
         kind: MobKind,
         pos: [f64; 3],
         residence: Option<worldgen::VillagerSpawn>,
-    ) {
-        if let Some(id) = self.allocate_entity_id() {
-            let mut mob = Mob::new(kind, pos);
-            if kind == MobKind::Chicken {
-                mob.egg_ticks = Some(egg_interval(self.seed, id, self.game_time));
-            } else if kind == MobKind::Sheep {
-                mob.wool_color = match sample(self.seed, id, self.game_time, WOOL_COLOR_SALT) % 100
-                {
-                    0..=69 => WoolColor::White,
-                    70..=84 => WoolColor::Gray,
-                    85..=94 => WoolColor::Brown,
-                    _ => WoolColor::Black,
-                };
-            }
-            if let Some(villager) = &mut mob.villager {
-                villager.biome = villager::clothing_biome(self.biome_at_position(pos));
-                villager.birth = (self.game_time, id);
-                if let Some(residence) = residence {
-                    let [x, y, z] = residence.bed.map(f64::from);
-                    villager.home = [x + 0.5, y, z + 0.5];
-                    villager.plaza = Some(residence.plaza);
-                }
-            }
-            if mob.is_persistent() {
-                self.dirty_entity_chunk(mob.chunk());
-            }
-            self.mobs.insert(id, mob);
+    ) -> Option<u32> {
+        let id = self.allocate_entity_id()?;
+        let mut mob = Mob::new(kind, pos);
+        if kind == MobKind::Chicken {
+            mob.egg_ticks = Some(egg_interval(self.seed, id, self.game_time));
+        } else if kind == MobKind::Sheep {
+            mob.wool_color = match sample(self.seed, id, self.game_time, WOOL_COLOR_SALT) % 100 {
+                0..=69 => WoolColor::White,
+                70..=84 => WoolColor::Gray,
+                85..=94 => WoolColor::Brown,
+                _ => WoolColor::Black,
+            };
         }
+        if let Some(villager) = &mut mob.villager {
+            villager.biome = villager::clothing_biome(self.biome_at_position(pos));
+            villager.birth = (self.game_time, id);
+            if let Some(residence) = residence {
+                let [x, y, z] = residence.bed.map(f64::from);
+                villager.home = [x + 0.5, y, z + 0.5];
+                villager.plaza = Some(residence.plaza);
+            }
+        }
+        if mob.is_persistent() {
+            self.dirty_entity_chunk(mob.chunk());
+        }
+        self.mobs.insert(id, mob);
+        Some(id)
     }
 
     #[cfg(test)]
@@ -2405,7 +2413,7 @@ impl Server {
             .filter_map(|&id| {
                 let mob = self.mobs.get(&id)?;
                 let [x, y, z] = mob.pos();
-                Some([x, y + spec(mob.kind).height / 2.0, z])
+                Some([x, y + mob.spec().height / 2.0, z])
             })
             .collect();
         for id in &explosions {
@@ -2615,7 +2623,7 @@ impl Server {
                 let bounds = mob.bounds();
                 let body = [
                     mob.pos()[0],
-                    mob.pos()[1] + spec(mob.kind).height / 2.0,
+                    mob.pos()[1] + mob.spec().height / 2.0,
                     mob.pos()[2],
                 ];
                 let distance = spatial_distance(center, body);

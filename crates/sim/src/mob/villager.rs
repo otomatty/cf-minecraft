@@ -5,7 +5,9 @@ use world::io::{DecodeError, Reader, Writer};
 
 use super::*;
 
+mod breeding;
 mod trading;
+pub(super) use breeding::CHILD_SPEC;
 use trading::Trading;
 
 const JOB_INTERVAL: i64 = 100;
@@ -30,6 +32,10 @@ pub(super) struct Villager {
     pub(super) birth: (i64, u32),
     pub(super) home: [f64; 3],
     pub(super) plaza: Option<[i32; 3]>,
+    food: u8,
+    breed_cooldown: u16,
+    growth: u32,
+    partner: Option<u32>,
     workplace: Option<Workplace>,
     trading: Trading,
     last_goal: Option<[f64; 2]>,
@@ -43,6 +49,10 @@ impl Villager {
             birth: (0, 0),
             home,
             plaza: None,
+            food: 0,
+            breed_cooldown: 0,
+            growth: 0,
+            partner: None,
             workplace: None,
             trading: Trading::default(),
             last_goal: None,
@@ -60,6 +70,7 @@ impl Villager {
             id,
             profession: self.profession(),
             biome: self.biome,
+            baby: self.growth != 0,
         }
     }
 
@@ -77,11 +88,6 @@ impl Villager {
             }
         }
         self.trading.write(w);
-        if let Some(plaza) = self.plaza {
-            for coord in plaza {
-                w.i32(coord);
-            }
-        }
     }
 
     pub(super) fn read(r: &mut Reader, has_trades: bool) -> Result<Self, DecodeError> {
@@ -122,6 +128,7 @@ impl Villager {
     pub(super) fn hash_into(&self, h: &mut Fnv64) {
         let mut w = Writer::new();
         self.write(&mut w);
+        self.hash_breeding(&mut w);
         h.bytes(&w.finish());
         h.u8(u8::from(self.last_goal.is_some()));
         if let Some(goal) = self.last_goal {
@@ -132,11 +139,21 @@ impl Villager {
         h.u8(u8::from(self.detouring));
     }
 
-    fn goal(&self, seed: i64, id: u32, time: i64, night: bool) -> ([f64; 2], f64) {
+    fn goal(
+        &self,
+        seed: i64,
+        id: u32,
+        time: i64,
+        night: bool,
+        partner_pos: Option<[f64; 2]>,
+    ) -> ([f64; 2], f64) {
         let home = [self.home[0], self.home[2]];
         let phase = (time.div_euclid(WALK_PHASE) + i64::from(id & 1)).rem_euclid(2);
         if night {
             return (home, STOP_DISTANCE_SQUARED);
+        }
+        if let Some(partner_pos) = partner_pos {
+            return (partner_pos, 2.25);
         }
         if let Some([x, _, z]) = self.plaza {
             if phase == 1 || self.workplace.is_none() {
@@ -239,14 +256,21 @@ fn find_workplace(
 }
 
 impl Mob {
-    fn steer_villager(&mut self, seed: i64, id: u32, time: i64, night: bool) {
+    fn steer_villager(
+        &mut self,
+        seed: i64,
+        id: u32,
+        time: i64,
+        night: bool,
+        partner_pos: Option<[f64; 2]>,
+    ) {
         let pos @ [x, _, z] = self.pos();
         let villager = self.villager.as_mut().unwrap();
         if matches!(self.ai, Wander::Fleeing { .. }) {
             villager.last_goal = None;
             return;
         }
-        let (goal, stop) = villager.goal(seed, id, time, night);
+        let (goal, stop) = villager.goal(seed, id, time, night, partner_pos);
         let distance = distance_squared(pos, [goal[0], 0.0, goal[1]]);
         let same_goal = villager.last_goal == Some(goal);
         if distance <= stop {
@@ -301,7 +325,7 @@ impl Mob {
         }
         let delta = [dx / distance * 0.6, 0.0, dz / distance * 0.6];
         let end = [x + delta[0], y, z + delta[2]];
-        let spec = spec(self.kind);
+        let spec = self.spec();
         let [xs, ys, zs] = body_cells(spec, pos);
         let [ahead_xs, _, ahead_zs] = body_cells(spec, end);
         let collisions = mob_collisions(world);
@@ -344,10 +368,19 @@ pub(crate) struct OpenedDoor {
 
 impl Server {
     pub(crate) fn command_summon(&mut self, id: u32, args: &str) {
-        if !args.eq_ignore_ascii_case("villager") {
-            self.reply(id, "使い方: /summon villager");
-            return;
-        }
+        let mut words = args.split_ascii_whitespace();
+        let baby = match (words.next(), words.next(), words.next()) {
+            (Some(kind), None, None) if kind.eq_ignore_ascii_case("villager") => false,
+            (Some(kind), Some(age), None)
+                if kind.eq_ignore_ascii_case("villager") && age.eq_ignore_ascii_case("baby") =>
+            {
+                true
+            }
+            _ => {
+                self.reply(id, "使い方: /summon villager [baby]");
+                return;
+            }
+        };
         let client = &self.clients[&id];
         let yaw = client.yaw.rem_euclid(360.0).to_radians();
         let [x, y, z] = client.pos;
@@ -356,7 +389,11 @@ impl Server {
             y,
             z + 2.0 * f64::from(cos(yaw)),
         ];
-        let spec = spec(MobKind::Villager);
+        let spec = if baby {
+            &CHILD_SPEC
+        } else {
+            spec(MobKind::Villager)
+        };
         if client.health.vitals.dead
             || !(f64::from(MIN_Y)..f64::from(MIN_Y + HEIGHT - 1)).contains(&y)
             || pos[0].abs().max(pos[2].abs()) > 30_000_000.0
@@ -367,8 +404,13 @@ impl Server {
             self.reply(id, "村人を出現させる空間がありません");
             return;
         }
-        self.spawn_mob(MobKind::Villager, pos);
-        self.reply(id, "村人を出現させました");
+        if baby {
+            self.spawn_child_villager(pos, pos, None);
+            self.reply(id, "子供の村人を出現させました");
+        } else {
+            self.spawn_mob(MobKind::Villager, pos);
+            self.reply(id, "村人を出現させました");
+        }
     }
 
     pub(super) fn prepare_villagers(&mut self, night: bool) {
@@ -397,6 +439,8 @@ impl Server {
             }
         }
         let trading = self.active_traders();
+        let mut grown = BTreeSet::new();
+        let partners = self.prepare_breeding(night, &trading, &mut grown);
         let mut restocked = Vec::new();
         let mut doors = Vec::new();
         for (&id, mob) in &mut self.mobs {
@@ -408,7 +452,8 @@ impl Server {
                 continue;
             };
             let offset = i64::from(id) % JOB_INTERVAL;
-            if villager.workplace.is_none()
+            if villager.growth == 0
+                && villager.workplace.is_none()
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
@@ -433,7 +478,13 @@ impl Server {
                 mob.stop();
                 continue;
             }
-            mob.steer_villager(self.seed, id, self.game_time, night);
+            mob.steer_villager(
+                self.seed,
+                id,
+                self.game_time,
+                night,
+                partners.get(&id).copied(),
+            );
             if let Some(door) = mob.door_ahead(&self.world) {
                 doors.push(door);
             }
@@ -444,6 +495,7 @@ impl Server {
         for chunk in assigned {
             self.dirty_entity_chunk(chunk);
         }
+        updates.extend(grown);
         for id in updates {
             let mob = &self.mobs[&id];
             let packet = mob.villager.as_ref().unwrap().appearance(id).encode();
@@ -977,6 +1029,7 @@ mod tests {
             id,
             profession: VillagerProfession::Unemployed,
             biome: VillagerBiome::Plains,
+            baby: false,
         }));
         let mob = server.mobs.get_mut(&id).unwrap();
         assert_eq!(mob.health, 20);
