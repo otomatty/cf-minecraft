@@ -233,7 +233,7 @@ test("Ctrl sprint requires successful keyboard lock; custom keys are preserved",
 });
 
 test("assignments preserve reserved keys and Keyboard Lock excludes Escape", () => {
-	for (const code of ["Escape", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
+	for (const code of ["Escape", "F3", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
 	for (const code of ["KeyE", "KeyW", "ControlLeft", "ControlRight", "ArrowUp", "Numpad0", "IntlYen"]) assert.equal(validKey(code), true);
 	assert.equal(LOCKABLE_CODES.includes("Escape"), false);
 	for (const code of ["KeyW", "ControlLeft", "ControlRight"]) assert.ok(LOCKABLE_CODES.includes(code));
@@ -382,6 +382,17 @@ test("pre-gamepad preferences keep custom controls and volumes when migrated", (
 	};
 	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
 	const expected = { ...old, gamepad: defaultGamepadSettings() };
+	assert.deepEqual(loadSettings(storage), expected);
+	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
+});
+
+test("saved F3 bindings move to a free key and keep the other settings", () => {
+	const storage = memory();
+	const settings = { ...defaultSettings(), sensitivity: 44, fov: 91, audio: { master: 12, effects: 34, music: 56 } };
+	settings.keys.forward = "ArrowUp";
+	settings.keys.fullscreen = "F3";
+	storage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+	const expected = { ...settings, keys: { ...settings.keys, fullscreen: "KeyF" } };
 	assert.deepEqual(loadSettings(storage), expected);
 	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
 });

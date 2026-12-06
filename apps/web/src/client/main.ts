@@ -72,10 +72,13 @@ const seedParam = /^-?\d{1,19}$/.test(params.get("seed") ?? "") ? params.get("se
 const requestedGenerator = params.get("gen") === "flat" ? Generator.Flat : params.get("gen") === "hills" ? Generator.DebugHills : Generator.Terrain;
 const startTime = parseStartTime(params.get("time"));
 const autopilot = params.get("autopilot") === "1";
+const debugParam = params.get("debug") === "1";
+let hudVisible = debugParam;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("view");
 const hud = $<HTMLPreElement>("hud");
+hud.hidden = !hudVisible;
 const overlay = $<HTMLDivElement>("overlay");
 const statusLine = $<HTMLParagraphElement>("status");
 const hotbar = $<HTMLDivElement>("hotbar");
@@ -111,6 +114,8 @@ function fail(message: string): void {
 	if (document.pointerLockElement !== null) document.exitPointerLock();
 	showMenuView("start");
 	hud.textContent = message;
+	hudVisible = true;
+	hud.hidden = false;
 }
 
 interface DebugHandle {
@@ -974,7 +979,7 @@ async function main(): Promise<void> {
 				["壊す", ["左クリック"]], ["置く", ["右クリック"]], ["見ているブロックを持つ", ["中クリック"]],
 				["ブロック一覧", [key("inventory")]], ["ホットバーの切替", ["1〜9 / ホイール"]],
 			]],
-			["画面", [["メニュー", [kbd("Esc")]], ["全画面", [key("fullscreen")]], [labels.camera, [key("camera")]], ["チャット", chatKeys]]],
+			["画面", [["メニュー", [kbd("Esc")]], ["全画面", [key("fullscreen")]], [labels.camera, [key("camera")]], ["チャット", chatKeys], ["デバッグ表示の切替", [kbd("F3")]]]],
 			["コントローラー", [
 				["前後左右", ["左スティック"]], ["視点", ["右スティック"]],
 				...(Object.keys(PAD_ACTIONS) as Array<keyof typeof PAD_ACTIONS>).map<[string, string[]]>(action => [
@@ -1417,6 +1422,14 @@ async function main(): Promise<void> {
 	document.addEventListener("keydown", markKeyboardOrMouse, { capture: true });
 
 	window.addEventListener("keydown", (e) => {
+		if (e.code === "F3") {
+			if (e.isComposing) return;
+			if (!(capturing && !locked() && !overlay.hidden && menuView === "settings")) {
+				e.preventDefault();
+				if (!e.repeat) setHudVisible(!hudVisible);
+				return;
+			}
+		}
 		if (!sleepOverlay.hidden) {
 			if (matchesKey(e.code, settings.keys.down)) {
 				e.preventDefault();
@@ -1460,7 +1473,7 @@ async function main(): Promise<void> {
 				e.preventDefault();
 				if (e.repeat) return;
 				if (e.code === "Escape") { capturing = null; refreshSettings(); return; }
-				if (!validKey(e.code)) { warning.textContent = "このキーは割り当てられません（Esc / F8 / F11 は予約済み）。"; return; }
+				if (!validKey(e.code)) { warning.textContent = "このキーは割り当てられません（Esc / F3 / F8 / F11 は予約済み）。"; return; }
 				const next = { ...settings.keys, [capturing]: e.code };
 				if (duplicateKeys(next).length) { warning.textContent = "そのキーは別の操作に割り当て済みです。"; return; }
 				if (effectiveKeyConflicts({ ...settings, keys: next }).length) { warning.textContent = "ダッシュの切替先が別の操作と重複するため、割り当てられません。"; return; }
@@ -2144,7 +2157,13 @@ async function main(): Promise<void> {
 		const [t1, g1] = timeSamples[timeSamples.length - 1];
 		return ((g1 - g0) / (t1 - t0)) * 1000;
 	}
+	function setHudVisible(v: boolean): void {
+		hudVisible = v;
+		hud.hidden = !v;
+		if (v) updateHud();
+	}
 	function updateHud(): void {
+		if (!hudVisible) return;
 		const mspt = serverStats && serverStats.msptMean !== null
 			? `${serverStats.msptMean.toFixed(2)} (max ${serverStats.msptMax?.toFixed(2) ?? "n/a"})`
 			: "n/a";
