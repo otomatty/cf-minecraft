@@ -356,6 +356,8 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | 1 | DebugHills | 従来の仮の丘陵、決定論の台本、旧ワールド |
 | 2 | Terrain | 新規ワールドの既定 |
 
+生成方式 3(TerrainVillages、村あり)は [村の生成](villages.md) を参照。
+
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。
 ローカルでは `?gen=flat|hills|terrain` で新規ワールドの生成方式を選択する。
 指定なし・不明な名前は Terrain。保存済みの seed と generator は URL より優先される。
