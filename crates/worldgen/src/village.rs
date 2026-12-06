@@ -16,9 +16,7 @@ use world::{
     BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{
-    caves::ENTRANCE_THRESHOLD, trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL,
-};
+use crate::{trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL};
 use buildings::Building;
 use layout::Layout;
 use style::Style;
@@ -95,6 +93,10 @@ impl Bounds {
 
     fn contains(self, [x, z]: [i32; 2]) -> bool {
         (self.min[0]..=self.max[0]).contains(&x) && (self.min[1]..=self.max[1]).contains(&z)
+    }
+
+    fn entrance_query(self) -> [i32; 4] {
+        [self.min[0], self.max[0], self.min[1], self.max[1]]
     }
 
     fn intersects(self, other: Self) -> bool {
@@ -188,6 +190,10 @@ impl Village {
         Bounds::square(self.position(), self.extent() + MAX_CROWN_RADIUS).contains([x, z])
     }
 
+    pub(crate) fn overlaps_pillar(&self, x: i32, z: i32, radius: i32) -> bool {
+        Bounds::square(self.position(), self.extent()).intersects(Bounds::square([x, z], radius))
+    }
+
     fn style(&self, terrain: &TerrainGenerator) -> Style {
         let [x, y, z] = self.center;
         let biome = BIOMES[terrain.biome_for_height(x, z, y) as usize].name;
@@ -201,34 +207,23 @@ impl Village {
     ) -> Arc<Layout> {
         terrain
             .village_layouts
-            .get_or_build(self.position(), || self.build_layout(terrain, surface))
+            .get_or_build(self.position(), || self.build_layout(surface))
     }
 
-    fn build_layout(
-        &self,
-        terrain: &TerrainGenerator,
-        surface: &mut impl FnMut(i32, i32) -> i32,
-    ) -> Layout {
+    fn build_layout(&self, surface: &mut impl FnMut(i32, i32) -> i32) -> Layout {
         let [x, _, z] = self.center;
         let near_water = Direction::ALL.into_iter().any(|direction| {
             let [x, z] = direction.offset([x, z], self.extent());
             surface(x, z) <= SEA_LEVEL
         });
         Layout::new(self.size, self.key, [x, z], near_water, |lot| {
-            self.floor(terrain, lot, surface).is_some()
+            self.floor(lot, surface).is_some()
         })
     }
 
-    fn floor(
-        &self,
-        terrain: &TerrainGenerator,
-        lot: &Building,
-        surface: &mut impl FnMut(i32, i32) -> i32,
-    ) -> Option<i32> {
+    fn floor(&self, lot: &Building, surface: &mut impl FnMut(i32, i32) -> i32) -> Option<i32> {
         let [x, y, z] = self.center;
-        lot.floor(y, &mut |[dx, dz]| surface(x + dx, z + dz), |[dx, dz]| {
-            has_entrance(terrain, x + dx, z + dz)
-        })
+        lot.floor(y, &mut |[dx, dz]| surface(x + dx, z + dz))
     }
 
     fn blocks(
@@ -315,9 +310,7 @@ impl Village {
             if !lot.footprint().intersects(clip) && !lot.steps().any(|p| clip.contains(p)) {
                 continue;
             }
-            if let Some(floor) = lot.floor(h0, &mut surface, |[dx, dz]| {
-                has_entrance(terrain, x + dx, z + dz)
-            }) {
+            if let Some(floor) = lot.floor(h0, &mut surface) {
                 lot.build(floor, style, clip, &mut surface, &mut emit);
             }
         }
@@ -361,8 +354,11 @@ fn find_villages(
             }
             let height = surface(x, z);
             if CENTER_HEIGHT.contains(&height)
-                && !has_entrance(terrain, x, z)
                 && suitable_surface(x, height, z, EXTENTS[size], surface)
+                && !terrain.entrance_overlaps(
+                    Bounds::square([x, z], EXTENTS[size]).entrance_query(),
+                    &mut *surface,
+                )
             {
                 villages.push(Village {
                     center: [x, height, z],
@@ -413,10 +409,6 @@ fn dry_land(height: i32) -> bool {
         TerrainGenerator::v2_dry_kind(height),
         Some(TerrainKind::Land | TerrainKind::Highland)
     )
-}
-
-fn has_entrance(terrain: &TerrainGenerator, x: i32, z: i32) -> bool {
-    terrain.caves.entrance_value(x, z) > ENTRANCE_THRESHOLD
 }
 
 pub(crate) fn plan(
@@ -514,7 +506,7 @@ impl TerrainGenerator {
                 {
                     continue;
                 }
-                if let Some(floor) = village.floor(self, lot, &mut surface) {
+                if let Some(floor) = village.floor(lot, &mut surface) {
                     villagers.extend(lot.beds().map(|bed| {
                         let [u, y, v] = bed.head;
                         let [bx, bz] = lot.column([u, v]);

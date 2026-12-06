@@ -32,6 +32,7 @@
 | ice | 12 |
 | coarse_dirt | 12 |
 | podzol, red_sand, mud, clay, packed_ice | 12 |
+| blue_ice | 14 |
 | moss_block | 8 |
 | red_sandstone, calcite | 50 |
 | tuff | 70 |
@@ -40,7 +41,7 @@
 | copper_ore | 90 |
 | iron_ore | 90 |
 | gold_ore | 90 |
-| diamond_ore | 100 |
+| diamond_ore, emerald_ore | 100 |
 | stone_bricks, mossy_stone_bricks, cracked_stone_bricks, chiseled_stone_bricks | 70 |
 | andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone | 70 |
 | smooth_stone | 80 |
@@ -123,9 +124,9 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | andesite, polished_andesite, diorite, polished_diorite, granite, polished_granite, mossy_cobblestone, coal_block | pickaxe | 1 |
 | copper_ore, iron_ore, copper_block, iron_block | pickaxe | 2 |
 | gold_ore, gold_block | pickaxe | 3 |
-| diamond_ore, diamond_block, obsidian | pickaxe | 4 |
+| diamond_ore, emerald_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
-| packed_ice | pickaxe | 0 |
+| packed_ice, blue_ice | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
@@ -143,7 +144,7 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 
 DigStart 処理時に選択中のアイテムで時間とドロップ可否を確定する。SelectSlot による選択枠の番号の変更、または捨てる・拾得・配置による選択中のアイテム ID の変更（空の枠への変化・空の枠からの変化を含む）は DigAbort と同じ中断。同じアイテムの個数だけの変化では中断しない。1 tick 内で持ち替えて元に戻しても中断する。クライアントも持ち替えで中断し、左ボタンを押し続けていれば新しい道具でやり直す。Creative の即時破壊とドロップなしの挙動は変わらない。
 
-ポドゾル（`podzol`）は土を1個落とす。シダと乾いた草は短い草と同じく、1/8 の確率で種を1個落とす。枯れ木は `loot.toml` の定義に従って棒を 0〜1 本落とす。残りの地形生成 v2 用ブロックは、道具の条件を満たすと同名のアイテムを1個落とす。水に流された草花も同じ抽選とドロップを使う。
+ポドゾル（`podzol`）は土を1個落とす。シダと乾いた草は短い草と同じく、1/8 の確率で種を1個落とす。枯れ木は `loot.toml` の定義に従って棒を 0〜1 本落とす。エメラルド鉱石（`emerald_ore`）は、段階4以上のつるはしで掘るとエメラルド（`emerald`）を1個落とす。残りの地形生成 v2 用ブロックは、道具の条件を満たすと同名のアイテムを1個落とす。水に流された草花も同じ抽選とドロップを使う。
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
 

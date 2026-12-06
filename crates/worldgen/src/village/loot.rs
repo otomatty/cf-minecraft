@@ -167,7 +167,7 @@ impl TerrainGenerator {
             }
             for lot in &layout.lots {
                 if lot.chests().iter().any(|&p| lot.column(p) == relative)
-                    && village.floor(self, lot, &mut surface) == Some(y - 1)
+                    && village.floor(lot, &mut surface) == Some(y - 1)
                 {
                     return draw(self.seed, [x, y, z], lot.kind);
                 }

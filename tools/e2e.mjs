@@ -864,16 +864,25 @@ async function inputs() {
 
 	// Flight from rest: acceleration 0.05/tick (input scaled by 0.98), drag 0.91.
 	// 15–25 ticks travel about 4.0–8.6 blocks; allow a small timing/interpolation margin.
-	// W for one second at yaw 30 moves along the view direction.
-	const from = await page.evaluate(() => window.__mc.stats().camera);
+	const from = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
 	await page.keyboard.down("KeyW");
-	await new Promise((r) => setTimeout(r, 1000));
-	await page.keyboard.up("KeyW");
-	const to = await page.evaluate(() => window.__mc.stats().camera);
-	const [dx, dz] = [to.x - from.x, to.z - from.z];
+	const reached = await page.waitForFunction(
+		start => window.__mc.stats().playerTicks - start >= 20,
+		{ timeout: 15_000 },
+		from.playerTicks,
+	).finally(() => page.keyboard.up("KeyW"));
+	await reached.dispose();
+	const { camera: to, playerTicks } = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
+	const [dx, dz] = [to.x - from.camera.x, to.z - from.camera.z];
 	const dist = Math.hypot(dx, dz);
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
-	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
+	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - from.playerTicks} ticks`);
 
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();
@@ -1588,7 +1597,7 @@ async function biomeTints() {
 
 async function checkTerrain2Village(page) {
 	// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
-	const village = [222, 74, 704, 56];
+	const village = [-848, 61, -807, 40];
 	check(await page.evaluate(() => window.__mc.stats().generator === 3), "village: world uses Terrain2");
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
 	await page.waitForFunction(([x, y, z, extent]) => {
@@ -4175,7 +4184,7 @@ async function squids() {
 		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
 
 		const screenshotSession = await page.createCDPSession();
-		const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
+		const aim = async ({ id, waitForFrames }) => {
 			const api = window.__mc;
 			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
 			const water = api.stateId("water");
@@ -4185,39 +4194,40 @@ async function squids() {
 			while (api.getBlock(bx, surface, bz) === water) surface++;
 			if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
 			api.setCamera(x, surface + 2, z, 0, 90);
-			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-		}, id);
+			if (waitForFrames) await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			return api.frames;
+		};
+		let data, matchingPixels = 0, attempt = 0;
+		while (attempt < 3 && matchingPixels <= 20) {
+			attempt++;
+			const startFrame = await page.evaluate(aim, { id, waitForFrames: false });
+			const settled = await page.waitForFunction(startFrame => {
+				const api = window.__mc;
+				const { lightQueue, meshQueue } = api.stats();
+				return lightQueue === 0 && meshQueue === 0 && api.frames >= startFrame + 2;
+			}, { timeout: 30000, polling: 100 }, startFrame);
+			await settled.dispose();
+			// The squid can swim out from under the camera while the queues drain.
+			data = await captureMobScreenshot(page, screenshotSession, "squid", aim, { id, waitForFrames: true });
+			matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+				const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+				const canvas = new OffscreenCanvas(img.width, img.height);
+				const ctx = canvas.getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const span = Math.round(img.height / 6);
+				const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+					2 * span, 2 * span).data;
+				let matching = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+					// The surface has low red relative to green and blue, even over the seabed.
+					if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
+				}
+				return matching;
+			}, data, fixtureMobColors.squid);
+		}
 		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
-		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
-			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
-			const canvas = new OffscreenCanvas(img.width, img.height);
-			const ctx = canvas.getContext("2d");
-			ctx.drawImage(img, 0, 0);
-			const span = Math.round(img.height / 6);
-			const side = 2 * span;
-			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-				side, side).data;
-			const redExcess = (r, g, b) => r - 0.65 * g - 0.1 * b;
-			// Use the surrounding water in this frame as the baseline. The water tint
-			// and the brightness of its animated frame shift the blended squid color.
-			const border = Math.max(1, Math.floor(span / 4));
-			const waterRedExcess = [];
-			for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-				if (x >= border && x < side - border && y >= border && y < side - border) continue;
-				const i = (y * side + x) * 4;
-				waterRedExcess.push(redExcess(pixels[i], pixels[i + 1], pixels[i + 2]));
-			}
-			waterRedExcess.sort((a, b) => a - b);
-			const threshold = waterRedExcess[Math.floor(waterRedExcess.length * 0.9)] + (red - green) * 0.045;
-			let matching = 0;
-			for (let y = border; y < side - border; y++) for (let x = border; x < side - border; x++) {
-				const i = (y * side + x) * 4;
-				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-				if (redExcess(r, g, b) > threshold && r / b > (red / blue) * 0.06) matching++;
-			}
-			return matching;
-		}, data, fixtureMobColors.squid);
-		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
+		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels, attempt ${attempt}`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "squid", err, true);

@@ -1646,10 +1646,12 @@ async function main(): Promise<void> {
 					sendPosition();
 					if (open && block?.model === "door") {
 						const { x, y, z } = hit;
-						const partnerY = y + ((state - block.first) & 2 ? -1 : 1);
-						if (core.getBlock(x, partnerY, z) === (state ^ 2)) {
-							worldAudio.predictBlock(x, y, z, state ^ 1);
-							worldAudio.predictBlock(x, partnerY, z, state ^ 3);
+						const offset = state - block.first;
+						const partnerY = y + (offset & 2 ? -1 : 1);
+						const partner = block.first + (offset ^ 2);
+						if (core.getBlock(x, partnerY, z) === partner) {
+							worldAudio.predictBlock(x, y, z, block.first + (offset ^ 1));
+							worldAudio.predictBlock(x, partnerY, z, block.first + (offset ^ 3));
 						}
 					} else if (open && block?.name !== "bed") {
 						closePending = updateClosePending(closePending, { type: "use" });
@@ -2286,6 +2288,7 @@ async function main(): Promise<void> {
 				explosionParticles: renderedExplosionParticles,
 				particlesSpawned: { ...particlesSpawned },
 				fps,
+				playerTicks: movementTick,
 				...frameStats,
 				precipitationDrops,
 				weather: { raining: core.raining, strength: rain, precipitation: cameraPrecipitation },

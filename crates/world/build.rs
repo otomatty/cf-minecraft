@@ -209,6 +209,21 @@ struct Biome {
     trees: Vec<BiomeTree>,
     #[serde(default)]
     plants: Vec<BiomePlant>,
+    #[serde(default)]
+    pillars: Option<BiomePillars>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomePillars {
+    /// Omitted: each block follows the biome's bands at its height.
+    block: Option<String>,
+    accent: Option<String>,
+    #[serde(default)]
+    accent_chance: f64,
+    chance: f64,
+    height: [u8; 2],
+    radius: [u8; 2],
 }
 
 #[derive(Deserialize)]
@@ -894,7 +909,8 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
                 && b.bands.is_empty()
                 && !b.ice_floes
                 && b.trees.is_empty()
-                && b.plants.is_empty()),
+                && b.plants.is_empty()
+                && b.pillars.is_none()),
         "biomes.toml: {}: extended surface recipes require generator 3",
         b.name
     );
@@ -999,6 +1015,41 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
         b.name
     );
     out.push_str("],\n");
+
+    match &b.pillars {
+        None => out.push_str("pillars: None,\n"),
+        Some(p) => {
+            let name = &b.name;
+            assert!(
+                (0.0..=1.0).contains(&p.chance) && (0.0..=1.0).contains(&p.accent_chance),
+                "biomes.toml: {name}: pillar chances must be in 0..=1"
+            );
+            assert!(
+                3 <= p.height[0] && p.height[0] <= p.height[1] && p.height[1] <= 24,
+                "biomes.toml: {name}: pillar height must satisfy 3 <= min <= max <= 24"
+            );
+            assert!(
+                p.radius[0] <= p.radius[1] && p.radius[1] <= 2,
+                "biomes.toml: {name}: pillar radius must satisfy min <= max <= 2"
+            );
+            assert!(
+                p.block.is_some() || !b.bands.is_empty(),
+                "biomes.toml: {name}: pillars without block require bands"
+            );
+            assert!(
+                p.accent.is_some() || p.accent_chance == 0.0,
+                "biomes.toml: {name}: accent_chance requires accent"
+            );
+            let block = p.block.as_deref().map(&resolve);
+            let accent = p.accent.as_deref().map(&resolve).unwrap_or(0);
+            writeln!(
+                out,
+                "pillars: Some(Pillars {{ block: {block:?}, accent: {accent}, accent_chance: {:?}, chance: {:?}, height: {:?}, radius: {:?} }}),",
+                p.accent_chance, p.chance, p.height, p.radius
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[derive(Deserialize)]

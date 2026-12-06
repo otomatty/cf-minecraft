@@ -303,7 +303,12 @@ pub fn door_state(first: BlockState, facing: usize, upper: bool, open: bool) -> 
 
 pub fn door_partner([x, y, z]: [i32; 3], state: BlockState) -> Option<([i32; 3], BlockState)> {
     let (_, upper, _) = door_facing_half_open(state)?;
-    Some(([x, y + if upper { -1 } else { 1 }, z], state ^ 2))
+    let (y, partner) = if upper {
+        (y - 1, state - 2)
+    } else {
+        (y + 1, state + 2)
+    };
+    Some(([x, y, z], partner))
 }
 
 /// The face of the cell along which the door panel lies.
@@ -825,7 +830,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH), (77, 78));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 565));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -863,7 +868,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!(BED, 86);
+        assert_eq!((BED, COUNT), (86, 565));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

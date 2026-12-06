@@ -44,6 +44,15 @@ const SPAWN_RADIUS: i32 = 512;
 const SPAWN_STEP: i32 = 16;
 const PLANT_SALT: u64 = 0x42b7_e2d6_5973_9b41;
 const FLOWER_SALT: u64 = 0x9860_fdb5_73a1_2c4e;
+const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
+const PILLAR_BLOCK_SALT: u64 = 0xe61f_2b48_93ac_d705;
+const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
+/// Pillars stand at most one per plot of this size.
+const PILLAR_PLOT: i32 = 8;
+/// Largest pillar radius allowed by the registry; bounds the plot halo.
+const PILLAR_MAX_RADIUS: i32 = 2;
+/// Emerald ore attempts per chunk in highland and mountain columns.
+const EMERALD_TRIES: u64 = 6;
 
 /// Geological column data before caves and surface features are placed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,16 +83,16 @@ enum Version {
 enum Decoration {
     #[cfg(test)]
     None,
-    GroundCover,
+    Terrain,
     All,
 }
 
 impl Decoration {
-    fn ground_cover(&self) -> bool {
+    fn enabled(&self) -> bool {
         match self {
             #[cfg(test)]
             Self::None => false,
-            Self::GroundCover | Self::All => true,
+            Self::Terrain | Self::All => true,
         }
     }
 }
@@ -108,12 +117,14 @@ struct NoiseV2 {
     warp: Fbm,
     patch: Fbm,
     band: Fbm,
+    jag: Fbm,
 }
 
-// V2 densities are strictly positive at y <= 8 and negative at y >= 248.
+// V2 densities are strictly positive at y <= 8 and negative at y >= 272.
 // Keep the endpoints to preserve interpolation with the next cell.
 const V2_DENSE_BOTTOM: i32 = 8;
-const V2_DENSE_TOP: i32 = 248;
+const V2_DENSE_TOP: i32 = 272;
+const V2_TOP_INDEX: usize = ((V2_DENSE_TOP - MIN_Y) / CELL_Y) as usize;
 
 fn field(seed: i64, salt: u64, octaves: u8) -> Fbm {
     Fbm::new(
@@ -206,6 +217,7 @@ impl NoiseV2 {
             warp: field(0x2ffd_72db_d01a_dfb7, 2),
             patch: field(0xb8e1_afed_6a26_7e96, 2),
             band: field(0xba7c_9045_f12c_7f99, 2),
+            jag: field(0x5e4c_1d93_a7b0_2f61, 2),
         }
     }
 
@@ -238,8 +250,17 @@ impl NoiseV2 {
             * smooth((ridge - 0.55) / 0.35)
             * rough
             * (1.0 - valley);
+        // Regions where the ridge crests rise into sharp, narrow spikes.
+        let jag = peaks
+            * smooth((self.jag.sample2(x / 900.0, z / 900.0) - 0.05) / 0.25)
+            * smooth((ridge - 0.78) / 0.22);
         let sea = 58.0 + 75.0 * c.min(0.0);
-        let raw = sea + 9.0 * land + 4.0 * d + 40.0 * hills * (0.6 + 0.4 * roll) + 115.0 * peaks;
+        let raw = sea
+            + 9.0 * land
+            + 4.0 * d
+            + 40.0 * hills * (0.6 + 0.4 * roll)
+            + 115.0 * peaks
+            + 70.0 * jag;
         let base0 = if raw > 150.0 {
             205.0 - 55.0 * 55.0 / (raw - 150.0 + 55.0)
         } else if raw < 40.0 {
@@ -259,7 +280,7 @@ impl NoiseV2 {
         };
         (
             lerp(chan, base1, (SEA_LEVEL - 4) as f64),
-            2.0 + 10.0 * hills + 30.0 * peaks,
+            2.0 + 10.0 * hills + 30.0 * peaks + 18.0 * jag,
         )
     }
 
@@ -268,22 +289,25 @@ impl NoiseV2 {
         let (base, strength) = self.shape(x, z);
         std::array::from_fn(|i| {
             let y = MIN_Y + i as i32 * CELL_Y;
-            // Below sea-level continents have base >= 18 and strength <= 3.
-            // On positive continents the channel leaves base >= 52, with strength <= 42.
-            // All four corners share these signs, so exterior cells need no noise.
-            if y < V2_DENSE_BOTTOM {
-                1.0
-            } else if y > V2_DENSE_TOP {
-                -1.0
-            } else {
-                self.density_at(x, y, z, base, strength)
-            }
+            self.density_at(x, y, z, base, strength)
         })
     }
 
     fn density_at(&self, x: f64, y: i32, z: f64, base: f64, strength: f64) -> f64 {
-        let y = y as f64;
-        base - y + strength * self.density.sample3(x / 40.0, y / 20.0, z / 40.0)
+        // All four corners share these signs, so exterior cells need no noise.
+        if y < V2_DENSE_BOTTOM {
+            1.0
+        } else if y > V2_DENSE_TOP {
+            -1.0
+        } else {
+            let y = y as f64;
+            base - y + strength * self.density.sample3(x / 40.0, y / 20.0, z / 40.0)
+        }
+    }
+
+    // The first lattice plane above base + strength bounds all solid cells.
+    fn upper_plane(base: f64, strength: f64) -> i32 {
+        (((base + strength).floor() as i32).div_euclid(CELL_Y) * CELL_Y + CELL_Y).min(V2_DENSE_TOP)
     }
 
     // At a lattice vertex the horizontal interpolation returns this line.
@@ -291,7 +315,7 @@ impl NoiseV2 {
     fn lattice_top(&self, x: i32, z: i32) -> i32 {
         let (x, z) = (x as f64, z as f64);
         let (base, strength) = self.shape(x, z);
-        let mut y = ((base + strength).floor() as i32).div_euclid(CELL_Y) * CELL_Y + CELL_Y;
+        let mut y = Self::upper_plane(base, strength);
         let mut above = self.density_at(x, y, z, base, strength);
         loop {
             y -= CELL_Y;
@@ -316,28 +340,22 @@ impl NoiseV2 {
                 .is_none()
                 .then(|| self.shape(points[i].0, points[i].1))
         });
-        const UPPER: usize = ((V2_DENSE_TOP - MIN_Y) / CELL_Y) as usize;
         let upper = (0..4)
             .map(|i| {
                 if let Some(line) = lines[i] {
-                    line[..UPPER].iter().rposition(|&d| d > 0.0).unwrap() + 1
+                    line[..V2_TOP_INDEX].iter().rposition(|&d| d > 0.0).unwrap() + 1
                 } else {
                     let (base, strength) = shapes[i].unwrap();
-                    // No corner can be solid above base + strength. Keep the
-                    // bounding plane for interpolation with the first solid one.
-                    (((base + strength).floor() as i32 - MIN_Y).div_euclid(CELL_Y) + 1) as usize
+                    ((Self::upper_plane(base, strength) - MIN_Y) / CELL_Y) as usize
                 }
             })
             .max()
-            .unwrap()
-            .min(UPPER);
+            .unwrap();
         let density = |i| {
             let y = MIN_Y + i as i32 * CELL_Y;
             let corner = |n: usize| {
                 if let Some(line) = lines[n] {
                     line[i]
-                } else if y < V2_DENSE_BOTTOM {
-                    1.0
                 } else {
                     let (x, z) = points[n];
                     let (base, strength) = shapes[n].unwrap();
@@ -484,6 +502,10 @@ fn supports_plant(below: BlockState, plant: BlockState) -> bool {
     }
 }
 
+fn lattice_unit(hash: u64) -> f64 {
+    (hash >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+}
+
 fn top_in_cell(y: i32, lower: f64, upper: f64) -> i32 {
     // Match the strict sign test and interpolation order used by solid().
     for dy in (1..CELL_Y).rev() {
@@ -564,9 +586,8 @@ impl TerrainGenerator {
 
     fn version_top(&self, line: &[f64; Y_POINTS]) -> i32 {
         if let Version::V2(_) = self.version {
-            // 248 is the first lattice point above 205 + 2 + 10 + 30.
-            const UPPER: usize = ((V2_DENSE_TOP - MIN_Y) / CELL_Y) as usize;
-            for i in (0..UPPER).rev() {
+            // 272 is the first lattice point above 205 + 2 + 10 + 30 + 18.
+            for i in (0..V2_TOP_INDEX).rev() {
                 if line[i] > 0.0 {
                     return top_in_cell(MIN_Y + i as i32 * CELL_Y, line[i], line[i + 1]);
                 }
@@ -896,7 +917,7 @@ impl TerrainGenerator {
     /// Baseline for comparing the cost of structures in the terrain benchmark.
     #[doc(hidden)]
     pub fn generate_without_structures(&self, cx: i32, cz: i32) -> Chunk {
-        self.generate_chunk(cx, cz, true, true, true, Decoration::GroundCover)
+        self.generate_chunk(cx, cz, true, true, true, Decoration::Terrain)
     }
 
     #[cfg(test)]
@@ -985,12 +1006,18 @@ impl TerrainGenerator {
             crate::ores::place(self.seed, &mut chunk, cx, cz);
         }
         let v2 = matches!(self.version, Version::V2(_));
+        if ores && v2 {
+            Self::place_emeralds(self.seed, &mut chunk, &heights, &biomes);
+        }
         let structures = v2 && matches!(decorate, Decoration::All);
         let villages = if structures {
             crate::structures::plan(self, cx, cz, &mut surface)
         } else {
             Vec::new()
         };
+        if v2 && decorate.enabled() {
+            self.raise_pillars(&mut chunk, &entrances, &villages, &mut surface);
+        }
         if trees {
             self.plant_trees(
                 &mut chunk,
@@ -1005,13 +1032,166 @@ impl TerrainGenerator {
                 },
             );
         }
-        if v2 && decorate.ground_cover() {
+        if v2 && decorate.enabled() {
             self.plant_ground_cover(&mut chunk, &heights, &biomes);
         }
         if structures {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
         }
         chunk
+    }
+
+    /// Single emerald ores in the stone of highland and mountain columns.
+    /// Uses only this chunk's columns, so the result does not depend on neighbours.
+    fn place_emeralds(
+        seed: i64,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+    ) {
+        let (cx, cz) = (i64::from(chunk.cx), i64::from(chunk.cz));
+        for i in 0..EMERALD_TRIES {
+            let h = column_hash(seed, cx, cz, EMERALD_SALT.wrapping_add(i));
+            let (x, z) = ((h & 15) as usize, ((h >> 4) & 15) as usize);
+            if !matches!(
+                BIOMES[biomes[z][x] as usize].terrain,
+                TerrainKind::Highland | TerrainKind::Mountain
+            ) {
+                continue;
+            }
+            // Between y=8 and 12 blocks under the surface.
+            let span = heights[z + 1][x + 1] - 12 - 8;
+            if span <= 0 {
+                continue;
+            }
+            let y = 8 + ((h >> 8) % span as u64) as i32;
+            if chunk.get(x, y, z) == blocks::STONE {
+                chunk.set(x, y, z, blocks::EMERALD_ORE);
+            }
+        }
+    }
+
+    /// Free-standing ice spikes and rock spires. Each 8x8 plot holds at most one,
+    /// rooted at a column chosen from the seed and the plot only. Every chunk
+    /// checks all plots whose pillars can reach it and writes only its own cells,
+    /// visiting plots in a fixed order, so chunk order never changes the result.
+    fn raise_pillars(
+        &self,
+        chunk: &mut Chunk,
+        entrances: &[crate::entrances::Entrance],
+        villages: &[crate::village::Village],
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) {
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let max_chance = biomes::iter_for(3)
+            .filter_map(|(_, b)| b.pillars.map(|p| p.chance))
+            .fold(0.0, f64::max);
+        let (x0, z0) = (chunk.cx * 16, chunk.cz * 16);
+        let plots = |lo: i32| {
+            (lo - PILLAR_MAX_RADIUS).div_euclid(PILLAR_PLOT)
+                ..=(lo + 15 + PILLAR_MAX_RADIUS).div_euclid(PILLAR_PLOT)
+        };
+        for pz in plots(z0) {
+            for px in plots(x0) {
+                let h = column_hash(self.seed, i64::from(px), i64::from(pz), PILLAR_SALT);
+                let roll = (h >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+                if roll >= max_chance {
+                    continue;
+                }
+                // Keep the root two blocks inside its plot.
+                let x = px * PILLAR_PLOT + 2 + (h & 3) as i32;
+                let z = pz * PILLAR_PLOT + 2 + ((h >> 2) & 3) as i32;
+                if x + PILLAR_MAX_RADIUS < x0
+                    || x - PILLAR_MAX_RADIUS > x0 + 15
+                    || z + PILLAR_MAX_RADIUS < z0
+                    || z - PILLAR_MAX_RADIUS > z0 + 15
+                {
+                    continue;
+                }
+                let top = surface(x, z);
+                if top <= SEA_LEVEL {
+                    continue;
+                }
+                let b = &BIOMES[self.biome_for_height(x, z, top) as usize];
+                let Some(p) = b.pillars else {
+                    continue;
+                };
+                let steep = [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)]
+                    .into_iter()
+                    .any(|(nx, nz)| (surface(nx, nz) - top).abs() >= 3);
+                if roll >= p.chance || steep || entrances.iter().any(|e| e.contains(x, top, z)) {
+                    continue;
+                }
+                let pick = |range: [u8; 2], bits: u64| {
+                    i32::from(range[0]) + (bits % (u64::from(range[1] - range[0]) + 1)) as i32
+                };
+                let height = pick(p.height, h >> 4);
+                let radius = pick(p.radius, h >> 20);
+                // The plan's halo covers the village extent plus the pillar's
+                // diameter, so all chunks agree whether to omit the pillar.
+                if villages.iter().any(|v| v.overlaps_pillar(x, z, radius)) {
+                    continue;
+                }
+                let band_offset = if p.block.is_none() {
+                    (3.0 * noise.band.sample2(x as f64 / 64.0, z as f64 / 64.0)).floor() as i32
+                } else {
+                    0
+                };
+                for dy in -2..height {
+                    // Full width at the base, narrower above, a single column at the tip.
+                    let r = if dy * 20 < height * 7 {
+                        radius
+                    } else if dy * 4 < height * 3 {
+                        (radius - 1).max(0)
+                    } else {
+                        0
+                    };
+                    let y = top + 1 + dy;
+                    for dz in -r..=r {
+                        for dx in -r..=r {
+                            if dx * dx + dz * dz > r * r + r {
+                                continue;
+                            }
+                            let (lx, lz) = (x + dx - x0, z + dz - z0);
+                            if !(0..16).contains(&lx) || !(0..16).contains(&lz) {
+                                continue;
+                            }
+                            let (lx, lz) = (lx as usize, lz as usize);
+                            let old = chunk.get(lx, y, lz);
+                            // Anchor into the ground; above it only fill air outside passages.
+                            if old == blocks::BEDROCK
+                                || (y > top && old != blocks::AIR)
+                                || entrances.iter().any(|e| e.contains(x + dx, y, z + dz))
+                            {
+                                continue;
+                            }
+                            let state = match p.block {
+                                Some(block) => {
+                                    let cell = column_hash(
+                                        self.seed,
+                                        i64::from(x + dx),
+                                        i64::from(z + dz),
+                                        PILLAR_BLOCK_SALT ^ (y as u64),
+                                    );
+                                    if lattice_unit(cell) < p.accent_chance {
+                                        p.accent
+                                    } else {
+                                        block
+                                    }
+                                }
+                                None => {
+                                    b.bands[(y + band_offset).rem_euclid(b.bands.len() as i32)
+                                        as usize]
+                                }
+                            };
+                            chunk.set(lx, y, lz, state);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn plant_ground_cover(
@@ -1170,7 +1350,7 @@ pub fn terrain_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::new(seed))
 }
 
-/// FNV-1a of Terrain2 biomes and blocks, including probes at the nearest village.
+/// FNV-1a of Terrain2 biomes and blocks, including a coated entrance and the nearest village.
 pub fn terrain2_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap())
 }
@@ -1188,7 +1368,12 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
             }
         }
     }
-    if terrain.generator() == Generator::Terrain2 {
+    if matches!(terrain.version, Version::V2(_)) {
+        // Seed 2026 has a passage through a podzol column here.
+        let entrance = (15, -2);
+        if !probes.contains(&entrance) {
+            probes.push(entrance);
+        }
         if let Some([x, _, z]) = crate::village::nearest_village(terrain) {
             let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
             for dz in -2_i32..=2 {
@@ -1201,21 +1386,25 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
         }
     }
     for (cx, cz) in probes {
-        let chunk = terrain.generate(cx, cz);
+        hash_chunk(&mut hash, terrain, cx, cz);
+    }
+    hash.finish()
+}
+
+fn hash_chunk(hash: &mut Fnv64, terrain: &TerrainGenerator, cx: i32, cz: i32) {
+    let chunk = terrain.generate(cx, cz);
+    for z in 0..16 {
+        for x in 0..16 {
+            hash.u16(terrain.biome_at(cx * 16 + x, cz * 16 + z));
+        }
+    }
+    for y in MIN_Y..320 {
         for z in 0..16 {
             for x in 0..16 {
-                hash.u16(terrain.biome_at(cx * 16 + x, cz * 16 + z));
-            }
-        }
-        for y in MIN_Y..320 {
-            for z in 0..16 {
-                for x in 0..16 {
-                    hash.u16(chunk.get(x, y, z));
-                }
+                hash.u16(chunk.get(x, y, z));
             }
         }
     }
-    hash.finish()
 }
 
 #[cfg(test)]
@@ -1430,6 +1619,9 @@ mod tests {
                     | "red_mesa"
                     | "verdant_tangle"
                     | "warm_lagoon"
+                    | "spire_badlands"
+                    | "mesa_woods"
+                    | "sparse_tangle"
             )
         };
         let cold = |b: &Biome| {
@@ -1443,6 +1635,8 @@ mod tests {
                     | "ice_basin"
                     | "ice_river"
                     | "pebble_shore"
+                    | "spike_field"
+                    | "sharp_crest"
             )
         };
         let land_or_beach = |b: &Biome| matches!(b.terrain, TerrainKind::Land | TerrainKind::Beach);
@@ -1548,6 +1742,113 @@ mod tests {
                 found,
                 "missing surface recipe for {name} in chunk ({cx}, {cz})"
             );
+        }
+    }
+
+    #[test]
+    fn terrain2_pillars_rise_from_their_biomes_and_match_across_chunks() {
+        let t = terrain2(0);
+        let above = |chunk: &Chunk, cx: i32, cz: i32, state: world::BlockState| {
+            let mut count = 0;
+            for z in 0..16 {
+                for x in 0..16 {
+                    let top = t.surface_y(cx * 16 + x as i32, cz * 16 + z as i32);
+                    count += (top + 1..top + 25)
+                        .filter(|&y| chunk.get(x, y, z) == state)
+                        .count();
+                }
+            }
+            count
+        };
+        let spikes = t.generate(-275, -506);
+        assert!(above(&spikes, -275, -506, blocks::PACKED_ICE) > 50);
+        assert!(above(&spikes, -275, -506, blocks::BLUE_ICE) > 0);
+        let spires = t.generate(26, -520);
+        let terracotta = (blocks::TERRACOTTA..=blocks::BLACK_TERRACOTTA)
+            .map(|state| above(&spires, 26, -520, state))
+            .sum::<usize>();
+        assert!(terracotta > 20, "{terracotta}");
+        // A 3x3 mosaic generated in reverse order is identical.
+        let mut forward = Vec::new();
+        for cz in -507..=-505 {
+            for cx in -276..=-274 {
+                forward.push(t.generate(cx, cz));
+            }
+        }
+        let mut reverse = Vec::new();
+        for cz in (-507..=-505).rev() {
+            for cx in (-276..=-274).rev() {
+                reverse.push(t.generate(cx, cz));
+            }
+        }
+        reverse.reverse();
+        assert_eq!(forward, reverse);
+        // Pillars reach across chunk borders: some ice touches a chunk edge.
+        let edge_ice = forward.iter().any(|chunk| {
+            (MIN_Y..MIN_Y + world::HEIGHT).any(|y| {
+                (0..16).any(|i| {
+                    [(0, i), (15, i), (i, 0), (i, 15)]
+                        .into_iter()
+                        .any(|(x, z)| {
+                            matches!(chunk.get(x, y, z), blocks::PACKED_ICE | blocks::BLUE_ICE)
+                                && y > t
+                                    .surface_y(chunk.cx * 16 + x as i32, chunk.cz * 16 + z as i32)
+                        })
+                })
+            })
+        });
+        assert!(edge_ice);
+    }
+
+    #[test]
+    fn terrain2_omits_whole_pillars_that_overlap_villages() {
+        let t = terrain2(0);
+        let (cx, cz) = (141, -140);
+        let without_village = t.generate_without_structures(cx, cz);
+        let with_village = t.generate(cx, cz);
+        // The large village at (2203, -2162) begins at z = -2234.
+        // Only the southern edge of this pillar touches its boundary.
+        for z in -2238..=-2234 {
+            let (lx, lz) = ((2269 - cx * 16) as usize, (z - cz * 16) as usize);
+            assert_eq!(without_village.get(lx, 77, lz), blocks::WHITE_TERRACOTTA);
+            assert_eq!(with_village.get(lx, 77, lz), blocks::AIR);
+        }
+    }
+
+    #[test]
+    fn terrain2_emeralds_stay_in_highland_and_mountain_stone() {
+        let t = terrain2(0);
+        let mut emeralds = 0;
+        for (cx, cz) in [(516, -520), (-51, -513), (-275, -506), (26, -520), (0, 0)] {
+            let chunk = t.generate(cx, cz);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                    for y in MIN_Y..MIN_Y + world::HEIGHT {
+                        if chunk.get(x, y, z) != blocks::EMERALD_ORE {
+                            continue;
+                        }
+                        emeralds += 1;
+                        let info = t.column_info(wx, wz);
+                        assert!(
+                            matches!(info.kind, TerrainKind::Highland | TerrainKind::Mountain),
+                            "{wx},{y},{wz}: {:?}",
+                            info.kind
+                        );
+                        assert!((8..info.surface_y - 12).contains(&y));
+                    }
+                }
+            }
+        }
+        assert!(emeralds >= 10, "{emeralds}");
+        // The original Terrain never places emerald ore.
+        let v1 = TerrainGenerator::new(0);
+        for (cx, cz) in [(0, 0), (40, -12)] {
+            let chunk = v1.generate(cx, cz);
+            assert!(chunk
+                .sections
+                .iter()
+                .all(|section| section.states.count(|v| v == blocks::EMERALD_ORE) == 0));
         }
     }
 
@@ -1679,7 +1980,7 @@ mod tests {
 
     #[test]
     fn terrain2_reference_fingerprint() {
-        assert_eq!(terrain2_fingerprint(2026), 0x8346e56ef438ffb4);
+        assert_eq!(terrain2_fingerprint(2026), 0x201490a52c857712);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

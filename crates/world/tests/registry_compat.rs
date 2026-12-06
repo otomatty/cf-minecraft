@@ -142,6 +142,8 @@ fn registry_matches_pre_generation_snapshot() {
             SHORT_DRY_GRASS,
             BROWN_MUSHROOM,
             RED_MUSHROOM,
+            BLUE_ICE,
+            EMERALD_ORE,
             SPRUCE_STAIRS,
             BIRCH_STAIRS,
             JUNGLE_STAIRS,
@@ -168,8 +170,8 @@ fn registry_matches_pre_generation_snapshot() {
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
-            277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
-            347, 350, 353, 356, 359, 362, 363, 563, 14
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 295, 303, 311, 319, 327, 335,
+            343, 346, 349, 352, 355, 358, 361, 364, 365, 565, 14
         ]
     );
     for state in 0..COUNT {
@@ -234,9 +236,9 @@ fn door_registry_order_pairs_and_items() {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(first, 364 + wood_index as u16 * 16);
+        assert_eq!(first, 366 + wood_index as u16 * 16);
         assert_eq!(
-            &TEXTURES[257 + wood_index * 2..259 + wood_index * 2],
+            &TEXTURES[259 + wood_index * 2..261 + wood_index * 2],
             &textures
         );
         let item = 566 + wood_index as u16;
@@ -264,7 +266,10 @@ fn door_registry_order_pairs_and_items() {
                     );
                     assert_eq!(
                         door_partner([1, 2, 3], state),
-                        Some(([1, if half == 0 { 3 } else { 1 }, 3], state ^ 2))
+                        Some((
+                            [1, if half == 0 { 3 } else { 1 }, 3],
+                            first + ((state - first) ^ 2)
+                        ))
                     );
                     let door = info(state);
                     assert_eq!(
@@ -295,28 +300,28 @@ fn village_decorations_keep_state_order_items_and_materials() {
 
     let entries: [(u16, u16, Model, u16, &[&str]); 4] = [
         (
-            492,
+            494,
             574,
             Model::Lantern,
             IRON_BLOCK,
             &["lantern[hanging=false]", "lantern[hanging=true]"],
         ),
         (
-            494,
+            496,
             575,
             Model::Anvil,
             IRON_BLOCK,
             &["anvil[axis=x]", "anvil[axis=z]"],
         ),
         (
-            496,
+            498,
             576,
             Model::Bell,
             GOLD_BLOCK,
             &["bell[axis=x]", "bell[axis=z]"],
         ),
         (
-            498,
+            500,
             577,
             Model::Ladder,
             OAK_PLANKS,
@@ -385,19 +390,19 @@ fn workstation_state_order_items_and_mining() {
 
     let horizontal = ["north", "south", "west", "east"];
     for (item_offset, (first, name, states, tool, tier, ticks)) in [
-        (502, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
-        (510, "smoker", 8, ToolKind::Pickaxe, 1, 70),
-        (518, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
-        (522, "smithing_table", 1, ToolKind::Axe, 0, 50),
-        (523, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
-        (527, "loom", 4, ToolKind::Axe, 0, 50),
-        (531, "fletching_table", 1, ToolKind::Axe, 0, 50),
-        (532, "cartography_table", 1, ToolKind::Axe, 0, 50),
-        (533, "lectern", 4, ToolKind::Axe, 0, 50),
-        (537, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
-        (541, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
-        (542, "composter", 9, ToolKind::Axe, 0, 40),
-        (551, "barrel", 12, ToolKind::Axe, 0, 50),
+        (504, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
+        (512, "smoker", 8, ToolKind::Pickaxe, 1, 70),
+        (520, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
+        (524, "smithing_table", 1, ToolKind::Axe, 0, 50),
+        (525, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
+        (529, "loom", 4, ToolKind::Axe, 0, 50),
+        (533, "fletching_table", 1, ToolKind::Axe, 0, 50),
+        (534, "cartography_table", 1, ToolKind::Axe, 0, 50),
+        (535, "lectern", 4, ToolKind::Axe, 0, 50),
+        (539, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
+        (543, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
+        (544, "composter", 9, ToolKind::Axe, 0, 40),
+        (553, "barrel", 12, ToolKind::Axe, 0, 50),
     ]
     .into_iter()
     .enumerate()
@@ -446,22 +451,17 @@ fn workstation_state_order_items_and_mining() {
             assert_eq!(collision_boxes(state, |_, _, _| AIR).len(), 1);
         }
     }
-    for (id, name, sprite, food, healing) in [
-        (591, "emerald", "emerald", None, None),
-        (592, "drink", "honey_bottle", Some(6), Some(2)),
-    ] {
-        let item = items::info(id).unwrap();
-        assert_eq!(
-            (
-                item.name,
-                item.block,
-                item.texture,
-                item.food,
-                item.food_healing
-            ),
-            (name, None, Some(sprite), food, healing)
-        );
-    }
+    let item = items::info(592).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("drink", None, Some("honey_bottle"), Some(6), Some(2))
+    );
 }
 
 #[test]
@@ -477,8 +477,8 @@ fn village_v2_items_place_the_appended_states() {
         let offset = offset as u16;
         let texture = format!("{wood}_planks");
         for (shape, first, id, oak, count) in [
-            ("stairs", 285 + offset * 8, 550 + offset, OAK_STAIRS, 8),
-            ("slab", 341 + offset * 3, 557 + offset, OAK_SLAB, 3),
+            ("stairs", 287 + offset * 8, 550 + offset, OAK_STAIRS, 8),
+            ("slab", 343 + offset * 3, 557 + offset, OAK_SLAB, 3),
         ] {
             let name = format!("{wood}_{shape}");
             assert_eq!(items::by_name(&name), Some(id));
@@ -506,8 +506,14 @@ fn village_v2_items_place_the_appended_states() {
     }
 
     assert_eq!(
-        &TEXTURES[254..257],
-        ["grass_path_top", "grass_path_side", "bookshelf"]
+        &TEXTURES[254..259],
+        [
+            "blue_ice",
+            "emerald_ore",
+            "grass_path_top",
+            "grass_path_side",
+            "bookshelf"
+        ]
     );
     for (state, name, id, material, bottom, top, side, drop) in [
         (
@@ -626,6 +632,48 @@ fn terrain_v2_items_place_the_appended_states() {
         (2, 2, false, 1)
     );
     assert_eq!(recipe.ingredients, &[Item(501); 4]);
+}
+
+#[test]
+fn terrain_v2_ice_and_emerald_blocks_are_appended() {
+    use world::items;
+
+    for (state, name, texture, id) in [
+        (BLUE_ICE, "blue_ice", "blue_ice", 514),
+        (EMERALD_ORE, "emerald_ore", "emerald_ore", 515),
+    ] {
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.model, block.layer),
+            (Model::Cube, RenderLayer::Opaque)
+        );
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::for_block(state), Some(id));
+    }
+    assert_eq!((BLUE_ICE, EMERALD_ORE), (285, 286));
+    assert_eq!(items::mining_drop(BLUE_ICE), Some(514));
+    let emerald = items::by_name("emerald").unwrap();
+    assert_eq!(emerald, 516);
+    assert!(items::info(591).is_none());
+    let item = items::info(emerald).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("emerald", None, Some("emerald"), None, None)
+    );
+    assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
 }
 
 #[test]

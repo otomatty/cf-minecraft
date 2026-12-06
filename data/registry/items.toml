@@ -1783,6 +1783,21 @@ id = 513
 block = "red_mushroom"
 
 [[items]]
+name = "blue_ice"
+id = 514
+block = "blue_ice"
+
+[[items]]
+name = "emerald_ore"
+id = 515
+block = "emerald_ore"
+
+[[items]]
+name = "emerald"
+id = 516
+texture = "emerald"
+
+[[items]]
 name = "spruce_stairs"
 id = 550
 block = "spruce_stairs"
@@ -1998,11 +2013,6 @@ block = "composter"
 name = "barrel"
 id = 590
 block = "barrel"
-
-[[items]]
-name = "emerald"
-id = 591
-texture = "emerald"
 
 [[items]]
 name = "drink"

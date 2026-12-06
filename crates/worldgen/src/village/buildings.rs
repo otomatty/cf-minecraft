@@ -418,14 +418,12 @@ impl Building {
         &self,
         plaza_y: i32,
         surface: &mut impl FnMut([i32; 2]) -> i32,
-        entrance: impl Fn([i32; 2]) -> bool,
     ) -> Option<i32> {
         let bounds = self.footprint();
         let points = bounds.survey();
         let heights = points.map(&mut *surface);
         if heights.iter().any(|&y| !dry_land(y))
             || heights[1..].iter().max()? - heights[1..].iter().min()? > 8
-            || points.into_iter().any(entrance)
         {
             return None;
         }

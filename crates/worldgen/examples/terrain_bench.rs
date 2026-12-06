@@ -31,8 +31,8 @@ fn main() {
 
     // Five chunks in each direction cover the complete 72-block radius,
     // including the offset of the center within its chunk.
-    // The second-nearest village for this seed is a large mire_flats village.
-    let (large_cx, large_cz) = (803_i32.div_euclid(16), 220_i32.div_euclid(16));
+    // The nearest large village for this seed.
+    let (large_cx, large_cz) = (1152_i32.div_euclid(16), 2359_i32.div_euclid(16));
     for (area, x, z, radius) in [
         ("origin", 0, 0, 12),
         ("nearest village", cx, cz, 5),

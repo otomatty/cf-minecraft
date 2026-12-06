@@ -324,10 +324,11 @@ impl Mob {
                         hit |= segment_overlaps_aabb(pos, delta, bounds);
                     });
                     if hit {
-                        return Some((
-                            [bx, by - i32::from(upper), bz],
-                            if upper { state ^ 2 } else { state },
-                        ));
+                        return if upper {
+                            blocks::door_partner([bx, by, bz], state)
+                        } else {
+                            Some(([bx, by, bz], state))
+                        };
                     }
                 }
             }
@@ -643,11 +644,12 @@ impl Server {
                 continue;
             }
             let (x, z) = ((x & 15) as usize, (z & 15) as usize);
-            if chunk.get(x, y, z) == door.state && chunk.get(x, y + 1, z) == door.state ^ 2 {
+            let upper = door.state + 2;
+            if chunk.get(x, y, z) == door.state && chunk.get(x, y + 1, z) == upper {
                 // A villager can unload mid-crossing. Save the door in its resting state.
                 let snapshot = snapshot.get_or_insert_with(|| chunk.clone());
                 snapshot.set(x, y, z, door.state ^ 1);
-                snapshot.set(x, y + 1, z, door.state ^ 3);
+                snapshot.set(x, y + 1, z, upper ^ 1);
             }
         }
         snapshot.as_ref().unwrap_or(chunk).write(w);
@@ -730,8 +732,8 @@ mod tests {
     fn generated_residents_spawn_once_restore_their_plaza_and_take_jobs() {
         let seed = 2026;
         let mut server = Server::new(seed, Generator::Terrain2);
-        let [x, _, z] = [222_i32, 74, 704_i32];
-        let extent = 56;
+        let [x, _, z] = [-848_i32, 61, -807_i32];
+        let extent = 40;
         let chunks: Vec<_> = ((z - extent) >> 4..=(z + extent) >> 4)
             .flat_map(|cz| (((x - extent) >> 4)..=((x + extent) >> 4)).map(move |cx| (cx, cz)))
             .collect();
@@ -785,7 +787,7 @@ mod tests {
         }
         assert!(server.mobs.values().any(|mob| {
             mob.villager.as_ref().is_some_and(|resident| {
-                resident.plaza == Some([222, 74, 704])
+                resident.plaza == Some([-848, 61, -807])
                     && resident.profession() != VillagerProfession::Unemployed
             })
         }));
@@ -885,7 +887,7 @@ mod tests {
     fn villager_opens_both_door_halves_and_closes_them_after_crossing() {
         let mut server = flat();
         let lower = blocks::door_state(blocks::OAK_DOOR, 2, false, false);
-        let upper = lower ^ 2;
+        let upper = lower + 2;
         server.world.set_block(7, -60, 7, lower);
         server.world.set_block(7, -59, 7, upper);
         server.world.set_block(12, -60, 7, blocks::BLAST_FURNACE);
@@ -895,7 +897,7 @@ mod tests {
             tick_at(&mut server, time, 6000);
             let bottom = server.world.get_block(7, -60, 7).unwrap();
             let top = server.world.get_block(7, -59, 7).unwrap();
-            assert_eq!(top, bottom ^ 2);
+            assert_eq!(top, bottom + 2);
             opened |= bottom == lower ^ 1;
         }
         assert!(opened);

@@ -4499,7 +4499,7 @@ mod tests {
                 assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
             }
             s.world.set_block(x, y + 1, z + 1, blocks::AIR);
-            for invalid in [lower ^ 1, lower ^ 2] {
+            for invalid in [lower ^ 1, lower + 2] {
                 edit(&mut s, pos, invalid);
                 s.tick();
                 assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
@@ -4508,7 +4508,7 @@ mod tests {
             edit(&mut s, pos, blocks::OAK_DOOR);
             s.tick();
             assert_eq!(s.get_block(x, y, z + 1), Some(lower));
-            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower ^ 2));
+            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower + 2));
             assert!(s.clients[&1].inventory.selected_stack().is_none());
             s.world.set_block(x, y, z + 1, blocks::AIR);
             s.world.set_block(x, y + 1, z + 1, blocks::AIR);
@@ -4580,7 +4580,7 @@ mod tests {
         let z = z + 1;
         let lower = blocks::OAK_DOOR;
         s.world.set_block(x, y, z, lower);
-        s.world.set_block(x, y + 1, z, lower ^ 2);
+        s.world.set_block(x, y + 1, z, lower + 2);
         let start = [f64::from(x) + 0.5, f64::from(y), f64::from(z) - 0.5];
         let end = [start[0], start[1], start[2] + 2.0];
         assert!(!movement_clear(&s.world, start, end));
@@ -4601,7 +4601,7 @@ mod tests {
             let lower = blocks::BIRCH_DOOR + 1;
             s.world.set_block(x, y - 1, z, blocks::OAK_PLANKS);
             s.world.set_block(x, y, z, lower);
-            s.world.set_block(x, y + 1, z, lower ^ 2);
+            s.world.set_block(x, y + 1, z, lower + 2);
             dig_start(&mut s, 1, [x, y + offset, z]);
             for _ in 0..=items::mining(lower, None).unwrap().0 {
                 s.tick();
@@ -8482,8 +8482,8 @@ mod chest_server_tests {
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
         let seed = 2026;
         let mut server = Server::new(seed, Generator::Terrain2);
-        let [x, _, z] = [222_i32, 74, 704_i32];
-        let extent = 56;
+        let [x, _, z] = [-848_i32, 61, -807_i32];
+        let extent = 40;
         let (cx, cz) = ((z - extent).div_euclid(16)..=(z + extent).div_euclid(16))
             .flat_map(|cz| {
                 ((x - extent).div_euclid(16)..=(x + extent).div_euclid(16)).map(move |cx| (cx, cz))
