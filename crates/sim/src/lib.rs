@@ -200,7 +200,7 @@ struct Client {
     /// Host-supplied appearance. Not persisted and not part of `state_hash`.
     skin: protocol::PlayerSkin,
     inventory: Inventory,
-    synced_armor: [Option<Stack>; ARMOR_SLOT_COUNT],
+    synced_armor: [u16; ARMOR_SLOT_COUNT],
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
@@ -866,7 +866,9 @@ impl Server {
                 visible_eggs: BTreeMap::new(),
                 egg_cooldown: 0,
                 visible_players: BTreeMap::new(),
-                synced_armor: *inventory.armor(),
+                synced_armor: inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item)),
                 inventory,
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
@@ -1214,23 +1216,20 @@ impl Server {
             armor: [u16; ARMOR_SLOT_COUNT],
             chunk: ChunkPos,
         }
-        let armor_updates: Vec<_> = self
-            .clients
-            .iter_mut()
-            .filter(|(_, client)| client.joined && &client.synced_armor != client.inventory.armor())
-            .map(|(&id, client)| {
-                client.synced_armor = *client.inventory.armor();
-                let items = client
-                    .synced_armor
-                    .map(|slot| slot.map_or(0, |stack| stack.item));
-                (id, S2C::PlayerArmor { id, items }.encode())
-            })
-            .collect();
+        let mut armor_updates = Vec::new();
         let players: BTreeMap<u32, Nearby> = self
             .clients
-            .iter()
+            .iter_mut()
             .filter(|(_, client)| client.joined && !client.health.vitals.dead)
             .map(|(&id, client)| {
+                let armor = client
+                    .inventory
+                    .armor()
+                    .map(|slot| slot.map_or(0, |stack| stack.item));
+                if client.synced_armor != armor {
+                    client.synced_armor = armor;
+                    armor_updates.push((id, S2C::PlayerArmor { id, items: armor }.encode()));
+                }
                 (
                     id,
                     Nearby {
@@ -1239,10 +1238,7 @@ impl Server {
                         yaw: client.yaw,
                         pitch: client.pitch,
                         skin: client.skin,
-                        armor: client
-                            .inventory
-                            .armor()
-                            .map(|slot| slot.map_or(0, |stack| stack.item)),
+                        armor,
                         chunk: client.center(),
                     },
                 )
@@ -1295,9 +1291,7 @@ impl Server {
             }
             for (id, packet) in &armor_updates {
                 // A newly visible player already sent armor immediately after their spawn.
-                if *id != viewer
-                    && (!visible.contains_key(id) || client.visible_players.contains_key(id))
-                {
+                if visible.contains_key(id) && client.visible_players.contains_key(id) {
                     self.outbox.push((viewer, packet.clone()));
                 }
             }
@@ -1867,9 +1861,24 @@ impl Server {
         height: f64,
     ) {
         let mut blast_random = exploded.then(|| self.block_drop_random(pos));
-        if state == blocks::SHORT_GRASS {
+        let loot = items::block_loot(state);
+        if blocks::has_grass_seed_drops(state) {
             if let Some(item) = grass_seed_drop(self.block_drop_random(pos)) {
                 self.spawn_block_drop_with_random(item, 1, pos, height, blast_random.as_mut());
+            }
+        } else if !loot.is_empty() {
+            let mut random = self.block_drop_random(pos);
+            for &(item, min, max) in loot {
+                let count = min + random.next_int_bound(i32::from(max) - i32::from(min) + 1) as u8;
+                if count != 0 {
+                    self.spawn_block_drop_with_random(
+                        item,
+                        count,
+                        pos,
+                        height,
+                        blast_random.as_mut(),
+                    );
+                }
             }
         } else if let Some(mut item) = items::mining_drop(state) {
             let count = match state {
@@ -2449,7 +2458,7 @@ impl Server {
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if self.generator != Generator::TerrainVillages {
+        if self.generator != Generator::Terrain2 {
             return;
         }
         let seed = self.seed;
@@ -3909,6 +3918,113 @@ mod tests {
         assert!(s.clients[&3].visible_players.is_empty());
     }
 
+    fn queue_helmet(s: &mut Server, id: u32, item: u16) {
+        s.clients.get_mut(&id).unwrap().inventory.cursor = Some(Stack {
+            item,
+            count: 1,
+            damage: 0,
+        });
+        s.handle_packet(
+            id,
+            &C2S::ClickSlot {
+                slot: protocol::ARMOR_SLOT_START,
+                button: 0,
+                shift: false,
+            }
+            .encode(),
+        );
+    }
+
+    fn armor_packets(s: &mut Server) -> Vec<(u32, S2C)> {
+        s.take_outbox()
+            .into_iter()
+            .filter_map(|(viewer, bytes)| match S2C::decode(&bytes).unwrap() {
+                packet @ S2C::PlayerArmor { .. } => Some((viewer, packet)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn armor_wear_does_not_sync_an_unchanged_item_id() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let helmet = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, helmet);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [helmet, 0, 0, 0]
+                }
+            )]
+        );
+
+        let inventory = &mut s.clients.get_mut(&2).unwrap().inventory;
+        assert_eq!(inventory.wear_armor(), 0);
+        assert_eq!(inventory.armor()[0].unwrap().damage, 1);
+        s.tick();
+        assert!(armor_packets(&mut s).is_empty());
+    }
+
+    #[test]
+    fn armor_changes_sync_only_to_viewers_who_can_see_the_player() {
+        let mut s = Server::new(1, Generator::Flat);
+        join_named(&mut s, 1, "Alice");
+        join_named(&mut s, 2, "Bob");
+        s.tick();
+        s.take_outbox();
+
+        let near = s.clients[&1].pos;
+        s.clients.get_mut(&1).unwrap().pos[0] += 80.0;
+        s.tick();
+        assert!(!s.clients[&1].in_view(s.clients[&2].center()));
+        assert!(!s.clients[&1].visible_players.contains_key(&2));
+        s.take_outbox();
+
+        let leather = items::by_name("leather_helmet").unwrap();
+        queue_helmet(&mut s, 2, leather);
+        s.tick();
+        assert_eq!(s.clients[&2].inventory.armor()[0].unwrap().item, leather);
+        assert!(armor_packets(&mut s).is_empty());
+
+        s.clients.get_mut(&1).unwrap().pos = near;
+        s.tick();
+        assert!(s.clients[&1].visible_players.contains_key(&2));
+        let armor = S2C::PlayerArmor {
+            id: 2,
+            items: [leather, 0, 0, 0],
+        }
+        .encode();
+        assert!(s.take_outbox().windows(2).any(|pair| {
+            pair[0].0 == 1
+                && matches!(S2C::decode(&pair[0].1), Ok(S2C::PlayerSpawn { id: 2, .. }))
+                && pair[1].0 == 1
+                && pair[1].1 == armor
+        }));
+
+        let iron = items::by_name("iron_helmet").unwrap();
+        queue_helmet(&mut s, 2, iron);
+        s.tick();
+        assert_eq!(
+            armor_packets(&mut s),
+            [(
+                1,
+                S2C::PlayerArmor {
+                    id: 2,
+                    items: [iron, 0, 0, 0]
+                }
+            )]
+        );
+    }
+
     #[test]
     fn client_skins_are_spawned_and_omitted_from_the_state_hash() {
         let hash_of = |skins: [protocol::PlayerSkin; 2]| {
@@ -4681,19 +4797,21 @@ mod tests {
 
     #[test]
     fn terrain_spawn_and_prepared_chunks_match_worldgen() {
-        for seed in [0, 2026, -71] {
-            let mut server = Server::new(seed, Generator::Terrain);
-            let [x, y, z] = worldgen::spawn_point(Generator::Terrain, seed);
-            assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
-            assert!(y > worldgen::SEA_LEVEL + 1);
-            let coords = (x.div_euclid(16), z.div_euclid(16));
-            assert!(server.ensure_chunk(coords));
-            assert_eq!(
-                server.world.chunks[&coords],
-                worldgen::generate(Generator::Terrain, seed, coords.0, coords.1)
-            );
-            assert_eq!(server.spawn(), server.spawn);
-            assert!(server.terrain.is_some());
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            for seed in [0, 2026, -71] {
+                let mut server = Server::new(seed, generator);
+                let [x, y, z] = worldgen::spawn_point(generator, seed);
+                assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
+                assert!(y > worldgen::SEA_LEVEL + 1);
+                let coords = (x.div_euclid(16), z.div_euclid(16));
+                assert!(server.ensure_chunk(coords));
+                assert_eq!(
+                    server.world.chunks[&coords],
+                    worldgen::generate(generator, seed, coords.0, coords.1)
+                );
+                assert_eq!(server.spawn(), server.spawn);
+                assert_eq!(server.terrain.as_ref().unwrap().generator(), generator);
+            }
         }
         assert!(Server::new(2026, Generator::DebugHills).terrain.is_none());
     }
@@ -6289,7 +6407,12 @@ mod tests {
 
     #[test]
     fn external_stream_matches_synchronous_chunk_bytes() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
             external.set_external_generation(4);
@@ -6357,7 +6480,12 @@ mod tests {
 
     #[test]
     fn external_delivery_fallback_and_chunk_state_match_local_generation() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
             assert!(!s.ensure_chunk((-2, 3)));
@@ -7911,8 +8039,8 @@ mod chest_server_tests {
     #[test]
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::TerrainVillages);
-        let [x, _, z] = [-319_i32, 68, -82_i32];
+        let mut server = Server::new(seed, Generator::Terrain2);
+        let [x, _, z] = [469_i32, 65, -626_i32];
         let (cx, cz) = ((z - 36).div_euclid(16)..=(z + 36).div_euclid(16))
             .flat_map(|cz| {
                 ((x - 36).div_euclid(16)..=(x + 36).div_euclid(16)).map(move |cx| (cx, cz))
@@ -7942,7 +8070,7 @@ mod chest_server_tests {
         }
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut worker_host = Server::new(seed, Generator::TerrainVillages);
+        let mut worker_host = Server::new(seed, Generator::Terrain2);
         worker_host.set_external_generation(1);
         assert!(!worker_host.ensure_chunk((cx, cz)));
         assert_eq!(worker_host.take_generation_requests(), vec![(cx, cz)]);
@@ -7952,11 +8080,11 @@ mod chest_server_tests {
         server.container_changed(pos, Screen::Chest { pos });
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::TerrainVillages);
+        let mut restored = Server::new(seed, Generator::Terrain2);
         assert!(restored.load_chunk(cx, cz, &saved));
         assert_eq!(restored.chests, server.chests);
 
-        let mut without_saved_loot = Server::new(seed, Generator::TerrainVillages);
+        let mut without_saved_loot = Server::new(seed, Generator::Terrain2);
         assert!(without_saved_loot.load_chunk(cx, cz, &raw));
         assert!(without_saved_loot.chests.is_empty());
 

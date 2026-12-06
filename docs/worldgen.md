@@ -4,7 +4,7 @@
 勾配ノイズ、オクターブ、密度関数などの一般的な技法を使い、パラメータ、分類、データは独自に設計する。
 逆コンパイルしたコードやゲームのデータは使用しない。
 
-`DebugHills` と `Flat` の出力は維持し、新規ワールドの既定は Terrain にする。`Terrain` (id 2) は独立した新しい地形生成で、バイオームはまだ接続しない。
+新規ワールドの既定は `Terrain2` (id 3)。`Terrain` (id 2)、`DebugHills` (id 1)、`Flat` (id 0) で作成済みのワールドは保存された生成方式を使う。
 
 ## レジストリ
 
@@ -112,7 +112,7 @@ states = [
 
 ### 木材・葉・苗木・花の登録
 
-状態 ID 117〜164 にスプルース、シラカバ、ジャングル、アカシア、ダークオーク、サクラ、マングローブ、ペールオークのブロックを追加した。各種の順序は原木、板、葉の `persistent=false` と `persistent=true`、苗木の `stage=0` と `stage=1`。165〜166 はオークの苗木、167〜176 は花。苗木と花は `cross`、`cutout`、`washes_away = true` を指定する。苗木は設置できる。成長は未実装。
+状態 ID 117〜164 にスプルース、シラカバ、ジャングル、アカシア、ダークオーク、サクラ、マングローブ、ペールオークのブロックを追加した。各種の順序は原木、板、葉の `persistent=false` と `persistent=true`、苗木の `stage=0` と `stage=1`。165〜166 はオークの苗木、167〜176 は花。苗木と花は `cross`、`cutout`、`washes_away = true` を指定する。苗木は設置でき、[ランダム tick](random-ticks.md#苗木)と[骨粉](farming.md#骨粉)で育つ。地形生成で使う木はオークのみ。
 
 葉には `backed_leaf_texture` で密な面の画像を指定する。隣り合う葉の間の面は省き、外に見える面の真裏にも葉があれば密な画像を使う。種類や状態の異なる葉にも同じ判定を適用する。
 
@@ -295,8 +295,11 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
-`pnpm check:determinism` で native と Node のシナリオ・ノイズ・地形の一致を確認した。
-workerd の debug scenario も `terrain` を返すため、既存環境への `--edge URL` で同じ比較を行える。
+Terrain2 の `terrain2_fingerprint(2026)` は **`1022d9f711d4f85f`**。
+`native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
+TypeScript の `terrain2Fingerprint` で取得できる。
+`pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2 の一致を検査する。
+workerd の debug scenario は `terrain` と `terrain2` を返し、`--edge URL` で比較に加えられる。
 
 ```sh
 cargo run --release -p worldgen --example terrain_bench
@@ -345,8 +348,8 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 最上位帯は1つ下の帯の2倍以下、170/180帯もその下の2倍以下、海底20帯も30帯の2倍以下をテストする。
 上下の圧縮が一定値にならないことと接続点の傾きも確認する。
 上記の性能測定は他のビルド・テストと同時実行したため、最大値にはスケジューリングの影響も含む。
-平均は目標の1.5 ms/チャンク以下。`native-server bench [players] [view] [ticks] [hills|terrain|flat]`
-でも Terrain を選べる。native bench と tick-probe の Terrain 計測は山より上の y=240 を飛行する。
+平均は目標の1.5 ms/チャンク以下。`native-server bench [players] [view] [ticks] [hills|terrain|terrain2|flat]`
+で生成方式を選べる。native bench の Terrain・Terrain2 と tick-probe の地形計測は山より上の y=240 を飛行する。
 
 ### ジェネレーターの永続化と既存ワールド
 
@@ -354,14 +357,13 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | --- | --- | --- |
 | 0 | Flat | クラシックフラット |
 | 1 | DebugHills | 従来の仮の丘陵、決定論の台本、旧ワールド |
-| 2 | Terrain | 旧ワールド(村なし) |
-| 3 | TerrainVillages | Terrain の地形 + 村。新規ワールドの既定 |
+| 2 | Terrain | 従来の地形。`?gen=terrain` で選べる |
+| 3 | Terrain2 | 新規ワールドの既定(地形生成 v2) |
 
-生成方式 3(TerrainVillages、村あり)は [村の生成](villages.md) を参照。
-
+番号 3 の Terrain2(地形生成 v2)の設計は [worldgen-v2.md](worldgen-v2.md) にある。
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。
-ローカルでは `?gen=villages|terrain|hills|flat` で新規ワールドの生成方式を選択する。
-指定なし・不明な名前は TerrainVillages。保存済みの seed と generator は URL より優先される。
+ローカルでは `?gen=flat|hills|terrain|terrain2` で新規ワールドの生成方式を選択する。
+指定なし・不明な名前は Terrain2。保存済みの seed と generator は URL より優先される。
 OPFS の meta.json に数値の generator を起動前に保存する。既存 meta に generator がない場合は1を補う。
 初期化の読み取り・判定・書き込みは、インポートと共通のワールド単位の Web Lock
 (`mcworld-import-${world}`) の中で行う。ロック取得後に読み直し、既存値があればそれを返す。
@@ -383,7 +385,8 @@ F3 と debug stats は保存済みの実際のジェネレーター名を表示�
 ローカルは worker の ready、DO は接続時の worldInfo テキストフレームでホストから通知し、
 ゲームのバイナリパケットや既存のシナリオ指紋は変更しない。
 
-既定の生成方式を使う E2E では、出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
+E2E は既定の Terrain2 で出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
+バイオーム色の固定座標と、そのワールドの木・洞窟・鉱石は `?gen=terrain` で検査する。
 地表と下層のブロック名を実際のレジストリから読み、設置先は地形の凹凸に依存しない出現地点の列の頭上に置く。
 旧来の固定原点への依存を避け、tick-probe も出現地点の列にマーカーを置く。
 今回の環境では E2E を実行せず、`node --check tools/e2e.mjs` と tick-probe の構文検査まで行った。
@@ -468,14 +471,14 @@ Flat/DebugHills は既存の `mild_meadow` (ID 0)。
 チャンクの4×4セルを `[BiomeId; 16]` で返す。セル `(i,j)` は
 `(cx*16+4*i+2, cz*16+4*j+2)` の `biome_at` と一致し、配列の添字は `j*4+i`。
 5×5の密度格子を一度だけ計算し共有する。連続呼び出しでは `TerrainGenerator` を保持し、
-メソッドを直接呼べばシードごとのノイズテーブル初期化も省ける。Terrain 以外は全セル0。
+メソッドを直接呼べばシードごとのノイズテーブル初期化も省ける。Flat と DebugHills は全セル0。
 
 クライアント WASM の `client_biome_colors()` は `client_new` 後に呼び、
 `client_out_ptr()` に ID 順の草RGB・葉RGB・水RGB（1バイオーム9バイト）を出力し、バイト数を返す。
 `tint_biome_cells(seed: i64,generator: u32,cx: i32,cz: i32)` はワールド状態なしで呼べる。
 専用の `tint_out_ptr()` に16個のIDを1バイトずつ出力し、16を返す。
-IDがu8に収まることはコンパイル時に検査する。直近のシードの `TerrainGenerator` を保持し、
-シードが変わると置き換える。非Terrainの呼び出しではキャッシュを変更しない。
+IDがu8に収まることはコンパイル時に検査する。Terrain と Terrain2 の呼び出しでは、直近の
+シードと生成方式の組に対応する `TerrainGenerator` を保持する。
 各ポインタの結果は対応する出力バッファへの次の書き込みまで有効。
 色・セルはサーバーから送らず、プロトコル・保存形式・サーバー WASM ABI は変更しない。
 
@@ -488,7 +491,7 @@ IDがu8に収まることはコンパイル時に検査する。直近のシー�
 頂点シェーダーで整数の原点を1024で折り返してからローカル座標を加える。
 線形補間・repeatサンプラーで斜め±1テクセルの4点をレベル0で平均し、頂点間で補間した色をフラグメントに掛ける。
 シード・ジェネレーター変更時は全スロットを無効にし、既定色で地図を初期化する。
-Terrain以外とジェネレーター未確定時はセルを計算せず、草・葉・水には既定色を使う。
+Flat・DebugHills やジェネレーター未確定時は草・葉・水に既定色を使う。
 `window.__mc.tint(x,z)` は計算済みセルのバイオームIDとぼかし前のRGBを返し、未計算ならnullを返す。
 
 
@@ -1064,8 +1067,8 @@ server.wasm の追加 ABI（版は 4 から 5）：
 | `gen_chunk(seed: i64, generator: u32, cx: i32, cz: i32) -> usize` | 生成専用、戻り値はバイト長 |
 | `gen_out_ptr()` | 生成専用出力バッファのポインタ（次の `gen_chunk` まで有効） |
 
-`gen_chunk` は `server_new` 不要で、Flat (0)、DebugHills (1)、Terrain (2) を扱う。
-TerrainGenerator は直近の Terrain 用シード 1 個だけを保持する。生成出力は
+`gen_chunk` は `server_new` 不要で、Flat (0)、DebugHills (1)、Terrain (2)、Terrain2 (3) を扱う。
+Terrain と Terrain2 の生成では、直近のシードと生成方式の組に対応する `TerrainGenerator` を保持する。生成出力は
 サーバーやストレージの出力バッファとは独立している。
 TypeScript は `ServerCore` の薄いラッパーと、同じ WASM モジュールから別インスタンスを作れる
 `ChunkGenCore.fromModule(module).generate(seed, generator, cx, cz)` を提供する。

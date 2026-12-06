@@ -28,6 +28,7 @@ export function isSapling(name: string): boolean {
 }
 
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
+const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
 
 /**
  * Returns a concrete edit, or null if the client cannot place here.
@@ -81,6 +82,8 @@ export function placementState(
 			if ((block.name !== "wheat" && hit.face !== 1) || currentName !== "air" || below?.name !== "farmland") return null;
 		} else if (isSapling(block.name)) {
 			if (!saplingSupports.has(below?.name)) return null;
+		} else if (block.name === "dead_bush") {
+			if (!below || (!deadBushSupports.has(below.name) && !below.name.endsWith("_terracotta"))) return null;
 		} else if (!below?.occludes) return null;
 	}
 	return { x, y, z, state };

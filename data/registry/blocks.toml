@@ -57,6 +57,10 @@ textures = [
   "gray_concrete_powder", "light_gray_concrete_powder", "cyan_concrete_powder", "purple_concrete_powder",
   "blue_concrete_powder", "brown_concrete_powder", "green_concrete_powder", "red_concrete_powder",
   "black_concrete_powder",
+  "dirt_podzol_top", "dirt_podzol_side", "red_sand",
+  "redsandstone_top", "redsandstone_side", "redsandstone_bottom",
+  "mud", "clay", "ice_packed", "moss_block", "calcite", "tuff",
+  "fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 ]
 legacy_count = 14
 
@@ -1907,3 +1911,127 @@ tool = "shovel"
 min_tier = 0
 dig_ticks = 12
 falls = true
+
+[[blocks]]
+name = "podzol"
+id = 271
+side = "dirt_podzol_side"
+top = "dirt_podzol_top"
+bottom = "dirt"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+drop = "dirt"
+
+[[blocks]]
+name = "red_sand"
+id = 272
+texture = "red_sand"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+falls = true
+
+[[blocks]]
+name = "red_sandstone"
+id = 273
+side = "redsandstone_side"
+top = "redsandstone_top"
+bottom = "redsandstone_bottom"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "mud"
+id = 274
+texture = "mud"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
+name = "clay"
+id = 275
+texture = "clay"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
+name = "packed_ice"
+id = 276
+texture = "ice_packed"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
+name = "moss_block"
+id = 277
+texture = "moss_block"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 8
+
+[[blocks]]
+name = "calcite"
+id = 278
+texture = "calcite"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "tuff"
+id = 279
+texture = "tuff"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "fern"
+id = 280
+texture = "fern"
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+tint = true
+
+[[blocks]]
+name = "dead_bush"
+id = 281
+texture = "deadbush"
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+
+[[blocks]]
+name = "short_dry_grass"
+id = 282
+texture = "short_dry_grass"
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+
+[[blocks]]
+name = "brown_mushroom"
+id = 283
+texture = "mushroom_brown"
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+
+[[blocks]]
+name = "red_mushroom"
+id = 284
+texture = "mushroom_red"
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0

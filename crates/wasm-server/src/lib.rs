@@ -16,7 +16,7 @@ struct State {
     server: Option<Server>,
     out: Vec<u8>,
     gen_out: Vec<u8>,
-    terrain: Option<((i64, Generator), TerrainGenerator)>,
+    terrain: Option<(i64, TerrainGenerator)>,
 }
 
 struct Global(UnsafeCell<State>);
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    11
+    12
 }
 
 #[no_mangle]
@@ -374,6 +374,12 @@ pub extern "C" fn server_terrain_fingerprint(seed: i64) -> i64 {
     worldgen::terrain_fingerprint(seed) as i64
 }
 
+/// Pure Terrain2 probe, covering blocks and column biomes.
+#[no_mangle]
+pub extern "C" fn server_terrain2_fingerprint(seed: i64) -> i64 {
+    worldgen::terrain2_fingerprint(seed) as i64
+}
+
 /// Output: UTF-8 name of the biome at the accepted player position.
 #[no_mangle]
 pub extern "C" fn server_client_biome(client: u32) -> usize {
@@ -390,10 +396,11 @@ pub extern "C" fn gen_chunk(seed: i64, generator: u32, cx: i32, cz: i32) -> usiz
     let st = state();
     let generator = Generator::from_id(generator);
     let chunk = if generator.is_terrain() {
-        let key = (seed, generator);
-        if st.terrain.as_ref().is_none_or(|(cached, _)| *cached != key) {
+        if st.terrain.as_ref().is_none_or(|(cached_seed, terrain)| {
+            *cached_seed != seed || terrain.generator() != generator
+        }) {
             st.terrain =
-                TerrainGenerator::for_generator(generator, seed).map(|terrain| (key, terrain));
+                TerrainGenerator::for_generator(generator, seed).map(|terrain| (seed, terrain));
         }
         st.terrain.as_ref().unwrap().1.generate(cx, cz)
     } else {
@@ -454,28 +461,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generation_without_server_matches_worldgen_and_switches_seed() {
+    fn generation_without_server_matches_worldgen_and_switches_seed_and_generator() {
         assert!(state().server.is_none());
         for seed in [2026, -71, 2026] {
             for generator in [
                 Generator::Terrain,
-                Generator::TerrainVillages,
-                Generator::Terrain,
+                Generator::Terrain2,
                 Generator::Flat,
                 Generator::DebugHills,
             ] {
-                // This chunk contains the center of a village for seed 2026.
-                let expected = worldgen::generate(generator, seed, -20, -6).to_bytes();
-                let len = gen_chunk(seed, generator.id(), -20, -6);
+                let expected = worldgen::generate(generator, seed, -2, 3).to_bytes();
+                let len = gen_chunk(seed, generator as u32, -2, 3);
                 // SAFETY: the generation output remains valid until the next generation call.
                 let bytes = unsafe { std::slice::from_raw_parts(gen_out_ptr(), len) };
                 assert_eq!(bytes, expected);
                 assert!(state().server.is_none());
             }
         }
-        assert_eq!(
-            state().terrain.as_ref().unwrap().0,
-            (2026, Generator::Terrain)
-        );
+        let (seed, terrain) = state().terrain.as_ref().unwrap();
+        assert_eq!((*seed, terrain.generator()), (2026, Generator::Terrain2));
     }
 }

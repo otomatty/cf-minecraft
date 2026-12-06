@@ -3,7 +3,7 @@
 // Web Worker for single player. Edited chunks are saved to the origin private
 // file system (OPFS), in crash-safe compressed region files.
 
-import { type DirtyChunk, Generator, ServerCore } from "../shared/server-core.ts";
+import { DEFAULT_GENERATOR, type DirtyChunk, ServerCore } from "../shared/server-core.ts";
 import { TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import type { ServerStats, WorkerEvent, WorkerRequest } from "./transport.ts";
 import { type Meta, OpfsStore, PendingChunkReads, PendingChunkSaves } from "./opfs-store.ts";
@@ -109,7 +109,7 @@ function post(event: WorkerEvent, transfer: Transferable[] = []): void {
 let core: ServerCore | null = null;
 let store: OpfsStore | null = null;
 let seed = 0n;
-let generator: number = Generator.TerrainVillages;
+let generator: number = DEFAULT_GENERATOR;
 let gameMode: "creative" | "survival" = "creative";
 let currentWorld = "";
 let archiveQueue: Promise<unknown> = Promise.resolve();

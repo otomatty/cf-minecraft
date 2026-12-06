@@ -2,10 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ClientCore, S2C } from "../client/client-core.ts";
-import { ChunkGenCore, Generator, parseWeather, ServerCore } from "./server-core.ts";
+import { ChunkGenCore, Generator, parseGenerator, parseWeather, ServerCore } from "./server-core.ts";
 
 const module = new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url)));
 const clientModule = new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url)));
+
+test("new local worlds default to Terrain2 and explicit generator names keep their IDs", () => {
+	assert.deepEqual(Generator, { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3 });
+	for (const [query, expected] of [
+		["", 3], ["gen=unknown", 3], ["gen=terrain2", 3], ["gen=terrain", 2], ["gen=flat", 0], ["gen=hills", 1],
+	]) {
+		assert.equal(parseGenerator(new URLSearchParams(query).get("gen")), expected, query);
+	}
+});
 
 test("parseWeather accepts only decimal strings with valid remaining ticks", () => {
 	for (const value of ["2", "3", "24001", "0000000000000024001", "40000000", "40000001"]) {
@@ -34,7 +43,7 @@ test("weather data round trips through the WASM core and rejects out-of-range va
 
 test("external generation delivers the same chunks through Node WASM wrappers", () => {
 	const gen = ChunkGenCore.fromModule(module);
-	for (const generator of [Generator.Terrain, Generator.Flat, Generator.DebugHills]) {
+	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Flat, Generator.DebugHills]) {
 		const server = ServerCore.fromModule(module);
 		const local = ServerCore.fromModule(module);
 		const client = new ClientCore(new WebAssembly.Instance(clientModule, {}));

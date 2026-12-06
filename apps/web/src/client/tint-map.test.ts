@@ -70,10 +70,10 @@ test("camera movement calculates only newly exposed chunks and drops old pending
 	assert.deepEqual(calls.slice(12), [[10, 0], [20, 0]]);
 });
 
-test("seed and generator changes restore every default texel; unknown and non-Terrain never calculate", () => {
+test("seed and generator changes reset the tint map and only terrain versions calculate cells", () => {
 	const { map, calls } = fixture();
 	map.update(0, 0, 0, 10);
-	for (const [seed, generator] of [[7n, 2], [7n, 3], [7n, 0], [7n, 1], [null, null], [7n, null]]) {
+	for (const [seed, generator, expectedCalls] of [[7n, 2, 1], [7n, 3, 1], [7n, 0, 0], [7n, 1, 0], [null, null, 0], [7n, null, 0]]) {
 		map.setWorld(seed, generator);
 		assert.equal(map.tint(0, 0), null);
 		const rects = map.takeUploads();
@@ -86,7 +86,7 @@ test("seed and generator changes restore every default texel; unknown and non-Te
 		}
 		const before = calls.length;
 		map.update(0, 0, 0, 10);
-		assert.equal(calls.length - before, generator === 2 || generator === 3 ? 1 : 0);
+		assert.equal(calls.length - before, expectedCalls);
 		map.takeUploads();
 		map.setWorld(seed, generator);
 		assert.deepEqual(map.takeUploads(), []);

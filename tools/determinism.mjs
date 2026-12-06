@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { ChunkGenCore, Generator, hashToHex, SERVER_ABI_VERSION, ServerCore } from "../apps/web/src/shared/server-core.ts";
+import { hashToHex, SERVER_ABI_VERSION, ServerCore } from "../apps/web/src/shared/server-core.ts";
 
 const browserEngines = new Map([
 	["chromium", "V8"],
@@ -49,11 +49,12 @@ async function runRawWasm({ base64, seed, ticks, abiVersion }) {
 		hash: wasm.server_run_scenario(wasmSeed, ticks),
 		noise: wasm.server_noise_fingerprint(wasmSeed),
 		terrain: wasm.server_terrain_fingerprint(wasmSeed),
+		terrain2: wasm.server_terrain2_fingerprint(wasmSeed),
 	};
 }
 
-function formatFingerprints({ hash, noise, terrain }) {
-	return { hash: hashToHex(hash), noise: hashToHex(noise), terrain: hashToHex(terrain) };
+function formatFingerprints({ hash, noise, terrain, terrain2 }) {
+	return { hash: hashToHex(hash), noise: hashToHex(noise), terrain: hashToHex(terrain), terrain2: hashToHex(terrain2) };
 }
 
 async function runBrowser(browserType, name, input) {
@@ -109,49 +110,39 @@ const results = [];
 const run = promisify(execFile);
 
 const native = join(root, "target/release/native-server");
-let villageProbe;
 if (existsSync(native)) {
-	const [scenario, probe, terrainProbe, villages] = await Promise.all([
+	const [scenario, probe, terrainProbe, terrain2Probe] = await Promise.all([
 		run(native, ["scenario", seed, String(ticks)], { encoding: "utf8" }),
 		run(native, ["noise", seed], { encoding: "utf8" }),
 		run(native, ["terrain", seed], { encoding: "utf8" }),
-		run(native, ["villages", seed], { encoding: "utf8" }),
+		run(native, ["terrain2", seed], { encoding: "utf8" }),
 	]);
 	const out = JSON.parse(scenario.stdout);
 	const noise = probe.stdout.trim();
-	villageProbe = JSON.parse(villages.stdout);
-	results.push({ host: "native (x86-64)", hash: out.hash, noise, terrain: terrainProbe.stdout.trim(), villages: villageProbe.fingerprint });
+	results.push({
+		host: "native (x86-64)", hash: out.hash, noise,
+		terrain: terrainProbe.stdout.trim(), terrain2: terrain2Probe.stdout.trim(),
+	});
 } else {
-	console.warn("skipped native and the villages comparison: build native with `cargo build --release -p native-server`");
+	console.warn("skipped native: build it with `cargo build --release -p native-server`");
 }
 
 const wasm = readFileSync(join(root, "apps/web/src/wasm/server.wasm"));
-const module = new WebAssembly.Module(wasm);
-const core = ServerCore.fromModule(module);
+const core = ServerCore.fromModule(new WebAssembly.Module(wasm));
 const nodeSeed = BigInt(seed);
 const nodeFingerprints = {
 	hash: core.runScenario(nodeSeed, ticks),
 	noise: core.noiseFingerprint(nodeSeed),
 	terrain: core.terrainFingerprint(nodeSeed),
+	terrain2: core.terrain2Fingerprint(nodeSeed),
 };
-const nodeResult = { host: `node ${process.version} (wasm)`, ...nodeFingerprints };
-if (villageProbe) {
-	const gen = ChunkGenCore.fromModule(module);
-	let hash = 0xcbf29ce484222325n;
-	for (const [cx, cz] of villageProbe.chunks) {
-		for (const byte of gen.generate(nodeSeed, Generator.TerrainVillages, cx, cz)) {
-			hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-		}
-	}
-	nodeResult.villages = hashToHex(hash);
-}
-results.push(nodeResult);
+results.push({ host: `node ${process.version} (wasm)`, ...nodeFingerprints });
 
 if (edge) {
 	const res = await fetch(`${edge}/api/debug/scenario?seed=${seed}&ticks=${ticks}`);
 	if (!res.ok) throw new Error(`edge scenario failed: ${res.status} ${await res.text()}`);
 	const out = await res.json();
-	results.push({ host: "workerd Durable Object (wasm)", hash: out.hash, noise: out.noise, terrain: out.terrain });
+	results.push({ host: "workerd Durable Object (wasm)", hash: out.hash, noise: out.noise, terrain: out.terrain, terrain2: out.terrain2 });
 }
 
 if (browsers.length > 0) {
@@ -168,23 +159,16 @@ if (browsers.length > 0) {
 	}
 }
 
-for (const r of results) {
-	const villages = r.villages === undefined ? "" : `  villages=${r.villages}`;
-	console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}${villages}  ${r.host}`);
-}
-if (villageProbe && nodeResult.villages !== villageProbe.fingerprint) {
-	console.error(`MISMATCH: villages for seed ${seed} (native ${villageProbe.fingerprint}, Node WASM ${nodeResult.villages})`);
-	process.exit(1);
-}
-const distinct = new Set(results.map((r) => r.hash));
+for (const r of results) console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}  terrain2=${r.terrain2}  ${r.host}`);
 if (results.length < 2) {
 	console.error("need at least two hosts to compare");
 	process.exit(2);
 }
-const noiseDistinct = new Set(results.map((r) => r.noise));
-const terrainDistinct = new Set(results.map((r) => r.terrain));
-if (terrainDistinct.size !== 1 || results.some((r) => !/^[0-9a-f]{16}$/.test(r.terrain)) || distinct.size !== 1 || noiseDistinct.size !== 1 || results.some((r) => !/^[0-9a-f]{16}$/.test(r.noise))) {
-	console.error(`MISMATCH: ${distinct.size} scenario / ${noiseDistinct.size} noise / ${terrainDistinct.size} terrain results for seed ${seed}, ${ticks} ticks`);
+const fingerprints = Object.entries({ hash: "scenario", noise: "noise", terrain: "terrain", terrain2: "terrain2" })
+	.map(([key, label]) => ({ label, values: new Set(results.map((r) => r[key])) }));
+if (fingerprints.some(({ values }) => values.size !== 1 || [...values].some((value) => !/^[0-9a-f]{16}$/.test(value)))) {
+	const counts = fingerprints.map(({ label, values }) => `${values.size} ${label}`).join(" / ");
+	console.error(`MISMATCH: ${counts} results for seed ${seed}, ${ticks} ticks`);
 	process.exit(1);
 }
 console.log(`OK: ${results.length} hosts agree (seed ${seed}, ${ticks} ticks)`);

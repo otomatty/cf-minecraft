@@ -1663,3 +1663,73 @@ block = "black_concrete_powder"
 name = "ink_sac"
 id = 240
 texture = "ink_sac"
+
+[[items]]
+name = "podzol"
+id = 500
+block = "podzol"
+
+[[items]]
+name = "red_sand"
+id = 501
+block = "red_sand"
+
+[[items]]
+name = "red_sandstone"
+id = 502
+block = "red_sandstone"
+
+[[items]]
+name = "mud"
+id = 503
+block = "mud"
+
+[[items]]
+name = "clay"
+id = 504
+block = "clay"
+
+[[items]]
+name = "packed_ice"
+id = 505
+block = "packed_ice"
+
+[[items]]
+name = "moss_block"
+id = 506
+block = "moss_block"
+
+[[items]]
+name = "calcite"
+id = 507
+block = "calcite"
+
+[[items]]
+name = "tuff"
+id = 508
+block = "tuff"
+
+[[items]]
+name = "fern"
+id = 509
+block = "fern"
+
+[[items]]
+name = "dead_bush"
+id = 510
+block = "dead_bush"
+
+[[items]]
+name = "short_dry_grass"
+id = 511
+block = "short_dry_grass"
+
+[[items]]
+name = "brown_mushroom"
+id = 512
+block = "brown_mushroom"
+
+[[items]]
+name = "red_mushroom"
+id = 513
+block = "red_mushroom"

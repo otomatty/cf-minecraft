@@ -128,6 +128,20 @@ fn registry_matches_pre_generation_snapshot() {
             IRON_BLOCK,
             GOLD_BLOCK,
             DIAMOND_BLOCK,
+            PODZOL,
+            RED_SAND,
+            RED_SANDSTONE,
+            MUD,
+            CLAY,
+            PACKED_ICE,
+            MOSS_BLOCK,
+            CALCITE,
+            TUFF,
+            FERN,
+            DEAD_BUSH,
+            SHORT_DRY_GRASS,
+            BROWN_MUSHROOM,
+            RED_MUSHROOM,
             COUNT,
             LEGACY_COUNT
         ],
@@ -137,11 +151,109 @@ fn registry_matches_pre_generation_snapshot() {
             115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
-            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 14
+            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn terrain_v2_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, (name, texture)) in [
+        ("podzol", "dirt_podzol_side"),
+        ("red_sand", "red_sand"),
+        ("red_sandstone", "redsandstone_side"),
+        ("mud", "mud"),
+        ("clay", "clay"),
+        ("packed_ice", "ice_packed"),
+        ("moss_block", "moss_block"),
+        ("calcite", "calcite"),
+        ("tuff", "tuff"),
+        ("fern", "fern"),
+        ("dead_bush", "deadbush"),
+        ("short_dry_grass", "short_dry_grass"),
+        ("brown_mushroom", "mushroom_brown"),
+        ("red_mushroom", "mushroom_red"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let state = 271 + offset as u16;
+        let id = 500 + offset as u16;
+        let block = info(state);
+        let (bottom, top) = match state {
+            PODZOL => ("dirt", "dirt_podzol_top"),
+            RED_SANDSTONE => ("redsandstone_bottom", "redsandstone_top"),
+            _ => (texture, texture),
+        };
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [bottom, top, texture, texture, texture, texture]
+        );
+        let plant = state >= FERN;
+        assert_eq!(block.model, if plant { Model::Cross } else { Model::Cube });
+        assert_eq!(
+            block.layer,
+            if plant {
+                RenderLayer::Cutout
+            } else {
+                RenderLayer::Opaque
+            }
+        );
+        assert_eq!(block.washes_away, plant);
+        assert_eq!(block.falls, state == RED_SAND);
+        assert_eq!(block.tint, [state == FERN; 6]);
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::for_block(state), Some(id));
+        let drop = match state {
+            PODZOL => items::by_name("dirt"),
+            FERN | DEAD_BUSH | SHORT_DRY_GRASS => None,
+            _ => Some(id),
+        };
+        assert_eq!(items::mining_drop(state), drop);
+    }
+    assert!(is_full_opaque_cube(PACKED_ICE));
+    assert_eq!(info(PACKED_ICE).opacity, 15);
+    assert_eq!(
+        items::block_loot(DEAD_BUSH),
+        &[(items::by_name("stick").unwrap(), 0, 1)]
+    );
+
+    let recipe = world::recipes::RECIPES
+        .iter()
+        .find(|recipe| recipe.item == 502)
+        .unwrap();
+    assert_eq!(
+        (recipe.width, recipe.height, recipe.table_only, recipe.count),
+        (2, 2, false, 1)
+    );
+    assert_eq!(recipe.ingredients, &[Item(501); 4]);
+}
+
+#[test]
+fn terrain_v2_plants_follow_placement_support_rules() {
+    for support in [SAND, RED_SAND, COARSE_DIRT, TERRACOTTA, ORANGE_TERRACOTTA] {
+        assert!(can_place(AIR, DEAD_BUSH, support));
+        assert!(can_place(AIR, SHORT_DRY_GRASS, support));
+    }
+    for support in [AIR, STONE, DIRT] {
+        assert!(!can_place(AIR, DEAD_BUSH, support));
+    }
+    for state in [FERN, SHORT_DRY_GRASS, BROWN_MUSHROOM, RED_MUSHROOM] {
+        for support in [AIR, GLASS, STONE, PODZOL, MOSS_BLOCK] {
+            assert_eq!(
+                can_place(AIR, state, support),
+                can_place(AIR, SHORT_GRASS, support)
+            );
+        }
     }
 }
 
@@ -473,7 +585,7 @@ fn snapshot() -> String {
 
 #[test]
 fn biome_ids_and_original_tint_palette_match() {
-    use world::biomes::BIOMES;
+    use world::biomes::iter_for;
 
     let expected = [
         ("mild_meadow", [124, 184, 84], [88, 152, 70], [62, 128, 200]),
@@ -515,8 +627,8 @@ fn biome_ids_and_original_tint_palette_match() {
             [58, 100, 176],
         ),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (biome, (name, grass, leaves, water)) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, biome), (name, grass, leaves, water)) in iter_for(2).zip(expected) {
         assert_eq!(biome.name, name);
         assert_eq!(biome.grass_color, grass);
         assert_eq!(biome.leaves_color, leaves);
@@ -526,7 +638,7 @@ fn biome_ids_and_original_tint_palette_match() {
 
 #[test]
 fn biome_tree_recipes_match_original_specification() {
-    use world::biomes::{TreeShape::*, BIOMES};
+    use world::biomes::{iter_for, TreeShape::*};
     let expected = [
         (0.03, Round, [4, 6]),
         (0.0, None, [0, 0]),
@@ -542,8 +654,8 @@ fn biome_tree_recipes_match_original_specification() {
         (0.01, Cone, [5, 7]),
         (0.0, None, [0, 0]),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (b, recipe) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, b), recipe) in iter_for(2).zip(expected) {
         assert_eq!(
             (b.tree_density, b.tree_shape, b.tree_height),
             recipe,

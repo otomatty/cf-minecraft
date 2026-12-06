@@ -74,6 +74,10 @@ async function checkPack(path) {
 		"granite", "polished_granite", "cobblestone_mossy",
 		"coal_block", "copper_block", "iron_block", "gold_block", "diamond_block",
 		"hardened_clay",
+		"dirt_podzol_top", "dirt_podzol_side", "red_sand",
+		"redsandstone_top", "redsandstone_side", "redsandstone_bottom",
+		"mud", "clay", "ice_packed", "moss_block", "calcite", "tuff",
+		"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 		...colors.flatMap(color => ["dye", "stained_glass", "terracotta", "concrete", "concrete_powder"]
 			.map(material => `${color}_${material}`)),
 		...colors.filter(color => !["white", "gray", "brown", "black"].includes(color))

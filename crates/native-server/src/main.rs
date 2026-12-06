@@ -5,8 +5,8 @@
 //!   native-server scenario <seed> <ticks>
 //!   native-server noise [seed]
 //!   native-server terrain [seed]
-//!   native-server villages [seed]
-//!   native-server bench [players] [view] [ticks] [hills|terrain|villages|flat]
+//!   native-server terrain2 [seed]
+//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|flat]
 
 use std::time::Instant;
 
@@ -30,15 +30,9 @@ fn main() {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::terrain_fingerprint(seed));
         }
-        Some("villages") => {
+        Some("terrain2") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
-            let (fingerprint, chunks) = worldgen::villages_fingerprint(seed);
-            let chunks = chunks
-                .iter()
-                .map(|(cx, cz)| format!("[{cx},{cz}]"))
-                .collect::<Vec<_>>()
-                .join(",");
-            println!("{{\"fingerprint\":\"{fingerprint:016x}\",\"chunks\":[{chunks}]}}");
+            println!("{:016x}", worldgen::terrain2_fingerprint(seed));
         }
         Some("noise") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
@@ -50,7 +44,7 @@ fn main() {
             let ticks: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1200);
             let generator = match args.get(4).map(String::as_str) {
                 Some("terrain") => Generator::Terrain,
-                Some("villages") => Generator::TerrainVillages,
+                Some("terrain2") => Generator::Terrain2,
                 Some("flat") => Generator::Flat,
                 _ => Generator::DebugHills,
             };
@@ -58,7 +52,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | villages [seed] | bench [players] [view] [ticks] [hills|terrain|villages|flat]"
+                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|flat]"
             );
             std::process::exit(2);
         }

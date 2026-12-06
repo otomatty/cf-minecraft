@@ -11,7 +11,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 //   server=local|ws   integrated server in a Web Worker (default) or the Durable Object
 //   world=<name>      world to open (default "main")
 //   view=<chunks>     view distance, 2..12 (default 8)
-//   gen=flat|hills|terrain|villages  generator for a new local world (default villages)
+//   gen=flat|hills|terrain|terrain2  generator for a new local world (default terrain2)
 //   seed=<int64>      seed for a new local world
 //   time=<tick>       starting day time for the local server
 //   cull=0            disable section visibility culling
@@ -20,7 +20,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 import { PROTOCOL_MISMATCH } from "../shared/close-codes.ts";
 import { clearProtocolReload, disconnectMessage, reconnectMessage, recordProtocolReload } from "./reconnect.ts";
 import { TintMap, tintBudgetMs, type CellTint } from "./tint-map.ts";
-import { Generator, isTerrainGenerator, ServerCore } from "../shared/server-core.ts";
+import { Generator, isTerrainGenerator, parseGenerator, ServerCore } from "../shared/server-core.ts";
 import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
 import { advancePlayerFrame, type InventorySlot, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
@@ -64,11 +64,7 @@ const serverKind = params.get("server") === "ws" ? "ws" : "local";
 const worldName = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(params.get("world") ?? "") ? params.get("world")! : "main";
 const viewDistance = Math.max(2, Math.min(12, Math.round(Number(params.get("view") ?? 8) || 8)));
 const seedParam = /^-?\d{1,19}$/.test(params.get("seed") ?? "") ? params.get("seed") : null;
-const genParam = params.get("gen");
-const requestedGenerator = genParam === "flat" ? Generator.Flat
-	: genParam === "hills" ? Generator.DebugHills
-	: genParam === "terrain" ? Generator.Terrain
-	: Generator.TerrainVillages;
+const requestedGenerator = parseGenerator(params.get("gen"));
 const startTime = parseStartTime(params.get("time"));
 const autopilot = params.get("autopilot") === "1";
 
@@ -294,11 +290,15 @@ async function main(): Promise<void> {
 		const kind = biomePrecipitation[biome];
 		return kind === 1 ? "rain" : kind === 2 ? "snow" : "none";
 	}
-	const generatorName = () => generator === null ? "unknown"
-		: generator === Generator.Flat ? "Flat"
-		: generator === Generator.Terrain ? "Terrain"
-		: generator === Generator.TerrainVillages ? "TerrainVillages"
-		: "DebugHills";
+	const generatorName = () => {
+		switch (generator) {
+			case null: return "unknown";
+			case Generator.Flat: return "Flat";
+			case Generator.Terrain: return "Terrain";
+			case Generator.Terrain2: return "Terrain2";
+			default: return "DebugHills";
+		}
+	};
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
 	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0 };

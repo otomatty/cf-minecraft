@@ -3,10 +3,12 @@ use jmath::mix_stafford13;
 use world::{
     biomes::{TerrainKind, BIOMES},
     blocks::{self, *},
-    BlockState, Chunk, Fnv64, HEIGHT, MIN_Y,
+    BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{TerrainGenerator, SEA_LEVEL};
+use crate::{
+    caves::ENTRANCE_THRESHOLD, trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL,
+};
 
 const VILLAGE_SALT: u64 = 0x47ca_91ed_6bf2_3805;
 const VILLAGE_REGION: i32 = 384;
@@ -14,11 +16,12 @@ const REGION_MARGIN: i32 = 64;
 const VILLAGE_CHANCE: f64 = 0.65;
 const VILLAGE_EXTENT: i32 = 36;
 const TREE_CLEAR: i32 = 40;
-pub(crate) const CHUNK_HALO: i32 = 8;
-const CENTER_HEIGHT: std::ops::RangeInclusive<i32> = SEA_LEVEL + 3..=110;
+// Keep overhanging branches outside the clearing as well.
+const ROOT_CLEAR: i32 = TREE_CLEAR + MAX_CROWN_RADIUS;
+const CENTER_HEIGHT: std::ops::RangeInclusive<i32> = 59..=120;
 const SURVEY_RADIUS: i32 = 32;
 const SURVEY_STEP: usize = 16;
-const SURVEY_MIN_HEIGHT: i32 = SEA_LEVEL + 2;
+
 const SURVEY_MAX_RELIEF: i32 = 12;
 const PLAZA_HALF: i32 = 4;
 const BASIN_HALF: i32 = 2;
@@ -48,7 +51,7 @@ const LONG_HOUSE_CHANCE: u64 = 20;
 const FARM_CHANCE: u64 = 25;
 const SHED_CHANCE: u64 = 10;
 const EMPTY_LOT_CHANCE: u64 = 10;
-const CENTER_SEARCH: i32 = 2048;
+const CENTER_SEARCH: i32 = 4096;
 
 // The registry uses this order for stair, bed and wall torch states.
 #[derive(Clone, Copy)]
@@ -102,7 +105,7 @@ enum Roof {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Style {
+struct Style {
     log: BlockState,
     wall: BlockState,
     foundation: BlockState,
@@ -114,84 +117,88 @@ pub(crate) struct Style {
 
 impl Style {
     fn for_biome(name: &str, alternate: bool) -> Self {
-        let (log, wall, foundation, roof, plaza, road, wool) = match name {
-            "rain_grove" => {
-                let (log, wall) = if alternate {
-                    (DARK_OAK_LOG, DARK_OAK_PLANKS)
-                } else {
-                    (JUNGLE_LOG, JUNGLE_PLANKS)
-                };
-                (
-                    log,
-                    wall,
-                    MOSSY_COBBLESTONE,
-                    Roof::Gable(OAK_STAIRS),
-                    MOSSY_STONE_BRICKS,
-                    GRAVEL,
-                    GREEN_WOOL,
-                )
-            }
-            "sun_steppe" => (
-                ACACIA_LOG,
-                ACACIA_PLANKS,
-                COBBLESTONE,
-                Roof::Gable(COBBLESTONE_STAIRS),
-                STONE_BRICKS,
-                GRAVEL,
-                ORANGE_WOOL,
-            ),
-            "dry_sands" => (
-                TERRACOTTA,
-                SANDSTONE,
-                SANDSTONE,
-                Roof::Flat,
-                SMOOTH_STONE,
-                SMOOTH_STONE,
-                YELLOW_WOOL,
-            ),
-            "quiet_snow" => (
-                SPRUCE_LOG,
-                SPRUCE_PLANKS,
-                STONE_BRICKS,
-                Roof::Gable(COBBLESTONE_STAIRS),
-                STONE_BRICKS,
-                GRAVEL,
-                RED_WOOL,
-            ),
-            "reed_mire" => (
-                MANGROVE_LOG,
-                MANGROVE_PLANKS,
-                COBBLESTONE,
-                Roof::Gable(OAK_STAIRS),
-                STONE_BRICKS,
-                GRAVEL,
-                BROWN_WOOL,
-            ),
-            _ => {
-                let (log, wall) = if alternate {
-                    (BIRCH_LOG, BIRCH_PLANKS)
-                } else {
-                    (OAK_LOG, OAK_PLANKS)
-                };
-                (
-                    log,
-                    wall,
-                    COBBLESTONE,
-                    Roof::Gable(OAK_STAIRS),
-                    STONE_BRICKS,
-                    GRAVEL,
-                    WHITE_WOOL,
-                )
-            }
+        let mut style = Self {
+            log: OAK_LOG,
+            wall: OAK_PLANKS,
+            foundation: COBBLESTONE,
+            roof: Roof::Gable(OAK_STAIRS),
+            plaza: STONE_BRICKS,
+            road: GRAVEL,
+            wool: WHITE_WOOL,
         };
+        (style.log, style.wall, style.wool) = match name {
+            "birch_glade" => (BIRCH_LOG, BIRCH_PLANKS, WHITE_WOOL),
+            "flower_lea" | "windy_downs" | "high_meadow" if alternate => {
+                (BIRCH_LOG, BIRCH_PLANKS, WHITE_WOOL)
+            }
+            "broadleaf_wood" if alternate => (DARK_OAK_LOG, DARK_OAK_PLANKS, WHITE_WOOL),
+            "blossom_vale" => (CHERRY_LOG, CHERRY_PLANKS, PINK_WOOL),
+            "pale_thicket" => (PALE_OAK_LOG, PALE_OAK_PLANKS, WHITE_WOOL),
+            "mire_flats" => (MANGROVE_LOG, MANGROVE_PLANKS, BROWN_WOOL),
+            "amber_savanna" | "amber_plateau" => {
+                style.roof = Roof::Gable(COBBLESTONE_STAIRS);
+                (ACACIA_LOG, ACACIA_PLANKS, ORANGE_WOOL)
+            }
+            "verdant_tangle" => {
+                style.foundation = MOSSY_COBBLESTONE;
+                style.plaza = MOSSY_STONE_BRICKS;
+                (JUNGLE_LOG, JUNGLE_PLANKS, GREEN_WOOL)
+            }
+            "spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops" => {
+                style.foundation = STONE_BRICKS;
+                style.roof = Roof::Gable(COBBLESTONE_STAIRS);
+                (SPRUCE_LOG, SPRUCE_PLANKS, RED_WOOL)
+            }
+            "dune_waste" | "red_mesa" => {
+                let sandstone = if name == "red_mesa" {
+                    RED_SANDSTONE
+                } else {
+                    SANDSTONE
+                };
+                style.foundation = sandstone;
+                style.roof = Roof::Flat;
+                style.plaza = SMOOTH_STONE;
+                style.road = SMOOTH_STONE;
+                if name == "red_mesa" {
+                    (ORANGE_TERRACOTTA, sandstone, RED_WOOL)
+                } else {
+                    (TERRACOTTA, sandstone, YELLOW_WOOL)
+                }
+            }
+            _ => (style.log, style.wall, style.wool),
+        };
+        style
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: [i32; 2],
+    max: [i32; 2],
+}
+
+impl Bounds {
+    fn chunk(cx: i32, cz: i32) -> Self {
         Self {
-            log,
-            wall,
-            foundation,
-            roof,
-            plaza,
-            road,
-            wool,
+            min: [cx * 16, cz * 16],
+            max: [cx * 16 + 15, cz * 16 + 15],
+        }
+    }
+
+    fn contains(self, [x, z]: [i32; 2]) -> bool {
+        (self.min[0]..=self.max[0]).contains(&x) && (self.min[1]..=self.max[1]).contains(&z)
+    }
+
+    fn intersects(self, a: [i32; 2], b: [i32; 2]) -> bool {
+        (0..2).all(|axis| {
+            a[axis].min(b[axis]) <= self.max[axis] && a[axis].max(b[axis]) >= self.min[axis]
+        })
+    }
+
+    fn expanded(self, halo: i32) -> Self {
+        Self {
+            min: self.min.map(|coord| coord.saturating_sub(halo)),
+            max: self.max.map(|coord| coord.saturating_add(halo)),
         }
     }
 }
@@ -294,6 +301,7 @@ impl Lot {
     fn blocks(
         &self,
         style: Style,
+        bounds: Bounds,
         surface: &mut impl FnMut(i32, i32) -> i32,
         emit: &mut impl FnMut(i32, i32, i32, BlockState),
     ) {
@@ -306,6 +314,9 @@ impl Lot {
         for v in -depth..=depth {
             for u in -width..=width {
                 let [x, z] = self.column(u, v);
+                if !bounds.contains([x, z]) {
+                    continue;
+                }
                 let top = surface(x, z);
                 for y in top + 1..floor {
                     emit(u, y - floor, v, style.foundation);
@@ -400,7 +411,7 @@ impl Lot {
                         };
                         emit(u, eave + rise, v, state);
                     }
-                    Roof::Flat => emit(u, eave, v, SANDSTONE),
+                    Roof::Flat => emit(u, eave, v, style.wall),
                 }
             }
         }
@@ -425,17 +436,11 @@ pub(crate) struct Village {
     pub(crate) center: [i32; 3],
     style: Style,
     arms: [u8; 4],
-    lots: Vec<Lot>,
+    key: u64,
 }
 
 impl Village {
-    fn new(
-        center: [i32; 3],
-        style: Style,
-        key: u64,
-        surface: &mut impl FnMut(i32, i32) -> i32,
-    ) -> Self {
-        let [x, h0, z] = center;
+    fn new(center: [i32; 3], style: Style, key: u64) -> Self {
         // Choose two distinct mandatory arms, then draw the remaining arms independently.
         let required = roll(key, REQUIRED_ROAD_ROLL);
         let first = (required % 4) as usize;
@@ -448,14 +453,29 @@ impl Village {
                 0
             }
         });
+        Self {
+            center,
+            style,
+            arms,
+            key,
+        }
+    }
+
+    fn lots(
+        &self,
+        terrain: &TerrainGenerator,
+        bounds: Bounds,
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) -> Vec<Lot> {
+        let [x, h0, z] = self.center;
         let mut lots = Vec::new();
         let mut lot_number = LOT_ROLL;
-        for (direction, length) in Direction::ALL.into_iter().zip(arms) {
+        for (direction, length) in Direction::ALL.into_iter().zip(self.arms) {
             for distance in (FIRST_LOT..=PLAZA_HALF + i32::from(length)).step_by(LOT_SPACING) {
                 let along = direction.offset([x, z], distance);
                 let right = direction.right();
                 for (side, facing) in [(-1, right), (1, right.opposite())] {
-                    let hash = roll(key, lot_number);
+                    let hash = roll(self.key, lot_number);
                     lot_number += 1;
                     let Some(kind) = LotKind::choose(hash) else {
                         continue;
@@ -466,22 +486,27 @@ impl Village {
                         continue;
                     }
                     let center @ [lx, lz] = right.offset(along, side * away);
-                    let floor = surface(lx, lz);
-                    if floor <= SEA_LEVEL || (floor - h0).abs() > LOT_HEIGHT_DELTA {
-                        continue;
-                    }
-                    let lot = Lot {
+                    let mut lot = Lot {
                         kind,
                         center,
                         facing,
-                        floor,
+                        floor: 0,
                         key: hash,
                     };
+                    if !bounds.intersects(lot.column(-width, -depth), lot.column(width, depth)) {
+                        continue;
+                    }
+                    let floor = surface(lx, lz);
+                    if (floor - h0).abs() > LOT_HEIGHT_DELTA || !buildable(terrain, lx, lz, floor) {
+                        continue;
+                    }
+                    lot.floor = floor;
                     let fits = [-width, width].into_iter().all(|u| {
                         [-depth, depth].into_iter().all(|v| {
                             let [x, z] = lot.column(u, v);
                             let height = surface(x, z);
-                            height > SEA_LEVEL && (height - floor).abs() <= LOT_CORNER_DELTA
+                            (height - floor).abs() <= LOT_CORNER_DELTA
+                                && buildable(terrain, x, z, height)
                         })
                     });
                     if fits {
@@ -490,17 +515,12 @@ impl Village {
                 }
             }
         }
-        Self {
-            center,
-            style,
-            arms,
-            lots,
-        }
+        lots
     }
 
     pub(crate) fn clears_tree_root(&self, x: i32, z: i32) -> bool {
-        x.abs_diff(self.center[0]) <= TREE_CLEAR as u32
-            && z.abs_diff(self.center[2]) <= TREE_CLEAR as u32
+        x.abs_diff(self.center[0]) <= ROOT_CLEAR as u32
+            && z.abs_diff(self.center[2]) <= ROOT_CLEAR as u32
     }
 
     fn roads(&self) -> impl Iterator<Item = (Direction, i32)> + '_ {
@@ -512,8 +532,10 @@ impl Village {
             })
     }
 
-    pub(crate) fn blocks(
+    fn blocks(
         &self,
+        terrain: &TerrainGenerator,
+        bounds: Bounds,
         surface: &mut impl FnMut(i32, i32) -> i32,
         mut sink: impl FnMut(i32, i32, i32, BlockState),
     ) {
@@ -523,11 +545,16 @@ impl Village {
                 cx.abs_diff(x) <= VILLAGE_EXTENT as u32 && cz.abs_diff(z) <= VILLAGE_EXTENT as u32
             );
             debug_assert!((MIN_Y..MIN_Y + HEIGHT).contains(&y));
-            sink(x, y, z, state);
+            if bounds.contains([x, z]) {
+                sink(x, y, z, state);
+            }
         };
         for dz in -PLAZA_HALF..=PLAZA_HALF {
             for dx in -PLAZA_HALF..=PLAZA_HALF {
                 let (x, z) = (cx + dx, cz + dz);
+                if !bounds.contains([x, z]) {
+                    continue;
+                }
                 let top = surface(x, z);
                 for y in top + 1..h0 {
                     emit(x, y, z, self.style.foundation);
@@ -552,6 +579,9 @@ impl Village {
             let along = direction.offset([cx, cz], PLAZA_HALF + step);
             for offset in -ROAD_HALF..=ROAD_HALF {
                 let [x, z] = direction.right().offset(along, offset);
+                if !bounds.contains([x, z]) {
+                    continue;
+                }
                 let top = surface(x, z);
                 if top > SEA_LEVEL {
                     emit(x, top, z, self.style.road);
@@ -571,14 +601,17 @@ impl Village {
                 let [x, z] = direction
                     .right()
                     .offset(direction.offset([cx, cz], PLAZA_HALF + step), ROAD_HALF + 1);
+                if !bounds.contains([x, z]) {
+                    continue;
+                }
                 let top = surface(x, z);
                 if top > SEA_LEVEL {
                     lamp_post(x, top, z, &mut emit);
                 }
             }
         }
-        for lot in &self.lots {
-            lot.blocks(self.style, surface, &mut emit);
+        for lot in self.lots(terrain, bounds, surface) {
+            lot.blocks(self.style, bounds, surface, &mut emit);
         }
     }
 }
@@ -590,29 +623,31 @@ fn lamp_post(x: i32, y: i32, z: i32, emit: &mut impl FnMut(i32, i32, i32, BlockS
     emit(x, y + POST_HEIGHT + 1, z, TORCH);
 }
 
-pub(crate) fn villages_in(
+pub(crate) fn plan(
     terrain: &TerrainGenerator,
-    x0: i32,
-    z0: i32,
-    x1: i32,
-    z1: i32,
+    cx: i32,
+    cz: i32,
     surface: &mut impl FnMut(i32, i32) -> i32,
 ) -> Vec<Village> {
-    find_villages(terrain, [x0, z0, x1, z1], TREE_CLEAR, surface)
+    find_villages(
+        terrain,
+        Bounds::chunk(cx, cz).expanded(ROOT_CLEAR + MAX_CROWN_RADIUS),
+        surface,
+    )
 }
 
 fn find_villages(
     terrain: &TerrainGenerator,
-    [x0, z0, x1, z1]: [i32; 4],
-    halo: i32,
+    Bounds {
+        min: [x0, z0],
+        max: [x1, z1],
+    }: Bounds,
     surface: &mut impl FnMut(i32, i32) -> i32,
 ) -> Vec<Village> {
     let mut villages = Vec::new();
     if x0 > x1 || z0 > z1 {
         return villages;
     }
-    let (x0, x1) = (x0.saturating_sub(halo), x1.saturating_add(halo));
-    let (z0, z1) = (z0.saturating_sub(halo), z1.saturating_add(halo));
     for rz in z0.div_euclid(VILLAGE_REGION)..=z1.div_euclid(VILLAGE_REGION) {
         for rx in x0.div_euclid(VILLAGE_REGION)..=x1.div_euclid(VILLAGE_REGION) {
             let key = coordinate_hash(terrain.seed, rx, rz);
@@ -636,16 +671,17 @@ fn find_villages(
             }
             let (x, z) = (x as i32, z as i32);
             let height = surface(x, z);
-            if !CENTER_HEIGHT.contains(&height) {
+            if !CENTER_HEIGHT.contains(&height)
+                || !suitable_surface(x, height, z, surface)
+                || has_entrance(terrain, x, z)
+            {
                 continue;
             }
-            // This is biome_at with the geological height already supplied by the sampler.
+            // For Terrain2 the survey's dry Land/Highland kinds are exactly
+            // heights 59..=139. Rivers end at 57, and beaches at 58.
             let biome = &BIOMES[terrain.biome_for_height(x, z, height) as usize];
-            if biome.terrain != TerrainKind::Land || !suitable_surface(x, height, z, surface) {
-                continue;
-            }
             let style = Style::for_biome(biome.name, roll(key, STYLE_ROLL) & 1 != 0);
-            villages.push(Village::new([x, height, z], style, key, surface));
+            villages.push(Village::new([x, height, z], style, key));
         }
     }
     villages
@@ -666,7 +702,7 @@ fn suitable_surface(
             let y = surface(x + dx, z + dz);
             low = low.min(y);
             high = high.max(y);
-            if low < SURVEY_MIN_HEIGHT || high - low > SURVEY_MAX_RELIEF {
+            if !dry_land(y) || high - low > SURVEY_MAX_RELIEF {
                 return false;
             }
         }
@@ -674,27 +710,39 @@ fn suitable_surface(
     true
 }
 
+fn dry_land(height: i32) -> bool {
+    matches!(
+        TerrainGenerator::v2_dry_kind(height),
+        Some(TerrainKind::Land | TerrainKind::Highland)
+    )
+}
+
+fn has_entrance(terrain: &TerrainGenerator, x: i32, z: i32) -> bool {
+    terrain.caves.entrance_value(x, z) > ENTRANCE_THRESHOLD
+}
+
+fn buildable(terrain: &TerrainGenerator, x: i32, z: i32, height: i32) -> bool {
+    dry_land(height) && !has_entrance(terrain, x, z)
+}
+
 pub(crate) fn place(
+    terrain: &TerrainGenerator,
     villages: &[Village],
     chunk: &mut Chunk,
     cx: i32,
     cz: i32,
     surface: &mut impl FnMut(i32, i32) -> i32,
 ) {
-    let (x0, z0) = (cx * 16, cz * 16);
+    let bounds = Bounds::chunk(cx, cz);
+    let near = bounds.expanded(VILLAGE_EXTENT);
+    let [x0, z0] = bounds.min;
     for village in villages {
         let [x, _, z] = village.center;
-        if !(x0 - VILLAGE_EXTENT..=x0 + 15 + VILLAGE_EXTENT).contains(&x)
-            || !(z0 - VILLAGE_EXTENT..=z0 + 15 + VILLAGE_EXTENT).contains(&z)
-        {
-            continue;
+        if near.contains([x, z]) {
+            village.blocks(terrain, bounds, surface, |x, y, z, state| {
+                chunk.set((x - x0) as usize, y, (z - z0) as usize, state);
+            });
         }
-        village.blocks(surface, |x, y, z, state| {
-            let (x, z) = (x - x0, z - z0);
-            if (0..16).contains(&x) && (0..16).contains(&z) {
-                chunk.set(x as usize, y, z as usize, state);
-            }
-        });
     }
 }
 
@@ -756,14 +804,33 @@ pub fn chest_loot(seed: i64, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u
 
 /// All village centers inside the inclusive rectangle, in region z/x order.
 pub fn village_centers(seed: i64, x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<[i32; 3]> {
-    let terrain = TerrainGenerator::with_villages(seed);
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
     let mut surface = terrain.surface_sampler();
-    find_villages(&terrain, [x0, z0, x1, z1], 0, &mut surface)
-        .into_iter()
-        .map(|v| v.center)
-        .collect()
+    find_villages(
+        &terrain,
+        Bounds {
+            min: [x0, z0],
+            max: [x1, z1],
+        },
+        &mut surface,
+    )
+    .into_iter()
+    .map(|v| v.center)
+    .collect()
 }
 
+pub(crate) fn nearest_village(terrain: &TerrainGenerator) -> Option<[i32; 3]> {
+    let bounds = Bounds {
+        min: [-CENTER_SEARCH; 2],
+        max: [CENTER_SEARCH; 2],
+    };
+    find_villages(terrain, bounds, &mut terrain.surface_sampler())
+        .into_iter()
+        .map(|v| v.center)
+        .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
+}
+
+#[cfg(test)]
 fn chunks_around([x, _, z]: [i32; 3], extent: i32) -> impl DoubleEndedIterator<Item = (i32, i32)> {
     let x0 = (x - extent).div_euclid(16);
     let x1 = (x + extent).div_euclid(16);
@@ -772,77 +839,92 @@ fn chunks_around([x, _, z]: [i32; 3], extent: i32) -> impl DoubleEndedIterator<I
     (z0..=z1).flat_map(move |cz| (x0..=x1).map(move |cx| (cx, cz)))
 }
 
-/// Hashes serialized origin chunks and the chunks of the two nearest villages.
-pub fn villages_fingerprint(seed: i64) -> (u64, Vec<(i32, i32)>) {
-    let terrain = TerrainGenerator::with_villages(seed);
-    let mut centers = village_centers(
-        seed,
-        -CENTER_SEARCH,
-        -CENTER_SEARCH,
-        CENTER_SEARCH,
-        CENTER_SEARCH,
-    );
-    centers.sort_unstable_by_key(|&[x, _, z]| (x * x + z * z, z, x));
-    let mut chunks: Vec<_> = (-2..=2)
-        .flat_map(|cz| (-2..=2).map(move |cx| (cx, cz)))
-        .collect();
-    for center in centers.into_iter().take(2) {
-        for coords in chunks_around(center, VILLAGE_EXTENT) {
-            if !chunks.contains(&coords) {
-                chunks.push(coords);
-            }
-        }
-    }
-    let mut hash = Fnv64::new();
-    for &(cx, cz) in &chunks {
-        hash.bytes(&terrain.generate(cx, cz).to_bytes());
-    }
-    (hash.finish(), chunks)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
+    fn terrain2(seed: i64) -> TerrainGenerator {
+        TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
+    }
+
+    fn nearest_first(terrain: &TerrainGenerator) -> Vec<Village> {
+        let bounds = Bounds {
+            min: [-CENTER_SEARCH; 2],
+            max: [CENTER_SEARCH; 2],
+        };
+        let mut villages = find_villages(terrain, bounds, &mut terrain.surface_sampler());
+        villages.sort_unstable_by_key(|v| {
+            let [x, _, z] = v.center;
+            (x * x + z * z, z, x)
+        });
+        villages
+    }
+
     #[test]
     fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
         let mut contents = BTreeSet::new();
+        let mut tree_removed = false;
         for seed in [2026, 0, -71] {
-            let terrain = TerrainGenerator::with_villages(seed);
+            let terrain = terrain2(seed);
             let legacy = TerrainGenerator::new(seed);
-            let mut surface = legacy.surface_sampler();
-            let mut villages = find_villages(&terrain, [-4096, -4096, 4096, 4096], 0, &mut surface);
+            let villages = nearest_first(&terrain);
             assert!(!villages.is_empty(), "seed {seed}");
-            villages.sort_unstable_by_key(|v| {
-                let [x, _, z] = v.center;
-                (x * x + z * z, z, x)
-            });
-            if seed == 2026 {
-                // The biome tint E2E visits this village.
-                assert_eq!(villages[0].center, [-319, 68, -82]);
-            }
             for village in villages.into_iter().take(if seed == 2026 { 2 } else { 1 }) {
                 let [x, h0, z] = village.center;
+                let center = terrain.column_info(x, z);
                 assert!(CENTER_HEIGHT.contains(&h0));
-                assert_eq!(h0, terrain.surface_y(x, z));
-                assert_eq!(
-                    BIOMES[terrain.biome_at(x, z) as usize].terrain,
-                    TerrainKind::Land
+                assert_eq!(h0, center.surface_y);
+                assert!(
+                    !center.underwater
+                        && matches!(center.kind, TerrainKind::Land | TerrainKind::Highland)
                 );
+                assert!(!has_entrance(&terrain, x, z));
                 let survey: Vec<_> = (-32..=32)
                     .step_by(16)
                     .flat_map(|dz| (-32..=32).step_by(16).map(move |dx| (x + dx, z + dz)))
-                    .map(|(x, z)| surface(x, z))
+                    .map(|(x, z)| {
+                        let info = terrain.column_info(x, z);
+                        assert!(
+                            !info.underwater
+                                && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland)
+                        );
+                        info.surface_y
+                    })
                     .collect();
-                assert!(*survey.iter().min().unwrap() >= SEA_LEVEL + 2);
+                assert!(*survey.iter().min().unwrap() >= 58);
                 assert!(survey.iter().max().unwrap() - survey.iter().min().unwrap() <= 12);
                 assert!(village.arms.iter().filter(|&&length| length > 0).count() >= 2);
 
-                assert_disjoint_footprints(&village);
-                // A sampler independent of the generated chunks supplies the reference height.
+                let bounds = Bounds {
+                    min: [x, z],
+                    max: [x, z],
+                }
+                .expanded(VILLAGE_EXTENT);
+                let mut surface = |x, z| terrain.surface_y(x, z);
+                let lots = village.lots(&terrain, bounds, &mut surface);
+                assert_disjoint_footprints(&village, &lots);
+                for lot in &lots {
+                    let [width, depth] = lot.kind.half_size();
+                    for (u, v) in [
+                        (0, 0),
+                        (-width, -depth),
+                        (-width, depth),
+                        (width, -depth),
+                        (width, depth),
+                    ] {
+                        let [x, z] = lot.column(u, v);
+                        let info = terrain.column_info(x, z);
+                        assert!(
+                            !info.underwater
+                                && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland)
+                        );
+                        assert!(!has_entrance(&terrain, x, z));
+                    }
+                }
+                // Enumerate the entire village independently of the chunk grid and clip.
                 let mut reference = BTreeMap::new();
-                village.blocks(&mut surface, |bx, y, bz, state| {
+                village.blocks(&terrain, bounds, &mut surface, |bx, y, bz, state| {
                     assert!(x.abs_diff(bx) <= 36 && z.abs_diff(bz) <= 36);
                     assert!((MIN_Y..MIN_Y + HEIGHT).contains(&y));
                     reference.insert((bz.div_euclid(16), bx.div_euclid(16), bx, y, bz), state);
@@ -851,10 +933,15 @@ mod tests {
                     }
                 });
 
-                let mut has_legacy_tree = false;
-                for (cx, cz) in chunks_around(village.center, TREE_CLEAR).rev() {
+                let forward: Vec<_> = chunks_around(village.center, TREE_CLEAR)
+                    .map(|(cx, cz)| terrain.generate(cx, cz))
+                    .collect();
+                for expected in forward.into_iter().rev() {
+                    let (cx, cz) = (expected.cx, expected.cz);
                     let chunk = terrain.generate(cx, cz);
+                    assert_eq!(expected, chunk, "seed {seed}, chunk {cx} {cz}");
                     let old = legacy.generate(cx, cz);
+                    let baseline = terrain.generate_without_structures(cx, cz);
                     let at =
                         |bx: i32, bz: i32| (bx.rem_euclid(16) as usize, bz.rem_euclid(16) as usize);
                     for (&(_, _, bx, y, bz), &state) in reference.range(
@@ -869,17 +956,13 @@ mod tests {
                         );
                         contents.insert(blocks::info(state).name);
                     }
-                    for lz in 0..16 {
-                        for lx in 0..16 {
-                            let (bx, bz) = (cx * 16 + lx as i32, cz * 16 + lz as i32);
-                            if !village.clears_tree_root(bx, bz) {
-                                continue;
-                            }
+                    for bz in (cz * 16).max(z - TREE_CLEAR)..=(cz * 16 + 15).min(z + TREE_CLEAR) {
+                        for bx in (cx * 16).max(x - TREE_CLEAR)..=(cx * 16 + 15).min(x + TREE_CLEAR)
+                        {
+                            let (lx, lz) = at(bx, bz);
                             for y in MIN_Y..MIN_Y + HEIGHT {
-                                let old = old.get(lx, y, lz);
-                                let old_name = blocks::info(old).name;
                                 assert!(!matches!(
-                                    old_name,
+                                    blocks::info(old.get(lx, y, lz)).name,
                                     "chest"
                                         | "bed"
                                         | "farmland"
@@ -887,7 +970,8 @@ mod tests {
                                         | "torch"
                                         | "wall_torch"
                                 ));
-                                has_legacy_tree |= old_name.ends_with("_log");
+                                tree_removed |=
+                                    blocks::info(baseline.get(lx, y, lz)).name.ends_with("_log");
                                 let state = chunk.get(lx, y, lz);
                                 if blocks::info(state).name.ends_with("_log") {
                                     assert_eq!(
@@ -900,32 +984,16 @@ mod tests {
                         }
                     }
                 }
-                if seed == 2026 {
-                    let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
-                    assert_eq!(
-                        terrain.generate(cx, cz),
-                        TerrainGenerator::with_villages(seed).generate(cx, cz)
-                    );
-                }
-                if has_legacy_tree {
-                    contents.insert("legacy tree");
-                }
             }
         }
-        for name in [
-            "chest",
-            "bed",
-            "farmland",
-            "lamp_block",
-            "fountain",
-            "legacy tree",
-        ] {
+        for name in ["chest", "bed", "farmland", "lamp_block", "fountain"] {
             assert!(contents.contains(name), "missing {name}");
         }
         assert!(contents.contains("torch") || contents.contains("wall_torch"));
+        assert!(tree_removed);
     }
 
-    fn assert_disjoint_footprints(village: &Village) {
+    fn assert_disjoint_footprints(village: &Village, lots: &[Lot]) {
         let [x, _, z] = village.center;
         let mut used = BTreeSet::new();
         for dz in -4..=4 {
@@ -939,7 +1007,7 @@ mod tests {
                 assert!(used.insert(direction.right().offset(along, offset)));
             }
         }
-        for lot in &village.lots {
+        for lot in lots {
             let [width, depth] = lot.kind.half_size();
             for v in -depth..=depth {
                 for u in -width..=width {
@@ -956,7 +1024,7 @@ mod tests {
     #[test]
     fn village_surface_sampler_matches_geological_height() {
         for seed in [2026, 0, -71] {
-            let terrain = TerrainGenerator::with_villages(seed);
+            let terrain = terrain2(seed);
             let mut sample = terrain.surface_sampler();
             for z in (-1536..=1536).step_by(127) {
                 for x in (-1536..=1536).step_by(97) {
@@ -992,9 +1060,45 @@ mod tests {
     }
 
     #[test]
-    fn village_reference_fingerprint() {
-        let (hash, chunks) = villages_fingerprint(2026);
-        assert_eq!(hash, 0xbc2b_c6d5_c296_c2be);
-        assert_eq!(chunks.len(), 97);
+    fn nearest_villages_for_seed_2026() {
+        let terrain = terrain2(2026);
+        let villages = nearest_first(&terrain);
+        let centers: Vec<_> = villages
+            .iter()
+            .take(2)
+            .map(|v| {
+                (
+                    v.center,
+                    BIOMES[terrain.biome_at(v.center[0], v.center[2]) as usize].name,
+                    blocks::info(v.style.log).name,
+                )
+            })
+            .collect();
+        assert_eq!(
+            centers,
+            [
+                ([469, 65, -626], "amber_savanna", "acacia_log"),
+                ([910, 65, -493], "amber_savanna", "acacia_log"),
+            ]
+        );
+        let village = &villages[0];
+        let [x, _, z] = village.center;
+        let mut names = BTreeSet::new();
+        village.blocks(
+            &terrain,
+            Bounds {
+                min: [x, z],
+                max: [x, z],
+            }
+            .expanded(VILLAGE_EXTENT),
+            &mut |x, z| terrain.surface_y(x, z),
+            |_, _, _, state| {
+                names.insert(blocks::info(state).name);
+            },
+        );
+        for name in ["chest", "bed", "lamp_block"] {
+            assert!(names.contains(name), "nearest village is missing {name}");
+        }
+        assert!(names.contains("torch") || names.contains("wall_torch"));
     }
 }

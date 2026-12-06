@@ -58,7 +58,26 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
         assert!(s.clients[&1].dig.is_none());
         assert_eq!(s.stats.blocks_changed, 1);
         match state {
-            blocks::SHORT_GRASS => assert_grass_drop(&s, [x, y, z], started),
+            state if blocks::has_grass_seed_drops(state) => {
+                assert_grass_drop(&s, [x, y, z], started);
+            }
+            blocks::DEAD_BUSH => {
+                let mut same_roll = Server::new(s.seed, Generator::Flat);
+                same_roll.game_time = started;
+                let count = same_roll.block_drop_random([x, y, z]).next_int_bound(2);
+                assert_eq!(s.entities.len(), count as usize);
+                if let Some(drop) = s.entities.values().next() {
+                    assert_eq!(Some(drop.item), items::by_name("stick"));
+                    assert_eq!(drop.count, 1);
+                }
+            }
+            blocks::PODZOL => {
+                assert_eq!(s.entities.len(), 1);
+                assert_eq!(
+                    Some(s.entities.values().next().unwrap().item),
+                    items::by_name("dirt")
+                );
+            }
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
                 assert_produce_drops(&s, state);

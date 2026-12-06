@@ -31,6 +31,11 @@
 | gravel | 14 |
 | ice | 12 |
 | coarse_dirt | 12 |
+| podzol, red_sand, mud, clay, packed_ice | 12 |
+| moss_block | 8 |
+| red_sandstone, calcite | 50 |
+| tuff | 70 |
+| fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | 0 |
 | coal_ore | 90 |
 | copper_ore | 90 |
 | iron_ore | 90 |
@@ -120,8 +125,12 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | gold_ore, gold_block | pickaxe | 3 |
 | diamond_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
+| packed_ice | pickaxe | 0 |
+| red_sandstone, calcite, tuff | pickaxe | 1 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
+| podzol, red_sand, mud, clay, moss_block | shovel | 0 |
+| fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | なし | 0 |
 | air, bedrock, water, lamp_block, glass, oak_leaves, red_flower, yellow_flower, short_grass, placed_oak_leaves, wheat, flowing_water, lava, flowing_lava | なし | 0 |
 
 表外の材質への追加割り当てはない。`min_tier` の省略値は0。1以上には `tool` が必須。種類・段階の範囲はビルド時に検証する。
@@ -133,6 +142,8 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 `blocks.toml` の省略可能な `drop = "アイテム名"` で採掘時のドロップを指定できる。未知のアイテム名はビルドエラー。省略時は従来どおり同名のアイテムになり、`world::items::mining_drop(state)` が対応を返す。stone は `drop = "cobblestone"` を指定し、木のつるはしで石を掘ると丸石が落ちる。素手では段階条件を満たさず何も落ちない。配置時の対応は変わらず、stone アイテムを置くと stone ブロックになる。追加の石材と資源ブロックは、表の段階を満たすつるはしで掘ると同名のアイテムを1個落とす。
 
 DigStart 処理時に選択中のアイテムで時間とドロップ可否を確定する。SelectSlot による選択枠の番号の変更、または捨てる・拾得・配置による選択中のアイテム ID の変更（空の枠への変化・空の枠からの変化を含む）は DigAbort と同じ中断。同じアイテムの個数だけの変化では中断しない。1 tick 内で持ち替えて元に戻しても中断する。クライアントも持ち替えで中断し、左ボタンを押し続けていれば新しい道具でやり直す。Creative の即時破壊とドロップなしの挙動は変わらない。
+
+ポドゾル（`podzol`）は土を1個落とす。シダと乾いた草は短い草と同じく、1/8 の確率で種を1個落とす。枯れ木は `loot.toml` の定義に従って棒を 0〜1 本落とす。残りの地形生成 v2 用ブロックは、道具の条件を満たすと同名のアイテムを1個落とす。水に流された草花も同じ抽選とドロップを使う。
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
 

@@ -34,7 +34,8 @@ export function blockItemTint(name: string, tint?: BlockItemTint | null): readon
 	switch (name) {
 		case "grass_block_top": return tint?.grass ?? CARRIED_GRASS_TOP_TINT;
 		case "grass_block_side": return tint?.grass ?? CARRIED_GRASS_SIDE_TINT;
-		case "short_grass": return tint?.grass ?? CARRIED_SHORT_GRASS_TINT;
+		case "short_grass":
+		case "fern": return tint?.grass ?? CARRIED_SHORT_GRASS_TINT;
 		default: return tintedLeafTextures.includes(name) ? tint?.leaves ?? CARRIED_LEAVES_TINT : vineTint(name);
 	}
 }

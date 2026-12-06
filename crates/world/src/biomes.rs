@@ -1,4 +1,4 @@
-//! Original climate representatives and surface recipes.
+//! Climate representatives and surface recipes by generator.
 use crate::BlockState;
 
 pub type BiomeId = u16;
@@ -10,6 +10,9 @@ pub enum TerrainKind {
     Beach,
     Land,
     Mountain,
+    DeepSea,
+    River,
+    Highland,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +31,30 @@ pub enum Precipitation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Patch {
+    pub block: BlockState,
+    pub min: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TreeKind {
+    pub log: BlockState,
+    pub leaves: BlockState,
+    pub shape: TreeShape,
+    pub height: [u8; 2],
+    pub weight: u16,
+    pub big: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plant {
+    pub blocks: &'static [BlockState],
+    pub chance: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Biome {
+    pub generator: u8,
     pub precipitation: Precipitation,
     pub tree_density: f64,
     pub tree_shape: TreeShape,
@@ -47,16 +73,35 @@ pub struct Biome {
     /// Climate representative is the midpoint of each normalized range.
     pub temperature: [f64; 2],
     pub humidity: [f64; 2],
+    pub patches: &'static [Patch],
+    pub bands: &'static [BlockState],
+    pub ice_floes: bool,
+    pub trees: &'static [TreeKind],
+    pub plants: &'static [Plant],
 }
 
 include!(concat!(env!("OUT_DIR"), "/biomes.rs"));
 
-/// Nearest climate representative of the terrain kind. Registry order breaks ties.
-/// Every kind has at least one entry (validated during the build).
+/// Biomes for a generator, in registry order with their global IDs.
+pub fn iter_for(generator: u8) -> impl ExactSizeIterator<Item = (BiomeId, &'static Biome)> {
+    let ids = match generator {
+        2 => BIOME_IDS_BY_GENERATOR[0],
+        3 => BIOME_IDS_BY_GENERATOR[1],
+        _ => &[],
+    };
+    ids.iter().map(|&id| (id, &BIOMES[usize::from(id)]))
+}
+
+/// Nearest climate representative for generator 2. Registry order breaks ties.
+/// Panics if the terrain kind is unsupported by generator 2.
 pub fn select(temperature: f64, humidity: f64, kind: TerrainKind) -> BiomeId {
-    BIOMES
-        .iter()
-        .enumerate()
+    select_for(2, temperature, humidity, kind)
+}
+
+/// Nearest climate representative for this generator and terrain kind.
+/// Registry order breaks ties. Panics if the generator or terrain kind is unsupported.
+pub fn select_for(generator: u8, temperature: f64, humidity: f64, kind: TerrainKind) -> BiomeId {
+    iter_for(generator)
         .filter(|(_, b)| b.terrain == kind)
         .min_by(|(_, a), (_, b)| {
             let distance = |b: &Biome| {
@@ -67,7 +112,7 @@ pub fn select(temperature: f64, humidity: f64, kind: TerrainKind) -> BiomeId {
             distance(a).total_cmp(&distance(b))
         })
         .unwrap()
-        .0 as BiomeId
+        .0
 }
 
 #[cfg(test)]
@@ -77,13 +122,74 @@ mod tests {
 
     #[test]
     fn original_biomes_have_valid_surface_blocks() {
-        assert_eq!(BIOMES.len(), 13);
-        assert_eq!(BIOMES[0].name, "mild_meadow");
+        let original_names = [
+            "mild_meadow",
+            "dry_sands",
+            "rain_grove",
+            "sun_steppe",
+            "quiet_snow",
+            "reed_mire",
+            "open_tide",
+            "silent_floe",
+            "clear_shoal",
+            "pale_strand",
+            "shingle_edge",
+            "bare_ridge",
+            "white_crest",
+        ];
+        assert_eq!(BIOMES.len(), 42);
+        assert_eq!(iter_for(2).len(), 13);
+        assert_eq!(iter_for(3).len(), 29);
+        for (b, name) in BIOMES.iter().zip(original_names) {
+            assert_eq!(b.name, name);
+            assert_eq!(b.generator, 2);
+            assert!(b.patches.is_empty() && b.bands.is_empty());
+            assert!(b.trees.is_empty() && b.plants.is_empty());
+            assert!(!b.ice_floes);
+        }
         assert_eq!(BIOMES[0].surface, blocks::GRASS_BLOCK);
         assert_eq!(BIOMES[0].subsurface, blocks::DIRT);
         assert_eq!(BIOMES[1].surface, blocks::SAND);
         for b in BIOMES {
             assert!(blocks::is_valid(b.surface) && blocks::is_valid(b.subsurface));
+        }
+    }
+
+    #[test]
+    fn climate_selection_uses_the_requested_generator() {
+        let mut seen = [false; BIOMES.len()];
+        for kind in [
+            TerrainKind::Sea,
+            TerrainKind::Shallows,
+            TerrainKind::Beach,
+            TerrainKind::Land,
+            TerrainKind::Mountain,
+            TerrainKind::DeepSea,
+            TerrainKind::River,
+            TerrainKind::Highland,
+        ] {
+            let original_kind = !matches!(
+                kind,
+                TerrainKind::DeepSea | TerrainKind::River | TerrainKind::Highland
+            );
+            for ti in 0..=100 {
+                for hi in 0..=100 {
+                    let (t, h) = (f64::from(ti) / 100.0, f64::from(hi) / 100.0);
+                    if original_kind {
+                        let id = usize::from(select(t, h, kind));
+                        assert_eq!(BIOMES[id].generator, 2);
+                        assert_eq!(BIOMES[id].terrain, kind);
+                    }
+                    let id = usize::from(select_for(3, t, h, kind));
+                    assert_eq!(BIOMES[id].generator, 3);
+                    assert_eq!(BIOMES[id].terrain, kind);
+                    seen[id] = true;
+                }
+            }
+        }
+        for (id, b) in BIOMES.iter().enumerate().skip(13) {
+            assert_eq!(b.generator, 3);
+            assert!(seen[id], "missing {} ({:?})", b.name, b.terrain);
         }
     }
 }

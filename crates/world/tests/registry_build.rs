@@ -184,6 +184,68 @@ fn biome_recipes_validate_all_block_references_and_terrain_kinds() {
 }
 
 #[test]
+fn biome_generators_and_surface_recipes_are_validated() {
+    for (from, to, message) in [
+        ("generator = 3", "generator = 4", "generator must be 2 or 3"),
+        ("min = 0.70", "min = 1.01", "patch min must be in 0..=1"),
+        ("min = 0.62", "min = 0.81", "patches must be sorted by min"),
+        ("weight = 1", "weight = 0", "tree weight must be >= 1"),
+        (
+            "shape = \"cone\", height",
+            "shape = \"none\", height",
+            "unknown tree shape",
+        ),
+        (
+            "height = [5, 7], weight",
+            "height = [5, 13], weight",
+            "tree height must satisfy",
+        ),
+        (
+            "wood = \"spruce\"",
+            "wood = \"missing\"",
+            "unknown block missing_log",
+        ),
+        ("big = 0.35", "big = -0.1", "tree big must be in 0..=1"),
+        (
+            "block = \"short_grass\", chance",
+            "block = \"short_grass\", flowers = [\"allium\"], chance",
+            "plant requires either block or nonempty flowers",
+        ),
+        (
+            "chance = 0.18",
+            "chance = 0.95",
+            "total plant chance must be <= 1",
+        ),
+        (
+            "chance = 0.18",
+            "chance = -0.1",
+            "plant chance must be in 0..=1",
+        ),
+        ("chance = 0.18", "chances = 0.18", "unknown field `chances`"),
+    ] {
+        assert!(BIOMES.contains(from));
+        let error = generate_fixture(BLOCKS, &BIOMES.replacen(from, to, 1)).unwrap_err();
+        assert!(error.contains(message), "{from}: {error}");
+    }
+    for (from, to, message) in [
+        (
+            "terrain = \"Highland\"",
+            "terrain = \"Land\"",
+            "missing terrain kind Highland for generator 3",
+        ),
+        (
+            "freeze = true",
+            "freeze = false",
+            "ice_floes requires freeze",
+        ),
+    ] {
+        assert!(BIOMES.contains(from));
+        let error = generate_fixture(BLOCKS, &BIOMES.replace(from, to)).unwrap_err();
+        assert!(error.contains(message), "{from}: {error}");
+    }
+}
+
+#[test]
 fn biome_precipitation_is_required_and_validated() {
     assert!(generate_fixture(
         BLOCKS,
@@ -197,7 +259,7 @@ fn biome_precipitation_is_required_and_validated() {
     )
     .unwrap_err()
     .contains("unknown precipitation"));
-    for biome in world::biomes::BIOMES {
+    for (_, biome) in world::biomes::iter_for(2) {
         use world::biomes::Precipitation;
         let expected = match biome.name {
             "dry_sands" => Precipitation::None,
@@ -414,13 +476,14 @@ fn omitted_defaults_match_explicit_values() {
 }
 
 #[test]
-fn only_sand_gravel_and_concrete_powder_fall() {
+fn only_sand_red_sand_gravel_and_concrete_powder_fall() {
     use world::blocks;
     let falling: Vec<_> = (0..blocks::COUNT)
         .filter(|&state| blocks::info(state).falls)
         .collect();
     let mut expected = vec![blocks::SAND, blocks::GRAVEL];
     expected.extend(blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER);
+    expected.push(blocks::RED_SAND);
     assert_eq!(falling, expected);
 }
 
@@ -742,9 +805,10 @@ fn smelting_and_fuel_validation() {
 }
 
 #[test]
-fn loot_requires_known_mobs_and_items_and_an_ordered_range() {
+fn loot_requires_known_mobs_blocks_and_items_and_an_ordered_range() {
     for (from, to, message) in [
         ("cow", "unknown", "unknown mob unknown"),
+        ("dead_bush", "unknown", "unknown block unknown"),
         ("raw_beef", "unknown", "unknown item unknown"),
         ("max = 3", "max = 0", "min must be <= max"),
     ] {

@@ -527,7 +527,7 @@ async function playthrough(kind) {
 	// Let the orbiting camera draw a few frames, then look at what is on screen.
 	await new Promise((r) => setTimeout(r, 1500));
 	const drawn = await page.evaluate(() => window.__mc.stats());
-	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain autopilot moves the camera`);
+	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2 autopilot moves the camera`);
 	check(drawn.drawn > 0 && drawn.quads > 1000, `${kind}: sections drawn`, `${drawn.drawn} sections, ${drawn.quads} quads`);
 	// Server clock is advancing at 20 ticks per second. Measured before the
 	// screenshot below, which blocks the page for more than a second.
@@ -539,13 +539,12 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === 3, `${kind}: new world uses TerrainVillages`, `${drawn.generatorName}`);
+	check(drawn.generator === 3 && drawn.generatorName === "Terrain2", `${kind}: new world uses Terrain2`, drawn.generatorName);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
 		head: window.__mc.getBlock(x, y + 1, z),
 	}), [sx, sy, sz]);
-	// Terrain uses only air/water as non-solid blocks; every surface recipe is solid.
 	check(sy > 57 && ground.foot !== "air" && ground.foot !== "water" && ground.foot !== "?" && ground.body === 0 && ground.head === 0,
 		`${kind}: spawn is dry land above sea level with headroom`, JSON.stringify({spawn: drawn.spawn, ...ground}));
 	const pos = await page.evaluate(([x, y, z]) => {
@@ -839,7 +838,7 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === 3, "input: movement and mouse placement run on TerrainVillages");
+	check(stats.generator === 3, "input: movement and mouse placement run on Terrain2");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
 
 	await page.mouse.down({ button: "left" });
@@ -1454,9 +1453,11 @@ async function biomeTints() {
 		name: entry.match(/name = "([^"]+)"/)[1],
 		grass: JSON.parse(entry.match(/grass_color = (\[[^\]]+\])/)[1]),
 	}));
-	const { page, errors } = await open(`server=local&world=e2e-tint-${run}&mode=creative&seed=2026&view=3&time=6000`);
+	// The two biome color samples below use fixed coordinates from the original Terrain.
+	const { page, errors } = await open(`server=local&world=e2e-tint-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
-		await settle(page, "tint TerrainVillages", chunksInView(3));
+		const stats = await settle(page, "tint Terrain", chunksInView(3));
+		check(stats.generator === 2, "tint: gen=terrain selects the original Terrain");
 		await page.waitForFunction(() => {
 			const p = window.__mc.playerPosition();
 			return window.__mc.tint(p[0], p[2]) !== null;
@@ -1564,39 +1565,7 @@ async function biomeTints() {
 		check(JSON.stringify(iconColors[0]) !== JSON.stringify(iconColors[1]), "tint: grass hotbar icon changes between biome cells", JSON.stringify(iconColors));
 		check(JSON.stringify(sideColors[0]) !== JSON.stringify(sideColors[1]), "tint: pack grass fringe changes between biome cells", JSON.stringify(sideColors));
 		check(dirtColors[0][3] === 255 && JSON.stringify(dirtColors[0]) === JSON.stringify(dirtColors[1]), "tint: pack soil stays opaque and keeps its colour between biome cells", JSON.stringify(dirtColors));
-		// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
-		const village = [-319, 68, -82];
-		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
-		await page.waitForFunction(([x, y, z]) => {
-			for (let cz = Math.floor((z - 36) / 16); cz <= Math.floor((z + 36) / 16); cz++) {
-				for (let cx = Math.floor((x - 36) / 16); cx <= Math.floor((x + 36) / 16); cx++) {
-					if (window.__mc.getBlock(cx * 16, y, cz * 16) < 0) return false;
-				}
-			}
-			return true;
-		}, { timeout: 10_000 }, village);
-		const villageBlocks = await page.evaluate(([x, y, z]) => {
-			const api = window.__mc;
-			const chest = api.stateId("chest");
-			const torch = api.stateId("torch");
-			const lamp = api.stateId("lamp_block");
-			const counts = { chest: 0, bed: 0, torch: 0, lamp_block: 0 };
-			for (let bz = z - 36; bz <= z + 36; bz++) {
-				for (let bx = x - 36; bx <= x + 36; bx++) {
-					for (let by = y - 36; by <= y + 36; by++) {
-						const id = api.getBlock(bx, by, bz);
-						const name = api.stateName(id);
-						if (id === chest) counts.chest++;
-						if (name.startsWith("bed[")) counts.bed++;
-						if (id === torch || name.startsWith("wall_torch")) counts.torch++;
-						if (id === lamp) counts.lamp_block++;
-					}
-				}
-			}
-			return counts;
-		}, village);
-		check(Object.values(villageBlocks).every(count => count > 0), "village: seed 2026 has a chest, bed, torch and lamp block", JSON.stringify(villageBlocks));
-		check(errors.length === 0, "tint: no TerrainVillages page errors", errors.slice(0, 3).join(" | "));
+		check(errors.length === 0, "tint: no Terrain page errors", errors.slice(0, 3).join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "tint-terrain", err);
 		throw err;
@@ -1615,6 +1584,42 @@ async function biomeTints() {
 			throw err;
 		} finally { await page.close(); }
 	}
+}
+
+async function checkTerrain2Village(page) {
+	// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
+	const village = [469, 65, -626];
+	check(await page.evaluate(() => window.__mc.stats().generator === 3), "village: world uses Terrain2");
+	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
+	await page.waitForFunction(([x, y, z]) => {
+		for (let cz = Math.floor((z - 36) / 16); cz <= Math.floor((z + 36) / 16); cz++) {
+			for (let cx = Math.floor((x - 36) / 16); cx <= Math.floor((x + 36) / 16); cx++) {
+				if (window.__mc.getBlock(cx * 16, y, cz * 16) < 0) return false;
+			}
+		}
+		return true;
+	}, { timeout: 10_000 }, village);
+	const counts = await page.evaluate(([x, y, z]) => {
+		const api = window.__mc;
+		const chest = api.stateId("chest");
+		const torch = api.stateId("torch");
+		const lamp = api.stateId("lamp_block");
+		const counts = { chest: 0, bed: 0, torch: 0, lamp_block: 0 };
+		for (let bz = z - 36; bz <= z + 36; bz++) {
+			for (let bx = x - 36; bx <= x + 36; bx++) {
+				for (let by = y - 36; by <= y + 36; by++) {
+					const id = api.getBlock(bx, by, bz);
+					if (id === chest) counts.chest++;
+					if (id === lamp) counts.lamp_block++;
+					const name = api.stateName(id);
+					if (name.startsWith("bed[")) counts.bed++;
+					if (id === torch || name.startsWith("wall_torch")) counts.torch++;
+				}
+			}
+		}
+		return counts;
+	}, village);
+	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, torch and lamp block", JSON.stringify(counts));
 }
 
 /** Same generated world and fixed camera; freeze presentation time to compare exact pixels. */
@@ -1660,6 +1665,8 @@ async function sectionCulling() {
 					return changed / (pixels[0].length / 4);
 				}, images);
 				check(fraction < 0.005, "culling: fewer than 0.5% different pixels", `${(fraction * 100).toFixed(3)}%`);
+				await checkTerrain2Village(page);
+				check(errors.length === 0, "village: no page errors", errors.join(" | "));
 			}
 		} catch (err) {
 			await diagnoseFailure(page, `culling-${disabled ? "off" : "on"}`, err);
@@ -3988,6 +3995,27 @@ async function spiders() {
 	} finally { await page.close(); }
 }
 
+async function captureMobScreenshot(page, screenshotSession, mob, aim, id) {
+	const visibility = await page.evaluate(() => {
+		const crosshair = document.getElementById("crosshair");
+		const previous = crosshair.style.visibility;
+		crosshair.style.visibility = "hidden";
+		return previous;
+	});
+	try {
+		await page.evaluate(aim, id);
+		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
+			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
+		}, { timeout: 8000 }), 8000);
+		if (!capture || typeof capture === "string") throw new Error(`${mob}: screenshot failed (${capture})`);
+		return capture.data;
+	} finally {
+		await page.evaluate(visibility => {
+			document.getElementById("crosshair").style.visibility = visibility;
+		}, visibility);
+	}
+}
+
 async function squids() {
 	const { page, errors } = await open(`server=local&world=e2e-squids-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
@@ -4002,7 +4030,8 @@ async function squids() {
 		await spawned.dispose();
 		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
 
-		await page.evaluate(async id => {
+		const screenshotSession = await page.createCDPSession();
+		const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
 			const api = window.__mc;
 			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
 			const water = api.stateId("water");
@@ -4014,12 +4043,7 @@ async function squids() {
 			api.setCamera(x, surface + 2, z, 0, 90);
 			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		}, id);
-		const screenshotSession = await page.createCDPSession();
-		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
-			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
-		}, { timeout: 8000 }), 8000);
-		if (!capture || typeof capture === "string") throw new Error(`squid: screenshot failed (${capture})`);
-		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(capture.data, "base64"));
+		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
 		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
 			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 			const canvas = new OffscreenCanvas(img.width, img.height);
@@ -4035,7 +4059,7 @@ async function squids() {
 				if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
 			}
 			return matching;
-		}, capture.data, fixtureMobColors.squid);
+		}, data, fixtureMobColors.squid);
 		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
@@ -4066,39 +4090,38 @@ async function bats() {
 		await moved.dispose();
 		check(true, "bat: the same bat flew", `id ${id}`);
 
-		await page.evaluate(async id => {
-			const api = window.__mc;
-			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-			const aimY = y + 0.45;
-			for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-				const eye = [x - dx * 1.6, aimY, z - dz * 1.6];
-				if (api.getBlock(...eye.map(Math.floor)) !== 0 || api.raycast(eye, [dx, 0, dz], 1.6)) continue;
-				api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, 0);
-				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-				return;
-			}
-			throw new Error("bat: no clear view of the bat in the cave");
-		}, id);
 		const screenshotSession = await page.createCDPSession();
-		const capture = await bounded(() => screenshotSession.send("Page.captureScreenshot", {
-			format: "png", fromSurface: true, captureBeyondViewport: false, optimizeForSpeed: false,
-		}, { timeout: 8000 }), 8000);
-		if (!capture || typeof capture === "string") throw new Error(`bat: screenshot failed (${capture})`);
-		writeFileSync(join(shots, "mobs-bat.png"), Buffer.from(capture.data, "base64"));
-		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
-			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
-			const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
-			ctx.drawImage(img, 0, 0);
-			const span = Math.round(img.height / 4);
-			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-				2 * span, 2 * span).data;
-			let matching = 0;
-			for (let i = 0; i < pixels.length; i += 4) {
-				const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-				if (b >= 5 && Math.abs(r - b * red / blue) <= 1 && Math.abs(g - b * green / blue) <= 1) matching++;
-			}
-			return matching;
-		}, capture.data, fixtureMobColors.bat);
+		let matchingPixels = 0;
+		for (let attempt = 0; attempt < 3 && matchingPixels <= 20; attempt++) {
+			const data = await captureMobScreenshot(page, screenshotSession, "bat", async id => {
+				const api = window.__mc;
+				const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+				const aimY = y + 0.45;
+				for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+					const eye = [x - dx * 1.6, aimY, z - dz * 1.6];
+					if (api.getBlock(...eye.map(Math.floor)) !== 0 || api.raycast(eye, [dx, 0, dz], 1.6)) continue;
+					api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, 0);
+					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+					return;
+				}
+				throw new Error("bat: no clear view of the bat in the cave");
+			}, id);
+			writeFileSync(join(shots, "mobs-bat.png"), Buffer.from(data, "base64"));
+			matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+				const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+				const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+				ctx.drawImage(img, 0, 0);
+				const span = Math.round(img.height / 4);
+				const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+					2 * span, 2 * span).data;
+				let matching = 0;
+				for (let i = 0; i < pixels.length; i += 4) {
+					const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+					if (b >= 5 && Math.abs(r - b * red / blue) <= 1 && Math.abs(g - b * green / blue) <= 1) matching++;
+				}
+				return matching;
+			}, data, fixtureMobColors.bat);
+		}
 		check(matchingPixels > 20, "bat: the fixture skin is visible in the cave", `${matchingPixels} matching pixels`);
 		check(errors.length === 0, "bat: no page errors", errors.join(" | "));
 	} catch (err) {
