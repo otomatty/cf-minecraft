@@ -220,7 +220,7 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 ## 決定性の指紋
 
 `villages_fingerprint` と `native-server villages` は無い。村は `terrain2_fingerprint` に含める。
-原点付近の 5×5 チャンクと、同じ格子を間隔 32 にした 24 チャンクに続けて、原点に最も近い村の周辺 13 チャンクを追加する。
+原点付近の 5×5 チャンク、同じ格子を間隔 32 にした 24 チャンク、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) に続けて、原点に最も近い村の周辺 13 チャンクを追加する。
 最近傍の村は XZ 各 ±`CENTER_SEARCH` (4096) から、原点に近い順(X²+Z²、同値なら Z、X)に 1 つ選ぶ。
 13 チャンクは、その中心があるチャンクから X と Z の差の絶対値の和が 2 以下の範囲で、すでに入れたチャンクは重ねない。
 各チャンクは 256 列のバイオーム ID に続けて、全ブロックの ID を FNV-1a に入れる。
@@ -228,19 +228,19 @@ F3 の表示名は `Terrain2`。タイトル画面の背景には 2 を使う。
 
 | 対象 (seed=2026) | 指紋 |
 | --- | --- |
-| terrain2 (村の周辺 13 チャンクを含む) | `203fe8a8bad41e3c` |
+| terrain2 (入口と村の周辺を含む) | `5b3fd417a7d31022` |
 | 台本 (600 ticks) | `292e2f46e2eb1c86` |
 | ノイズ | `d5166400c68a1c45` |
 | 地形 (生成方式 2) | `d8a5af4b4cc23828` |
 
-`pnpm check:determinism` は native と Node の指紋を照合する。段階 1 と村の統合後の WASM との照合は未実施。
+`pnpm check:determinism` で、上の 4 つの指紋が native と Node 上の WASM で一致することを確認した。
 
 ## テスト
 
 - `village.rs` の `blocks_match_across_chunk_borders_and_keep_their_bounds` は seed 2026・0・−71 で、近い村(2026 は 2 つ、ほかは 1 つ)のブロックをチャンクに依存しない参照配置と比較する。同じ範囲のチャンクを生成順と逆順で作り、チャンク全体が一致することを確認する。中心の高さと Land/Highland、水中でないこと、調査点、高低差、道が 2 方向以上、広場・道・区画が重ならないこと、区画の中心と四隅の地形、村のブロックが XZ で中心から 36 以内であることを確認する。生成方式 2 の同じ範囲にチェスト・ベッド・耕地・`lamp_block`・松明が無いこと、その範囲の原木は村が置いたものだけであること、構造物なしの生成では原木があることも確認する。水盤の水、チェスト、ベッド、耕地、`lamp_block`、松明が現れることも確認する。
 - `village_rejects_passage_with_root_outside_its_bounds` は seed 2026 で、村の範囲外に根元があり、範囲内を掘る入口が村の候補を除外することを確認する。
 - 同じファイルの `village_surface_sampler_matches_geological_height` は地表サンプラが `surface_y` と一致することを確認する。`loot_uses_distinct_slots_and_registered_items` はチェストの中身の決定性、枠とアイテムの重複がないこと、登録済みのアイテムと個数の範囲を確認する。`nearest_villages_for_seed_2026` は下の 2 つの中心と `amber_savanna`、アカシアの原木、チェスト・ベッド・`lamp_block`・松明を確認する。
-- `terrain.rs` の `village_chunk_surface_sampler_matches_geological_queries` はチャンク生成で使う地表サンプラが `surface_y` と一致することを確認する。`terrain2_reference_fingerprint` は seed=2026 の `terrain2_fingerprint` が `203fe8a8bad41e3c` であることを確認する。
+- `terrain.rs` の `village_chunk_surface_sampler_matches_geological_queries` はチャンク生成で使う地表サンプラが `surface_y` と一致することを確認する。`terrain2_reference_fingerprint` は seed=2026 の `terrain2_fingerprint` が `5b3fd417a7d31022` であることを確認する。
 - `terrain2_omits_whole_pillars_that_overlap_villages` は村の境界に触れる岩柱を、村の範囲外に出た部分も含めて省くことを確認する。
 - `sim` の `village_chests_are_filled_on_generation_and_restored_from_storage` は、seed=2026 の最近傍の村で、同期生成のチェストの中身が `chest_loot` と一致し、生成ワーカー経由でも同じ中身になることを確認する。変更を通知したチャンクの保存と復元、初期の中身を含まない保存データを読み込んだときに補充しないこと、生成方式 2 では同じ位置にチェストがないことも確認する。
 - `tools/e2e.mjs` は seed=2026、生成方式 3 で、原点に最も近い村の中心 `(469, 65, -626)` の 20 ブロック上にカメラを移す。中心の X・Y・Z 各 ±36 を読み、チェスト・ベッド・松明・`lamp_block` がそれぞれ 1 個以上あることを確認する。ベッドは頭と足を別ブロックとして数え、松明は壁の松明を含む。2026-12-06 の実行ではチェスト 11、ベッド 26(ブロック数)、松明 30、`lamp_block` 1(E2E 全 428 件成功、16 分 24 秒)。

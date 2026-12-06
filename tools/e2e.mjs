@@ -864,16 +864,25 @@ async function inputs() {
 
 	// Flight from rest: acceleration 0.05/tick (input scaled by 0.98), drag 0.91.
 	// 15–25 ticks travel about 4.0–8.6 blocks; allow a small timing/interpolation margin.
-	// W for one second at yaw 30 moves along the view direction.
-	const from = await page.evaluate(() => window.__mc.stats().camera);
+	const from = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
 	await page.keyboard.down("KeyW");
-	await new Promise((r) => setTimeout(r, 1000));
-	await page.keyboard.up("KeyW");
-	const to = await page.evaluate(() => window.__mc.stats().camera);
-	const [dx, dz] = [to.x - from.x, to.z - from.z];
+	const reached = await page.waitForFunction(
+		start => window.__mc.stats().playerTicks - start >= 20,
+		{ timeout: 15_000 },
+		from.playerTicks,
+	).finally(() => page.keyboard.up("KeyW"));
+	await reached.dispose();
+	const { camera: to, playerTicks } = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
+	const [dx, dz] = [to.x - from.camera.x, to.z - from.camera.z];
 	const dist = Math.hypot(dx, dz);
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
-	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
+	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - from.playerTicks} ticks`);
 
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();

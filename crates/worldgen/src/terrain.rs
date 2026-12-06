@@ -1157,8 +1157,11 @@ impl TerrainGenerator {
                             }
                             let (lx, lz) = (lx as usize, lz as usize);
                             let old = chunk.get(lx, y, lz);
-                            // Anchor into the ground; above it only fill air.
-                            if old == blocks::BEDROCK || (y > top && old != blocks::AIR) {
+                            // Anchor into the ground; above it only fill air outside passages.
+                            if old == blocks::BEDROCK
+                                || (y > top && old != blocks::AIR)
+                                || entrances.iter().any(|e| e.contains(x + dx, y, z + dz))
+                            {
                                 continue;
                             }
                             let state = match p.block {
@@ -1344,7 +1347,7 @@ pub fn terrain_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::new(seed))
 }
 
-/// FNV-1a of Terrain2 biomes and blocks, including probes at the nearest village.
+/// FNV-1a of Terrain2 biomes and blocks, including a coated entrance and the nearest village.
 pub fn terrain2_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap())
 }
@@ -1362,7 +1365,12 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
             }
         }
     }
-    if terrain.generator() == Generator::Terrain2 {
+    if matches!(terrain.version, Version::V2(_)) {
+        // Seed 2026 has a passage through a podzol column here.
+        let entrance = (15, -2);
+        if !probes.contains(&entrance) {
+            probes.push(entrance);
+        }
         if let Some([x, _, z]) = crate::village::nearest_village(terrain) {
             let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
             for dz in -2_i32..=2 {
@@ -1375,21 +1383,25 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
         }
     }
     for (cx, cz) in probes {
-        let chunk = terrain.generate(cx, cz);
+        hash_chunk(&mut hash, terrain, cx, cz);
+    }
+    hash.finish()
+}
+
+fn hash_chunk(hash: &mut Fnv64, terrain: &TerrainGenerator, cx: i32, cz: i32) {
+    let chunk = terrain.generate(cx, cz);
+    for z in 0..16 {
+        for x in 0..16 {
+            hash.u16(terrain.biome_at(cx * 16 + x, cz * 16 + z));
+        }
+    }
+    for y in MIN_Y..320 {
         for z in 0..16 {
             for x in 0..16 {
-                hash.u16(terrain.biome_at(cx * 16 + x, cz * 16 + z));
-            }
-        }
-        for y in MIN_Y..320 {
-            for z in 0..16 {
-                for x in 0..16 {
-                    hash.u16(chunk.get(x, y, z));
-                }
+                hash.u16(chunk.get(x, y, z));
             }
         }
     }
-    hash.finish()
 }
 
 #[cfg(test)]
@@ -1965,7 +1977,7 @@ mod tests {
 
     #[test]
     fn terrain2_reference_fingerprint() {
-        assert_eq!(terrain2_fingerprint(2026), 0x203fe8a8bad41e3c);
+        assert_eq!(terrain2_fingerprint(2026), 0x5b3fd417a7d31022);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

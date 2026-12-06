@@ -253,6 +253,25 @@ pub(crate) fn removable(state: BlockState, y: i32, lowest_neighbor: i32) -> bool
             blocks::SANDSTONE,
             blocks::GRAVEL,
             blocks::COARSE_DIRT,
+            blocks::PODZOL,
+            blocks::RED_SAND,
+            blocks::RED_SANDSTONE,
+            blocks::MUD,
+            blocks::CLAY,
+            blocks::PACKED_ICE,
+            blocks::MOSS_BLOCK,
+            blocks::ANDESITE,
+            blocks::CALCITE,
+            blocks::TUFF,
+            blocks::TERRACOTTA,
+            blocks::WHITE_TERRACOTTA,
+            blocks::ORANGE_TERRACOTTA,
+            blocks::YELLOW_TERRACOTTA,
+            blocks::LIGHT_GRAY_TERRACOTTA,
+            blocks::BROWN_TERRACOTTA,
+            blocks::RED_TERRACOTTA,
+            blocks::BLUE_ICE,
+            blocks::EMERALD_ORE,
         ]
         .contains(&state)
 }
@@ -567,6 +586,23 @@ pub(crate) fn carve(
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn terrain2_entrance_carves_podzol() {
+        let t = TerrainGenerator::for_generator(crate::Generator::Terrain2, 2026).unwrap();
+        let (cx, cz) = (15, -2);
+        let (x, z) = (3, 7);
+        let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+        let entrance = t.entrance(7, -1).unwrap();
+        assert!(entrance.contains(wx, 85, wz));
+        let before = t.generate_features(cx, cz, false, false, false);
+        assert_eq!(before.get(x, 85, z), blocks::PODZOL);
+        let after = t.generate(cx, cz);
+        let floor = entrance.floor_at(wx, wz);
+        for y in floor + 1..=floor + 4 {
+            assert_eq!(after.get(x, y, z), blocks::AIR, "y={y}");
+        }
+    }
 
     // Split off the fraction before rounding: adding 0.5 first can round an
     // almost-half value up, or change an already-integral large value.
@@ -1314,10 +1350,13 @@ mod tests {
         assert!(!removable(blocks::STONE, 55, 50));
         for state in [
             blocks::WATER,
+            blocks::LAVA,
             blocks::ICE,
             blocks::BEDROCK,
             blocks::OAK_LOG,
             blocks::OAK_LEAVES,
+            blocks::FERN,
+            blocks::OAK_PLANKS,
         ] {
             assert!(!removable(state, 80, 80));
         }
