@@ -786,6 +786,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
 
     generate_recipes(root, dest, &items.items);
     generate_smelting(root, dest, &items.items);
+    generate_trades(root, dest, &items.items);
 
     let biomes: Biomes = read(&root.join("biomes.toml"));
     let mut names = BTreeSet::new();
@@ -1296,4 +1297,89 @@ fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]
         writeln!(out, "{name:?} => &{entries:?},").unwrap();
     }
     out.push_str("_ => &[],\n}}\n");
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradeRow {
+    stage: u8,
+    payment: Vec<RecipeResult>,
+    result: RecipeResult,
+    max_uses: u8,
+}
+
+fn generate_trades(root: &Path, dest: &Path, items: &[Item]) {
+    let mut data: BTreeMap<String, Vec<TradeRow>> = read(&root.join("trades.toml"));
+    let professions = [
+        "armorer",
+        "weaponsmith",
+        "toolsmith",
+        "butcher",
+        "cartographer",
+        "fletcher",
+        "librarian",
+        "stonemason",
+        "leatherworker",
+        "fisherman",
+        "shepherd",
+        "farmer",
+        "cleric",
+    ];
+    let mut out = String::new();
+    for profession in professions {
+        let rows = data
+            .remove(profession)
+            .unwrap_or_else(|| panic!("trades.toml: missing profession {profession}"));
+        assert!(
+            matches!(rows.iter().map(|row| row.stage).collect::<Vec<_>>().as_slice(),
+                [1, 1, 2, 3] | [1, 1, 2, 2, 3]),
+            "trades.toml: {profession}: expected two stage 1 rows, one or two stage 2 rows, and one stage 3 row"
+        );
+        writeln!(
+            out,
+            "pub const {}: &[Trade] = &[",
+            profession.to_uppercase()
+        )
+        .unwrap();
+        let resolve = |stack: &RecipeResult| {
+            let item = items
+                .iter()
+                .find(|item| item.name == stack.item)
+                .unwrap_or_else(|| {
+                    panic!("trades.toml: {profession}: unknown item {}", stack.item)
+                });
+            assert!(
+                (1..=item.max_stack).contains(&stack.count),
+                "trades.toml: {profession}: invalid stack count for {}",
+                stack.item
+            );
+            (item.id, stack.count)
+        };
+        for row in rows {
+            assert!(
+                (1..=2).contains(&row.payment.len()) && row.max_uses > 0,
+                "trades.toml: {profession}: expected one or two payments and a positive use limit"
+            );
+            assert!(
+                row.result.item == "emerald"
+                    || row.payment.iter().any(|stack| stack.item == "emerald"),
+                "trades.toml: {profession}: trade must use emeralds"
+            );
+            let first = resolve(&row.payment[0]);
+            let second = row.payment.get(1).map_or_else(
+                || "None".to_owned(),
+                |stack| format!("Some({:?})", resolve(stack)),
+            );
+            let result = resolve(&row.result);
+            writeln!(out, "Trade {{ stage: {}, payment: [Some({first:?}), {second}], result: {result:?}, max_uses: {} }},",
+                row.stage, row.max_uses).unwrap();
+        }
+        out.push_str("];\n");
+    }
+    assert!(
+        data.is_empty(),
+        "trades.toml: unknown professions {:?}",
+        data.keys()
+    );
+    fs::write(dest.join("trades.rs"), out).unwrap();
 }

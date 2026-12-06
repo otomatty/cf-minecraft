@@ -472,6 +472,7 @@ impl Server {
     fn inventory_screen_id(&self, screen: inventory::Screen) -> u8 {
         match screen {
             inventory::Screen::None => 0,
+            inventory::Screen::Trading { .. } => protocol::SCREEN_TRADING,
             inventory::Screen::JobSite { kind, .. } => kind as u8,
             inventory::Screen::CraftingTable { .. } => 1,
             inventory::Screen::Furnace { pos } => match self.furnaces.get(&pos).map(|f| f.kind) {
@@ -493,6 +494,7 @@ impl Server {
         let active = self.clients[&id].inventory.screen;
         let screen = self.inventory_screen_id(active);
         let result = match active {
+            inventory::Screen::Trading { .. } => self.trading_result(&self.clients[&id].inventory),
             inventory::Screen::JobSite { kind, .. } => self.clients[&id].inventory.job_result(
                 kind,
                 self.game_time,
@@ -559,6 +561,9 @@ impl Server {
                 }
                 .encode(),
             ));
+        }
+        if let Some(packet) = self.trading_offers(active) {
+            self.outbox.push((id, packet.encode()));
         }
     }
 
@@ -1597,6 +1602,8 @@ impl Server {
                         self.container_changed(pos, inventory::Screen::Chest { pos });
                     }
                     result
+                } else if matches!(client.inventory.screen, inventory::Screen::Trading { .. }) {
+                    self.click_trade(id, slot, button, shift)
                 } else if matches!(client.inventory.screen, inventory::Screen::JobSite { .. }) {
                     client.inventory.click_job_site(
                         slot,
@@ -2415,6 +2422,9 @@ impl Server {
     fn container_screen_valid(&self, client: &Client) -> bool {
         match client.inventory.screen {
             inventory::Screen::None => true,
+            inventory::Screen::Trading {
+                mob, profession, ..
+            } => self.trading_valid(client, mob, profession),
             inventory::Screen::Chest { pos: [x, y, z] } => {
                 self.world
                     .get_block(x, y, z)
@@ -3132,6 +3142,16 @@ impl Server {
                 for v in pos {
                     h.bytes(&v.to_be_bytes());
                 }
+            }
+            if let inventory::Screen::Trading {
+                mob,
+                profession,
+                selected,
+            } = client.inventory.screen
+            {
+                h.bytes(&mob.to_be_bytes());
+                h.u8(profession as u8);
+                h.u8(selected.unwrap_or(u8::MAX));
             }
             if let Some(choice) = client.inventory.stonecutting_choice {
                 h.bytes(b"stonecutting");

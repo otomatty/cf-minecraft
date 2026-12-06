@@ -11,6 +11,16 @@ import type { DigBounds } from "./dig.ts";
 export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; compostChance?: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
 export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
+export interface TradeOffer {
+	payment: [InventorySlot, InventorySlot | null];
+	result: InventorySlot;
+	remaining: number;
+}
+export interface TradeOffers {
+	stage: number;
+	selected: number | null;
+	offers: TradeOffer[];
+}
 
 export interface ItemEntity extends InventorySlot { id: number; position: [number, number, number]; previous: [number, number, number] }
 export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -136,7 +146,7 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36 } as const;
 
 export const CLIENT_ABI_VERSION = 1;
 export const WORDS_PER_QUAD = 8;
@@ -630,6 +640,23 @@ export class ClientCore {
 	cartographyMap(packet: Uint8Array): Uint8Array<ArrayBuffer> {
 		const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
 		return this.out(this.x.client_cartography_map(view.getUint8(1), view.getInt32(2), view.getInt32(6)));
+	}
+	/** Read trade rows from a TradeOffers packet accepted by packet(). */
+	tradeOffers(packet: Uint8Array): TradeOffers {
+		const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+		const stage = view.getUint8(1);
+		const selected = view.getUint8(2);
+		let offset = 4;
+		const stack = (): InventorySlot => {
+			const slot = { item: view.getUint16(offset), count: view.getUint8(offset + 2), damage: view.getUint16(offset + 3) };
+			offset += 5;
+			return slot;
+		};
+		const offers = Array.from({ length: view.getUint8(3) }, (): TradeOffer => {
+			const first = stack(), second = stack(), result = stack();
+			return { payment: [first, second.item ? second : null], result, remaining: view.getUint8(offset++) };
+		});
+		return { stage, selected: selected === 255 ? null : selected, offers };
 	}
 	get table(): Array<InventorySlot | null> { return this.inventorySlots.slice(42, 51); }
 	get craftingResult(): InventorySlot | null { return this.inventorySlots[40]; }

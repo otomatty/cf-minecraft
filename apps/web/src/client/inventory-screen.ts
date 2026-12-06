@@ -1,4 +1,4 @@
-import type { InventorySlot } from "./client-core.ts";
+import type { InventorySlot, TradeOffers } from "./client-core.ts";
 export const INVENTORY_ROWS = [
     Array.from({ length: 27 }, (_, i) => i + 9),
     Array.from({ length: 9 }, (_, i) => i),
@@ -16,6 +16,9 @@ export const SMOKER_SCREEN = 5;
 export const BARREL_SCREEN = 6;
 export const STONECUTTER_SCREEN = 9;
 export const CARTOGRAPHY_SCREEN = 13;
+export const TRADING_SCREEN = 15;
+const TRADE_CHOICE_START = 43;
+export const MAX_TRADE_OFFERS = 5;
 export const JOB_SITE_SCREENS = {
     7: { block: "grindstone", title: "砥石", inputs: ["道具", "同じ種類の道具"] },
     8: { block: "smithing_table", title: "鍛冶台", inputs: ["道具", "修理素材"] },
@@ -28,7 +31,7 @@ export const JOB_SITE_SCREENS = {
 } as const;
 type JobSiteKind = keyof typeof JOB_SITE_SCREENS;
 const jobSiteKinds = Object.keys(JOB_SITE_SCREENS).map(Number) as JobSiteKind[];
-export const CONTAINER_KINDS = [1, 2, 3, ...jobSiteKinds] as const;
+export const CONTAINER_KINDS = [1, 2, 3, ...jobSiteKinds, TRADING_SCREEN] as const;
 export type InventoryScreenKind = 0 | typeof CONTAINER_KINDS[number];
 export const JOB_SITE_BLOCKS: ReadonlySet<string> = new Set(Object.values(JOB_SITE_SCREENS).map(site => site.block));
 
@@ -39,7 +42,7 @@ const TWO_INPUTS = forJobSite([41, 42]);
 export const SCREEN_ROWS = {
     0: INVENTORY_ROWS, 1: TABLE_ROWS, 2: FURNACE_ROWS, 3: CHEST_ROWS,
     7: TWO_INPUTS, 8: TWO_INPUTS, 9: forJobSite([41], STONECUTTER_CHOICES),
-    10: TWO_INPUTS, 11: TWO_INPUTS, 12: TWO_INPUTS, 13: [], 14: forJobSite([41]),
+    10: TWO_INPUTS, 11: TWO_INPUTS, 12: TWO_INPUTS, 13: [], 14: forJobSite([41]), 15: TWO_INPUTS,
 } as const;
 
 /** Table and job-site slots skip cursor 41, and share the result display index. */
@@ -83,4 +86,14 @@ export function updateClosePending(
 export function containerScreenVisible({ screen, closePending }: { screen: number; closePending: boolean }, kind: Exclude<InventoryScreenKind, 0>): boolean {
     const layout = screen === BARREL_SCREEN ? 3 : screen === BLAST_FURNACE_SCREEN || screen === SMOKER_SCREEN ? 2 : screen;
     return layout === kind && !closePending;
+}
+
+export function tradeOfferDisplay(trades: TradeOffers) {
+    return trades.offers.map((offer, index) => ({
+        ...offer,
+        slot: TRADE_CHOICE_START + index,
+        selected: index === trades.selected,
+        disabled: offer.remaining === 0,
+        status: offer.remaining === 0 ? "×" : `残り ${offer.remaining}`,
+    }));
 }

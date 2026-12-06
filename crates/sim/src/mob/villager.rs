@@ -5,6 +5,9 @@ use world::io::{DecodeError, Reader, Writer};
 
 use super::*;
 
+mod trading;
+use trading::Trading;
+
 const JOB_INTERVAL: i64 = 100;
 const JOB_RADIUS: f64 = 32.0;
 const JOB_HEIGHT: f64 = 8.0;
@@ -27,6 +30,7 @@ pub(super) struct Villager {
     pub(super) birth: (i64, u32),
     home: [f64; 3],
     workplace: Option<Workplace>,
+    trading: Trading,
     last_goal: Option<[f64; 2]>,
     detouring: bool,
 }
@@ -38,6 +42,7 @@ impl Villager {
             birth: (0, 0),
             home,
             workplace: None,
+            trading: Trading::default(),
             last_goal: None,
             detouring: false,
         }
@@ -69,9 +74,10 @@ impl Villager {
                 w.i32(coord);
             }
         }
+        self.trading.write(w);
     }
 
-    pub(super) fn read(r: &mut Reader) -> Result<Self, DecodeError> {
+    pub(super) fn read(r: &mut Reader, has_trades: bool) -> Result<Self, DecodeError> {
         let profession = VillagerProfession::from_wire_id(r.u8()?)?;
         let biome = VillagerBiome::from_wire_id(r.u8()?)?;
         let birth = (r.i64()?, r.i32()? as u32);
@@ -97,6 +103,11 @@ impl Villager {
             biome,
             birth,
             workplace,
+            trading: if has_trades {
+                Trading::read(r, profession)?
+            } else {
+                Trading::for_profession(profession)
+            },
             ..Self::new(home)
         })
     }
@@ -365,10 +376,13 @@ impl Server {
                             .is_none_or(|claim| claim.birth != villager.birth)
                 }) {
                     villager.workplace = None;
+                    villager.trading.reset_stock(VillagerProfession::Unemployed);
                     updates.insert(id);
                 }
             }
         }
+        let trading = self.active_traders();
+        let mut restocked = Vec::new();
         let mut doors = Vec::new();
         for (&id, mob) in &mut self.mobs {
             let pos = mob.pos();
@@ -385,6 +399,7 @@ impl Server {
             {
                 villager.workplace = find_workplace(&self.world, pos, &self.workplace_claims);
                 if let Some(job) = villager.workplace {
+                    villager.trading.reset_stock(job.profession);
                     self.workplace_claims.insert(
                         job.pos,
                         WorkplaceClaim {
@@ -396,10 +411,20 @@ impl Server {
                     updates.insert(id);
                 }
             }
+            if villager.restock(&self.world, pos, self.day_time) {
+                restocked.push(id);
+            }
+            if trading.contains(&id) {
+                mob.stop();
+                continue;
+            }
             mob.steer_villager(self.seed, id, self.game_time, night);
             if let Some(door) = mob.door_ahead(&self.world) {
                 doors.push(door);
             }
+        }
+        for id in restocked {
+            self.trade_stock_changed(id);
         }
         for chunk in assigned {
             self.dirty_entity_chunk(chunk);
@@ -667,6 +692,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use protocol::{C2S, PROTOCOL_VERSION};
     use worldgen::Generator;
 

@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 42;
+pub const PROTOCOL_VERSION: u32 = 43;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
 pub const SCREEN_SMOKER: u8 = 5;
 pub const SCREEN_BARREL: u8 = 6;
@@ -20,11 +20,21 @@ pub const SCREEN_FLETCHING_TABLE: u8 = 11;
 pub const SCREEN_BREWING_STAND: u8 = 12;
 pub const SCREEN_CARTOGRAPHY_TABLE: u8 = 13;
 pub const SCREEN_LECTERN: u8 = 14;
+pub const SCREEN_TRADING: u8 = 15;
+/// Trade choices are virtual slots following the two payment slots.
+pub const TRADE_CHOICE_START: u8 = 43;
 /// Stonecutter choices are virtual slots in the workstation's table payload.
 pub const STONECUTTER_CHOICE_START: u8 = 43;
 pub const STONECUTTER_CHOICE_COUNT: usize = 7;
 /// Item ID, count, and accumulated damage.
 pub type ItemStack = (u16, u8, u16);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TradeOffer {
+    pub payment: [Option<ItemStack>; 2],
+    pub result: ItemStack,
+    pub remaining: u8,
+}
 
 pub const MAX_HEALTH: u8 = 20;
 pub const MAX_FOOD: u8 = 20;
@@ -628,6 +638,11 @@ pub enum S2C {
         result: Option<ItemStack>,
         cursor: Option<ItemStack>,
     },
+    TradeOffers {
+        stage: u8,
+        selected: Option<u8>,
+        offers: Vec<TradeOffer>,
+    },
     CartographyMap {
         generator: u8,
         x: i32,
@@ -738,6 +753,7 @@ pub mod id {
     pub const S2C_PLAYER_ARMOR: u8 = 0x21;
     pub const S2C_CARTOGRAPHY_MAP: u8 = 0x22;
     pub const S2C_VILLAGER_APPEARANCE: u8 = 0x23;
+    pub const S2C_TRADE_OFFERS: u8 = 0x24;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1163,6 +1179,23 @@ impl S2C {
                 w.i32(*entity as i32);
             }
 
+            S2C::TradeOffers {
+                stage,
+                selected,
+                offers,
+            } => {
+                w.u8(id::S2C_TRADE_OFFERS);
+                w.u8(*stage);
+                w.u8(selected.unwrap_or(u8::MAX));
+                w.u8(offers.len() as u8);
+                for offer in offers {
+                    for payment in offer.payment {
+                        write_stack(&mut w, payment);
+                    }
+                    write_stack(&mut w, Some(offer.result));
+                    w.u8(offer.remaining);
+                }
+            }
             S2C::CartographyMap { generator, x, z } => {
                 w.u8(id::S2C_CARTOGRAPHY_MAP);
                 w.u8(*generator);
@@ -1459,6 +1492,31 @@ impl S2C {
             id::S2C_ENTITY_REMOVE => S2C::EntityRemove {
                 id: entity_id(&mut r)?,
             },
+            id::S2C_TRADE_OFFERS => {
+                let (stage, selected, count) = (r.u8()?, r.u8()?, r.u8()?);
+                if !(1..=3).contains(&stage)
+                    || !(1..=world::trades::MAX_OFFERS).contains(&usize::from(count))
+                    || (selected != u8::MAX && selected >= count)
+                {
+                    return Err(DecodeError);
+                }
+                let mut offers = Vec::with_capacity(usize::from(count));
+                for _ in 0..count {
+                    let first = read_stack(&mut r)?.ok_or(DecodeError)?;
+                    let second = read_stack(&mut r)?;
+                    let result = read_stack(&mut r)?.ok_or(DecodeError)?;
+                    offers.push(TradeOffer {
+                        payment: [Some(first), second],
+                        result,
+                        remaining: r.u8()?,
+                    });
+                }
+                S2C::TradeOffers {
+                    stage,
+                    selected: (selected != u8::MAX).then_some(selected),
+                    offers,
+                }
+            }
             id::S2C_CARTOGRAPHY_MAP => {
                 let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
                 if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
@@ -1480,7 +1538,7 @@ impl S2C {
                     *slot = read_stack(&mut r)?;
                 }
                 let screen = r.u8()?;
-                if screen > SCREEN_LECTERN {
+                if screen > SCREEN_TRADING {
                     return Err(DecodeError);
                 }
                 let mut table = [None; 9];
@@ -1880,7 +1938,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2137,7 +2195,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2156,7 +2214,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2386,7 +2444,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2402,7 +2460,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2414,6 +2472,33 @@ mod tests {
         let bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 9));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
+    }
+
+    #[test]
+    fn trading_offers_round_trip_and_reject_invalid_payloads() {
+        let emerald = world::items::by_name("emerald").unwrap();
+        let feather = world::items::by_name("feather").unwrap();
+        let arrow = world::items::by_name("arrow").unwrap();
+        let packet = S2C::TradeOffers {
+            stage: 3,
+            selected: Some(0),
+            offers: vec![TradeOffer {
+                payment: [Some((emerald, 2, 0)), Some((feather, 4, 0))],
+                result: (arrow, 32, 0),
+                remaining: 0,
+            }],
+        };
+        let bytes = packet.encode();
+        assert_eq!(bytes[0], 0x24);
+        assert_eq!(S2C::decode(&bytes), Ok(packet));
+        for end in 0..bytes.len() {
+            assert!(S2C::decode(&bytes[..end]).is_err());
+        }
+        for (offset, value) in [(1, 0), (1, 4), (2, 1), (3, 0), (3, 6), (6, 0), (16, 65)] {
+            let mut corrupt = bytes.clone();
+            corrupt[offset] = value;
+            assert!(S2C::decode(&corrupt).is_err());
+        }
     }
 
     #[test]
@@ -2447,7 +2532,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2482,7 +2567,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2520,7 +2605,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2544,7 +2629,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2636,7 +2721,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2650,7 +2735,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -2828,7 +2913,7 @@ mod tests {
         };
         let bytes = p.encode();
         assert_eq!(S2C::decode(&bytes), Ok(p));
-        for screen in SCREEN_LECTERN + 1..=u8::MAX {
+        for screen in SCREEN_TRADING + 1..=u8::MAX {
             let mut bad = bytes.clone();
             bad[213] = screen;
             assert!(S2C::decode(&bad).is_err());
@@ -3077,7 +3162,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 42);
+        assert_eq!(PROTOCOL_VERSION, 43);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

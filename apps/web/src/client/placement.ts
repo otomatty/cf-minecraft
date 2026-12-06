@@ -154,7 +154,7 @@ export function bucketTarget(
     return current?.name === "air" || current?.name === flow || current?.washesAway ? adjacent : null;
 }
 
-/** Only shears take priority over the usual right-click actions when a mob is in reach. */
-export function useEntityTarget(held: string | undefined, aimedMob: number | null): number | null {
-	return held === "shears" ? aimedMob : null;
+/** Employed villagers and shears take priority over block and item actions. */
+export function useEntityTarget(held: string | undefined, aimedMob: number | null, employedVillager = false): number | null {
+	return employedVillager || held === "shears" ? aimedMob : null;
 }

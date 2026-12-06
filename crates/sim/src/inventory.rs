@@ -89,6 +89,11 @@ pub enum Screen {
     Chest {
         pos: [i32; 3],
     },
+    Trading {
+        mob: u32,
+        profession: protocol::VillagerProfession,
+        selected: Option<u8>,
+    },
     JobSite {
         pos: [i32; 3],
         kind: JobSite,

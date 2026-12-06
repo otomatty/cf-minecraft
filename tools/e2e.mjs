@@ -4244,6 +4244,47 @@ async function villagers() {
 		await page.waitForFunction(id => window.__mc.stats().mobs.some(mob => mob.id === id && mob.kind === 10 && mob.profession === 1),
 			{ timeout: 15000, polling: 100 }, id);
 		check(true, "villager: the summoned villager became an armorer beside a blast furnace", `id ${id}`);
+		for (let slot = 0; slot < 5; slot++) {
+			await page.keyboard.press(`Digit${slot + 1}`);
+			await page.waitForFunction(slot => window.__mc.stats().selectedSlot === slot, {}, slot);
+			await page.keyboard.press("KeyE");
+			await page.waitForSelector("#block-picker:not([hidden])");
+			await page.click('#block-grid [data-block="emerald"]');
+			await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "emerald");
+			await page.keyboard.press("KeyE");
+			await page.waitForSelector("#block-picker[hidden]");
+			await resumePointerLock(page, "villager: return from the creative picker");
+		}
+		await page.mouse.move(640, 360);
+		await page.waitForFunction(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			if (stats.aimedMob === id) return true;
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return false;
+			const [x, y, z] = mob.position;
+			api.setCamera(x, y + 1.62, z - 2, 0, 0);
+			return false;
+		}, { timeout: 15000, polling: 100 }, id);
+		await page.mouse.click(640, 360, { button: "right" });
+		const trading = "#trading-screen";
+		await page.waitForSelector(`${trading}:not([hidden])`);
+		await page.click(`${trading} [data-slot="44"]`);
+		await page.waitForSelector(`${trading} [data-slot="44"][aria-pressed="true"]`);
+		for (let slot = 0; slot < 5; slot++) {
+			await page.click(`${trading} [data-slot="${slot}"]`);
+			await page.waitForSelector(`${trading} [data-slot="${slot}"] canvas[data-count="0"]`);
+			await page.click(`${trading} [data-slot="41"]`);
+			await page.waitForSelector(`${trading} [data-slot="41"] canvas[data-count="${slot + 1}"]`);
+		}
+		await page.waitForSelector(`${trading} [data-slot="50"] canvas[title="iron_helmet"][data-count="1"]`);
+		await page.click(`${trading} [data-slot="50"]`);
+		await page.waitForSelector(`${trading} [data-slot="41"] canvas[data-count="0"]`);
+		await page.waitForSelector(`${trading} [data-slot="44"][data-remaining="7"]`);
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector(`${trading}[hidden]`);
+		await page.waitForFunction(() => Array.from(document.querySelectorAll("#hotbar canvas")).some(canvas => canvas.title === "iron_helmet"));
+		check(true, "villager: five emeralds bought an iron helmet and reduced the offer stock");
 		check(errors.length === 0, "villager: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "villager", err);

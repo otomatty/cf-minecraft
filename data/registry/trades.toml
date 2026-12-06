@@ -1,0 +1,93 @@
+# Row order within a profession is used by saved villager stock.
+
+armorer = [
+  { stage = 1, payment = [{ item = "coal", count = 15 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 5 }], result = { item = "iron_helmet", count = 1 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 8 }], result = { item = "iron_chestplate", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 13 }], result = { item = "diamond_chestplate", count = 1 }, max_uses = 3 },
+]
+
+weaponsmith = [
+  { stage = 1, payment = [{ item = "coal", count = 15 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 3 }], result = { item = "iron_sword", count = 1 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 3 }, { item = "feather", count = 8 }], result = { item = "arrow", count = 24 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 12 }], result = { item = "diamond_sword", count = 1 }, max_uses = 3 },
+]
+
+toolsmith = [
+  { stage = 1, payment = [{ item = "copper_ingot", count = 18 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 4 }], result = { item = "iron_pickaxe", count = 1 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 5 }], result = { item = "iron_axe", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 12 }], result = { item = "diamond_pickaxe", count = 1 }, max_uses = 3 },
+]
+
+butcher = [
+  { stage = 1, payment = [{ item = "raw_porkchop", count = 12 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "cooked_chicken", count = 6 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "cooked_porkchop", count = 8 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "cooked_beef", count = 12 }, max_uses = 3 },
+]
+
+cartographer = [
+  { stage = 1, payment = [{ item = "glass", count = 16 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "blue_wool", count = 8 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "white_stained_glass", count = 12 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "cyan_stained_glass", count = 16 }, max_uses = 3 },
+]
+
+fletcher = [
+  { stage = 1, payment = [{ item = "stick", count = 32 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "arrow", count = 16 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 3 }], result = { item = "bow", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 2 }, { item = "feather", count = 4 }], result = { item = "arrow", count = 32 }, max_uses = 3 },
+]
+
+librarian = [
+  { stage = 1, payment = [{ item = "emerald", count = 3 }], result = { item = "bookshelf", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "lantern", count = 2 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "feather", count = 18 }], result = { item = "emerald", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 4 }], result = { item = "lantern", count = 4 }, max_uses = 3 },
+]
+
+stonemason = [
+  { stage = 1, payment = [{ item = "cobblestone", count = 24 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "stone_bricks", count = 10 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "smooth_stone", count = 12 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "chiseled_stone_bricks", count = 16 }, max_uses = 3 },
+]
+
+leatherworker = [
+  { stage = 1, payment = [{ item = "leather", count = 10 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "leather_boots", count = 1 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 3 }], result = { item = "leather_leggings", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 4 }], result = { item = "leather_chestplate", count = 1 }, max_uses = 3 },
+]
+
+fisherman = [
+  { stage = 1, payment = [{ item = "string", count = 18 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "water_bucket", count = 1 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "ink_sac", count = 10 }], result = { item = "emerald", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "barrel", count = 1 }, max_uses = 3 },
+]
+
+shepherd = [
+  { stage = 1, payment = [{ item = "white_wool", count = 16 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "red_wool", count = 6 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "blue_wool", count = 10 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "purple_wool", count = 16 }, max_uses = 3 },
+]
+
+farmer = [
+  { stage = 1, payment = [{ item = "wheat", count = 20 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "bread", count = 6 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "carrot", count = 22 }], result = { item = "emerald", count = 1 }, max_uses = 6 },
+  { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "drink", count = 3 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "bread", count = 12 }, max_uses = 3 },
+]
+
+cleric = [
+  { stage = 1, payment = [{ item = "rotten_flesh", count = 24 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
+  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "drink", count = 3 }, max_uses = 8 },
+  { stage = 2, payment = [{ item = "gold_ingot", count = 8 }], result = { item = "emerald", count = 1 }, max_uses = 6 },
+  { stage = 3, payment = [{ item = "emerald", count = 4 }], result = { item = "drink", count = 8 }, max_uses = 3 },
+]

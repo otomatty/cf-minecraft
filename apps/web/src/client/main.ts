@@ -1,4 +1,5 @@
-import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, SMOKER_SCREEN, STONECUTTER_CHOICES, STONECUTTER_SCREEN, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
+import type { TradeOffers } from "./client-core.ts";
+import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, SMOKER_SCREEN, STONECUTTER_CHOICES, STONECUTTER_SCREEN, TRADING_SCREEN, MAX_TRADE_OFFERS, tradeOfferDisplay, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
 import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
@@ -307,6 +308,7 @@ async function main(): Promise<void> {
 	const entityReceivedAt = new Map<number, number>();
 	const playerReceivedAt = new Map<number, number>();
 	const mobHurtAt = new Map<number, number>();
+	let tradeOffers: TradeOffers | null = null;
 	let renderMobs: Array<RenderMob & { id: number }> = [];
 	let renderPlayers: RenderPlayer[] = [];
 
@@ -417,6 +419,7 @@ async function main(): Promise<void> {
 			}
 			removeUnloaded();
 			if (id === S2C.Inventory) {
+				if (core.screen !== TRADING_SCREEN) tradeOffers = null;
 				syncInventory();
 				syncArmor();
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
@@ -429,6 +432,13 @@ async function main(): Promise<void> {
 					view.screen.setAttribute("aria-label", title);
 					if (view.screen.hidden) openInventoryScreen(kind);
 				} else if (visibleInventory()?.kind) closeInventoryScreen(false);
+			}
+			if (id === S2C.TradeOffers) {
+				if (core.screen === TRADING_SCREEN && !inventoryViews[TRADING_SCREEN].screen.hidden) {
+					tradeOffers = core.tradeOffers(data);
+					paintTradeOffers();
+				}
+				return;
 			}
 			if (id === S2C.CartographyMap) {
 				const map = inventoryViews[CARTOGRAPHY_SCREEN].map;
@@ -989,12 +999,14 @@ async function main(): Promise<void> {
 	function createInventoryScreen(kind: InventoryScreenKind) {
 		const screen = document.createElement("section");
 		const jobSite = kind >= 7 ? JOB_SITE_SCREENS[kind as keyof typeof JOB_SITE_SCREENS] : undefined;
-		screen.id = jobSite ? `${jobSite.block.replaceAll("_", "-")}-screen`
+		const trading = kind === TRADING_SCREEN;
+		screen.id = trading ? "trading-screen" : jobSite ? `${jobSite.block.replaceAll("_", "-")}-screen`
 			: ["inventory-screen", "crafting-table-screen", "furnace-screen", "chest-screen"][kind];
 		screen.className = "inventory-screen";
 		screen.setAttribute("role", "dialog");
 		screen.setAttribute("aria-modal", "true");
-		const title = jobSite?.title ?? ["インベントリ / クラフト", "作業台", "かまど", "チェスト"][kind];
+		const title = trading ? "村人との取引" : jobSite?.title ??
+			(["インベントリ / クラフト", "作業台", "かまど", "チェスト"] as readonly string[])[kind];
 		screen.setAttribute("aria-label", kind === 0 ? "インベントリとクラフト" : title);
 		screen.hidden = true;
 		const heading = document.createElement("h2");
@@ -1005,10 +1017,46 @@ async function main(): Promise<void> {
 			: ["所持品", "ホットバー", jobSite ? "材料" : kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", jobSite ? "加工先" : "防具"];
 		const craftingRow = document.createElement("div");
 		craftingRow.className = "inventory-crafting";
+		const tradeStage = trading ? document.createElement("h3") : undefined;
+		const tradeButtons: Array<{
+			button: HTMLButtonElement;
+			payment: [HTMLSpanElement, HTMLSpanElement];
+			plus: HTMLSpanElement;
+			result: HTMLSpanElement;
+			status: HTMLSpanElement;
+		}> = [];
+		if (tradeStage) {
+			const panel = document.createElement("div");
+			panel.className = "trade-panel";
+			const list = document.createElement("div");
+			list.className = "trade-offers";
+			list.setAttribute("aria-label", "取引一覧");
+			list.append(tradeStage);
+			for (let index = 0; index < MAX_TRADE_OFFERS; index++) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.hidden = true;
+				button.className = "trade-offer";
+				button.addEventListener("click", () => {
+					const row = tradeOffers && tradeOfferDisplay(tradeOffers)[index];
+					if (row && !row.disabled) transport.send(core.encodeClickSlot(row.slot, 0, false));
+				});
+				const first = document.createElement("span"), second = document.createElement("span");
+				const plus = document.createElement("span"), arrow = document.createElement("span");
+				const result = document.createElement("span"), status = document.createElement("span");
+				plus.textContent = "+";
+				arrow.textContent = "→";
+				button.append(first, plus, second, arrow, result, status);
+				list.append(button);
+				tradeButtons.push({ button, payment: [first, second], plus, result, status });
+			}
+			panel.append(list, craftingRow);
+			screen.append(panel);
+		}
 		for (const [index, row] of SCREEN_ROWS[kind].entries()) {
 			if (row.length === 0) continue;
 			const group = document.createElement("div");
-			const label = labels[index];
+			const label = trading && index === 2 ? "支払い" : labels[index];
 			const chestSlots = kind === 3 && index === 0;
 			const inputs = kind !== 3 && index === 2;
 			const result = kind !== 3 && index === 3;
@@ -1025,7 +1073,7 @@ async function main(): Promise<void> {
 			if (result) group.classList.add("inventory-result");
 			if (armorSlots) group.classList.add("inventory-armor");
 			if (choices) group.classList.add("stonecutter-choices");
-			if (!result && !chestSlots && !armorSlots) {
+			if (!result && !chestSlots && !armorSlots && !(trading && inputs)) {
 				const title = document.createElement("h3");
 				title.textContent = label;
 				screen.append(title);
@@ -1036,7 +1084,8 @@ async function main(): Promise<void> {
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
 				if (jobSite && inputs) button.setAttribute("aria-label", jobSite.inputs[slot - 41]);
-				if (jobSite && result) button.setAttribute("aria-label", "結果を取る");
+				if (trading && inputs) button.setAttribute("aria-label", `支払い ${slot - 40}`);
+				if ((jobSite || trading) && result) button.setAttribute("aria-label", "結果を取る");
 				if (armorSlots) button.setAttribute("aria-label", `防具・${["頭", "胴", "脚", "足"][slot - 81]}`);
 				button.className = "inventory-slot";
 				const canvas = document.createElement("canvas");
@@ -1052,7 +1101,7 @@ async function main(): Promise<void> {
 			}
 			if (inputs) {
 				craftingRow.append(group);
-				screen.append(craftingRow);
+				if (!trading) screen.append(craftingRow);
 			} else if (result) {
 				const arrow = document.createElement("span");
 				if (kind !== 2) arrow.className = "craft-arrow";
@@ -1101,7 +1150,7 @@ async function main(): Promise<void> {
 		close.addEventListener("click", () => closeInventoryScreen());
 		screen.append(close);
 		document.body.append(screen);
-		return { screen, title, heading, buttons, kind, gauges, map };
+		return { screen, title, heading, buttons, kind, gauges, map, tradeStage, tradeButtons };
 	}
 	const inventoryViews = Object.fromEntries(([0, ...CONTAINER_KINDS] as const)
 		.map(kind => [kind, createInventoryScreen(kind)])) as Record<InventoryScreenKind, ReturnType<typeof createInventoryScreen>>;
@@ -1118,6 +1167,29 @@ async function main(): Promise<void> {
 		cursorIcon.style.left = `${event.clientX+12}px`;
 		cursorIcon.style.top = `${event.clientY+12}px`;
 	});
+	function paintTradeOffers(): void {
+		const { tradeStage, tradeButtons } = inventoryViews[TRADING_SCREEN];
+		tradeStage!.textContent = tradeOffers ? `段階 ${tradeOffers.stage}` : "取引一覧";
+		const rows = tradeOffers ? tradeOfferDisplay(tradeOffers) : [];
+		const format = (stack: { item: number; count: number }) =>
+			`${items.find(item => item.id === stack.item)?.name ?? stack.item} ×${stack.count}`;
+		for (const [index, view] of tradeButtons.entries()) {
+			const row = rows[index];
+			view.button.hidden = !row;
+			if (!row) continue;
+			view.button.dataset.slot = String(row.slot);
+			view.button.dataset.remaining = String(row.remaining);
+			view.button.disabled = row.disabled;
+			view.button.setAttribute("aria-pressed", String(row.selected));
+			view.payment[0].textContent = format(row.payment[0]);
+			view.payment[1].textContent = row.payment[1] ? format(row.payment[1]) : "";
+			view.plus.hidden = !row.payment[1];
+			view.payment[1].hidden = !row.payment[1];
+			view.result.textContent = format(row.result);
+			view.status.textContent = row.status;
+			view.status.setAttribute("aria-label", row.disabled ? "売り切れ" : row.status);
+		}
+	}
 	function paintInventoryScreen(): void {
 		const active = visibleInventory() ?? inventoryViews[0];
 		if (active.kind === CARTOGRAPHY_SCREEN) {
@@ -1169,6 +1241,10 @@ async function main(): Promise<void> {
 	function setInventoryScreen(kind: InventoryScreenKind | null): void {
 		const previous = visibleInventory()?.kind ?? null;
 		for (const view of Object.values(inventoryViews)) view.screen.hidden = view.kind !== kind;
+		if (kind === TRADING_SCREEN || previous === TRADING_SCREEN) {
+			tradeOffers = null;
+			paintTradeOffers();
+		}
 		if (kind === CARTOGRAPHY_SCREEN) {
 			const map = inventoryViews[kind].map!;
 			map.getContext("2d")?.clearRect(0, 0, map.width, map.height);
@@ -1530,10 +1606,13 @@ async function main(): Promise<void> {
 			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target),
 			(x, y, z, face) => core.hasFullFace(x, y, z, face)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
-			const mob = useEntityTarget(held?.name, aimedMobId(hit));
+			const aimed = aimedMobId(hit);
+			const target = renderMobs.find(mob => mob.id === aimed);
+			const mob = useEntityTarget(held?.name, aimed, target?.kind === 10 && !!target.profession);
 			if (mob !== null) {
 				heldButtons.delete(2);
 				sendPosition();
+				closePending = updateClosePending(closePending, { type: "use" });
 				transport.send(core.encodeUseEntity(mob));
 				return;
 			}

@@ -625,7 +625,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.slots = slots;
         }
         // The browser renders the map when the matching dialog is visible.
-        S2C::CartographyMap { .. } => {}
+        S2C::CartographyMap { .. } | S2C::TradeOffers { .. } => {}
         S2C::Weather { raining } => st.raining = raining,
         S2C::Sleeping { sleeping } => {
             st.sleeping = sleeping;

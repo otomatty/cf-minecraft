@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, STONECUTTER_SCREEN, bindInventorySlot, containerScreenVisible, updateClosePending, INVENTORY_ROWS, TABLE_ROWS, FURNACE_ROWS, CHEST_ROWS, inventoryDisplayIndex, inventoryDisplay } from "./inventory-screen.ts";
+import { CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, STONECUTTER_SCREEN, TRADING_SCREEN, tradeOfferDisplay, bindInventorySlot, containerScreenVisible, updateClosePending, INVENTORY_ROWS, TABLE_ROWS, FURNACE_ROWS, CHEST_ROWS, inventoryDisplayIndex, inventoryDisplay } from "./inventory-screen.ts";
 import { durabilityBar } from "./hotbar.ts";
 import { missingTile, textureIconPixels } from "./textures.ts";
 import { decodedFixturePack } from "../../test/texture-pack-fixture.mjs";
@@ -221,9 +221,9 @@ test("durability bars hide on new items and use the remaining fraction for width
 test("job-site layouts expose only their input, result and choice slots", async () => {
     const { blockInteraction } = await import("./placement.ts");
     const slots = Array.from({ length: 85 }, (_, i) => ({ item: i + 1, count: 1, damage: 0 }));
-    for (const kind of CONTAINER_KINDS) {
-        if (kind < 7) continue;
-        const site = JOB_SITE_SCREENS[kind as keyof typeof JOB_SITE_SCREENS];
+    for (const key of Object.keys(JOB_SITE_SCREENS)) {
+        const kind = Number(key) as keyof typeof JOB_SITE_SCREENS;
+        const site = JOB_SITE_SCREENS[kind];
         assert.equal(blockInteraction(site.block, false), "open");
         assert.equal(blockInteraction(site.block, true), "place");
         const view = inventoryDisplay(slots, kind);
@@ -297,4 +297,66 @@ test("WASM job-site screens carry stonecutter selection and the cartography cent
     assert.equal(unloaded.packet(map.subarray(0, 9)), -1);
     send(client.encodeCloseInventory());
     assert.equal(client.screen, 0);
+});
+
+test("WASM trading screen displays server offers, payment, result and exhausted stock", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { ClientCore, S2C } = await import("./client-core.ts");
+    const { ServerCore, Generator } = await import("../shared/server-core.ts");
+    const client = new ClientCore(new WebAssembly.Instance(
+        new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+    const server = ServerCore.fromModule(
+        new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url))));
+    server.start(2026n, Generator.Flat);
+    server.setTime(0n, 6000n);
+    server.connect(1);
+    const send = (...packets: Uint8Array[]) => {
+        for (const packet of packets) server.packet(1, packet);
+        server.tick();
+        const outbox = server.takeOutbox().map(out => out.data);
+        for (const packet of outbox) assert.notEqual(client.packet(packet), -1);
+        return outbox;
+    };
+    send(client.encodeHello(2));
+    server.setOperator(1, true);
+    send(client.encodeChat("/summon villager"));
+    const villager = client.mobs.find(mob => mob.kind === 10)!;
+    assert.ok(villager);
+    send(client.encodeUseEntity(villager.id));
+    assert.equal(client.screen, 0);
+    const [x, y, z] = villager.position.map(Math.floor);
+    const furnace = client.blockRegistry().find(block => block.name === "blast_furnace")!.first;
+    send(client.encodeSetBlock(x + 1, y, z, furnace));
+    for (let tick = 0; tick < 110 && client.mobs.find(mob => mob.id === villager.id)?.profession === 0; tick++) send();
+    assert.equal(client.mobs.find(mob => mob.id === villager.id)?.profession, 1);
+
+    const update = (packets: Uint8Array[]) => {
+        const packet = packets.find(data => data[0] === S2C.TradeOffers);
+        assert.ok(packet);
+        return client.tradeOffers(packet);
+    };
+    const opened = update(send(client.encodeUseEntity(villager.id)));
+    assert.ok(containerScreenVisible({ screen: client.screen, closePending: false }, TRADING_SCREEN));
+    assert.deepEqual(inventoryDisplay(client.inventorySlots, TRADING_SCREEN).groups.slice(2, 4)
+        .map(group => group.map(slot => slot.slot)), [[41, 42], [50]]);
+    assert.equal(opened.stage, 1);
+    assert.deepEqual(tradeOfferDisplay(opened).map(row => [row.slot, row.selected, row.remaining]), [[43, true, 12], [44, false, 8]]);
+
+    const items = client.itemRegistry();
+    const emerald = items.find(item => item.name === "emerald")!.id;
+    const helmet = items.find(item => item.name === "iron_helmet")!.id;
+    const click = (slot: number, shift = false) => client.encodeClickSlot(slot, 0, shift);
+    const selected = update(send(click(44), client.encodeCreativeSetSlot(0, emerald, 41), click(0), click(41)));
+    assert.deepEqual(selected.offers[1].payment, [{ item: emerald, count: 5, damage: 0 }, null]);
+    assert.deepEqual(client.craftingResult, { item: helmet, count: 1, damage: 0 });
+    for (let trade = 0; trade < 7; trade++) send(click(50, true));
+    const exhausted = tradeOfferDisplay(update(send(click(50, true))))[1];
+    assert.equal(exhausted.disabled, true);
+    assert.equal(exhausted.status, "×");
+    assert.equal(client.inventory.filter(slot => slot?.item === helmet).length, 8);
+    assert.equal(client.table[0]?.count, 1);
+    assert.equal(client.craftingResult, null);
+    send(client.encodeCloseInventory());
+    assert.equal(client.screen, 0);
+    assert.ok(client.inventory.some(slot => slot?.item === emerald && slot.count === 1));
 });

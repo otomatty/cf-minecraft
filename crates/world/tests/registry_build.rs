@@ -7,6 +7,7 @@ use std::{
 const BLOCKS: &str = include_str!("../../../data/registry/blocks.toml");
 const BIOMES: &str = include_str!("../../../data/registry/biomes.toml");
 const LOOT: &str = include_str!("../../../data/registry/loot.toml");
+const TRADES: &str = include_str!("../../../data/registry/trades.toml");
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 // Exercise the exact build pipeline without changing checked-in data.
@@ -58,6 +59,18 @@ fn generate_loot_fixture(
     smelting: &str,
     loot: &str,
 ) -> Result<String, String> {
+    generate_trades_fixture(blocks, biomes, items, recipes, smelting, loot, TRADES)
+}
+
+fn generate_trades_fixture(
+    blocks: &str,
+    biomes: &str,
+    items: &str,
+    recipes: &str,
+    smelting: &str,
+    loot: &str,
+    trades: &str,
+) -> Result<String, String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/registry-test-{}-{}",
         std::process::id(),
@@ -70,6 +83,7 @@ fn generate_loot_fixture(
     fs::write(dir.join("recipes.toml"), recipes).unwrap();
     fs::write(dir.join("smelting.toml"), smelting).unwrap();
     fs::write(dir.join("loot.toml"), loot).unwrap();
+    fs::write(dir.join("trades.toml"), trades).unwrap();
     let output = std::process::Command::new(env!("REGISTRY_BUILD_SCRIPT"))
         .arg("--registry-fixture")
         .arg(&dir)
@@ -861,4 +875,35 @@ fn durability_requires_a_single_item_stack_and_a_nonzero_u16() {
     )
     .unwrap_err();
     assert!(error.contains("unknown field `durabilitty`"), "{error}");
+}
+
+#[test]
+fn trades_reject_unknown_items_and_invalid_counts() {
+    for (from, to, message) in [
+        (
+            "item = \"coal\"",
+            "item = \"missing\"",
+            "unknown item missing",
+        ),
+        (
+            "item = \"iron_helmet\"",
+            "item = \"missing\"",
+            "unknown item missing",
+        ),
+        ("count = 15", "count = 65", "invalid stack count"),
+        ("max_uses = 12", "max_uses = 0", "positive use limit"),
+        ("stage = 3", "stage = 2", "one stage 3 row"),
+    ] {
+        let error = generate_trades_fixture(
+            BLOCKS,
+            BIOMES,
+            include_str!("../../../data/registry/items.toml"),
+            include_str!("../../../data/registry/recipes.toml"),
+            include_str!("../../../data/registry/smelting.toml"),
+            LOOT,
+            &TRADES.replacen(from, to, 1),
+        )
+        .unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
 }

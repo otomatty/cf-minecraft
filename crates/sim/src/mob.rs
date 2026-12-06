@@ -414,6 +414,7 @@ impl Mob {
         r: &mut world::io::Reader,
         has_wool: bool,
         has_villager: bool,
+        has_trades: bool,
     ) -> Result<Self, world::io::DecodeError> {
         use crate::entity_storage::read_motion;
         use world::io::DecodeError;
@@ -465,7 +466,7 @@ impl Mob {
             if kind != MobKind::Villager {
                 return Err(DecodeError);
             }
-            mob.villager = Some(villager::Villager::read(r)?);
+            mob.villager = Some(villager::Villager::read(r, has_trades)?);
         }
         Ok(mob)
     }
@@ -1893,6 +1894,10 @@ impl Server {
         let Some(mob) = self.mob_in_reach(player, id) else {
             return;
         };
+        if mob.kind == MobKind::Villager {
+            self.open_trading(player, id);
+            return;
+        }
         if mob.kind != MobKind::Sheep
             || mob.sheared()
             || self.clients[&player]
