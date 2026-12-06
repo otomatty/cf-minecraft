@@ -13,7 +13,7 @@ mod village;
 pub use terrain::{
     terrain2_fingerprint, terrain_fingerprint, ColumnInfo, TerrainGenerator, SEA_LEVEL,
 };
-pub use village::{chest_loot, village_centers};
+pub use village::{chest_loot, village_centers, village_villagers, VillagerSpawn};
 
 use jmath::mix_stafford13;
 use world::{biomes::BiomeId, blocks, Chunk, Section, MIN_Y};

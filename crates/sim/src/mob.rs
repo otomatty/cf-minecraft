@@ -409,6 +409,24 @@ impl Mob {
         }
     }
 
+    pub(super) fn village_plaza(&self) -> Option<[i32; 3]> {
+        self.villager.as_ref()?.plaza
+    }
+
+    pub(super) fn read_village_plaza(
+        &mut self,
+        r: &mut world::io::Reader,
+    ) -> Result<(), world::io::DecodeError> {
+        let [x, y, z] = [r.i32()?, r.i32()?, r.i32()?];
+        if x.unsigned_abs().max(z.unsigned_abs()) > 30_000_000
+            || !(world::MIN_Y..world::MIN_Y + world::HEIGHT).contains(&y)
+        {
+            return Err(world::io::DecodeError);
+        }
+        self.villager.as_mut().unwrap().plaza = Some([x, y, z]);
+        Ok(())
+    }
+
     pub(super) fn read_saved(
         chunk: crate::ChunkPos,
         r: &mut world::io::Reader,
@@ -1956,7 +1974,28 @@ impl Server {
         }
     }
 
+    pub(super) fn spawn_generated_villagers(&mut self, cx: i32, cz: i32) {
+        if self.generator != worldgen::Generator::Terrain2 {
+            return;
+        }
+        let spawns = self.terrain.as_ref().unwrap().village_villagers(cx, cz);
+        for spawn in spawns {
+            let center =
+                |[x, y, z]: [i32; 3]| [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+            self.spawn_mob_at(MobKind::Villager, center(spawn.position), Some(spawn));
+        }
+    }
+
     pub(super) fn spawn_mob(&mut self, kind: MobKind, pos: [f64; 3]) {
+        self.spawn_mob_at(kind, pos, None);
+    }
+
+    fn spawn_mob_at(
+        &mut self,
+        kind: MobKind,
+        pos: [f64; 3],
+        residence: Option<worldgen::VillagerSpawn>,
+    ) {
         if let Some(id) = self.allocate_entity_id() {
             let mut mob = Mob::new(kind, pos);
             if kind == MobKind::Chicken {
@@ -1973,6 +2012,11 @@ impl Server {
             if let Some(villager) = &mut mob.villager {
                 villager.biome = villager::clothing_biome(self.biome_at_position(pos));
                 villager.birth = (self.game_time, id);
+                if let Some(residence) = residence {
+                    let [x, y, z] = residence.bed.map(f64::from);
+                    villager.home = [x + 0.5, y, z + 0.5];
+                    villager.plaza = Some(residence.plaza);
+                }
             }
             if mob.is_persistent() {
                 self.dirty_entity_chunk(mob.chunk());

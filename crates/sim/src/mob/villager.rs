@@ -28,7 +28,8 @@ struct Workplace {
 pub(super) struct Villager {
     pub(super) biome: VillagerBiome,
     pub(super) birth: (i64, u32),
-    home: [f64; 3],
+    pub(super) home: [f64; 3],
+    pub(super) plaza: Option<[i32; 3]>,
     workplace: Option<Workplace>,
     trading: Trading,
     last_goal: Option<[f64; 2]>,
@@ -41,6 +42,7 @@ impl Villager {
             biome: VillagerBiome::Plains,
             birth: (0, 0),
             home,
+            plaza: None,
             workplace: None,
             trading: Trading::default(),
             last_goal: None,
@@ -75,6 +77,11 @@ impl Villager {
             }
         }
         self.trading.write(w);
+        if let Some(plaza) = self.plaza {
+            for coord in plaza {
+                w.i32(coord);
+            }
+        }
     }
 
     pub(super) fn read(r: &mut Reader, has_trades: bool) -> Result<Self, DecodeError> {
@@ -128,7 +135,15 @@ impl Villager {
     fn goal(&self, seed: i64, id: u32, time: i64, night: bool) -> ([f64; 2], f64) {
         let home = [self.home[0], self.home[2]];
         let phase = (time.div_euclid(WALK_PHASE) + i64::from(id & 1)).rem_euclid(2);
-        if night || phase == 1 {
+        if night {
+            return (home, STOP_DISTANCE_SQUARED);
+        }
+        if let Some([x, _, z]) = self.plaza {
+            if phase == 1 || self.workplace.is_none() {
+                // Stop at the edge of the fountain in the center.
+                return ([f64::from(x) + 0.5, f64::from(z) + 0.5], 9.0);
+            }
+        } else if phase == 1 {
             return (home, STOP_DISTANCE_SQUARED);
         }
         let Some(job) = self.workplace else {
@@ -709,6 +724,71 @@ mod tests {
     fn tick_at(server: &mut Server, time: i64, day: i64) {
         server.set_time(time, day);
         server.tick_mobs();
+    }
+
+    #[test]
+    fn generated_residents_spawn_once_restore_their_plaza_and_take_jobs() {
+        let seed = 2026;
+        let mut server = Server::new(seed, Generator::Terrain2);
+        let [x, _, z] = [222_i32, 74, 704_i32];
+        let extent = 56;
+        let chunks: Vec<_> = ((z - extent) >> 4..=(z + extent) >> 4)
+            .flat_map(|cz| (((x - extent) >> 4)..=((x + extent) >> 4)).map(move |cx| (cx, cz)))
+            .collect();
+        let ((cx, cz), spawns) = chunks
+            .iter()
+            .find_map(|&(cx, cz)| {
+                let spawns = worldgen::village_villagers(seed, cx, cz);
+                (!spawns.is_empty()).then_some(((cx, cz), spawns))
+            })
+            .expect("nearest village has residents");
+        server.generate_now(cx, cz);
+        server.generate_now(cx, cz);
+        let check_residents = |server: &Server| {
+            assert_eq!(server.mobs.len(), spawns.len());
+            for (mob, spawn) in server.mobs.values().zip(&spawns) {
+                let state = mob.villager.as_ref().unwrap();
+                let [x, y, z] = spawn.position.map(f64::from);
+                assert_eq!(mob.pos(), [x + 0.5, y, z + 0.5]);
+                let [x, y, z] = spawn.bed.map(f64::from);
+                assert_eq!(state.home, [x + 0.5, y, z + 0.5]);
+                assert_eq!(state.plaza, Some(spawn.plaza));
+                assert_eq!(state.profession(), VillagerProfession::Unemployed);
+            }
+        };
+        check_residents(&server);
+
+        let raw = server.world.chunks[&(cx, cz)].to_bytes();
+        let mut worker = Server::new(seed, Generator::Terrain2);
+        worker.set_external_generation(1);
+        assert!(!worker.ensure_chunk((cx, cz)));
+        assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
+        assert!(worker.deliver_generated(cx, cz, &raw));
+        assert!(!worker.deliver_generated(cx, cz, &raw));
+        check_residents(&worker);
+
+        let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
+        assert_eq!((saved_cx, saved_cz), (cx, cz));
+        let mut restored = Server::new(seed, Generator::Terrain2);
+        assert!(restored.load_chunk(cx, cz, &saved));
+        restored.generate_now(cx, cz);
+        check_residents(&restored);
+        let mut without_residents = Server::new(seed, Generator::Terrain2);
+        assert!(without_residents.load_chunk(cx, cz, &raw));
+        assert!(without_residents.mobs.is_empty());
+
+        for (cx, cz) in chunks {
+            server.generate_now(cx, cz);
+        }
+        for time in 1..=JOB_INTERVAL {
+            tick_at(&mut server, time, 6000);
+        }
+        assert!(server.mobs.values().any(|mob| {
+            mob.villager.as_ref().is_some_and(|resident| {
+                resident.plaza == Some([222, 74, 704])
+                    && resident.profession() != VillagerProfession::Unemployed
+            })
+        }));
     }
 
     #[test]

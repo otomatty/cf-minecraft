@@ -2646,9 +2646,7 @@ impl Server {
             }) => {
                 self.furnaces.extend(furnaces);
                 self.chests.extend(chests);
-                self.fill_generated_chests(&chunk);
-                self.world.insert_chunk(chunk);
-                self.stats.chunks_generated += 1;
+                self.insert_generated_chunk(chunk);
                 self.stats.chunks_generated_externally += 1;
                 true
             }
@@ -2670,8 +2668,14 @@ impl Server {
             Some(terrain) => terrain.generate(c.0, c.1),
             None => worldgen::generate(self.generator, self.seed, c.0, c.1),
         };
+        self.insert_generated_chunk(chunk);
+    }
+
+    fn insert_generated_chunk(&mut self, chunk: Chunk) {
+        let (cx, cz) = (chunk.cx, chunk.cz);
         self.fill_generated_chests(&chunk);
         self.world.insert_chunk(chunk);
+        self.spawn_generated_villagers(cx, cz);
         self.stats.chunks_generated += 1;
     }
 
@@ -2679,7 +2683,7 @@ impl Server {
         if self.generator != Generator::Terrain2 {
             return;
         }
-        let seed = self.seed;
+        let terrain = self.terrain.as_ref().unwrap();
         for (sy, section) in chunk.sections.iter().enumerate() {
             if !section.states.may_contain(blocks::CHEST) {
                 continue;
@@ -2695,7 +2699,7 @@ impl Server {
                 ];
                 self.chests.entry(pos).or_insert_with(|| {
                     let mut slots = ChestSlots::default();
-                    for (slot, name, count) in worldgen::chest_loot(seed, pos) {
+                    for (slot, name, count) in terrain.chest_loot(pos) {
                         let item = items::by_name(name).expect("village loot item must exist");
                         slots[slot] = Some(Stack {
                             item,

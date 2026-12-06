@@ -1618,6 +1618,10 @@ async function checkTerrain2Village(page) {
 		return counts;
 	}, village);
 	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, door and lantern or torch", JSON.stringify(counts));
+	await page.waitForFunction(([x, , z, extent]) => window.__mc.stats().mobs.some(mob =>
+		mob.kind === 10 && Math.abs(mob.position[0] - x) <= extent && Math.abs(mob.position[2] - z) <= extent
+	), { timeout: 10_000 }, village);
+	check(true, "village: seed 2026 has at least one villager");
 }
 
 /** Same generated world and fixed camera; freeze presentation time to compare exact pixels. */

@@ -5,56 +5,259 @@ use super::{dry_land, roll, Bounds, Direction, Style};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Cottage,
-    TwoStory,
-    Longhouse,
-    Church,
-    Smithy,
+    MediumHouse,
+    LargeHouse,
+    Armorer,
+    Weaponsmith,
+    Toolsmith,
+    Butcher,
+    Cartographer,
+    Fletcher,
+    Library,
+    Mason,
+    Tannery,
+    FishingHut,
+    Shepherd,
+    Farmhouse,
     Hall,
-    Farm,
+    Church,
+    SmallField,
+    LargeField,
     Pen,
+    Stable,
+    FlowerBed,
+    Fountain,
     Warehouse,
     Stall,
     Watchtower,
 }
 
 impl Kind {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 26] = [
         Self::Cottage,
-        Self::TwoStory,
-        Self::Longhouse,
-        Self::Church,
-        Self::Smithy,
+        Self::MediumHouse,
+        Self::LargeHouse,
+        Self::Armorer,
+        Self::Weaponsmith,
+        Self::Toolsmith,
+        Self::Butcher,
+        Self::Cartographer,
+        Self::Fletcher,
+        Self::Library,
+        Self::Mason,
+        Self::Tannery,
+        Self::FishingHut,
+        Self::Shepherd,
+        Self::Farmhouse,
         Self::Hall,
-        Self::Farm,
+        Self::Church,
+        Self::SmallField,
+        Self::LargeField,
         Self::Pen,
+        Self::Stable,
+        Self::FlowerBed,
+        Self::Fountain,
         Self::Warehouse,
         Self::Stall,
         Self::Watchtower,
     ];
 
+    pub(super) const WORKPLACES: [Self; 12] = [
+        Self::Armorer,
+        Self::Weaponsmith,
+        Self::Toolsmith,
+        Self::Butcher,
+        Self::Cartographer,
+        Self::Fletcher,
+        Self::Library,
+        Self::Mason,
+        Self::Tannery,
+        Self::FishingHut,
+        Self::Shepherd,
+        Self::Farmhouse,
+    ];
+
     pub(super) fn choose(key: u64) -> Self {
         match key % 100 {
-            0..=24 => Self::Cottage,
-            25..=34 => Self::TwoStory,
-            35..=44 => Self::Longhouse,
-            45..=48 => Self::Church,
-            49..=55 => Self::Smithy,
-            56..=61 => Self::Hall,
-            62..=78 => Self::Farm,
-            79..=85 => Self::Pen,
-            86..=94 => Self::Warehouse,
+            0..=30 => Self::Cottage,
+            31..=46 => Self::MediumHouse,
+            47..=53 => Self::LargeHouse,
+            54..=63 => Self::SmallField,
+            64..=69 => Self::LargeField,
+            70..=75 => Self::Pen,
+            76..=80 => Self::Stable,
+            81..=86 => Self::FlowerBed,
+            87..=89 => Self::Fountain,
+            90..=95 => Self::Warehouse,
             _ => Self::Watchtower,
         }
     }
 
     pub(super) fn cap(self) -> usize {
         match self {
-            Self::Church | Self::Smithy | Self::Hall | Self::Watchtower => 1,
-            Self::Pen | Self::Warehouse => 2,
+            Self::Church | Self::Hall | Self::Stable | Self::Fountain | Self::Watchtower => 1,
+            Self::LargeHouse | Self::Pen | Self::Warehouse => 2,
             Self::Stall => 3,
+            _ if self.workshop().is_some() => 1,
             _ => usize::MAX,
         }
     }
+
+    fn workshop(self) -> Option<Workshop> {
+        // Half dimensions of the room, wall height, roof tiers, front door offset,
+        // and the workbench and fittings on the inside of the room.
+        let (room, height, tiers, door, bench, fittings): (_, _, _, _, _, &[_]) = match self {
+            Self::Armorer => (
+                [3, 2],
+                4,
+                2,
+                -1,
+                ([-2, -1], BLAST_FURNACE),
+                &[([1, 1, -1], IRON_BLOCK), ([2, 1, 0], STONE_BRICKS)],
+            ),
+            Self::Weaponsmith => (
+                [4, 2],
+                3,
+                2,
+                2,
+                ([-3, -1], GRINDSTONE),
+                &[([0, 1, -1], ANVIL), ([-3, 1, 0], COBBLESTONE)],
+            ),
+            Self::Toolsmith => (
+                [2, 3],
+                4,
+                2,
+                0,
+                ([-1, -2], SMITHING_TABLE),
+                &[([1, 1, -2], CRAFTING_TABLE), ([1, 1, 0], OAK_PLANKS)],
+            ),
+            Self::Butcher => (
+                [3, 3],
+                3,
+                2,
+                1,
+                ([-2, -2], SMOKER),
+                &[
+                    ([2, 1, -2], WHITE_WOOL),
+                    ([2, 1, -1], WHITE_WOOL),
+                    ([0, 1, -2], CRAFTING_TABLE),
+                ],
+            ),
+            Self::Cartographer => (
+                [2, 2],
+                4,
+                2,
+                -1,
+                ([-1, -1], CARTOGRAPHY_TABLE),
+                &[([1, 1, -1], BOOKSHELF), ([1, 2, -1], BOOKSHELF)],
+            ),
+            Self::Fletcher => (
+                [4, 2],
+                4,
+                3,
+                -2,
+                ([-3, -1], FLETCHING_TABLE),
+                &[([2, 1, -1], OAK_FENCE), ([3, 1, -1], OAK_PLANKS)],
+            ),
+            Self::Library => (
+                [4, 3],
+                5,
+                3,
+                0,
+                ([0, -1], LECTERN),
+                &[
+                    ([-3, 1, -2], BOOKSHELF),
+                    ([-3, 2, -2], BOOKSHELF),
+                    ([-2, 1, -2], BOOKSHELF),
+                    ([2, 1, -2], BOOKSHELF),
+                    ([3, 1, -2], BOOKSHELF),
+                ],
+            ),
+            Self::Mason => (
+                [4, 3],
+                3,
+                2,
+                -2,
+                ([-3, -2], STONECUTTER),
+                &[
+                    ([2, 1, -2], STONE_BRICKS),
+                    ([3, 1, -2], SMOOTH_STONE),
+                    ([3, 2, -2], CHISELED_STONE_BRICKS),
+                ],
+            ),
+            Self::Tannery => (
+                [3, 3],
+                4,
+                3,
+                -1,
+                ([-2, 0], CAULDRON + 2),
+                &[([2, 1, -2], BROWN_WOOL), ([2, 2, -2], OAK_FENCE)],
+            ),
+            Self::FishingHut => (
+                [2, 3],
+                3,
+                2,
+                1,
+                ([1, -2], BARREL),
+                &[
+                    ([-1, 1, -2], OAK_FENCE),
+                    ([-1, 2, -2], OAK_FENCE),
+                    ([1, 1, 0], OAK_SLAB),
+                ],
+            ),
+            Self::Shepherd => (
+                [3, 2],
+                3,
+                2,
+                -1,
+                ([-2, -1], LOOM),
+                &[
+                    ([1, 1, -1], WHITE_WOOL),
+                    ([2, 1, -1], BLUE_WOOL),
+                    ([2, 2, -1], YELLOW_WOOL),
+                ],
+            ),
+            Self::Farmhouse => (
+                [2, 2],
+                3,
+                2,
+                0,
+                ([-1, -1], COMPOSTER),
+                &[([1, 1, 0], CRAFTING_TABLE)],
+            ),
+            _ => return None,
+        };
+        Some(Workshop {
+            room,
+            height,
+            tiers,
+            door,
+            bench,
+            fittings,
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn job_block(self) -> Option<BlockState> {
+        self.workshop()
+            .map(|workshop| workshop.bench.1)
+            .or_else(|| (self == Self::Church).then_some(BREWING_STAND))
+    }
+}
+
+struct Workshop {
+    room: [i32; 2],
+    height: i32,
+    tiers: i32,
+    door: i32,
+    bench: ([i32; 2], BlockState),
+    fittings: &'static [([i32; 3], BlockState)],
+}
+
+pub(super) struct Bed {
+    // Local head block and the adjacent clear floor space for the villager.
+    pub head: [i32; 3],
+    pub spawn: [i32; 2],
 }
 
 pub(super) struct Building {
@@ -81,21 +284,29 @@ impl Building {
     }
 
     pub(super) fn local_bounds(&self) -> Bounds {
+        if let Some(shop) = self.kind.workshop() {
+            let [u, v] = shop.room;
+            let bounds = Bounds::new([-u - 1, -v - 1], [u + 1, v + 1]);
+            return if self.kind == Kind::Farmhouse {
+                Bounds::new([-3, -9], bounds.max)
+            } else {
+                bounds
+            };
+        }
         let [u, v] = match self.kind {
-            // The terrain footprint of a roofed building includes its eaves.
             Kind::Cottage => [3, 3],
-            Kind::TwoStory => [4, 4],
-            Kind::Longhouse => [5, 3],
-            Kind::Smithy => [5, 4],
-            Kind::Hall => [5, 5],
+            Kind::MediumHouse => [5, 3],
+            Kind::LargeHouse => [4, 4],
+            Kind::Hall => [3, 3],
+            Kind::SmallField => [3, 2],
+            Kind::LargeField => [5, 3],
             Kind::Pen => [4, 4],
-            Kind::Warehouse => [2, 3],
+            Kind::Stable => [4, 3],
+            Kind::FlowerBed | Kind::Warehouse => [2, 3],
+            Kind::Fountain => [2, 2],
             Kind::Stall | Kind::Watchtower => [1, 1],
             Kind::Church => return Bounds::new([-4, -10], [4, 7]),
-            Kind::Farm => {
-                let right = if self.key & 4 == 0 { 4 } else { 14 };
-                return Bounds::new([-4, -7], [right, 6]);
-            }
+            _ => unreachable!(),
         };
         Bounds::new([-u, -v], [u, v])
     }
@@ -105,49 +316,97 @@ impl Building {
         Bounds::new(self.column(bounds.min), self.column(bounds.max))
     }
 
-    fn doors(&self) -> &'static [[i32; 2]] {
-        match self.kind {
-            Kind::Cottage => &[[0, 2]],
-            Kind::TwoStory => &[[0, 3]],
-            Kind::Longhouse => &[[-2, 2], [2, 2]],
-            Kind::Church => &[[0, 6]],
-            Kind::Smithy => &[[-2, 3]],
-            Kind::Hall => &[[0, 4]],
-            Kind::Farm => &[[0, 5]],
-            Kind::Warehouse => &[[0, 3]],
-            Kind::Pen | Kind::Stall | Kind::Watchtower => &[],
+    fn door(&self) -> Option<[i32; 2]> {
+        if let Some(shop) = self.kind.workshop() {
+            return Some([shop.door, shop.room[1]]);
         }
+        match self.kind {
+            Kind::Cottage | Kind::MediumHouse | Kind::Hall => Some([0, 2]),
+            Kind::LargeHouse | Kind::Warehouse => Some([0, 3]),
+            Kind::Church => Some([0, 6]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn door_column(&self) -> Option<[i32; 2]> {
+        self.door().map(|p| self.column(p))
     }
 
     pub(super) fn steps(&self) -> impl Iterator<Item = [i32; 2]> + '_ {
-        self.doors().iter().map(|&[u, v]| self.column([u, v + 1]))
+        self.door()
+            .into_iter()
+            .map(|[u, v]| self.column([u, v + 1]))
+    }
+
+    pub(super) fn beds(&self) -> impl Iterator<Item = Bed> {
+        let layout: &[_] = match self.kind {
+            Kind::Cottage => &[([-1, 1, -1], [-1, 1])],
+            Kind::MediumHouse => &[([-3, 1, -1], [-3, 1]), ([3, 1, -1], [3, 1])],
+            Kind::LargeHouse if self.key & 16 == 0 => &[
+                ([-2, 1, -2], [-2, 0]),
+                ([-2, 5, -2], [-2, 0]),
+                ([0, 5, -2], [0, 0]),
+            ],
+            Kind::LargeHouse => &[
+                ([-2, 1, -2], [-2, 0]),
+                ([-2, 5, -2], [-2, 0]),
+                ([0, 5, -2], [0, 0]),
+                ([2, 5, -2], [2, 1]),
+            ],
+            _ => &[],
+        };
+        layout.iter().map(|&(head, spawn)| Bed { head, spawn })
+    }
+
+    // Keep the initial occupants and the door in the same saved chunk.
+    pub(super) fn spawns_in_door_chunk(&self, [x, z]: [i32; 2]) -> bool {
+        let chunk = |[dx, dz]: [i32; 2]| [(x + dx) >> 4, (z + dz) >> 4];
+        let door = self.door_column().map(chunk);
+        self.beds()
+            .all(|bed| Some(chunk(self.column(bed.spawn))) == door)
     }
 
     fn has_raised_room(&self) -> bool {
-        matches!(
-            self.kind,
-            Kind::Cottage | Kind::TwoStory | Kind::Longhouse | Kind::Farm
-        )
+        self.kind.workshop().is_some()
+            || matches!(
+                self.kind,
+                Kind::Cottage | Kind::MediumHouse | Kind::LargeHouse
+            )
     }
 
     fn is_eave(&self, [u, v]: [i32; 2]) -> bool {
-        if self.kind == Kind::Farm {
-            return u.abs() <= 3 && (0..=6).contains(&v) && (u.abs() == 3 || v == 0 || v == 6);
-        }
-        let bounds = self.local_bounds();
-        u == bounds.min[0] || u == bounds.max[0] || v == bounds.min[1] || v == bounds.max[1]
+        let bounds = if self.kind == Kind::Farmhouse {
+            Bounds::square([0, 0], 3)
+        } else {
+            self.local_bounds()
+        };
+        bounds.contains([u, v])
+            && (u == bounds.min[0]
+                || u == bounds.max[0]
+                || v == bounds.min[1]
+                || v == bounds.max[1])
     }
 
     pub(super) fn chests(&self) -> &'static [[i32; 2]] {
         match self.kind {
             Kind::Cottage => &[[0, -1]],
-            Kind::TwoStory => &[[1, -2]],
-            Kind::Longhouse => &[[0, -1]],
+            Kind::LargeHouse => &[[1, -2]],
+            Kind::MediumHouse => &[[-1, -1]],
             Kind::Church => &[[2, -3]],
-            Kind::Smithy => &[[-3, -1]],
-            Kind::Hall => &[[-3, -3]],
-            Kind::Farm => &[[1, 2]],
-            Kind::Pen => &[[-2, -3]],
+            Kind::Armorer
+            | Kind::Weaponsmith
+            | Kind::Toolsmith
+            | Kind::Butcher
+            | Kind::Cartographer
+            | Kind::Fletcher
+            | Kind::Library
+            | Kind::Mason
+            | Kind::Tannery
+            | Kind::FishingHut
+            | Kind::Shepherd
+            | Kind::Farmhouse => &[[0, 0]],
+            Kind::Hall => &[[-1, -1]],
+            Kind::Pen | Kind::Stable => &[[-2, -2]],
             Kind::Warehouse if self.key & 8 == 0 => &[[-1, -2], [0, -2], [1, -2]],
             Kind::Warehouse => &[[-1, -2], [0, -2], [1, -2], [1, 1]],
             Kind::Stall if self.key & 8 == 0 => &[[0, -1]],
@@ -204,7 +463,8 @@ impl Building {
             let top = surface(p);
             style.support(p, top, grade, emit);
             emit(p, grade, style.foundation);
-            for y in grade + 1..=top.max(floor) + 3 {
+            let clearance = if self.kind == Kind::LargeHouse { 7 } else { 3 };
+            for y in grade + 1..=(top + 3).max(floor + clearance) {
                 emit(p, y, AIR);
             }
         }
@@ -217,13 +477,26 @@ impl Building {
         match self.kind {
             Kind::Cottage => {
                 piece.house([2, 2], 0, 3, 2);
-                piece.bed(-1, 1, -1);
                 piece.set(1, 1, -1, CRAFTING_TABLE);
                 piece.roof_light(0, 0, 4, 2);
             }
-            Kind::TwoStory => {
+            Kind::MediumHouse => {
+                piece.house([4, 2], 0, 4, 2);
+                // An opening at the front connects the hearth room and the bedroom.
+                for v in -1..=1 {
+                    for y in 1..=4 {
+                        if v != 1 || y > 2 {
+                            piece.set(0, y, v, style.wall);
+                        }
+                    }
+                }
+                piece.set(2, 1, -1, FURNACE);
+                piece.roof_light(-2, 0, 5, 2);
+                piece.roof_light(2, 0, 5, 2);
+            }
+            Kind::LargeHouse => {
                 piece.house([3, 3], 0, 7, 3);
-                piece.set(-2, 1, -2, FURNACE);
+                piece.set(0, 1, -2, FURNACE);
                 piece.set(-1, 1, -2, CRAFTING_TABLE);
                 for u in -2..=2 {
                     for v in -2..=2 {
@@ -238,39 +511,34 @@ impl Building {
                         LADDER + self.facing.right().opposite() as BlockState,
                     );
                 }
-                piece.bed(-2, 5, -2);
-                piece.bed(0, 5, -2);
                 piece.roof_light(0, 0, 8, 3);
                 piece.set(0, 3, 0, LANTERN + 1);
             }
-            Kind::Longhouse => {
-                piece.house([4, 2], 0, 4, 2);
-                piece.bed(-3, 1, -1);
-                piece.bed(3, 1, -1);
-                if self.key & 16 != 0 {
-                    piece.bed(-1, 1, -1);
-                }
-                piece.set(1, 1, -1, BOOKSHELF);
-                piece.roof_light(0, 0, 5, 2);
-            }
             Kind::Church => piece.church(),
-            Kind::Smithy => piece.smithy(),
             Kind::Hall => piece.hall(),
-            Kind::Farm => {
-                piece.house([2, 2], 3, 3, 2);
-                piece.set(-1, 1, 2, CRAFTING_TABLE);
-                piece.roof_light(0, 3, 4, 2);
-                piece.field(0, self.key);
-                if self.key & 4 != 0 {
-                    piece.field(10, roll(self.key, 107));
-                }
-            }
+            Kind::SmallField => piece.field(self.local_bounds(), self.key),
+            Kind::LargeField => piece.field(self.local_bounds(), self.key),
             Kind::Pen => piece.pen(),
+            Kind::Stable => piece.stable(),
+            Kind::FlowerBed => piece.flower_bed(self.key),
+            Kind::Fountain => piece.fountain(),
             Kind::Warehouse => piece.warehouse(),
             Kind::Stall => piece.stall(self.key),
             Kind::Watchtower => piece.watchtower(),
+            kind => {
+                piece.workshop(&kind.workshop().unwrap(), kind);
+                if kind == Kind::Farmhouse {
+                    piece.field(Bounds::new([-3, -9], [3, -4]), self.key);
+                }
+            }
         }
-        for &[u, v] in self.doors() {
+        for Bed {
+            head: [u, y, v], ..
+        } in self.beds()
+        {
+            piece.bed(u, y, v);
+        }
+        if let Some([u, v]) = self.door() {
             for upper in [false, true] {
                 piece.set(
                     u,
@@ -420,7 +688,8 @@ impl<F: FnMut(i32, i32, i32, BlockState)> Painter<F> {
         for u in -1..=1 {
             self.set(u, 1, -3, self.style.slab);
         }
-        self.set(0, 2, -3, LANTERN);
+        self.set(0, 1, -3, self.style.foundation);
+        self.set(0, 2, -3, BREWING_STAND);
         for u in -2_i32..=2 {
             for v in -10..=-6 {
                 self.set(u, 9, v, self.style.foundation);
@@ -454,70 +723,94 @@ impl<F: FnMut(i32, i32, i32, BlockState)> Painter<F> {
         BlockState::from(matches!(self.facing, Direction::East | Direction::West))
     }
 
-    fn smithy(&mut self) {
-        self.house([4, 3], 0, 4, 2);
-        for v in -2..=3 {
-            for y in 1..=3 {
-                self.set(4, y, v, AIR);
-                if v == 3 {
-                    self.set(3, y, v, AIR);
+    fn workshop(&mut self, shop: &Workshop, kind: Kind) {
+        self.house(shop.room, 0, shop.height, shop.tiers);
+        let ([u, v], state) = shop.bench;
+        let rotation = self.facing as BlockState;
+        let state = match state {
+            BLAST_FURNACE | SMOKER => state + rotation * 2,
+            GRINDSTONE | STONECUTTER | LOOM | LECTERN => state + rotation,
+            _ => state,
+        };
+        self.set(u, 1, v, state);
+        for &([u, y, v], state) in shop.fittings {
+            self.set(
+                u,
+                y,
+                v,
+                if state == ANVIL {
+                    ANVIL + self.axis()
+                } else {
+                    state
+                },
+            );
+        }
+        let [width, depth] = shop.room;
+        match kind {
+            Kind::Armorer | Kind::Butcher => {
+                // A chimney rises out of the back slope above the furnace.
+                for y in shop.height..=shop.height + shop.tiers + 2 {
+                    self.set(u, y, -depth, STONE_BRICKS);
                 }
             }
-        }
-        for u in 0..=2 {
-            for v in -3..=-1 {
-                self.set(u, 0, v, STONE_BRICKS);
-                self.set(
-                    u,
-                    1,
-                    v,
-                    if u == 1 && v == -2 {
-                        LAVA
-                    } else {
-                        STONE_BRICKS
-                    },
-                );
+            Kind::Fletcher | Kind::FishingHut => {
+                for y in 0..=shop.height {
+                    self.set(
+                        width,
+                        y,
+                        depth + 1,
+                        if y == 0 {
+                            self.style.wall
+                        } else {
+                            self.style.pillar
+                        },
+                    );
+                }
             }
+            Kind::Library | Kind::Cartographer => {
+                for u in -1..=1 {
+                    self.set(u, 3, -depth, GLASS);
+                }
+            }
+            _ => {}
         }
-        self.set(-3, 1, -2, FURNACE);
-        self.set(-2, 1, -2, FURNACE);
-        self.set(2, 1, 1, ANVIL + self.axis());
-        self.roof_light(2, 0, 5, 2);
+        self.roof_light(0, 0, shop.height + 1, shop.tiers);
     }
 
     fn hall(&mut self) {
-        self.house([4, 4], 0, 5, 3);
-        for u in -2..=2 {
-            self.set(u, 1, -3, BOOKSHELF);
-            self.set(u, 1, 0, self.style.slab);
-            self.set(u, 1, -1, self.facing.stair(self.style.stairs));
-            self.set(u, 1, 1, self.facing.opposite().stair(self.style.stairs));
-        }
-        self.roof_light(0, 0, 6, 3);
+        self.house([2, 2], 0, 5, 2);
+        self.set(0, 1, 0, self.style.slab);
+        self.set(-1, 1, 0, self.facing.right().stair(self.style.stairs));
+        self.set(
+            1,
+            1,
+            0,
+            self.facing.right().opposite().stair(self.style.stairs),
+        );
+        self.set(0, 1, -1, self.style.pillar);
+        self.set(0, 2, -1, BELL + self.axis());
+        self.roof_light(0, 0, 6, 2);
     }
 
-    fn field(&mut self, center: i32, key: u64) {
+    fn field(&mut self, bounds: Bounds, key: u64) {
         let (crop, stages) =
             [(WHEAT, 8), (CARROTS, 4), (POTATOES, 4), (BEETROOTS, 4)][(key % 4) as usize];
-        for u in -4_i32..=4 {
-            for v in -7..=-1 {
-                let edge = u.abs() == 4 || v == -7 || v == -1;
-                let state = if edge {
-                    self.style.pillar
-                } else if u == 0 {
-                    WATER
-                } else {
-                    MOIST_FARMLAND
-                };
-                self.set(u + center, 0, v, state);
-                if !edge && u != 0 {
-                    self.set(
-                        u + center,
-                        1,
-                        v,
-                        crop + (roll(key, (u + 5) as u64) % stages) as BlockState,
-                    );
-                }
+        for [u, v] in bounds.columns() {
+            let edge = u == bounds.min[0]
+                || u == bounds.max[0]
+                || v == bounds.min[1]
+                || v == bounds.max[1];
+            let state = if edge {
+                self.style.pillar
+            } else if u == 0 {
+                WATER
+            } else {
+                MOIST_FARMLAND
+            };
+            self.set(u, 0, v, state);
+            if !edge && u != 0 {
+                let age = roll(key, ((u + 5) * 16 + v + 9) as u64) % stages;
+                self.set(u, 1, v, crop + age as BlockState);
             }
         }
     }
@@ -540,22 +833,61 @@ impl<F: FnMut(i32, i32, i32, BlockState)> Painter<F> {
                 }
             }
         }
-        for u in -3_i32..=3 {
-            for v in -3..=-1 {
-                self.set(u, 4, v, self.style.slab);
-                if u.abs() == 3 && v != -2 {
-                    for y in 1..=3 {
-                        self.set(u, y, v, self.style.pillar);
-                    }
+    }
+
+    fn stable(&mut self) {
+        self.hip([4, 3], 0, 4, 2);
+        for u in [-3, 0, 3] {
+            for v in [-2, 2] {
+                for y in 1..=3 {
+                    self.set(u, y, v, self.style.pillar);
+                }
+            }
+            for v in -1..=1 {
+                self.set(u, 1, v, OAK_FENCE);
+            }
+        }
+        for u in [-2, -1, 1, 2] {
+            self.set(u, 1, -2, self.facing.stair(self.style.stairs));
+            self.set(u, 0, -1, MOIST_FARMLAND);
+            self.set(u, 1, -1, RIPE_WHEAT);
+        }
+        self.set(0, 3, 0, LANTERN + 1);
+    }
+
+    fn flower_bed(&mut self, key: u64) {
+        for u in -2_i32..=2 {
+            for v in -3_i32..=3 {
+                if u.abs() == 2 || v.abs() == 3 {
+                    self.set(u, 1, v, self.style.slab);
+                } else {
+                    self.set(u, 0, v, GRASS_BLOCK);
+                    let flowers = [RED_FLOWER, YELLOW_FLOWER, OXEYE_DAISY];
+                    self.set(
+                        u,
+                        1,
+                        v,
+                        flowers[(roll(key, ((u + 2) * 7 + v + 3) as u64) % 3) as usize],
+                    );
                 }
             }
         }
-        for u in -2..=2 {
-            self.set(u, 0, -2, if u == 0 { WATER } else { MOIST_FARMLAND });
-            if u != 0 {
-                self.set(u, 1, -2, RIPE_WHEAT);
+    }
+
+    fn fountain(&mut self) {
+        for u in -2_i32..=2 {
+            for v in -2_i32..=2 {
+                let distance = u.abs().max(v.abs());
+                let state = match distance {
+                    0 => self.style.pillar,
+                    1 => WATER,
+                    _ => self.style.foundation,
+                };
+                self.set(u, 1, v, state);
             }
         }
+        self.set(0, 2, 0, self.style.slab);
+        self.set(0, 3, 0, LANTERN);
     }
 
     fn warehouse(&mut self) {

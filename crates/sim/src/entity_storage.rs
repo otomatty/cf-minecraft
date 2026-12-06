@@ -17,6 +17,7 @@ const DAMAGED_ITEM: u8 = 2;
 const SHEEP: u8 = 3;
 const VILLAGER: u8 = 4;
 const TRADING_VILLAGER: u8 = 5;
+const VILLAGE_RESIDENT: u8 = 6;
 const MIN_RECORD_BYTES: usize = 1 + 2 + 1 + 6 * 8 + 2 * 4;
 
 pub(super) enum SavedEntity<M = Mob, I = Entity> {
@@ -63,14 +64,18 @@ pub(super) fn read_saved_entities(
     let mut entities = Vec::new();
     for _ in 0..count {
         entities.push(match r.u8()? {
-            tag @ (ANIMAL | SHEEP | VILLAGER | TRADING_VILLAGER) => {
-                SavedEntity::Animal(Mob::read_saved(
+            tag @ (ANIMAL | SHEEP | VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT) => {
+                let mut mob = Mob::read_saved(
                     chunk,
                     r,
                     tag == SHEEP,
-                    matches!(tag, VILLAGER | TRADING_VILLAGER),
-                    tag == TRADING_VILLAGER,
-                )?)
+                    matches!(tag, VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT),
+                    matches!(tag, TRADING_VILLAGER | VILLAGE_RESIDENT),
+                )?;
+                if tag == VILLAGE_RESIDENT {
+                    mob.read_village_plaza(r)?;
+                }
+                SavedEntity::Animal(mob)
             }
             tag @ (ITEM | DAMAGED_ITEM) => {
                 let item = r.u16()?;
@@ -137,6 +142,7 @@ impl Server {
                 SavedEntity::Animal(mob) => {
                     w.u8(match mob.kind {
                         MobKind::Sheep => SHEEP,
+                        MobKind::Villager if mob.village_plaza().is_some() => VILLAGE_RESIDENT,
                         MobKind::Villager => TRADING_VILLAGER,
                         _ => ANIMAL,
                     });

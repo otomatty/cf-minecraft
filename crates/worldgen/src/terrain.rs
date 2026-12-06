@@ -59,6 +59,7 @@ pub struct ColumnInfo {
 pub struct TerrainGenerator {
     pub(crate) seed: i64,
     pub(crate) caves: crate::caves::Caves,
+    pub(crate) village_layouts: crate::village::LayoutCache,
     temperature: Fbm,
     humidity: Fbm,
     version: Version,
@@ -498,6 +499,7 @@ impl TerrainGenerator {
         Self {
             seed,
             caves: crate::caves::Caves::new(seed),
+            village_layouts: Default::default(),
             temperature: field(seed, 0xa197_854b_32cd_601e, 2),
             humidity: field(seed, 0x732e_b190_4ac5_d86f, 3),
             version: Version::V1(NoiseV1::new(seed)),
@@ -510,6 +512,7 @@ impl TerrainGenerator {
             Generator::Terrain2 => Some(Self {
                 seed,
                 caves: crate::caves::Caves::new(seed),
+                village_layouts: Default::default(),
                 temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
                 humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
                 version: Version::V2(Box::new(NoiseV2::new(seed))),
@@ -1676,7 +1679,7 @@ mod tests {
 
     #[test]
     fn terrain2_reference_fingerprint() {
-        assert_eq!(terrain2_fingerprint(2026), 0x045e356d35cb853b);
+        assert_eq!(terrain2_fingerprint(2026), 0x8346e56ef438ffb4);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

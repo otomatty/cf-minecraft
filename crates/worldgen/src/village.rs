@@ -1,8 +1,13 @@
-//! Terrain2 villages. Geometry is fixed before any building site is checked.
+//! Terrain2 villages. A shared layout assigns roadside lots before chunk clipping.
 mod buildings;
 mod layout;
 mod loot;
 mod style;
+
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 
 use jmath::mix_stafford13;
 use world::{
@@ -138,6 +143,32 @@ fn roll(key: u64, purpose: u64) -> u64 {
     mix_stafford13(key.wrapping_add(purpose.wrapping_mul(0x9e37_79b9_7f4a_7c15)))
 }
 
+#[derive(Default)]
+pub(crate) struct LayoutCache(Mutex<VecDeque<([i32; 2], Arc<Layout>)>>);
+
+impl LayoutCache {
+    fn get_or_build(&self, center: [i32; 2], build: impl FnOnce() -> Layout) -> Arc<Layout> {
+        {
+            let mut entries = self.0.lock().unwrap();
+            if let Some(index) = entries.iter().position(|(pos, _)| *pos == center) {
+                let entry = entries.remove(index).unwrap();
+                let layout = Arc::clone(&entry.1);
+                entries.push_back(entry);
+                return layout;
+            }
+        }
+        let layout = Arc::new(build());
+        let mut entries = self.0.lock().unwrap();
+        if !entries.iter().any(|(pos, _)| *pos == center) {
+            if entries.len() == 16 {
+                entries.pop_front();
+            }
+            entries.push_back((center, Arc::clone(&layout)));
+        }
+        layout
+    }
+}
+
 pub(crate) struct Village {
     pub(crate) center: [i32; 3],
     size: usize,
@@ -163,6 +194,43 @@ impl Village {
         Style::for_biome(biome, roll(self.key, 2) & 1 != 0)
     }
 
+    fn layout(
+        &self,
+        terrain: &TerrainGenerator,
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) -> Arc<Layout> {
+        terrain
+            .village_layouts
+            .get_or_build(self.position(), || self.build_layout(terrain, surface))
+    }
+
+    fn build_layout(
+        &self,
+        terrain: &TerrainGenerator,
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) -> Layout {
+        let [x, _, z] = self.center;
+        let near_water = Direction::ALL.into_iter().any(|direction| {
+            let [x, z] = direction.offset([x, z], self.extent());
+            surface(x, z) <= SEA_LEVEL
+        });
+        Layout::new(self.size, self.key, [x, z], near_water, |lot| {
+            self.floor(terrain, lot, surface).is_some()
+        })
+    }
+
+    fn floor(
+        &self,
+        terrain: &TerrainGenerator,
+        lot: &Building,
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) -> Option<i32> {
+        let [x, y, z] = self.center;
+        lot.floor(y, &mut |[dx, dz]| surface(x + dx, z + dz), |[dx, dz]| {
+            has_entrance(terrain, x + dx, z + dz)
+        })
+    }
+
     fn blocks(
         &self,
         terrain: &TerrainGenerator,
@@ -173,7 +241,7 @@ impl Village {
         let [x, h0, z] = self.center;
         let clip = bounds.relative_to([x, z]);
         let style = self.style(terrain);
-        let layout = Layout::new(self.size, self.key);
+        let layout = self.layout(terrain, surface);
         let mut surface = |[dx, dz]: [i32; 2]| surface(x + dx, z + dz);
         let range = Bounds::square([0, 0], self.extent());
         let mut emit = |[dx, dz]: [i32; 2], y, state| {
@@ -364,6 +432,9 @@ pub(crate) fn plan(
         Some(chunk),
         surface,
     )
+    .into_iter()
+    .filter(|village| village.layout(terrain, surface).viable)
+    .collect()
 }
 
 pub(crate) fn place(
@@ -402,20 +473,81 @@ pub fn village_centers(seed: i64, x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<[i3
         &mut surface,
     )
     .into_iter()
+    .filter(|village| village.layout(&terrain, &mut surface).viable)
     .map(|v| v.center)
     .collect()
 }
 
+/// A new occupant of a generated residence. Coordinates identify the air block
+/// at its feet, its bed's head block, and the village center.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VillagerSpawn {
+    pub position: [i32; 3],
+    pub bed: [i32; 3],
+    pub plaza: [i32; 3],
+}
+
+/// Each residence is assigned to the chunk containing its lower door block.
+pub fn village_villagers(seed: i64, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
+    terrain.village_villagers(cx, cz)
+}
+
+impl TerrainGenerator {
+    /// Initial occupants owned by a newly generated Terrain2 chunk.
+    pub fn village_villagers(&self, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
+        if self.generator() != Generator::Terrain2 {
+            return Vec::new();
+        }
+        let mut surface = self.surface_sampler();
+        let bounds = Bounds::chunk(cx, cz);
+        let mut villagers = Vec::new();
+        for village in plan(self, cx, cz, &mut surface) {
+            let [x, _, z] = village.center;
+            let clip = bounds.relative_to([x, z]);
+            if !clip.expanded(village.extent()).contains([0, 0]) {
+                continue;
+            }
+            for lot in &village.layout(self, &mut surface).lots {
+                if lot.beds().next().is_none()
+                    || !lot.door_column().is_some_and(|p| clip.contains(p))
+                {
+                    continue;
+                }
+                if let Some(floor) = village.floor(self, lot, &mut surface) {
+                    villagers.extend(lot.beds().map(|bed| {
+                        let [u, y, v] = bed.head;
+                        let [bx, bz] = lot.column([u, v]);
+                        let [px, pz] = lot.column(bed.spawn);
+                        VillagerSpawn {
+                            position: [x + px, floor + y, z + pz],
+                            bed: [x + bx, floor + y, z + bz],
+                            plaza: village.center,
+                        }
+                    }));
+                }
+            }
+        }
+        villagers
+    }
+}
+
 pub(crate) fn nearest_village(terrain: &TerrainGenerator) -> Option<[i32; 3]> {
-    find_villages(
+    let mut surface = terrain.surface_sampler();
+    let mut villages = find_villages(
         terrain,
         Bounds::square([0, 0], CENTER_SEARCH),
         None,
-        &mut terrain.surface_sampler(),
-    )
-    .into_iter()
-    .map(|v| v.center)
-    .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
+        &mut surface,
+    );
+    villages.sort_unstable_by_key(|village| {
+        let [x, _, z] = village.center;
+        (x * x + z * z, z, x)
+    });
+    villages
+        .into_iter()
+        .find(|village| village.layout(terrain, &mut surface).viable)
+        .map(|village| village.center)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use super::{
-    buildings::Kind, coordinate_hash, find_villages, has_entrance, roll, Bounds, Generator, Layout,
-    TerrainGenerator, EXTENTS,
+    buildings::Kind, coordinate_hash, find_villages, roll, Bounds, Generator, TerrainGenerator,
+    EXTENTS,
 };
 
 type Entry = (&'static str, u8, u8, u64);
@@ -16,7 +16,7 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("stick", 2, 6, 3),
             ("wheat_seeds", 2, 5, 2),
         ],
-        Kind::TwoStory => &[
+        Kind::LargeHouse => &[
             ("bread", 2, 5, 6),
             ("apple", 1, 4, 5),
             ("coal", 2, 5, 4),
@@ -24,7 +24,7 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("string", 1, 4, 3),
             ("wheat", 2, 6, 4),
         ],
-        Kind::Longhouse => &[
+        Kind::MediumHouse => &[
             ("bread", 2, 6, 6),
             ("apple", 1, 3, 4),
             ("leather", 1, 4, 3),
@@ -38,7 +38,7 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("apple", 1, 4, 4),
             ("gold_ingot", 1, 2, 1),
         ],
-        Kind::Smithy => &[
+        Kind::Toolsmith => &[
             ("iron_ingot", 2, 6, 8),
             ("iron_pickaxe", 1, 1, 2),
             ("iron_axe", 1, 1, 2),
@@ -53,7 +53,7 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("apple", 1, 4, 5),
             ("leather", 1, 3, 4),
         ],
-        Kind::Farm => &[
+        Kind::Farmhouse => &[
             ("wheat", 3, 12, 7),
             ("wheat_seeds", 2, 8, 6),
             ("carrot", 2, 7, 5),
@@ -61,7 +61,7 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("beetroot_seeds", 2, 7, 4),
             ("beetroot", 2, 7, 4),
         ],
-        Kind::Pen => &[
+        Kind::Pen | Kind::Stable => &[
             ("wheat", 3, 10, 7),
             ("leather", 1, 4, 5),
             ("feather", 1, 5, 4),
@@ -83,7 +83,61 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
             ("string", 1, 4, 4),
             ("lantern", 1, 1, 2),
         ],
-        Kind::Watchtower => &[],
+        Kind::Armorer => &[
+            ("iron_ingot", 1, 5, 6),
+            ("coal", 2, 6, 5),
+            ("iron_helmet", 1, 1, 1),
+        ],
+        Kind::Weaponsmith => &[
+            ("iron_ingot", 1, 4, 5),
+            ("stick", 2, 8, 4),
+            ("iron_sword", 1, 1, 1),
+        ],
+        Kind::Butcher => &[
+            ("raw_porkchop", 2, 6, 6),
+            ("cooked_chicken", 1, 3, 4),
+            ("coal", 1, 4, 3),
+        ],
+        Kind::Cartographer => &[
+            ("glass", 2, 5, 5),
+            ("blue_wool", 1, 3, 3),
+            ("torch", 2, 5, 4),
+        ],
+        Kind::Fletcher => &[
+            ("arrow", 3, 12, 6),
+            ("stick", 3, 9, 5),
+            ("feather", 1, 4, 4),
+        ],
+        Kind::Library => &[
+            ("bookshelf", 1, 2, 3),
+            ("feather", 1, 4, 5),
+            ("lantern", 1, 2, 4),
+        ],
+        Kind::Mason => &[
+            ("stone_bricks", 2, 8, 5),
+            ("smooth_stone", 2, 6, 4),
+            ("chiseled_stone_bricks", 1, 2, 2),
+        ],
+        Kind::Tannery => &[
+            ("leather", 2, 7, 6),
+            ("leather_boots", 1, 1, 2),
+            ("brown_wool", 1, 3, 3),
+        ],
+        Kind::FishingHut => &[
+            ("string", 2, 8, 5),
+            ("ink_sac", 1, 4, 4),
+            ("water_bucket", 1, 1, 2),
+        ],
+        Kind::Shepherd => &[
+            ("white_wool", 2, 6, 6),
+            ("blue_wool", 1, 3, 3),
+            ("wheat", 2, 6, 5),
+        ],
+        Kind::SmallField
+        | Kind::LargeField
+        | Kind::FlowerBed
+        | Kind::Fountain
+        | Kind::Watchtower => &[],
     }
 }
 
@@ -91,31 +145,36 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
 /// chunk generation. Unknown positions and watchtowers have no loot.
 pub fn chest_loot(seed: i64, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u8)> {
     let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
-    let mut surface = terrain.surface_sampler();
-    for village in find_villages(
-        &terrain,
-        Bounds::square([x, z], EXTENTS[2]),
-        None,
-        &mut surface,
-    ) {
-        let [vx, plaza_y, vz] = village.center;
-        let relative = [x - vx, z - vz];
-        if !Bounds::square([0, 0], village.extent()).contains(relative) {
-            continue;
+    terrain.chest_loot([x, y, z])
+}
+
+impl TerrainGenerator {
+    /// Initial contents for the generated village chest at this position.
+    pub fn chest_loot(&self, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u8)> {
+        if self.generator() != Generator::Terrain2 {
+            return Vec::new();
         }
-        for lot in Layout::new(village.size, village.key).lots {
-            if lot.chests().iter().any(|&p| lot.column(p) == relative)
-                && lot.floor(
-                    plaza_y,
-                    &mut |[dx, dz]| surface(vx + dx, vz + dz),
-                    |[dx, dz]| has_entrance(&terrain, vx + dx, vz + dz),
-                ) == Some(y - 1)
-            {
-                return draw(seed, [x, y, z], lot.kind);
+        let mut surface = self.surface_sampler();
+        for village in find_villages(self, Bounds::square([x, z], EXTENTS[2]), None, &mut surface) {
+            let [vx, _, vz] = village.center;
+            let relative = [x - vx, z - vz];
+            if !Bounds::square([0, 0], village.extent()).contains(relative) {
+                continue;
+            }
+            let layout = village.layout(self, &mut surface);
+            if !layout.viable {
+                continue;
+            }
+            for lot in &layout.lots {
+                if lot.chests().iter().any(|&p| lot.column(p) == relative)
+                    && village.floor(self, lot, &mut surface) == Some(y - 1)
+                {
+                    return draw(self.seed, [x, y, z], lot.kind);
+                }
             }
         }
+        Vec::new()
     }
-    Vec::new()
 }
 
 pub(super) fn draw(seed: i64, [x, y, z]: [i32; 3], kind: Kind) -> Vec<(usize, &'static str, u8)> {

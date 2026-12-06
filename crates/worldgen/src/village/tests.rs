@@ -7,20 +7,24 @@ fn terrain2(seed: i64) -> TerrainGenerator {
     TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
 }
 
-fn nearest_first(terrain: &TerrainGenerator) -> Vec<Village> {
+fn nearest_first(terrain: &TerrainGenerator) -> impl Iterator<Item = Village> + '_ {
     let bounds = Bounds::square([0, 0], CENTER_SEARCH);
-    let mut villages = find_villages(terrain, bounds, None, &mut terrain.surface_sampler());
+    let mut surface = terrain.surface_sampler();
+    let mut villages = find_villages(terrain, bounds, None, &mut surface);
     villages.sort_unstable_by_key(|v| {
         let [x, _, z] = v.center;
         (x * x + z * z, z, x)
     });
     villages
+        .into_iter()
+        .filter(move |v| v.layout(terrain, &mut surface).viable)
 }
 
 fn assert_geometry(village: &Village, layout: &Layout) {
     assert!((2 + village.size..=3 + village.size).contains(&layout.trunks));
     assert!((6..=10).contains(&layout.plaza.max[0].abs_diff(layout.plaza.min[0])));
     let range = Bounds::square([0, 0], village.extent());
+    assert!(layout.viable);
     let mut used: BTreeSet<_> = layout.plaza.columns().collect();
     for &p in &layout.roads {
         assert!(range.contains(p) && used.insert(p));
@@ -32,7 +36,11 @@ fn assert_geometry(village: &Village, layout: &Layout) {
         let padded = lot.footprint().expanded(1);
         for p in padded.columns() {
             assert!(
-                range.contains(p) && !used.contains(&p),
+                range.contains(p)
+                    && (!used.contains(&p)
+                        || (lot.kind == Kind::Hall
+                            && layout.plaza.contains(p)
+                            && !lot.footprint().contains(p))),
                 "{:?} overlaps at {p:?}",
                 lot.kind
             );
@@ -43,9 +51,27 @@ fn assert_geometry(village: &Village, layout: &Layout) {
     for kind in Kind::ALL {
         assert!(counts[kind as usize] <= kind.cap());
     }
-    if village.size > 0 {
-        assert_eq!(counts[Kind::Church as usize], 1, "{:?}", village.center);
-    }
+    let (min, max) = Layout::workplace_range(village.size);
+    let workplaces: usize = Kind::WORKPLACES
+        .iter()
+        .map(|&kind| counts[kind as usize])
+        .sum();
+    assert!(
+        (min..=max).contains(&workplaces),
+        "{:?}: {workplaces} shops",
+        village.center
+    );
+    assert_eq!(counts[Kind::Hall as usize], 1, "{:?}", village.center);
+    assert_eq!(counts[Kind::Farmhouse as usize], 1, "{:?}", village.center);
+    let hall = layout
+        .lots
+        .iter()
+        .find(|lot| lot.kind == Kind::Hall)
+        .unwrap();
+    let step = hall.steps().next().unwrap();
+    assert!(Direction::ALL
+        .into_iter()
+        .any(|d| layout.plaza.contains(d.offset(step, 1))));
     for &p in &layout.lamps {
         assert!(range.contains(p));
         assert!(layout.plaza.contains(p) || used.insert(p));
@@ -107,8 +133,13 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
     let mut tree_removed = false;
     for seed in [2026, 0, -71] {
         let terrain = terrain2(seed);
-        let villages = nearest_first(&terrain);
-        assert!(villages.len() >= 3, "seed {seed}");
+        let reverse = terrain2(seed);
+        let mut found = BTreeSet::new();
+        let villages: Vec<_> = nearest_first(&terrain)
+            .filter(|village| found.insert(village.size))
+            .take(3)
+            .collect();
+        assert_eq!(villages.len(), 3, "seed {seed}");
         for size in 0..3 {
             let village = villages
                 .iter()
@@ -116,7 +147,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
                 .expect("each seed has every size");
             sizes.insert(village.size);
             let [x, _, z] = village.center;
-            let layout = Layout::new(village.size, village.key);
+            let layout = village.layout(&terrain, &mut terrain.surface_sampler());
             assert_geometry(village, &layout);
             assert_foundation_terrain(&terrain, village, &layout);
             let range = Bounds::square([x, z], village.extent());
@@ -150,7 +181,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
                 .collect();
             for expected in forward.into_iter().rev() {
                 let (cx, cz) = (expected.cx, expected.cz);
-                let chunk = terrain.generate(cx, cz);
+                let chunk = reverse.generate(cx, cz);
                 let baseline = terrain.generate_without_structures(cx, cz);
                 assert_eq!(expected, chunk, "seed {seed}, chunk {cx} {cz}");
                 let at = |n: i32| n.rem_euclid(16) as usize;
@@ -211,7 +242,7 @@ fn loot_uses_distinct_slots_and_registered_items() {
         assert!(names
             .iter()
             .all(|name| world::items::by_name(name).is_some()));
-        if kind == Kind::Watchtower {
+        if table.is_empty() {
             assert!(loot::draw(2026, [0, 0, 0], kind).is_empty());
             continue;
         }
@@ -237,11 +268,19 @@ fn loot_uses_distinct_slots_and_registered_items() {
 #[test]
 fn buildings_and_loot_appear_in_generated_villages() {
     let mut counts = [0; Kind::ALL.len()];
+    let mut distribution = BTreeMap::new();
+    let mut per_seed = Vec::new();
     for seed in [2026, 0, -71] {
         let terrain = terrain2(seed);
-        for village in nearest_first(&terrain).into_iter().take(6) {
+        let mut seed_counts = [0; Kind::ALL.len()];
+        let mut decor = [0; 2];
+        for village in nearest_first(&terrain).take(6) {
+            let mut placed = [0; Kind::ALL.len()];
             let [x, h0, z] = village.center;
-            let layout = Layout::new(village.size, village.key);
+            let layout = village.layout(&terrain, &mut terrain.surface_sampler());
+            decor[0] += layout.lamps.len();
+            decor[1] += 1;
+            assert_geometry(&village, &layout);
             let range = Bounds::square([x, z], village.extent());
             let mut surface = terrain.surface_sampler();
             let mut reference = BTreeMap::new();
@@ -256,29 +295,59 @@ fn buildings_and_loot_appear_in_generated_villages() {
                 else {
                     continue;
                 };
-                counts[lot.kind as usize] += 1;
-                let names: BTreeSet<_> = reference
+                placed[lot.kind as usize] += 1;
+                let states: Vec<_> = reference
                     .iter()
                     .filter(|(&[bx, _, bz], _)| lot.footprint().contains([bx - x, bz - z]))
-                    .map(|(_, &state)| info(state).name)
+                    .map(|(_, &state)| state)
                     .collect();
+                let names: BTreeSet<_> = states.iter().map(|&state| info(state).name).collect();
+                if let Some(job) = lot.kind.job_block() {
+                    assert_eq!(
+                        states
+                            .iter()
+                            .filter(|&&state| info(state).name == info(job).name)
+                            .count(),
+                        1
+                    );
+                    assert_eq!(
+                        states
+                            .iter()
+                            .filter(|&&state| Kind::WORKPLACES
+                                .into_iter()
+                                .chain([Kind::Church])
+                                .any(
+                                    |kind| info(kind.job_block().unwrap()).name == info(state).name
+                                ))
+                            .count(),
+                        1
+                    );
+                }
                 let markers: &[&str] = match lot.kind {
                     Kind::Cottage => &["bed", "chest", "lantern"],
-                    Kind::TwoStory => &["bed", "ladder", "furnace"],
-                    Kind::Longhouse => &["bed", "bookshelf"],
+                    Kind::LargeHouse => &["bed", "ladder", "furnace"],
+                    Kind::MediumHouse => &["bed", "furnace"],
                     Kind::Church => &["bell", "lantern"],
-                    Kind::Smithy => &["anvil", "lava", "furnace"],
-                    Kind::Hall => &["bookshelf", "lantern"],
-                    Kind::Farm => &["farmland", "water"],
-                    Kind::Pen => &["oak_fence", "wheat", "water"],
+                    Kind::Weaponsmith => &["anvil", "grindstone", "lantern"],
+                    Kind::Library => &["bookshelf", "lectern", "lantern"],
+                    Kind::Hall => &["bell", "lantern"],
+                    Kind::SmallField | Kind::LargeField | Kind::Farmhouse => &["farmland", "water"],
+                    Kind::Pen => &["oak_fence", "grass_block"],
+                    Kind::Stable => &["oak_fence", "lantern"],
+                    Kind::FlowerBed => &["grass_block"],
+                    Kind::Fountain => &["water", "lantern"],
                     Kind::Warehouse => &["chest", "cobblestone_slab"],
                     Kind::Stall => &["oak_fence", "white_wool"],
                     Kind::Watchtower => &["ladder", "lantern"],
+                    _ => &["lantern", "chest"],
                 };
                 for marker in markers {
                     assert!(names.contains(marker), "{:?} missing {marker}", lot.kind);
                 }
-                if matches!(lot.kind, Kind::Cottage | Kind::TwoStory | Kind::Longhouse) {
+                if matches!(
+                    lot.kind,
+                    Kind::Cottage | Kind::LargeHouse | Kind::MediumHouse
+                ) {
                     assert!(names.iter().any(|name| name.ends_with("_door")));
                 }
                 if lot.kind == Kind::Stall {
@@ -290,12 +359,33 @@ fn buildings_and_loot_appear_in_generated_villages() {
                     let [dx, dz] = lot.column(local);
                     let pos = [x + dx, floor + 1, z + dz];
                     assert_eq!(reference.get(&pos), Some(&CHEST));
-                    assert_eq!(chest_loot(seed, pos), loot::draw(seed, pos, lot.kind));
-                    assert!(chest_loot(seed, [pos[0], pos[1] + 1, pos[2]]).is_empty());
+                    assert_eq!(terrain.chest_loot(pos), loot::draw(seed, pos, lot.kind));
+                    assert!(terrain.chest_loot([pos[0], pos[1] + 1, pos[2]]).is_empty());
                 }
             }
+            for kind in Kind::ALL {
+                assert!(placed[kind as usize] <= kind.cap());
+                seed_counts[kind as usize] += placed[kind as usize];
+                counts[kind as usize] += placed[kind as usize];
+            }
+            let fields = placed[Kind::SmallField as usize] + placed[Kind::LargeField as usize];
+            assert!((1..=4).contains(&fields));
+            let workplaces: usize = Kind::WORKPLACES
+                .iter()
+                .map(|&kind| placed[kind as usize])
+                .sum();
+            let (min, max) = Layout::workplace_range(village.size);
+            assert!(
+                (min..=max).contains(&workplaces),
+                "{:?}: {workplaces} shops",
+                village.center
+            );
+            *distribution.entry((village.size, workplaces)).or_insert(0) += 1;
         }
+        per_seed.push((seed, seed_counts, decor));
     }
+    eprintln!("Per-seed building counts and [lamps, plaza fountains]: {per_seed:?}");
+    eprintln!("Workplace distribution: {distribution:?}");
     eprintln!(
         "Placed counts in 18 villages: {:?}",
         Kind::ALL.into_iter().zip(counts).collect::<Vec<_>>()
@@ -306,9 +396,82 @@ fn buildings_and_loot_appear_in_generated_villages() {
 }
 
 #[test]
+fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
+    let terrain = terrain2(2026);
+    let village = &nearest_first(&terrain).next().unwrap();
+    let [x, _, z] = village.center;
+    let range = Bounds::square([x, z], village.extent());
+    let layout = village.layout(&terrain, &mut terrain.surface_sampler());
+    let mut blocks = BTreeMap::new();
+    village.blocks(
+        &terrain,
+        range,
+        &mut terrain.surface_sampler(),
+        |x, y, z, state| {
+            blocks.insert([x, y, z], state);
+        },
+    );
+    let mut expected = BTreeMap::<_, BTreeSet<_>>::new();
+    let mut all_beds = BTreeSet::new();
+    let mut positions = BTreeSet::new();
+    for lot in &layout.lots {
+        if lot.beds().next().is_none() {
+            continue;
+        }
+        let Some(floor) = village.floor(&terrain, lot, &mut terrain.surface_sampler()) else {
+            continue;
+        };
+        let [door_x, door_z] = lot.door_column().unwrap();
+        let door = blocks[&[x + door_x, floor + 1, z + door_z]];
+        assert!(door_facing_half_open(door).is_some_and(|(_, upper, _)| !upper));
+        let owner = [(x + door_x) >> 4, (z + door_z) >> 4];
+        let count = lot.beds().count();
+        let room = lot.footprint();
+        assert_eq!(
+            blocks
+                .iter()
+                .filter(|(&[bx, _, bz], &state)| {
+                    room.contains([bx - x, bz - z])
+                        && bed_facing_part(state).is_some_and(|(_, head)| head)
+                })
+                .count(),
+            count
+        );
+        for bed in lot.beds() {
+            let [u, y, v] = bed.head;
+            let [bx, bz] = lot.column([u, v]);
+            let pos = [x + bx, floor + y, z + bz];
+            assert!(all_beds.insert(pos));
+            assert!(expected.entry(owner).or_default().insert(pos));
+        }
+    }
+    assert!(!all_beds.is_empty());
+    for [cx, cz] in around_chunks(range) {
+        let spawns = terrain.village_villagers(cx, cz);
+        assert_eq!(spawns, terrain.village_villagers(cx, cz));
+        assert_eq!(
+            spawns.len(),
+            expected.get(&[cx, cz]).map_or(0, BTreeSet::len)
+        );
+        for spawn in spawns {
+            assert_eq!(spawn.plaza, village.center);
+            assert!(all_beds.remove(&spawn.bed));
+            assert!(expected[&[cx, cz]].contains(&spawn.bed));
+            let [x, y, z] = spawn.position;
+            assert_eq!([x >> 4, z >> 4], [cx, cz]);
+            assert!(positions.insert(spawn.position));
+            assert_eq!(blocks[&spawn.position], AIR);
+            assert_eq!(blocks[&[x, y + 1, z]], AIR);
+            assert_ne!(blocks[&[x, y - 1, z]], AIR);
+        }
+    }
+    assert!(all_beds.is_empty());
+}
+
+#[test]
 fn nearest_villages_for_seed_2026() {
     let terrain = terrain2(2026);
-    let villages = nearest_first(&terrain);
+    let villages: Vec<_> = nearest_first(&terrain).take(3).collect();
     let centers: Vec<_> = villages
         .iter()
         .take(3)

@@ -6,6 +6,8 @@ pub(super) struct Layout {
     pub roads: Vec<[i32; 2]>,
     pub lots: Vec<Building>,
     pub lamps: Vec<[i32; 2]>,
+    pub viable: bool,
+    hall_buffer: Option<Bounds>,
     #[cfg(test)]
     pub trunks: usize,
 }
@@ -88,7 +90,13 @@ struct Site {
 }
 
 impl Layout {
-    pub(super) fn new(size: usize, key: u64) -> Self {
+    pub(super) fn new(
+        size: usize,
+        key: u64,
+        origin: [i32; 2],
+        near_water: bool,
+        mut level_site: impl FnMut(&Building) -> bool,
+    ) -> Self {
         let extent = EXTENTS[size];
         let mut random = Draw { key, next: 12 };
         let half = 3 + (random.next() % 3) as i32;
@@ -104,6 +112,8 @@ impl Layout {
             roads: Vec::new(),
             lots: Vec::new(),
             lamps: vec![[-half, -half], [half, half]],
+            hall_buffer: None,
+            viable: false,
             #[cfg(test)]
             trunks,
         };
@@ -112,14 +122,35 @@ impl Layout {
             let j = i + (random.next() % (outlets.len() - i) as u64) as usize;
             outlets.swap(i, j);
         }
+        let hall_key = random.next();
+        let hall = outlets.into_iter().find_map(|edge| {
+            (0..=half)
+                .flat_map(|offset| [offset, -offset])
+                .find_map(|offset| {
+                    let center = edge.offset(edge.right().offset([0, 0], offset), half + 4);
+                    let hall = Building::new(Kind::Hall, center, edge.opposite(), hall_key);
+                    level_site(&hall).then_some((edge, hall))
+                })
+        });
+        let hall_edge = hall.as_ref().map(|(edge, _)| *edge);
+        if let Some((_, hall)) = hall {
+            layout.hall_buffer = Some(hall.footprint().expanded(1));
+            used.reserve(&hall);
+            layout.lots.push(hall);
+        }
+
+        let road_outlets: Vec<_> = outlets
+            .into_iter()
+            .filter(|&edge| Some(edge) != hall_edge)
+            .collect();
         let mut sites = Vec::new();
         let mut branches = Vec::new();
         for arm in 0..trunks {
-            let dir = outlets[arm % 4];
+            let dir = road_outlets[arm % road_outlets.len()];
             let outlet = OUTLETS.iter().position(|&d| d == dir).unwrap() * 2;
             let side_offset = if arm == 0 {
                 -2
-            } else if arm == 4 {
+            } else if arm >= road_outlets.len() {
                 2
             } else {
                 0
@@ -162,6 +193,67 @@ impl Layout {
             );
         }
 
+        let mut counts = [0; Kind::ALL.len()];
+        let mut shops = Kind::WORKPLACES;
+        for i in 0..shops.len() - 1 {
+            let j = i + (random.next() % (shops.len() - i) as u64) as usize;
+            shops.swap(i, j);
+        }
+        // The farm supplies every village. Fishing gets priority if water is nearby.
+        shops.sort_by_key(|&kind| match kind {
+            Kind::Farmhouse => 0,
+            Kind::FishingHut if near_water => 1,
+            _ => 2,
+        });
+        let (min, max) = Self::workplace_range(size);
+        let target = min + (random.next() % (max - min + 1) as u64) as usize;
+
+        // Resolve the required roadside lots against terrain before reserving them.
+        // Rotate the starting site so workplaces and homes spread across the roads.
+        let mut place_required = |kind: Kind, used: &mut Occupancy, lots: &mut Vec<Building>| {
+            let key = random.next();
+            let start = (key % sites.len().max(1) as u64) as usize;
+            let building = sites
+                .iter()
+                .cycle()
+                .skip(start)
+                .take(sites.len())
+                .find_map(|site| {
+                    site.building(kind, key, used, |lot| {
+                        lot.spawns_in_door_chunk(origin) && level_site(lot)
+                    })
+                });
+            if let Some(building) = building {
+                counts[kind as usize] += 1;
+                used.reserve(&building);
+                lots.push(building);
+                true
+            } else {
+                false
+            }
+        };
+        let has_home = place_required(Kind::Cottage, &mut used, &mut layout.lots);
+        let has_field = place_required(Kind::SmallField, &mut used, &mut layout.lots);
+        let mut workplaces = 0;
+        let mut has_farm = false;
+        for kind in shops {
+            if place_required(kind, &mut used, &mut layout.lots) {
+                workplaces += 1;
+                has_farm |= kind == Kind::Farmhouse;
+                if workplaces == target {
+                    break;
+                }
+            }
+        }
+        layout.viable =
+            hall_edge.is_some() && has_home && has_field && has_farm && workplaces >= min;
+        if !layout.viable {
+            return layout;
+        }
+        if size > 0 {
+            place_required(Kind::Church, &mut used, &mut layout.lots);
+        }
+
         let stall_count = random.next() % 4;
         let first_edge = (random.next() % 4) as usize;
         for index in 0..stall_count {
@@ -179,23 +271,16 @@ impl Layout {
             }
         }
 
-        let mut counts = [0; Kind::ALL.len()];
-        if size > 0 {
-            let key = random.next();
-            if let Some(church) = sites
-                .iter()
-                .find_map(|site| site.building(Kind::Church, key, &used))
-            {
-                counts[Kind::Church as usize] = 1;
-                used.reserve(&church);
-                layout.lots.push(church);
-            }
-        }
         for site in &sites {
             let key = random.next();
             let kind = Kind::choose(key);
-            if counts[kind as usize] < kind.cap() {
-                if let Some(building) = site.building(kind, key, &used) {
+            let fields = counts[Kind::SmallField as usize] + counts[Kind::LargeField as usize];
+            if counts[kind as usize] < kind.cap()
+                && (!matches!(kind, Kind::SmallField | Kind::LargeField) || fields < 4)
+            {
+                if let Some(building) =
+                    site.building(kind, key, &used, |lot| lot.spawns_in_door_chunk(origin))
+                {
                     counts[kind as usize] += 1;
                     used.reserve(&building);
                     layout.lots.push(building);
@@ -212,6 +297,10 @@ impl Layout {
             }
         }
         layout
+    }
+
+    pub(super) fn workplace_range(size: usize) -> (usize, usize) {
+        [(3, 4), (5, 7), (8, 10)][size]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -232,7 +321,12 @@ impl Layout {
         for _ in 0..length {
             let [x, z] = *pos;
             let next = [x + dx, z + dz];
-            if !limit.contains(next) || self.plaza.contains(next) {
+            if !limit.contains(next)
+                || self.plaza.contains(next)
+                || self
+                    .hall_buffer
+                    .is_some_and(|b| b.expanded(2).contains(next))
+            {
                 return false;
             }
             // Split a diagonal step into two cardinal steps to leave a connected surface.
@@ -272,7 +366,13 @@ impl Layout {
 }
 
 impl Site {
-    fn building(self, kind: Kind, key: u64, used: &Occupancy) -> Option<Building> {
+    fn building(
+        self,
+        kind: Kind,
+        key: u64,
+        used: &Occupancy,
+        mut accepts: impl FnMut(&Building) -> bool,
+    ) -> Option<Building> {
         let facing = self.side.opposite();
         let front = Building::new(kind, self.pos, facing, key)
             .local_bounds()
@@ -280,7 +380,7 @@ impl Site {
         (3..=5).find_map(|gap| {
             let center = self.side.offset(self.pos, front + gap);
             let building = Building::new(kind, center, facing, key);
-            used.accepts(&building).then_some(building)
+            (used.accepts(&building) && accepts(&building)).then_some(building)
         })
     }
 }
