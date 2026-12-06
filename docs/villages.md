@@ -1,6 +1,7 @@
 # 村の生成 v3 (生成方式 3)
 
 設計は [villages-v3.md](villages-v3.md)。
+職の偏りの設計は [village-professions.md](village-professions.md)。
 
 村の配置と描画は `crates/worldgen/src/village.rs` と `village/`、チャンク生成への組み込みは `crates/worldgen/src/structures.rs` にある。使用ブロックは [村のブロック](worldgen.md#村のブロック)を参照。
 
