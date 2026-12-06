@@ -4127,13 +4127,26 @@ async function squids() {
 			const ctx = canvas.getContext("2d");
 			ctx.drawImage(img, 0, 0);
 			const span = Math.round(img.height / 6);
+			const side = 2 * span;
 			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-				2 * span, 2 * span).data;
+				side, side).data;
+			const redExcess = (r, g, b) => r - 0.65 * g - 0.1 * b;
+			// Use the surrounding water in this frame as the baseline. The water tint
+			// and the brightness of its animated frame shift the blended squid color.
+			const border = Math.max(1, Math.floor(span / 4));
+			const waterRedExcess = [];
+			for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+				if (x >= border && x < side - border && y >= border && y < side - border) continue;
+				const i = (y * side + x) * 4;
+				waterRedExcess.push(redExcess(pixels[i], pixels[i + 1], pixels[i + 2]));
+			}
+			waterRedExcess.sort((a, b) => a - b);
+			const threshold = waterRedExcess[Math.floor(waterRedExcess.length * 0.9)] + (red - green) * 0.045;
 			let matching = 0;
-			for (let i = 0; i < pixels.length; i += 4) {
+			for (let y = border; y < side - border; y++) for (let x = border; x < side - border; x++) {
+				const i = (y * side + x) * 4;
 				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-				// The surface has low red relative to green and blue, even over the seabed.
-				if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
+				if (redExcess(r, g, b) > threshold && r / b > (red / blue) * 0.06) matching++;
 			}
 			return matching;
 		}, data, fixtureMobColors.squid);
