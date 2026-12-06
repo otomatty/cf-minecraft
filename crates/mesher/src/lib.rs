@@ -190,7 +190,7 @@ pub fn mesh_section_layers(
                 let fluid_top =
                     blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
                 let out = &mut layers[info.layer as usize];
-                if info.model == blocks::Model::Cross {
+                if info.model.is_cross_plant() {
                     let idx = padded_index(x, y, z);
                     let (sky, block) = light.map_or((15, 0), |(s, b)| (s[idx], b[idx]));
                     for plane in [
@@ -208,6 +208,29 @@ pub fn mesh_section_layers(
                                     ((j == 1 || j == 2) as u32 * 16, (j < 2) as u32 * 16),
                                     info.tex[0],
                                     info.tint[0],
+                                    sky as u32,
+                                    block as u32,
+                                    false,
+                                ));
+                            }
+                        }
+                    }
+                    if let blocks::Model::SunflowerTop { front, back } = info.model {
+                        // A 16-unit square tilted east by about 22.5°, rounded to sixteenths.
+                        let plane = [[7, 1, 0], [13, 16, 0], [13, 16, 16], [7, 1, 16]];
+                        for (face, texture, order) in
+                            [(EAST, front, [0, 1, 2, 3]), (WEST, back, [3, 2, 1, 0])]
+                        {
+                            for j in order {
+                                let p = plane[j];
+                                let (u, _) = uv(face, p);
+                                out.extend(pack(
+                                    [x * 16 + p[0], y * 16 + p[1], z * 16 + p[2]],
+                                    face,
+                                    3,
+                                    (u, if j == 0 || j == 3 { 16 } else { 0 }),
+                                    texture,
+                                    false,
                                     sky as u32,
                                     block as u32,
                                     false,
@@ -636,7 +659,7 @@ mod tests {
             block[padded_index(5, 5, 5)] = 11;
             let mut out = Vec::new();
             let counts = mesh_section_layers(&p, Some((&sky, &block)), &mut out);
-            let plant = blocks::info(state).model == blocks::Model::Cross;
+            let plant = blocks::info(state).model.is_cross_plant();
             let layer = if plant { 1 } else { 0 };
             let texture = blocks::info(state).tex[0] as u32;
             let quads: Vec<_> = out.chunks(8).filter(|q| q[1] & 4095 == texture).collect();
@@ -664,6 +687,67 @@ mod tests {
                         .collect();
                     assert_ne!(cross(sub(p[1], p[0]), sub(p[2], p[0])), [0; 3]);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn sunflower_upper_adds_a_lit_cutout_flower_with_two_sides() {
+        let mut p = empty();
+        let lower = padded_index(15, 14, 15);
+        let upper = padded_index(15, 15, 15);
+        p[lower] = blocks::SUNFLOWER;
+        let mut sky = vec![0; PADDED_LEN];
+        let mut block = vec![0; PADDED_LEN];
+        sky[upper] = 7;
+        block[upper] = 11;
+        let mut out = Vec::new();
+        assert_eq!(mesh_section_layers(&p, None, &mut out), [0, 4, 0]);
+        assert!(out
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|v| { blocks::TEXTURES[(v[1] & 4095) as usize] == "sunflower_bottom" }));
+
+        p[upper] = blocks::SUNFLOWER + 1;
+        out.clear();
+        assert_eq!(
+            mesh_section_layers(&p, Some((&sky, &block)), &mut out),
+            [0, 10, 0]
+        );
+        let (quads, []) = out.as_chunks::<WORDS_PER_QUAD>() else {
+            panic!("expected complete quads");
+        };
+        assert!(quads[4..8]
+            .iter()
+            .flat_map(|q| q.as_chunks::<2>().0)
+            .all(|v| { blocks::TEXTURES[(v[1] & 4095) as usize] == "sunflower_top" }));
+        let front = [
+            [247, 241, 240],
+            [253, 256, 240],
+            [253, 256, 256],
+            [247, 241, 256],
+        ];
+        let mut back = front;
+        back.reverse();
+        for (face, texture, positions, quad) in [
+            (EAST, "sunflower_front", front, &quads[8]),
+            (WEST, "sunflower_back", back, &quads[9]),
+        ] {
+            for ((v, p), (u, tex_v)) in quad.as_chunks::<2>().0.iter().zip(positions).zip([
+                (16, 16),
+                (16, 0),
+                (0, 0),
+                (0, 16),
+            ]) {
+                assert_eq!(position(v), p);
+                assert_eq!((v[0] >> 27) & 7, face as u32);
+                assert_eq!(v[0] >> 30, 3);
+                assert_eq!(blocks::TEXTURES[(v[1] & 4095) as usize], texture);
+                assert_eq!((v[1] >> 12) & 1, 0);
+                assert_eq!((v[1] >> 13) & 15, 7);
+                assert_eq!((v[1] >> 17) & 15, 11);
+                assert_eq!(((v[1] >> 21) & 31, (v[1] >> 26) & 31), (u, tex_v));
             }
         }
     }

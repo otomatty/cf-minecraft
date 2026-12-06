@@ -44,9 +44,16 @@ pub enum Model {
     Cube,
     Boxes(&'static [Box16]),
     Cross,
+    SunflowerTop { front: u16, back: u16 },
     Stairs,
     Fence,
     Torch,
+}
+
+impl Model {
+    pub const fn is_cross_plant(self) -> bool {
+        matches!(self, Self::Cross | Self::SunflowerTop { .. })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -386,7 +393,7 @@ pub fn shape_boxes(
     match info(state).model {
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
-        Model::Cross => PLANT.iter().copied().for_each(visit),
+        Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
         Model::Torch => {
             let mut bounds = TORCH_BOX;
             if purpose == ShapePurpose::Selection {
@@ -535,7 +542,7 @@ pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
     if backed_leaf_texture(new).is_some() && properties(new) == [("persistent", "false")] {
         return false;
     }
-    is_valid(new) && (info(new).model != Model::Cross || occludes(below))
+    is_valid(new) && (!info(new).model.is_cross_plant() || occludes(below))
 }
 
 #[cfg(test)]

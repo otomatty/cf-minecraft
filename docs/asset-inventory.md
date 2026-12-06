@@ -17,7 +17,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | --- | ---: | ---: | ---: |
 | エンティティ定義 | 177 | 11 | 166 |
 | パーティクル定義 | 192 | 9 | 183 |
-| テクスチャ画像 / blocks | 1299 | 257 | 1042 |
+| テクスチャ画像 / blocks | 1299 | 259 | 1040 |
 | テクスチャ画像 / colormap | 8 | 0 | 8 |
 | テクスチャ画像 / entity | 850 | 13 | 837 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **929** | **17312** |
+| **合計** | **22323** | **931** | **17310** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -118,7 +118,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 
 | 区分（画像キー単位） | 総数 | 使用 | 一部使用 | 未使用 |
 | --- | ---: | ---: | ---: | ---: |
-| ブロックの画像キー | 1367 | 394 | 43 | 930 |
+| ブロックの画像キー | 1367 | 397 | 43 | 927 |
 | アイテムの画像キー | 504 | 38 | 11 | 455 |
 
 画像キーが参照する画像をすべて読み出した場合は使用、一部を読み出した場合は一部使用と数える。どの画像も読み出していないキーや画像パスのないキーは未使用とする。
@@ -127,7 +127,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 ## 未使用の名前
 
 <details>
-<summary>ブロックの画像キー（930 件）</summary>
+<summary>ブロックの画像キー（927 件）</summary>
 
 - <code>acacia_leaves_carried</code>, <code>acacia_shelf</code>, <code>acacia_trapdoor</code>, <code>amethyst_block</code>, <code>amethyst_cluster</code>, <code>ancient_debris_side</code>
 - <code>ancient_debris_top</code>, <code>anvil_base</code>, <code>anvil_top_damaged_x</code>, <code>azalea_leaves</code>, <code>azalea_leaves_flowered</code>, <code>azalea_plant</code>
@@ -208,82 +208,82 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 - <code>light_block_13</code>, <code>light_block_14</code>, <code>light_block_15</code>, <code>light_block_2</code>, <code>light_block_3</code>, <code>light_block_4</code>
 - <code>light_block_5</code>, <code>light_block_6</code>, <code>light_block_7</code>, <code>light_block_8</code>, <code>light_block_9</code>, <code>light_block_carried</code>
 - <code>light_blue_candle</code>, <code>light_blue_candle_carried</code>, <code>light_blue_glazed_terracotta</code>, <code>light_blue_shulker_box</code>, <code>light_blue_stained_glass_pane_top</code>, <code>light_gray_candle</code>
-- <code>light_gray_candle_cake</code>, <code>light_gray_candle_carried</code>, <code>light_gray_shulker_box</code>, <code>light_gray_stained_glass_pane_top</code>, <code>lightning_rod</code>, <code>lilac_additional</code>
-- <code>lilac_bottom</code>, <code>lilac_carried</code>, <code>lilac_top</code>, <code>lime_candle</code>, <code>lime_candle_cake</code>, <code>lime_candle_carried</code>
-- <code>lime_glazed_terracotta</code>, <code>lime_shulker_box</code>, <code>lime_stained_glass_pane_top</code>, <code>lodestone_side</code>, <code>lodestone_top</code>, <code>loom_bottom</code>
-- <code>loom_front</code>, <code>loom_side</code>, <code>loom_top</code>, <code>magenta_candle</code>, <code>magenta_candle_carried</code>, <code>magenta_glazed_terracotta</code>
-- <code>magenta_shulker_box</code>, <code>magenta_stained_glass_pane_top</code>, <code>magma</code>, <code>mangrove_door_bottom</code>, <code>mangrove_door_top</code>, <code>mangrove_leaves_carried</code>
-- <code>mangrove_propagule_item</code>, <code>mangrove_roots_side</code>, <code>mangrove_roots_top</code>, <code>mangrove_shelf</code>, <code>mangrove_trapdoor</code>, <code>medium_amethyst_bud</code>
-- <code>missing</code>, <code>missing_tile</code>, <code>mob_spawner</code>, <code>mud_bricks</code>, <code>muddy_mangrove_roots_side</code>, <code>muddy_mangrove_roots_top</code>
-- <code>nether_brick</code>, <code>nether_brick_slab</code>, <code>nether_brick_wall</code>, <code>nether_gold_ore</code>, <code>nether_shroom_blue</code>, <code>nether_shroom_red</code>
-- <code>nether_sprouts</code>, <code>nether_wart</code>, <code>nether_wart_block</code>, <code>netherite_block</code>, <code>netherrack</code>, <code>noteblock</code>
-- <code>oak_leaves_carried</code>, <code>oak_shelf</code>, <code>observer_bottom</code>, <code>observer_east</code>, <code>observer_north</code>, <code>observer_south</code>
-- <code>observer_top</code>, <code>observer_west</code>, <code>ochre_froglight_side</code>, <code>ochre_froglight_top</code>, <code>open_eyeblossom</code>, <code>open_eyeblossom_carried</code>
-- <code>orange_candle</code>, <code>orange_candle_carried</code>, <code>orange_glazed_terracotta</code>, <code>orange_poplar_leaves</code>, <code>orange_shulker_box</code>, <code>orange_stained_glass_pane_top</code>
-- <code>oxidized_chiseled_copper</code>, <code>oxidized_copper</code>, <code>oxidized_copper_bars</code>, <code>oxidized_copper_bulb</code>, <code>oxidized_copper_chain1</code>, <code>oxidized_copper_chain2</code>
-- <code>oxidized_copper_chain_carried</code>, <code>oxidized_copper_chest_inventory_front</code>, <code>oxidized_copper_chest_inventory_side</code>, <code>oxidized_copper_chest_inventory_top</code>, <code>oxidized_copper_door_bottom</code>, <code>oxidized_copper_door_top</code>
-- <code>oxidized_copper_grate</code>, <code>oxidized_copper_lantern</code>, <code>oxidized_copper_lantern_carried</code>, <code>oxidized_copper_trapdoor</code>, <code>oxidized_cut_copper</code>, <code>oxidized_lightning_rod</code>
-- <code>packed_mud</code>, <code>pale_hanging_moss</code>, <code>pale_moss_block</code>, <code>pale_moss_carpet_side</code>, <code>pale_oak_door_bottom</code>, <code>pale_oak_door_top</code>
-- <code>pale_oak_shelf</code>, <code>pale_oak_trapdoor</code>, <code>pearlescent_froglight_side</code>, <code>pearlescent_froglight_top</code>, <code>peony_bottom</code>, <code>peony_carried</code>
-- <code>peony_top</code>, <code>pink_candle</code>, <code>pink_candle_cake</code>, <code>pink_candle_carried</code>, <code>pink_glazed_terracotta</code>, <code>pink_petals</code>
-- <code>pink_petals_carried</code>, <code>pink_shulker_box</code>, <code>pink_stained_glass_pane_top</code>, <code>piston_bottom</code>, <code>piston_side</code>, <code>piston_top</code>
-- <code>piston_top_normal</code>, <code>piston_top_sticky</code>, <code>pitcher_crop_bottom</code>, <code>pitcher_crop_lower_flower</code>, <code>pitcher_crop_side</code>, <code>pitcher_crop_top</code>
-- <code>pitcher_crop_upper_flower</code>, <code>pitcher_plant_bottom</code>, <code>pitcher_plant_carried</code>, <code>pitcher_plant_top</code>, <code>pointed_dripstone_base</code>, <code>pointed_dripstone_frustum</code>
-- <code>pointed_dripstone_merge</code>, <code>pointed_dripstone_middle</code>, <code>pointed_dripstone_tip</code>, <code>polished_basalt_side</code>, <code>polished_basalt_top</code>, <code>polished_blackstone</code>
-- <code>polished_blackstone_bricks</code>, <code>polished_cinnabar</code>, <code>polished_deepslate</code>, <code>polished_sulfur</code>, <code>polished_tuff</code>, <code>poplar_door_bottom</code>
-- <code>poplar_door_top</code>, <code>poplar_log_side</code>, <code>poplar_log_top</code>, <code>poplar_planks</code>, <code>poplar_sapling</code>, <code>poplar_shelf</code>
-- <code>poplar_trapdoor</code>, <code>portal</code>, <code>potent_sulfur</code>, <code>potted_azalea_bush_plant</code>, <code>potted_azalea_bush_side</code>, <code>potted_azalea_bush_top</code>
-- <code>potted_flowering_azalea_bush_plant</code>, <code>potted_flowering_azalea_bush_side</code>, <code>potted_flowering_azalea_bush_top</code>, <code>powder_snow</code>, <code>prismarine</code>, <code>prismarine_brick_slab</code>
-- <code>prismarine_bricks</code>, <code>prismarine_slab</code>, <code>prismarine_wall</code>, <code>purple_candle</code>, <code>purple_candle_cake</code>, <code>purple_candle_carried</code>
-- <code>purple_glazed_terracotta</code>, <code>purple_shulker_box</code>, <code>purple_stained_glass_pane_top</code>, <code>purpur_block_bottom</code>, <code>purpur_block_side</code>, <code>purpur_block_top</code>
-- <code>purpur_pillar_side</code>, <code>purpur_pillar_top</code>, <code>purpur_slab</code>, <code>quartz_block_bottom</code>, <code>quartz_block_side</code>, <code>quartz_block_top</code>
-- <code>quartz_bricks</code>, <code>quartz_ore</code>, <code>quartz_pillar_side</code>, <code>quartz_pillar_top</code>, <code>quartz_slab_bottom</code>, <code>quartz_slab_side</code>
-- <code>quartz_slab_top</code>, <code>rail_activator</code>, <code>rail_activator_powered</code>, <code>rail_detector</code>, <code>rail_detector_powered</code>, <code>rail_golden</code>
-- <code>rail_golden_powered</code>, <code>rail_normal</code>, <code>rail_normal_turned</code>, <code>raw_copper_block</code>, <code>raw_gold_block</code>, <code>raw_iron_block</code>
-- <code>reactor_core</code>, <code>red_candle</code>, <code>red_candle_cake</code>, <code>red_candle_carried</code>, <code>red_glazed_terracotta</code>, <code>red_nether_brick</code>
-- <code>red_nether_brick_slab</code>, <code>red_nether_brick_wall</code>, <code>red_poplar_leaves</code>, <code>red_shrub</code>, <code>red_shulker_box</code>, <code>red_stained_glass_pane_top</code>
-- <code>redstone_block</code>, <code>redstone_dust_cross</code>, <code>redstone_dust_line</code>, <code>redstone_lamp_off</code>, <code>redstone_ore</code>, <code>redstone_torch_off</code>
-- <code>redstone_torch_on</code>, <code>reeds</code>, <code>reinforced_deepslate_bottom</code>, <code>reinforced_deepslate_side</code>, <code>reinforced_deepslate_top</code>, <code>repeater_torch</code>
-- <code>repeater_up</code>, <code>resin_block</code>, <code>resin_bricks</code>, <code>resin_clump</code>, <code>resin_clump_carried</code>, <code>respawn_anchor_bottom</code>
-- <code>respawn_anchor_side</code>, <code>respawn_anchor_top</code>, <code>scaffolding_bottom</code>, <code>scaffolding_side</code>, <code>scaffolding_top</code>, <code>sculk</code>
-- <code>sculk_catalyst_bottom</code>, <code>sculk_catalyst_side</code>, <code>sculk_catalyst_top</code>, <code>sculk_sensor_bottom</code>, <code>sculk_sensor_side</code>, <code>sculk_sensor_tendril_active</code>
-- <code>sculk_sensor_tendril_inactive</code>, <code>sculk_sensor_top</code>, <code>sculk_shrieker_bottom</code>, <code>sculk_shrieker_inner_top</code>, <code>sculk_shrieker_side</code>, <code>sculk_shrieker_top</code>
-- <code>sculk_vein</code>, <code>sea_lantern</code>, <code>sea_pickle</code>, <code>sea_pickle_carried</code>, <code>seagrass_carried</code>, <code>seagrass_short</code>
-- <code>seagrass_tall_bot_a</code>, <code>seagrass_tall_bot_b</code>, <code>seagrass_tall_top_a</code>, <code>seagrass_tall_top_b</code>, <code>shelf_mushroom_large</code>, <code>shelf_mushroom_particle</code>
-- <code>shelf_mushroom_small</code>, <code>short_grass_carried</code>, <code>shroomlight</code>, <code>shulker_box_top</code>, <code>silver_glazed_terracotta</code>, <code>skull</code>
-- <code>slime_block</code>, <code>small_amethyst_bud</code>, <code>small_dripleaf_side</code>, <code>small_dripleaf_stem_bottom</code>, <code>small_dripleaf_stem_top</code>, <code>small_dripleaf_top</code>
-- <code>smithing_table_bottom</code>, <code>smithing_table_front</code>, <code>smithing_table_side</code>, <code>smithing_table_top</code>, <code>smoker</code>, <code>smoker_bottom</code>
-- <code>smoker_front_off</code>, <code>smoker_front_on</code>, <code>smoker_side</code>, <code>smoker_top</code>, <code>smooth_basalt</code>, <code>smooth_quartz</code>
-- <code>smooth_quartz_slab</code>, <code>smooth_stone_slab_side</code>, <code>sniffer_egg_bottom</code>, <code>sniffer_egg_carried</code>, <code>sniffer_egg_east</code>, <code>sniffer_egg_north</code>
-- <code>sniffer_egg_south</code>, <code>sniffer_egg_top</code>, <code>sniffer_egg_west</code>, <code>soul_campfire_fire</code>, <code>soul_campfire_log_lit</code>, <code>soul_fire_0</code>
-- <code>soul_fire_1</code>, <code>soul_lantern</code>, <code>soul_lantern_carried</code>, <code>soul_sand</code>, <code>soul_soil</code>, <code>soul_torch</code>
-- <code>sponge</code>, <code>spore_blossom</code>, <code>spore_blossom_base</code>, <code>spruce_leaves_carried</code>, <code>spruce_shelf</code>, <code>spruce_trapdoor</code>
-- <code>stained_glass_pane_top</code>, <code>stair_purpur_block</code>, <code>stair_quartz_block_bottom</code>, <code>stair_quartz_block_side</code>, <code>stair_quartz_block_top</code>, <code>stair_smooth_quartz_block</code>
-- <code>still_water</code>, <code>stonecutter2_bottom</code>, <code>stonecutter2_saw</code>, <code>stonecutter2_side</code>, <code>stonecutter2_top</code>, <code>stonecutter_bottom</code>
-- <code>stonecutter_other_side</code>, <code>stonecutter_side</code>, <code>stonecutter_top</code>, <code>straw_bed</code>, <code>straw_bed_particle</code>, <code>stripped_acacia_log_side</code>
-- <code>stripped_acacia_log_top</code>, <code>stripped_acacia_wood</code>, <code>stripped_bamboo_block</code>, <code>stripped_bamboo_block_top</code>, <code>stripped_birch_log_side</code>, <code>stripped_birch_log_top</code>
-- <code>stripped_birch_wood</code>, <code>stripped_cherry_log_side</code>, <code>stripped_cherry_log_top</code>, <code>stripped_crimson_stem_side</code>, <code>stripped_crimson_stem_top</code>, <code>stripped_dark_oak_log_side</code>
-- <code>stripped_dark_oak_log_top</code>, <code>stripped_dark_oak_wood</code>, <code>stripped_jungle_log_side</code>, <code>stripped_jungle_log_top</code>, <code>stripped_jungle_wood</code>, <code>stripped_mangrove_log_side</code>
-- <code>stripped_mangrove_log_top</code>, <code>stripped_oak_log_side</code>, <code>stripped_oak_log_top</code>, <code>stripped_oak_wood</code>, <code>stripped_pale_oak_log_side</code>, <code>stripped_pale_oak_log_top</code>
-- <code>stripped_poplar_log_side</code>, <code>stripped_poplar_log_top</code>, <code>stripped_spruce_log_side</code>, <code>stripped_spruce_log_top</code>, <code>stripped_spruce_wood</code>, <code>stripped_warped_stem_side</code>
-- <code>stripped_warped_stem_top</code>, <code>structure_block</code>, <code>structure_void</code>, <code>sulfur</code>, <code>sulfur_bricks</code>, <code>sulfur_spike_base</code>
-- <code>sulfur_spike_frustum</code>, <code>sulfur_spike_merge</code>, <code>sulfur_spike_middle</code>, <code>sulfur_spike_tip</code>, <code>sunflower_additional</code>, <code>sunflower_carried</code>
-- <code>suspicious_gravel</code>, <code>suspicious_sand</code>, <code>sweet_berry_bush_0</code>, <code>sweet_berry_bush_1</code>, <code>sweet_berry_bush_2</code>, <code>sweet_berry_bush_3</code>
-- <code>sweet_berry_bush_carried</code>, <code>tall_dry_grass</code>, <code>tall_grass_carried</code>, <code>tallgrass_carried</code>, <code>target_side</code>, <code>target_top</code>
-- <code>tinted_glass</code>, <code>tnt_bottom</code>, <code>tnt_side</code>, <code>tnt_top</code>, <code>torchflower</code>, <code>torchflower_crop</code>
-- <code>trapdoor</code>, <code>trapped_chest_inventory_front</code>, <code>trial_spawner_bottom</code>, <code>trial_spawner_side</code>, <code>trial_spawner_top</code>, <code>trip_wire</code>
-- <code>trip_wire_source</code>, <code>tube_coral</code>, <code>tube_coral_block</code>, <code>tube_coral_fan</code>, <code>tube_coral_wall_fan</code>, <code>tuff_bricks</code>
-- <code>turtle_egg</code>, <code>turtle_egg_carried</code>, <code>twisting_vines_base</code>, <code>twisting_vines_bottom</code>, <code>undyed_shulker_box_top</code>, <code>vault_bottom</code>
-- <code>vault_front</code>, <code>vault_side</code>, <code>vault_top</code>, <code>verdant_froglight_side</code>, <code>verdant_froglight_top</code>, <code>vine</code>
-- <code>vine_carried</code>, <code>warped_door_lower</code>, <code>warped_door_top</code>, <code>warped_nylium_side</code>, <code>warped_nylium_top</code>, <code>warped_planks</code>
-- <code>warped_roots</code>, <code>warped_roots_pot</code>, <code>warped_shelf</code>, <code>warped_sign</code>, <code>warped_stem_side</code>, <code>warped_stem_top</code>
-- <code>warped_trapdoor</code>, <code>warped_wart_block</code>, <code>waterlily</code>, <code>waterlily_carried</code>, <code>weathered_chiseled_copper</code>, <code>weathered_copper</code>
-- <code>weathered_copper_bars</code>, <code>weathered_copper_bulb</code>, <code>weathered_copper_chain1</code>, <code>weathered_copper_chain2</code>, <code>weathered_copper_chain_carried</code>, <code>weathered_copper_chest_inventory_front</code>
-- <code>weathered_copper_chest_inventory_side</code>, <code>weathered_copper_chest_inventory_top</code>, <code>weathered_copper_door_bottom</code>, <code>weathered_copper_door_top</code>, <code>weathered_copper_grate</code>, <code>weathered_copper_lantern</code>
-- <code>weathered_copper_lantern_carried</code>, <code>weathered_copper_trapdoor</code>, <code>weathered_cut_copper</code>, <code>weathered_lightning_rod</code>, <code>web</code>, <code>weeping_vines_base</code>
-- <code>weeping_vines_bottom</code>, <code>wet_sponge</code>, <code>white_candle</code>, <code>white_candle_cake</code>, <code>white_candle_carried</code>, <code>white_glazed_terracotta</code>
-- <code>white_shulker_box</code>, <code>white_stained_glass_pane_top</code>, <code>wildflowers</code>, <code>wildflowers_carried</code>, <code>wither_rose</code>, <code>yellow_candle</code>
-- <code>yellow_candle_cake</code>, <code>yellow_candle_carried</code>, <code>yellow_glazed_terracotta</code>, <code>yellow_poplar_leaves</code>, <code>yellow_shulker_box</code>, <code>yellow_stained_glass_pane_top</code>
+- <code>light_gray_candle_cake</code>, <code>light_gray_candle_carried</code>, <code>light_gray_shulker_box</code>, <code>light_gray_stained_glass_pane_top</code>, <code>lightning_rod</code>, <code>lilac_bottom</code>
+- <code>lilac_carried</code>, <code>lilac_top</code>, <code>lime_candle</code>, <code>lime_candle_cake</code>, <code>lime_candle_carried</code>, <code>lime_glazed_terracotta</code>
+- <code>lime_shulker_box</code>, <code>lime_stained_glass_pane_top</code>, <code>lodestone_side</code>, <code>lodestone_top</code>, <code>loom_bottom</code>, <code>loom_front</code>
+- <code>loom_side</code>, <code>loom_top</code>, <code>magenta_candle</code>, <code>magenta_candle_carried</code>, <code>magenta_glazed_terracotta</code>, <code>magenta_shulker_box</code>
+- <code>magenta_stained_glass_pane_top</code>, <code>magma</code>, <code>mangrove_door_bottom</code>, <code>mangrove_door_top</code>, <code>mangrove_leaves_carried</code>, <code>mangrove_propagule_item</code>
+- <code>mangrove_roots_side</code>, <code>mangrove_roots_top</code>, <code>mangrove_shelf</code>, <code>mangrove_trapdoor</code>, <code>medium_amethyst_bud</code>, <code>missing</code>
+- <code>missing_tile</code>, <code>mob_spawner</code>, <code>mud_bricks</code>, <code>muddy_mangrove_roots_side</code>, <code>muddy_mangrove_roots_top</code>, <code>nether_brick</code>
+- <code>nether_brick_slab</code>, <code>nether_brick_wall</code>, <code>nether_gold_ore</code>, <code>nether_shroom_blue</code>, <code>nether_shroom_red</code>, <code>nether_sprouts</code>
+- <code>nether_wart</code>, <code>nether_wart_block</code>, <code>netherite_block</code>, <code>netherrack</code>, <code>noteblock</code>, <code>oak_leaves_carried</code>
+- <code>oak_shelf</code>, <code>observer_bottom</code>, <code>observer_east</code>, <code>observer_north</code>, <code>observer_south</code>, <code>observer_top</code>
+- <code>observer_west</code>, <code>ochre_froglight_side</code>, <code>ochre_froglight_top</code>, <code>open_eyeblossom</code>, <code>open_eyeblossom_carried</code>, <code>orange_candle</code>
+- <code>orange_candle_carried</code>, <code>orange_glazed_terracotta</code>, <code>orange_poplar_leaves</code>, <code>orange_shulker_box</code>, <code>orange_stained_glass_pane_top</code>, <code>oxidized_chiseled_copper</code>
+- <code>oxidized_copper</code>, <code>oxidized_copper_bars</code>, <code>oxidized_copper_bulb</code>, <code>oxidized_copper_chain1</code>, <code>oxidized_copper_chain2</code>, <code>oxidized_copper_chain_carried</code>
+- <code>oxidized_copper_chest_inventory_front</code>, <code>oxidized_copper_chest_inventory_side</code>, <code>oxidized_copper_chest_inventory_top</code>, <code>oxidized_copper_door_bottom</code>, <code>oxidized_copper_door_top</code>, <code>oxidized_copper_grate</code>
+- <code>oxidized_copper_lantern</code>, <code>oxidized_copper_lantern_carried</code>, <code>oxidized_copper_trapdoor</code>, <code>oxidized_cut_copper</code>, <code>oxidized_lightning_rod</code>, <code>packed_mud</code>
+- <code>pale_hanging_moss</code>, <code>pale_moss_block</code>, <code>pale_moss_carpet_side</code>, <code>pale_oak_door_bottom</code>, <code>pale_oak_door_top</code>, <code>pale_oak_shelf</code>
+- <code>pale_oak_trapdoor</code>, <code>pearlescent_froglight_side</code>, <code>pearlescent_froglight_top</code>, <code>peony_bottom</code>, <code>peony_carried</code>, <code>peony_top</code>
+- <code>pink_candle</code>, <code>pink_candle_cake</code>, <code>pink_candle_carried</code>, <code>pink_glazed_terracotta</code>, <code>pink_petals</code>, <code>pink_petals_carried</code>
+- <code>pink_shulker_box</code>, <code>pink_stained_glass_pane_top</code>, <code>piston_bottom</code>, <code>piston_side</code>, <code>piston_top</code>, <code>piston_top_normal</code>
+- <code>piston_top_sticky</code>, <code>pitcher_crop_bottom</code>, <code>pitcher_crop_lower_flower</code>, <code>pitcher_crop_side</code>, <code>pitcher_crop_top</code>, <code>pitcher_crop_upper_flower</code>
+- <code>pitcher_plant_bottom</code>, <code>pitcher_plant_carried</code>, <code>pitcher_plant_top</code>, <code>pointed_dripstone_base</code>, <code>pointed_dripstone_frustum</code>, <code>pointed_dripstone_merge</code>
+- <code>pointed_dripstone_middle</code>, <code>pointed_dripstone_tip</code>, <code>polished_basalt_side</code>, <code>polished_basalt_top</code>, <code>polished_blackstone</code>, <code>polished_blackstone_bricks</code>
+- <code>polished_cinnabar</code>, <code>polished_deepslate</code>, <code>polished_sulfur</code>, <code>polished_tuff</code>, <code>poplar_door_bottom</code>, <code>poplar_door_top</code>
+- <code>poplar_log_side</code>, <code>poplar_log_top</code>, <code>poplar_planks</code>, <code>poplar_sapling</code>, <code>poplar_shelf</code>, <code>poplar_trapdoor</code>
+- <code>portal</code>, <code>potent_sulfur</code>, <code>potted_azalea_bush_plant</code>, <code>potted_azalea_bush_side</code>, <code>potted_azalea_bush_top</code>, <code>potted_flowering_azalea_bush_plant</code>
+- <code>potted_flowering_azalea_bush_side</code>, <code>potted_flowering_azalea_bush_top</code>, <code>powder_snow</code>, <code>prismarine</code>, <code>prismarine_brick_slab</code>, <code>prismarine_bricks</code>
+- <code>prismarine_slab</code>, <code>prismarine_wall</code>, <code>purple_candle</code>, <code>purple_candle_cake</code>, <code>purple_candle_carried</code>, <code>purple_glazed_terracotta</code>
+- <code>purple_shulker_box</code>, <code>purple_stained_glass_pane_top</code>, <code>purpur_block_bottom</code>, <code>purpur_block_side</code>, <code>purpur_block_top</code>, <code>purpur_pillar_side</code>
+- <code>purpur_pillar_top</code>, <code>purpur_slab</code>, <code>quartz_block_bottom</code>, <code>quartz_block_side</code>, <code>quartz_block_top</code>, <code>quartz_bricks</code>
+- <code>quartz_ore</code>, <code>quartz_pillar_side</code>, <code>quartz_pillar_top</code>, <code>quartz_slab_bottom</code>, <code>quartz_slab_side</code>, <code>quartz_slab_top</code>
+- <code>rail_activator</code>, <code>rail_activator_powered</code>, <code>rail_detector</code>, <code>rail_detector_powered</code>, <code>rail_golden</code>, <code>rail_golden_powered</code>
+- <code>rail_normal</code>, <code>rail_normal_turned</code>, <code>raw_copper_block</code>, <code>raw_gold_block</code>, <code>raw_iron_block</code>, <code>reactor_core</code>
+- <code>red_candle</code>, <code>red_candle_cake</code>, <code>red_candle_carried</code>, <code>red_glazed_terracotta</code>, <code>red_nether_brick</code>, <code>red_nether_brick_slab</code>
+- <code>red_nether_brick_wall</code>, <code>red_poplar_leaves</code>, <code>red_shrub</code>, <code>red_shulker_box</code>, <code>red_stained_glass_pane_top</code>, <code>redstone_block</code>
+- <code>redstone_dust_cross</code>, <code>redstone_dust_line</code>, <code>redstone_lamp_off</code>, <code>redstone_ore</code>, <code>redstone_torch_off</code>, <code>redstone_torch_on</code>
+- <code>reeds</code>, <code>reinforced_deepslate_bottom</code>, <code>reinforced_deepslate_side</code>, <code>reinforced_deepslate_top</code>, <code>repeater_torch</code>, <code>repeater_up</code>
+- <code>resin_block</code>, <code>resin_bricks</code>, <code>resin_clump</code>, <code>resin_clump_carried</code>, <code>respawn_anchor_bottom</code>, <code>respawn_anchor_side</code>
+- <code>respawn_anchor_top</code>, <code>scaffolding_bottom</code>, <code>scaffolding_side</code>, <code>scaffolding_top</code>, <code>sculk</code>, <code>sculk_catalyst_bottom</code>
+- <code>sculk_catalyst_side</code>, <code>sculk_catalyst_top</code>, <code>sculk_sensor_bottom</code>, <code>sculk_sensor_side</code>, <code>sculk_sensor_tendril_active</code>, <code>sculk_sensor_tendril_inactive</code>
+- <code>sculk_sensor_top</code>, <code>sculk_shrieker_bottom</code>, <code>sculk_shrieker_inner_top</code>, <code>sculk_shrieker_side</code>, <code>sculk_shrieker_top</code>, <code>sculk_vein</code>
+- <code>sea_lantern</code>, <code>sea_pickle</code>, <code>sea_pickle_carried</code>, <code>seagrass_carried</code>, <code>seagrass_short</code>, <code>seagrass_tall_bot_a</code>
+- <code>seagrass_tall_bot_b</code>, <code>seagrass_tall_top_a</code>, <code>seagrass_tall_top_b</code>, <code>shelf_mushroom_large</code>, <code>shelf_mushroom_particle</code>, <code>shelf_mushroom_small</code>
+- <code>short_grass_carried</code>, <code>shroomlight</code>, <code>shulker_box_top</code>, <code>silver_glazed_terracotta</code>, <code>skull</code>, <code>slime_block</code>
+- <code>small_amethyst_bud</code>, <code>small_dripleaf_side</code>, <code>small_dripleaf_stem_bottom</code>, <code>small_dripleaf_stem_top</code>, <code>small_dripleaf_top</code>, <code>smithing_table_bottom</code>
+- <code>smithing_table_front</code>, <code>smithing_table_side</code>, <code>smithing_table_top</code>, <code>smoker</code>, <code>smoker_bottom</code>, <code>smoker_front_off</code>
+- <code>smoker_front_on</code>, <code>smoker_side</code>, <code>smoker_top</code>, <code>smooth_basalt</code>, <code>smooth_quartz</code>, <code>smooth_quartz_slab</code>
+- <code>smooth_stone_slab_side</code>, <code>sniffer_egg_bottom</code>, <code>sniffer_egg_carried</code>, <code>sniffer_egg_east</code>, <code>sniffer_egg_north</code>, <code>sniffer_egg_south</code>
+- <code>sniffer_egg_top</code>, <code>sniffer_egg_west</code>, <code>soul_campfire_fire</code>, <code>soul_campfire_log_lit</code>, <code>soul_fire_0</code>, <code>soul_fire_1</code>
+- <code>soul_lantern</code>, <code>soul_lantern_carried</code>, <code>soul_sand</code>, <code>soul_soil</code>, <code>soul_torch</code>, <code>sponge</code>
+- <code>spore_blossom</code>, <code>spore_blossom_base</code>, <code>spruce_leaves_carried</code>, <code>spruce_shelf</code>, <code>spruce_trapdoor</code>, <code>stained_glass_pane_top</code>
+- <code>stair_purpur_block</code>, <code>stair_quartz_block_bottom</code>, <code>stair_quartz_block_side</code>, <code>stair_quartz_block_top</code>, <code>stair_smooth_quartz_block</code>, <code>still_water</code>
+- <code>stonecutter2_bottom</code>, <code>stonecutter2_saw</code>, <code>stonecutter2_side</code>, <code>stonecutter2_top</code>, <code>stonecutter_bottom</code>, <code>stonecutter_other_side</code>
+- <code>stonecutter_side</code>, <code>stonecutter_top</code>, <code>straw_bed</code>, <code>straw_bed_particle</code>, <code>stripped_acacia_log_side</code>, <code>stripped_acacia_log_top</code>
+- <code>stripped_acacia_wood</code>, <code>stripped_bamboo_block</code>, <code>stripped_bamboo_block_top</code>, <code>stripped_birch_log_side</code>, <code>stripped_birch_log_top</code>, <code>stripped_birch_wood</code>
+- <code>stripped_cherry_log_side</code>, <code>stripped_cherry_log_top</code>, <code>stripped_crimson_stem_side</code>, <code>stripped_crimson_stem_top</code>, <code>stripped_dark_oak_log_side</code>, <code>stripped_dark_oak_log_top</code>
+- <code>stripped_dark_oak_wood</code>, <code>stripped_jungle_log_side</code>, <code>stripped_jungle_log_top</code>, <code>stripped_jungle_wood</code>, <code>stripped_mangrove_log_side</code>, <code>stripped_mangrove_log_top</code>
+- <code>stripped_oak_log_side</code>, <code>stripped_oak_log_top</code>, <code>stripped_oak_wood</code>, <code>stripped_pale_oak_log_side</code>, <code>stripped_pale_oak_log_top</code>, <code>stripped_poplar_log_side</code>
+- <code>stripped_poplar_log_top</code>, <code>stripped_spruce_log_side</code>, <code>stripped_spruce_log_top</code>, <code>stripped_spruce_wood</code>, <code>stripped_warped_stem_side</code>, <code>stripped_warped_stem_top</code>
+- <code>structure_block</code>, <code>structure_void</code>, <code>sulfur</code>, <code>sulfur_bricks</code>, <code>sulfur_spike_base</code>, <code>sulfur_spike_frustum</code>
+- <code>sulfur_spike_merge</code>, <code>sulfur_spike_middle</code>, <code>sulfur_spike_tip</code>, <code>suspicious_gravel</code>, <code>suspicious_sand</code>, <code>sweet_berry_bush_0</code>
+- <code>sweet_berry_bush_1</code>, <code>sweet_berry_bush_2</code>, <code>sweet_berry_bush_3</code>, <code>sweet_berry_bush_carried</code>, <code>tall_dry_grass</code>, <code>tall_grass_carried</code>
+- <code>tallgrass_carried</code>, <code>target_side</code>, <code>target_top</code>, <code>tinted_glass</code>, <code>tnt_bottom</code>, <code>tnt_side</code>
+- <code>tnt_top</code>, <code>torchflower</code>, <code>torchflower_crop</code>, <code>trapdoor</code>, <code>trapped_chest_inventory_front</code>, <code>trial_spawner_bottom</code>
+- <code>trial_spawner_side</code>, <code>trial_spawner_top</code>, <code>trip_wire</code>, <code>trip_wire_source</code>, <code>tube_coral</code>, <code>tube_coral_block</code>
+- <code>tube_coral_fan</code>, <code>tube_coral_wall_fan</code>, <code>tuff_bricks</code>, <code>turtle_egg</code>, <code>turtle_egg_carried</code>, <code>twisting_vines_base</code>
+- <code>twisting_vines_bottom</code>, <code>undyed_shulker_box_top</code>, <code>vault_bottom</code>, <code>vault_front</code>, <code>vault_side</code>, <code>vault_top</code>
+- <code>verdant_froglight_side</code>, <code>verdant_froglight_top</code>, <code>vine</code>, <code>vine_carried</code>, <code>warped_door_lower</code>, <code>warped_door_top</code>
+- <code>warped_nylium_side</code>, <code>warped_nylium_top</code>, <code>warped_planks</code>, <code>warped_roots</code>, <code>warped_roots_pot</code>, <code>warped_shelf</code>
+- <code>warped_sign</code>, <code>warped_stem_side</code>, <code>warped_stem_top</code>, <code>warped_trapdoor</code>, <code>warped_wart_block</code>, <code>waterlily</code>
+- <code>waterlily_carried</code>, <code>weathered_chiseled_copper</code>, <code>weathered_copper</code>, <code>weathered_copper_bars</code>, <code>weathered_copper_bulb</code>, <code>weathered_copper_chain1</code>
+- <code>weathered_copper_chain2</code>, <code>weathered_copper_chain_carried</code>, <code>weathered_copper_chest_inventory_front</code>, <code>weathered_copper_chest_inventory_side</code>, <code>weathered_copper_chest_inventory_top</code>, <code>weathered_copper_door_bottom</code>
+- <code>weathered_copper_door_top</code>, <code>weathered_copper_grate</code>, <code>weathered_copper_lantern</code>, <code>weathered_copper_lantern_carried</code>, <code>weathered_copper_trapdoor</code>, <code>weathered_cut_copper</code>
+- <code>weathered_lightning_rod</code>, <code>web</code>, <code>weeping_vines_base</code>, <code>weeping_vines_bottom</code>, <code>wet_sponge</code>, <code>white_candle</code>
+- <code>white_candle_cake</code>, <code>white_candle_carried</code>, <code>white_glazed_terracotta</code>, <code>white_shulker_box</code>, <code>white_stained_glass_pane_top</code>, <code>wildflowers</code>
+- <code>wildflowers_carried</code>, <code>wither_rose</code>, <code>yellow_candle</code>, <code>yellow_candle_cake</code>, <code>yellow_candle_carried</code>, <code>yellow_glazed_terracotta</code>
+- <code>yellow_poplar_leaves</code>, <code>yellow_shulker_box</code>, <code>yellow_stained_glass_pane_top</code>
 
 </details>
 
@@ -453,7 +453,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 <details>
 <summary>ブロックの画像キー（43 件）</summary>
 
-- <code>cobblestone_wall (10/14)</code>, <code>double_plant_bottom (4/6)</code>, <code>double_plant_carried (1/6)</code>, <code>double_plant_top (4/6)</code>, <code>furnace (3/4)</code>, <code>furnace_front (1/2)</code>
+- <code>cobblestone_wall (10/14)</code>, <code>double_plant_bottom (4/6)</code>, <code>double_plant_carried (2/6)</code>, <code>double_plant_top (4/6)</code>, <code>furnace (3/4)</code>, <code>furnace_front (1/2)</code>
 - <code>mangrove_propagule (1/2)</code>, <code>melon_stem (1/2)</code>, <code>mushroom_block (3/4)</code>, <code>mushroom_brown_bottom (2/3)</code>, <code>mushroom_brown_east (2/3)</code>, <code>mushroom_brown_north (2/3)</code>
 - <code>mushroom_brown_south (2/3)</code>, <code>mushroom_brown_top (2/3)</code>, <code>mushroom_brown_west (2/3)</code>, <code>mushroom_red_bottom (2/3)</code>, <code>mushroom_red_east (2/3)</code>, <code>mushroom_red_north (2/3)</code>
 - <code>mushroom_red_south (2/3)</code>, <code>mushroom_red_top (2/3)</code>, <code>mushroom_red_west (2/3)</code>, <code>mushroom_stem_bottom (1/2)</code>, <code>mushroom_stem_top (1/2)</code>, <code>mycelium_side (1/2)</code>
@@ -475,7 +475,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 ## 使用中の名前
 
 <details>
-<summary>ブロックの画像キー（394 件）</summary>
+<summary>ブロックの画像キー（397 件）</summary>
 
 - <code>acacia_leaves</code>, <code>acacia_log_side</code>, <code>acacia_log_top</code>, <code>acacia_planks</code>, <code>acacia_sapling</code>, <code>acacia_sign</code>
 - <code>acacia_wood</code>, <code>allium</code>, <code>andesite</code>, <code>andesite_slab</code>, <code>andesite_wall</code>, <code>azure_bluet</code>
@@ -510,39 +510,40 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 - <code>leaves</code>, <code>leaves2</code>, <code>lectern_bottom</code>, <code>lever_particle</code>, <code>light_blue_concrete</code>, <code>light_blue_concrete_powder</code>
 - <code>light_blue_stained_glass</code>, <code>light_blue_terracotta</code>, <code>light_blue_wool_double_slab</code>, <code>light_blue_wool_slab</code>, <code>light_blue_wool_stairs</code>, <code>light_gray_concrete</code>
 - <code>light_gray_concrete_powder</code>, <code>light_gray_stained_glass</code>, <code>light_gray_terracotta</code>, <code>light_gray_wool_double_slab</code>, <code>light_gray_wool_slab</code>, <code>light_gray_wool_stairs</code>
-- <code>lily_of_the_valley</code>, <code>lime_concrete</code>, <code>lime_concrete_powder</code>, <code>lime_stained_glass</code>, <code>lime_terracotta</code>, <code>lime_wool_double_slab</code>
-- <code>lime_wool_slab</code>, <code>lime_wool_stairs</code>, <code>log2</code>, <code>log_side</code>, <code>log_side2</code>, <code>log_top</code>
-- <code>log_top2</code>, <code>magenta_concrete</code>, <code>magenta_concrete_powder</code>, <code>magenta_stained_glass</code>, <code>magenta_terracotta</code>, <code>magenta_wool_double_slab</code>
-- <code>magenta_wool_slab</code>, <code>magenta_wool_stairs</code>, <code>mangrove_leaves</code>, <code>mangrove_log_side</code>, <code>mangrove_log_top</code>, <code>mangrove_planks</code>
-- <code>mangrove_sign</code>, <code>melon_side</code>, <code>melon_top</code>, <code>monster_egg</code>, <code>moss_block</code>, <code>mossy_cobblestone_slab</code>
-- <code>mossy_cobblestone_wall</code>, <code>mossy_stone_brick</code>, <code>mossy_stone_brick_slab</code>, <code>mossy_stone_brick_wall</code>, <code>mossy_stone_bricks</code>, <code>mud</code>
-- <code>mushroom_brown</code>, <code>mushroom_red</code>, <code>mushroom_stem_east</code>, <code>mushroom_stem_north</code>, <code>mushroom_stem_south</code>, <code>mushroom_stem_west</code>
-- <code>mycelium_bottom</code>, <code>mycelium_top</code>, <code>normal_stone_slab</code>, <code>oak_leaves</code>, <code>oak_log_side</code>, <code>oak_log_top</code>
-- <code>oak_planks</code>, <code>oak_sapling</code>, <code>oak_wood</code>, <code>obsidian</code>, <code>orange_concrete</code>, <code>orange_concrete_powder</code>
-- <code>orange_stained_glass</code>, <code>orange_terracotta</code>, <code>orange_tulip</code>, <code>orange_wool_double_slab</code>, <code>orange_wool_slab</code>, <code>orange_wool_stairs</code>
-- <code>oxeye_daisy</code>, <code>pale_oak_leaves</code>, <code>pale_oak_log_side</code>, <code>pale_oak_log_top</code>, <code>pale_oak_planks</code>, <code>pale_oak_sapling</code>
-- <code>pink_concrete</code>, <code>pink_concrete_powder</code>, <code>pink_stained_glass</code>, <code>pink_terracotta</code>, <code>pink_tulip</code>, <code>pink_wool_double_slab</code>
-- <code>pink_wool_slab</code>, <code>pink_wool_stairs</code>, <code>planks</code>, <code>polished_andesite</code>, <code>polished_andesite_slab</code>, <code>polished_diorite</code>
-- <code>polished_diorite_slab</code>, <code>polished_granite</code>, <code>polished_granite_slab</code>, <code>poppy</code>, <code>potatoes</code>, <code>pumpkin_side</code>
-- <code>pumpkin_top</code>, <code>purple_concrete</code>, <code>purple_concrete_powder</code>, <code>purple_stained_glass</code>, <code>purple_terracotta</code>, <code>purple_wool_double_slab</code>
-- <code>purple_wool_slab</code>, <code>purple_wool_stairs</code>, <code>red_concrete</code>, <code>red_concrete_powder</code>, <code>red_flower</code>, <code>red_sand</code>
-- <code>red_sandstone_slab_bottom</code>, <code>red_sandstone_slab_side</code>, <code>red_sandstone_slab_top</code>, <code>red_sandstone_wall</code>, <code>red_stained_glass</code>, <code>red_terracotta</code>
-- <code>red_tulip</code>, <code>red_wool_double_slab</code>, <code>red_wool_slab</code>, <code>red_wool_stairs</code>, <code>redsandstone</code>, <code>redsandstone_bottom</code>
-- <code>redsandstone_top</code>, <code>redstone_lamp_on</code>, <code>repeater_floor</code>, <code>rose_bush_bottom</code>, <code>rose_bush_carried</code>, <code>rose_bush_top</code>
-- <code>sand</code>, <code>sandstone_bottom</code>, <code>sandstone_slab_bottom</code>, <code>sandstone_slab_side</code>, <code>sandstone_slab_top</code>, <code>sandstone_top</code>
-- <code>sandstone_wall</code>, <code>sapling</code>, <code>short_dry_grass</code>, <code>short_grass</code>, <code>sign</code>, <code>smooth_red_sandstone</code>
-- <code>smooth_red_sandstone_slab</code>, <code>smooth_sandstone</code>, <code>smooth_sandstone_slab</code>, <code>smooth_stone</code>, <code>smooth_stone_slab_bottom</code>, <code>smooth_stone_slab_top</code>
-- <code>snow</code>, <code>spruce_leaves</code>, <code>spruce_log_side</code>, <code>spruce_log_top</code>, <code>spruce_planks</code>, <code>spruce_sapling</code>
-- <code>spruce_sign</code>, <code>spruce_wood</code>, <code>stained_clay</code>, <code>stained_glass</code>, <code>still_lava</code>, <code>still_water_grey</code>
-- <code>stone</code>, <code>stone_brick_slab</code>, <code>stone_brick_wall</code>, <code>stone_bricks</code>, <code>stonebrick</code>, <code>sunflower_bottom</code>
-- <code>sunflower_top</code>, <code>tall_grass_bottom</code>, <code>tall_grass_top</code>, <code>tallgrass</code>, <code>torch_on</code>, <code>trip_wire_base</code>
-- <code>tuff</code>, <code>white_concrete</code>, <code>white_concrete_powder</code>, <code>white_stained_glass</code>, <code>white_terracotta</code>, <code>white_tulip</code>
-- <code>white_wool_double_slab</code>, <code>white_wool_slab</code>, <code>white_wool_stairs</code>, <code>wood_acacia</code>, <code>wood_big_oak</code>, <code>wood_birch</code>
-- <code>wood_jungle</code>, <code>wood_oak</code>, <code>wood_spruce</code>, <code>wool</code>, <code>wool_colored_black</code>, <code>wool_colored_blue</code>
-- <code>wool_colored_brown</code>, <code>wool_colored_cyan</code>, <code>wool_colored_gray</code>, <code>wool_colored_green</code>, <code>wool_colored_light_blue</code>, <code>wool_colored_lime</code>
-- <code>wool_colored_magenta</code>, <code>wool_colored_orange</code>, <code>wool_colored_pink</code>, <code>wool_colored_purple</code>, <code>wool_colored_red</code>, <code>wool_colored_silver</code>
-- <code>wool_colored_white</code>, <code>wool_colored_yellow</code>, <code>yellow_concrete</code>, <code>yellow_concrete_powder</code>, <code>yellow_flower</code>, <code>yellow_stained_glass</code>
-- <code>yellow_terracotta</code>, <code>yellow_wool_double_slab</code>, <code>yellow_wool_slab</code>, <code>yellow_wool_stairs</code>
+- <code>lilac_additional</code>, <code>lily_of_the_valley</code>, <code>lime_concrete</code>, <code>lime_concrete_powder</code>, <code>lime_stained_glass</code>, <code>lime_terracotta</code>
+- <code>lime_wool_double_slab</code>, <code>lime_wool_slab</code>, <code>lime_wool_stairs</code>, <code>log2</code>, <code>log_side</code>, <code>log_side2</code>
+- <code>log_top</code>, <code>log_top2</code>, <code>magenta_concrete</code>, <code>magenta_concrete_powder</code>, <code>magenta_stained_glass</code>, <code>magenta_terracotta</code>
+- <code>magenta_wool_double_slab</code>, <code>magenta_wool_slab</code>, <code>magenta_wool_stairs</code>, <code>mangrove_leaves</code>, <code>mangrove_log_side</code>, <code>mangrove_log_top</code>
+- <code>mangrove_planks</code>, <code>mangrove_sign</code>, <code>melon_side</code>, <code>melon_top</code>, <code>monster_egg</code>, <code>moss_block</code>
+- <code>mossy_cobblestone_slab</code>, <code>mossy_cobblestone_wall</code>, <code>mossy_stone_brick</code>, <code>mossy_stone_brick_slab</code>, <code>mossy_stone_brick_wall</code>, <code>mossy_stone_bricks</code>
+- <code>mud</code>, <code>mushroom_brown</code>, <code>mushroom_red</code>, <code>mushroom_stem_east</code>, <code>mushroom_stem_north</code>, <code>mushroom_stem_south</code>
+- <code>mushroom_stem_west</code>, <code>mycelium_bottom</code>, <code>mycelium_top</code>, <code>normal_stone_slab</code>, <code>oak_leaves</code>, <code>oak_log_side</code>
+- <code>oak_log_top</code>, <code>oak_planks</code>, <code>oak_sapling</code>, <code>oak_wood</code>, <code>obsidian</code>, <code>orange_concrete</code>
+- <code>orange_concrete_powder</code>, <code>orange_stained_glass</code>, <code>orange_terracotta</code>, <code>orange_tulip</code>, <code>orange_wool_double_slab</code>, <code>orange_wool_slab</code>
+- <code>orange_wool_stairs</code>, <code>oxeye_daisy</code>, <code>pale_oak_leaves</code>, <code>pale_oak_log_side</code>, <code>pale_oak_log_top</code>, <code>pale_oak_planks</code>
+- <code>pale_oak_sapling</code>, <code>pink_concrete</code>, <code>pink_concrete_powder</code>, <code>pink_stained_glass</code>, <code>pink_terracotta</code>, <code>pink_tulip</code>
+- <code>pink_wool_double_slab</code>, <code>pink_wool_slab</code>, <code>pink_wool_stairs</code>, <code>planks</code>, <code>polished_andesite</code>, <code>polished_andesite_slab</code>
+- <code>polished_diorite</code>, <code>polished_diorite_slab</code>, <code>polished_granite</code>, <code>polished_granite_slab</code>, <code>poppy</code>, <code>potatoes</code>
+- <code>pumpkin_side</code>, <code>pumpkin_top</code>, <code>purple_concrete</code>, <code>purple_concrete_powder</code>, <code>purple_stained_glass</code>, <code>purple_terracotta</code>
+- <code>purple_wool_double_slab</code>, <code>purple_wool_slab</code>, <code>purple_wool_stairs</code>, <code>red_concrete</code>, <code>red_concrete_powder</code>, <code>red_flower</code>
+- <code>red_sand</code>, <code>red_sandstone_slab_bottom</code>, <code>red_sandstone_slab_side</code>, <code>red_sandstone_slab_top</code>, <code>red_sandstone_wall</code>, <code>red_stained_glass</code>
+- <code>red_terracotta</code>, <code>red_tulip</code>, <code>red_wool_double_slab</code>, <code>red_wool_slab</code>, <code>red_wool_stairs</code>, <code>redsandstone</code>
+- <code>redsandstone_bottom</code>, <code>redsandstone_top</code>, <code>redstone_lamp_on</code>, <code>repeater_floor</code>, <code>rose_bush_bottom</code>, <code>rose_bush_carried</code>
+- <code>rose_bush_top</code>, <code>sand</code>, <code>sandstone_bottom</code>, <code>sandstone_slab_bottom</code>, <code>sandstone_slab_side</code>, <code>sandstone_slab_top</code>
+- <code>sandstone_top</code>, <code>sandstone_wall</code>, <code>sapling</code>, <code>short_dry_grass</code>, <code>short_grass</code>, <code>sign</code>
+- <code>smooth_red_sandstone</code>, <code>smooth_red_sandstone_slab</code>, <code>smooth_sandstone</code>, <code>smooth_sandstone_slab</code>, <code>smooth_stone</code>, <code>smooth_stone_slab_bottom</code>
+- <code>smooth_stone_slab_top</code>, <code>snow</code>, <code>spruce_leaves</code>, <code>spruce_log_side</code>, <code>spruce_log_top</code>, <code>spruce_planks</code>
+- <code>spruce_sapling</code>, <code>spruce_sign</code>, <code>spruce_wood</code>, <code>stained_clay</code>, <code>stained_glass</code>, <code>still_lava</code>
+- <code>still_water_grey</code>, <code>stone</code>, <code>stone_brick_slab</code>, <code>stone_brick_wall</code>, <code>stone_bricks</code>, <code>stonebrick</code>
+- <code>sunflower_additional</code>, <code>sunflower_bottom</code>, <code>sunflower_carried</code>, <code>sunflower_top</code>, <code>tall_grass_bottom</code>, <code>tall_grass_top</code>
+- <code>tallgrass</code>, <code>torch_on</code>, <code>trip_wire_base</code>, <code>tuff</code>, <code>white_concrete</code>, <code>white_concrete_powder</code>
+- <code>white_stained_glass</code>, <code>white_terracotta</code>, <code>white_tulip</code>, <code>white_wool_double_slab</code>, <code>white_wool_slab</code>, <code>white_wool_stairs</code>
+- <code>wood_acacia</code>, <code>wood_big_oak</code>, <code>wood_birch</code>, <code>wood_jungle</code>, <code>wood_oak</code>, <code>wood_spruce</code>
+- <code>wool</code>, <code>wool_colored_black</code>, <code>wool_colored_blue</code>, <code>wool_colored_brown</code>, <code>wool_colored_cyan</code>, <code>wool_colored_gray</code>
+- <code>wool_colored_green</code>, <code>wool_colored_light_blue</code>, <code>wool_colored_lime</code>, <code>wool_colored_magenta</code>, <code>wool_colored_orange</code>, <code>wool_colored_pink</code>
+- <code>wool_colored_purple</code>, <code>wool_colored_red</code>, <code>wool_colored_silver</code>, <code>wool_colored_white</code>, <code>wool_colored_yellow</code>, <code>yellow_concrete</code>
+- <code>yellow_concrete_powder</code>, <code>yellow_flower</code>, <code>yellow_stained_glass</code>, <code>yellow_terracotta</code>, <code>yellow_wool_double_slab</code>, <code>yellow_wool_slab</code>
+- <code>yellow_wool_stairs</code>
 
 </details>
 

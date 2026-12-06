@@ -1157,7 +1157,7 @@ impl TerrainGenerator {
                     let old = chunk.get(lx, y, lz);
                     // The tree pass writes logs and natural leaves, which take precedence.
                     let replaceable = old == blocks::AIR
-                        || blocks::info(old).model == blocks::Model::Cross
+                        || blocks::info(old).model.is_cross_plant()
                         || old == blocks::PLACED_OAK_LEAVES
                         || matches!(blocks::properties(old), [("persistent", "true")]);
                     if replaceable && !entrances.iter().any(|e| e.contains(x + dx, y, z + dz)) {
