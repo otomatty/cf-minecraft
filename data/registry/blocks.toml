@@ -70,6 +70,7 @@ textures = [
   "door_dark_oak_lower", "door_dark_oak_upper",
   "cherry_door_bottom", "cherry_door_top",
   "mangrove_door_bottom", "mangrove_door_top",
+  "lantern", "anvil_base", "anvil_top_damaged_0", "bell_top", "bell_side", "bell_bottom", "ladder",
 ]
 legacy_count = 14
 
@@ -2527,4 +2528,71 @@ states = [
   { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
   { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "mangrove_door_top" },
   { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "mangrove_door_top" },
+]
+
+[[blocks]]
+name = "lantern"
+id = 492
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+model = "lantern"
+layer = "cutout"
+occludes = false
+opacity = 0
+emission = 15
+texture = "lantern"
+states = [
+  { properties = [["hanging", "false"]] },
+  { properties = [["hanging", "true"]] },
+]
+
+[[blocks]]
+name = "anvil"
+id = 494
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+model = "anvil"
+occludes = false
+opacity = 0
+texture = "anvil_base"
+top = "anvil_top_damaged_0"
+states = [
+  { properties = [["axis", "x"]] },
+  { properties = [["axis", "z"]] },
+]
+
+[[blocks]]
+name = "bell"
+id = 496
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 100
+model = "bell"
+occludes = false
+opacity = 0
+texture = "bell_side"
+top = "bell_top"
+bottom = "bell_bottom"
+states = [
+  { properties = [["axis", "x"]] },
+  { properties = [["axis", "z"]] },
+]
+
+[[blocks]]
+name = "ladder"
+id = 498
+tool = "axe"
+dig_ticks = 40
+model = "ladder"
+layer = "cutout"
+occludes = false
+opacity = 0
+texture = "ladder"
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
 ]

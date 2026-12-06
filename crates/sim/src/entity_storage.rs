@@ -428,7 +428,7 @@ mod tests {
         for (offset, value) in [
             (animal - 1, 1),
             (animal - 1, 3),
-            (animal, 2),
+            (animal, 255), // Unassigned record tag, independent of the item registry.
             (animal + 1, 4),
             (animal + 54, 0),
             (animal + 54, 5),

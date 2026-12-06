@@ -294,6 +294,7 @@ const cutoutBlockTextures = new Set([
 	"glass", ...leafTextures, ...flowerNames, "short_grass",
 	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
+	"lantern", "ladder",
 ]);
 
 export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {

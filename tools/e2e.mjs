@@ -2382,6 +2382,40 @@ async function sleeping() {
 		await rightClick();
 		await waitForDoor(false);
 		check(true, "door: right-click places, opens, and closes both halves");
+
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="ladder"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "ladder");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "ladder: resume after selecting the ladder");
+
+		const ladder = [sx + 1, y, z + 2];
+		await page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			api.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, 0);
+			for (let dy = 0; dy < 2; dy++) api.setBlock(x, y + dy, z + 1, api.stateId("stone"));
+		}, ladder);
+		for (let dy = 0; dy < 2; dy++) {
+			await page.evaluate(([x, y, z], dy) => {
+				const pitch = Math.atan2(1.12 - dy, 1.5) * 180 / Math.PI;
+				window.__mc.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, pitch);
+			}, ladder, dy);
+			await rightClick();
+			await page.waitForFunction(([x, y, z], dy) => {
+				const api = window.__mc;
+				return api.getBlock(x, y + dy, z) === api.stateId("ladder[facing=north]");
+			}, { timeout: 5000 }, ladder, dy);
+		}
+		await page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x + 0.5, y + 1.62, z + 0.5, 0, 0);
+			window.__mc.toggleFlight();
+		}, ladder);
+		await page.keyboard.down("KeyW");
+		try {
+			await page.waitForFunction(y => window.__mc.playerPosition()[1] > y + 1.2, { timeout: 5000 }, y);
+		} finally { await page.keyboard.up("KeyW"); }
+		check(true, "ladder: right-click attaches both ladders to the wall and walking climbs them");
 		check(errors.length === 0, "sleep: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "sleep", err);

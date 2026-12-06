@@ -48,6 +48,10 @@ pub enum Model {
     Fence,
     Torch,
     Door,
+    Lantern,
+    Anvil,
+    Bell,
+    Ladder,
 }
 
 #[derive(Clone, Copy)]
@@ -332,6 +336,24 @@ pub fn torch_face(state: BlockState) -> Option<usize> {
 
 const WALL_TORCH_EAST: BlockState = WALL_TORCH + 3;
 
+pub fn is_ladder(state: BlockState) -> bool {
+    matches!(state, LADDER..=LADDER_EAST)
+}
+
+const LADDER_EAST: BlockState = LADDER + 3;
+
+/// Outward face of the supporting block.
+pub fn attachment_face(state: BlockState) -> Option<usize> {
+    match state {
+        LANTERN => Some(1),
+        LANTERN_HANGING => Some(0),
+        LADDER..=LADDER_EAST => Some(2 + usize::from(state - LADDER)),
+        _ => torch_face(state),
+    }
+}
+
+const LANTERN_HANGING: BlockState = LANTERN + 1;
+
 /// Deform a vertex from the upright torch box, keeping its UV coordinates.
 pub fn torch_vertex(state: BlockState, [x, y, z]: [i32; 3]) -> [i32; 3] {
     let Some(face @ 2..=5) = torch_face(state) else {
@@ -391,6 +413,27 @@ fn half_box(direction: usize, low: u8, high: u8) -> Box16 {
         ],
     }
 }
+
+fn wall_panel(side: usize, thickness: u8) -> Box16 {
+    let axis = if side < 4 { 2 } else { 0 };
+    let mut bounds = FULL_BOX;
+    if side & 1 == 0 {
+        bounds.max[axis] = thickness;
+    } else {
+        bounds.min[axis] = 16 - thickness;
+    }
+    bounds
+}
+
+fn aligned_box(min: [u8; 3], max: [u8; 3], along_x: bool) -> Box16 {
+    let mut bounds = Box16 { min, max };
+    if along_x {
+        bounds.min.swap(0, 2);
+        bounds.max.swap(0, 2);
+    }
+    bounds
+}
+
 pub fn shape_boxes(
     state: BlockState,
     neighbor: impl Fn(i32, i32, i32) -> BlockState,
@@ -408,16 +451,41 @@ pub fn shape_boxes(
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
         Model::Cross => PLANT.iter().copied().for_each(visit),
-        Model::Door => {
-            let side = door_side(state).unwrap();
-            let axis = if side < 4 { 2 } else { 0 };
-            let mut bounds = FULL_BOX;
-            if side & 1 == 0 {
-                bounds.max[axis] = 3;
+        Model::Door => visit(wall_panel(door_side(state).unwrap(), 3)),
+        Model::Ladder => visit(wall_panel(attachment_face(state).unwrap() ^ 1, 1)),
+        Model::Lantern => {
+            let hanging = state == LANTERN_HANGING;
+            let base = if hanging { 4 } else { 0 };
+            visit(Box16 {
+                min: [5, base, 5],
+                max: [11, base + 7, 11],
+            });
+            visit(Box16 {
+                min: [7, base + 7, 7],
+                max: [10, if hanging { 16 } else { 11 }, 10],
+            });
+        }
+        Model::Anvil => {
+            let along_x = state == ANVIL;
+            if purpose == ShapePurpose::Collision {
+                visit(aligned_box([3, 0, 1], [13, 15, 15], along_x));
             } else {
-                bounds.min[axis] = 13;
+                visit(aligned_box([3, 0, 2], [13, 4, 14], along_x));
+                visit(aligned_box([5, 4, 4], [11, 10, 12], along_x));
+                visit(aligned_box([3, 10, 1], [13, 15, 15], along_x));
             }
-            visit(bounds);
+        }
+        Model::Bell => {
+            let along_x = state == BELL;
+            visit(aligned_box([6, 13, 0], [10, 16, 16], along_x));
+            visit(Box16 {
+                min: [5, 6, 5],
+                max: [11, 13, 11],
+            });
+            visit(Box16 {
+                min: [4, 4, 4],
+                max: [12, 6, 12],
+            });
         }
         Model::Torch => {
             let mut bounds = TORCH_BOX;
@@ -656,7 +724,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 492));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 502));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -694,7 +762,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 492));
+        assert_eq!((BED, COUNT), (86, 502));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

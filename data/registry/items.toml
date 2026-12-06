@@ -1861,3 +1861,25 @@ name = "mangrove_door"
 id = 573
 block = "mangrove_door"
 texture = "mangrove_door"
+
+[[items]]
+name = "lantern"
+id = 574
+block = "lantern"
+texture = "lantern_item"
+
+[[items]]
+name = "anvil"
+id = 575
+block = "anvil"
+
+[[items]]
+name = "bell"
+id = 576
+block = "bell"
+texture = "villagebell"
+
+[[items]]
+name = "ladder"
+id = 577
+block = "ladder"

@@ -169,7 +169,7 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
-            347, 350, 353, 356, 359, 362, 363, 492, 14
+            347, 350, 353, 356, 359, 362, 363, 502, 14
         ]
     );
     for state in 0..COUNT {
@@ -287,6 +287,92 @@ fn door_registry_order_pairs_and_items() {
         }
     }
     assert_eq!(door_partner([1, 2, 3], BED), None);
+}
+
+#[test]
+fn village_decorations_keep_state_order_items_and_materials() {
+    use world::items;
+
+    let entries: [(u16, u16, Model, u16, &[&str]); 4] = [
+        (
+            492,
+            574,
+            Model::Lantern,
+            IRON_BLOCK,
+            &["lantern[hanging=false]", "lantern[hanging=true]"],
+        ),
+        (
+            494,
+            575,
+            Model::Anvil,
+            IRON_BLOCK,
+            &["anvil[axis=x]", "anvil[axis=z]"],
+        ),
+        (
+            496,
+            576,
+            Model::Bell,
+            GOLD_BLOCK,
+            &["bell[axis=x]", "bell[axis=z]"],
+        ),
+        (
+            498,
+            577,
+            Model::Ladder,
+            OAK_PLANKS,
+            &[
+                "ladder[facing=north]",
+                "ladder[facing=south]",
+                "ladder[facing=west]",
+                "ladder[facing=east]",
+            ],
+        ),
+    ];
+    for (first, item, model, material, names) in entries {
+        assert_eq!(items::info(item).unwrap().block, Some(first));
+        for (state, name) in (first..).zip(names) {
+            assert_eq!(state_name(state), *name);
+            assert_eq!(items::for_block(state), Some(item));
+            assert_eq!(items::mining_drop(state), Some(item));
+            let b = info(state);
+            let m = info(material);
+            let cutout = matches!(model, Model::Lantern | Model::Ladder);
+            assert_eq!(b.model, model);
+            assert_eq!(
+                b.layer,
+                if cutout {
+                    RenderLayer::Cutout
+                } else {
+                    RenderLayer::Opaque
+                }
+            );
+            assert_eq!(b.opacity, 0);
+            assert_eq!(b.emission, if model == Model::Lantern { 15 } else { 0 });
+            assert_eq!(
+                (b.tool, b.min_tier, b.dig_ticks),
+                (m.tool, m.min_tier, m.dig_ticks)
+            );
+        }
+    }
+    for (state, min, max) in [
+        (ANVIL, [1, 0, 3], [15, 15, 13]),
+        (ANVIL + 1, [3, 0, 1], [13, 15, 15]),
+    ] {
+        assert_eq!(collision_boxes(state, |_, _, _| AIR), [Box16 { min, max }]);
+    }
+    assert_eq!(
+        &TEXTURES[TEXTURES.len() - 8..],
+        &[
+            "mangrove_door_top",
+            "lantern",
+            "anvil_base",
+            "anvil_top_damaged_0",
+            "bell_top",
+            "bell_side",
+            "bell_bottom",
+            "ladder",
+        ]
+    );
 }
 
 #[test]

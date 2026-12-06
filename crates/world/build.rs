@@ -373,6 +373,10 @@ fn model(s: &str) -> &'static str {
         "torch" => "Model::Torch",
         "bed" => "Model::Boxes(&BED_BOX)",
         "door" => "Model::Door",
+        "lantern" => "Model::Lantern",
+        "anvil" => "Model::Anvil",
+        "bell" => "Model::Bell",
+        "ladder" => "Model::Ladder",
         _ => panic!("blocks.toml: unknown model {s:?}"),
     }
 }

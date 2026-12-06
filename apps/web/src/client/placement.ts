@@ -7,7 +7,7 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door";
+	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder";
 	occludes: boolean;
 	washesAway: boolean;
 	texture: string;
@@ -44,6 +44,7 @@ export function placementState(
 	registry: readonly BlockStateInfo[], selected: number, hit: RayHit, yaw: number,
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
+	hasFullFace?: (x: number, y: number, z: number, face: number) => boolean,
 ): { x: number; y: number; z: number; state: number } | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
@@ -52,7 +53,8 @@ export function placementState(
 	const stairs = block.model === "stairs";
 	const bed = block.name === "bed";
 	const door = block.model === "door";
-	if ((stairs || bed || door) && !Number.isFinite(yaw)) return null;
+	const axial = block.model === "anvil" || block.model === "bell";
+	if ((stairs || bed || door || axial) && !Number.isFinite(yaw)) return null;
 	const target = getBlock(hit.x, hit.y, hit.z);
 	if (slab && registry[target]?.first === block.first
 		&& ((target === block.first && hit.face === 1) || (target === block.first + 1 && hit.face === 0))) {
@@ -66,12 +68,22 @@ export function placementState(
 		const state = torchPlacement?.(hit);
 		return state ? { x, y, z, state } : null;
 	}
+	if (block.model === "ladder" || block.model === "lantern") {
+		if (!["air", "short_grass", "water", "flowing_water"].includes(currentName)) return null;
+		if (block.model === "ladder") {
+			if (hit.face < 2 || !hasFullFace?.(hit.x, hit.y, hit.z, hit.face)) return null;
+			return { x, y, z, state: block.first + hit.face - 2 };
+		}
+		const hanging = hit.face === 0;
+		if (!hasFullFace?.(x, y + (hanging ? 1 : -1), z, hanging ? 0 : 1)) return null;
+		return { x, y, z, state: block.first + Number(hanging) };
+	}
 	let state = block.stateName.endsWith("[persistent=true]") ? selected : block.first;
-	if (stairs || bed || door) {
+	if (stairs || bed || door || axial) {
 		const normalized = ((yaw % 360) + 360) % 360;
 		const quadrant = Math.floor((normalized + 45) / 90) % 4;
 		// Door offsets reverse the facing used by stairs and beds.
-		state += (door ? [0, 12, 4, 8] : [2, 4, 0, 6])[quadrant];
+		state += axial ? 1 - quadrant % 2 : (door ? [0, 12, 4, 8] : [2, 4, 0, 6])[quadrant];
 	}
 	if (door && getBlock(x, y + 1, z) !== 0) return null;
 	if (slab || stairs) state += hit.face === 0 || (hit.face > 1 && hit.hitY >= 0.5) ? 1 : 0;

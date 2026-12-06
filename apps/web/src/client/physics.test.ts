@@ -41,6 +41,58 @@ test("WASM mirror and native physics match the fixed tick trajectory", () => {
 	}
 });
 
+test("survival server accepts the WASM ladder trajectory and clears fall damage", () => {
+	const client = new ClientCore(new WebAssembly.Instance(clientModule, {}));
+	const server = ServerCore.fromModule(serverModule);
+	server.start(2026n, Generator.Flat);
+	server.connect(1, true);
+	server.packet(1, client.encodeHello(2));
+	const tickServer = () => {
+		server.tick();
+		for (const packet of server.takeOutbox()) {
+			assert.notEqual(client.packet(packet.data), S2C.PlayerCorrect);
+		}
+	};
+	for (let i = 0; i < 20; i++) tickServer();
+	const [x, y, z] = client.spawn.map(Math.floor);
+	const ladder = client.blockRegistry().findIndex(b => b.stateName === "ladder[facing=north]");
+	assert.ok(ladder > 0);
+	for (let dy = 0; dy < 4; dy++) {
+		server.packet(1, client.encodeSetBlock(x, y + dy, z + 1, 1));
+		server.packet(1, client.encodeSetBlock(x, y + dy, z, ladder));
+	}
+	tickServer();
+	for (let dy = 0; dy < 4; dy++) assert.equal(client.getBlock(x, y + dy, z), ladder);
+	server.setGameMode("survival");
+
+	const start = (feet: number) => {
+		server.packet(1, client.encodeTeleport(x + 0.5, feet, z + 0.5));
+		client.resetPlayer(x + 0.5, feet, z + 0.5);
+		// The client joined in creative, so reset starts in flight.
+		assert.equal(client.toggleFlight(), false);
+		tickServer();
+	};
+	const move = (forward = 0, jump = false, sneak = false) => {
+		const predicted = client.tickPlayer(forward, 0, 0, jump, false, sneak);
+		server.packet(1, client.encodePlayerPos(0, 0));
+		tickServer();
+		assert.deepEqual(server.clientPosition(1), predicted.position);
+		return predicted;
+	};
+
+	start(y);
+	for (let i = 0; i < 10; i++) assert.equal(move(1).velocity[1], 0.20);
+	for (let i = 0; i < 5; i++) assert.equal(move(0, true).velocity[1], 0.20);
+	const height = client.playerPosition[1];
+	for (let i = 0; i < 25; i++) assert.equal(move(1, true, true).position[1], height);
+	assert.equal(move().velocity[1], -0.08);
+
+	start(y + 12);
+	for (let i = 0; i < 100 && client.playerPosition[1] > y; i++) move();
+	assert.equal(client.playerPosition[1], y);
+	assert.equal(client.health, 20);
+});
+
 test("flight starts stationary, collides with mirrored blocks, and refuses walking inside blocks", () => {
 	const client = fixture();
 	for (let i = 0; i < 10; i++) {

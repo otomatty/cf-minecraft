@@ -145,6 +145,8 @@ function fixturePng(name, item, color) {
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
 		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
 		else if (stem) opaque = y > 3 && (x === 7 || x === 8);
+		else if (name === "ladder") opaque = x === 2 || x === 3 || x === 12 || x === 13
+			|| (x > 0 && x < 15 && (y % 4 === 1 || y % 4 === 2));
 		if (!opaque) return [0, 0, 0, 0];
 		const shade = frameShades[Math.floor(row / size)] + (color ? 0 : ((x * 13 + y * 7 + hash) % 31) - 15);
 		if (leaves && tintedLeafTextures.includes(name) && !color) {
@@ -580,6 +582,11 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const item = itemNames.has(name);
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
+		if (name === "lantern_item") {
+			items.lantern = { textures: folder + "lantern" };
+			images.push(["resource_pack/" + folder + "lantern.png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
 		const crop = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name);
 		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);

@@ -96,8 +96,28 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 	return adjacent;
 };
 
+test("decorations select their support face or yaw axis", () => {
+	const place = (name: string, face: number, yaw = 0, supported = true) => placementState(
+		registry, id(name), hit(face), yaw, world(stone, air, air), undefined,
+		(x, y, z, face) => supported && (x === 0 && y === -2 && z === 0 || y === -3 && face === 1),
+	);
+	assert.deepEqual(place("lantern", 0), { x: 0, y: -3, z: 0, state: 493 });
+	assert.deepEqual(place("lantern", 1), { x: 0, y: -1, z: 0, state: 492 });
+	assert.deepEqual(place("lantern", 5), { x: 1, y: -2, z: 0, state: 492 });
+	assert.equal(place("lantern", 0, 0, false), null);
+	assert.equal(place("ladder", 1), null);
+	assert.equal(place("ladder", 2, 0, false), null);
+	for (const [face, state] of [[2, 498], [3, 499], [4, 500], [5, 501]]) {
+		assert.equal(place("ladder", face)?.state, state);
+	}
+	assert.equal(place("anvil", 1, 90)?.state, 494);
+	assert.equal(place("anvil", 1, 0)?.state, 495);
+	assert.equal(place("bell", 1, 270)?.state, 496);
+	assert.equal(place("bell", 1, 180)?.state, 497);
+});
+
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 492);
+	assert.equal(registry.length, 502);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -455,8 +475,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 465);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 209, requiredLimit: undefined });
+	assert.equal(count, 474);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 218, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {

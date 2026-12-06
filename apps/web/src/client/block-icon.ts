@@ -26,6 +26,8 @@ export function blockIconPixels(info: BlockStateInfo, atlas: ReadonlyMap<string,
 		.map(([part, offset]) => ({
 			boxes: part.boxes, offset, top: tile(part, 1), south: tile(part, 3), east: tile(part, 5),
 		}));
+	const anvil = info.model === "anvil";
+	const anvilRunsAlongX = anvil && info.stateName === "anvil[axis=x]";
 	const scale = bedHead ? 1.25 : 1;
 	const center = bedHead ? 8 : 0;
 	// Screen projection: (x-z, (x+z-16)/2 - (y-8)*1.25), centred on (8,8,8).
@@ -35,15 +37,17 @@ export function blockIconPixels(info: BlockStateInfo, atlas: ReadonlyMap<string,
 		const x0 = (px + 0.5 - ICON_SIZE / 2) * scale + center;
 		const y0 = 8 + ((x0 - 16 + center) / 2 - (py + 0.5 - ICON_SIZE / 2) * scale) / 1.25;
 		let closest = -Infinity;
-		for (const { boxes, offset, top, south, east } of parts) for (const [min, max] of boxes) {
+		for (const { boxes, offset, top, south, east } of parts) for (const [index, [min, max]] of boxes.entries()) {
 			const enter = Math.max(min[0] - x0, (min[1] - y0) / rise, min[2] + offset);
 			const exitX = max[0] - x0, exitY = (max[1] - y0) / rise;
 			const z = Math.min(exitX, exitY, max[2] + offset);
 			if (z <= enter || z <= closest) continue;
 			const x = x0 + z, y = y0 + rise * z;
 			const isTop = z === exitY, isEast = !isTop && z === exitX;
-			const pixels = isTop ? top : isEast ? east : south;
-			const u = isEast ? (bedHead ? z - offset : 16 - z) : x, v = isTop ? z - offset : 16 - y;
+			const anvilTop = anvil && isTop && index === boxes.length - 1;
+			const pixels = isTop && (!anvil || anvilTop) ? top : isEast ? east : south;
+			let u = isEast ? (bedHead ? z - offset : 16 - z) : x, v = isTop ? z - offset : 16 - y;
+			if (anvilTop && anvilRunsAlongX) [u, v] = [v, 16 - u];
 			const src = (texel(v) * TEX_SIZE + texel(u)) * 4;
 			if (!pixels[src + 3]) continue;
 			const shade = isTop ? 1 : isEast ? 0.68 : 0.84;

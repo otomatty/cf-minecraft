@@ -1315,6 +1315,11 @@ pub extern "C" fn client_torch_placement(x: i32, y: i32, z: i32, face: usize) ->
         .map_or(0, u32::from)
 }
 
+#[no_mangle]
+pub extern "C" fn client_has_full_face(x: i32, y: i32, z: i32, face: usize) -> u32 {
+    u32::from(state().world.has_full_face([x, y, z], face))
+}
+
 /// Output: local min XYZ then max XYZ, six u8 in sixteenths; zero bytes if absent.
 #[no_mangle]
 pub extern "C" fn client_selection_bounds(x: i32, y: i32, z: i32) -> usize {
@@ -1600,6 +1605,10 @@ pub extern "C" fn client_block_registry() -> usize {
             blocks::Model::Fence => "fence",
             blocks::Model::Torch => "torch",
             blocks::Model::Door => "door",
+            blocks::Model::Lantern => "lantern",
+            blocks::Model::Anvil => "anvil",
+            blocks::Model::Bell => "bell",
+            blocks::Model::Ladder => "ladder",
         };
         let faces = info.tex.map(|id| blocks::TEXTURES[id as usize]);
         let boxes = if info.model == blocks::Model::Fence {
@@ -1637,6 +1646,10 @@ impl physics::CollisionWorld for Collisions<'_> {
 
     fn is_fluid(&self, x: i32, y: i32, z: i32) -> bool {
         physics::BlockWorld(|x, y, z| self.0.get_block(x, y, z)).is_fluid(x, y, z)
+    }
+
+    fn is_climbable(&self, x: i32, y: i32, z: i32) -> bool {
+        physics::BlockWorld(|x, y, z| self.0.get_block(x, y, z)).is_climbable(x, y, z)
     }
 }
 

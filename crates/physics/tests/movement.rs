@@ -634,3 +634,48 @@ fn custom_body_lands_steps_and_stops_at_its_wider_wall_contact() {
     assert_eq!(body.position[2], 5.0 - 0.45);
     assert_eq!(body.velocity[2], 0.0);
 }
+#[test]
+fn ladders_climb_from_body_overlap_and_hold_or_limit_descent() {
+    use physics::{BlockWorld, LADDER_CLIMB_SPEED, LADDER_DESCENT_SPEED};
+    use world::blocks::{AIR, LADDER, STONE};
+
+    let wall = BlockWorld(|x, y, z| {
+        Some(match (x, y, z) {
+            (0, 1..=8, 0) => LADDER,
+            (0, 1..=8, 1) => STONE,
+            _ => AIR,
+        })
+    });
+    let mut player = Player::new([0.5, 0.5, 0.5]);
+    assert!(player.on_ladder(&wall));
+    for input in [
+        Input {
+            forward: 1.0,
+            ..Input::default()
+        },
+        Input {
+            jump: true,
+            ..Input::default()
+        },
+    ] {
+        let y = player.position[1];
+        player.tick(input, &wall);
+        assert_eq!(player.position[1], y + LADDER_CLIMB_SPEED);
+        assert_eq!(player.velocity[1], LADDER_CLIMB_SPEED);
+    }
+    let y = player.position[1];
+    player.tick(
+        Input {
+            jump: true,
+            sneak: true,
+            ..Input::default()
+        },
+        &wall,
+    );
+    assert_eq!(player.position[1], y);
+    assert_eq!(player.velocity[1], 0.0);
+    player.velocity[1] = -3.0;
+    player.tick(Input::default(), &wall);
+    assert_eq!(player.velocity[1], -LADDER_DESCENT_SPEED);
+    assert_eq!(player.position[1], y - LADDER_DESCENT_SPEED);
+}

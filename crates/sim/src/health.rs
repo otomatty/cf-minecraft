@@ -75,6 +75,16 @@ impl Health {
     /// `prev` is the last accepted position. With no fall in progress, leaving
     /// ground starts from that height, and leaving a fluid starts from `pos`.
     pub fn observe_fall(&mut self, world: &World, prev: [f64; 3], pos: [f64; 3]) {
+        let blocks = physics::BlockWorld(|x, y, z| world.get_block(x, y, z));
+        if physics::Player::new(pos).on_ladder(&blocks) {
+            self.fall_start_y = None;
+            return;
+        }
+        let prev = if physics::Player::new(prev).on_ladder(&blocks) {
+            pos
+        } else {
+            prev
+        };
         let damage = track_fall(
             world,
             prev,

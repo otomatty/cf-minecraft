@@ -111,14 +111,15 @@ impl SurvivalMovement {
     fn advance(self, world: &World, from: [f64; 3], to: [f64; 3], tick: i64) -> Option<Self> {
         let y = to[1];
         let blocks = physics::BlockWorld(|x, y, z| world.get_block(x, y, z));
-        if physics::in_water(&blocks, to) {
+        if physics::in_water(&blocks, to) || physics::Player::new(to).on_ladder(&blocks) {
             return Some(Self {
                 jump_base_y: Some(y),
                 airborne_progress: None,
             });
         }
-        let from_water = physics::in_water(&blocks, from);
-        let jump_base_y = if from_water || health::grounded(world, from) {
+        let from_supported =
+            physics::in_water(&blocks, from) || physics::Player::new(from).on_ladder(&blocks);
+        let jump_base_y = if from_supported || health::grounded(world, from) {
             Some(from[1])
         } else {
             self.jump_base_y
@@ -134,7 +135,8 @@ impl SurvivalMovement {
         }
         let airborne_progress = if grounded {
             None
-        } else if let Some((last_tick, height)) = self.airborne_progress.filter(|_| !from_water) {
+        } else if let Some((last_tick, height)) = self.airborne_progress.filter(|_| !from_supported)
+        {
             if y <= height - MIN_AIRBORNE_DESCENT {
                 Some((tick, y))
             } else if tick - last_tick >= AIRBORNE_GRACE_TICKS && y > from[1] - MIN_AIRBORNE_DESCENT
@@ -1825,7 +1827,7 @@ impl Server {
         self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
-        self.check_torches_supported_by([x, y, z], exploded);
+        self.check_attachments_supported_by([x, y, z], exploded);
         if let Some(door) = self.world.get_block(x, y + 1, z).filter(|&above| {
             matches!(blocks::door_facing_half_open(above), Some((_, false, _)))
                 && !self.world.has_full_face([x, y, z], 1)
@@ -1840,20 +1842,21 @@ impl Server {
                 .get_block(x + dx, y, z + dz)
                 .is_some_and(|s| blocks::info(s).model == blocks::Model::Stairs)
             {
-                self.check_torches_supported_by(neighbor, exploded);
+                self.check_attachments_supported_by(neighbor, exploded);
             }
         }
     }
 
-    fn check_torches_supported_by(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
-        for (face, [dx, dy, dz]) in blocks::FACE_NORMALS.iter().copied().enumerate().skip(1) {
+    fn check_attachments_supported_by(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
+        for (face, [dx, dy, dz]) in blocks::FACE_NORMALS.into_iter().enumerate() {
             let pos = [x + dx, y + dy, z + dz];
-            let Some(torch) = self.world.get_block(pos[0], pos[1], pos[2]) else {
+            let Some(attached) = self.world.get_block(pos[0], pos[1], pos[2]) else {
                 continue;
             };
-            if blocks::torch_face(torch) == Some(face) && !self.world.has_full_face([x, y, z], face)
+            if blocks::attachment_face(attached) == Some(face)
+                && !self.world.has_full_face([x, y, z], face)
             {
-                self.break_unsupported_block(pos, torch, exploded);
+                self.break_unsupported_block(pos, attached, exploded);
             }
         }
     }
@@ -2351,7 +2354,7 @@ impl Server {
         }
         self.within_reach(client.pos, [x, y, z])
             && self.world.get_block(x, y, z).is_some_and(|old| {
-                if let Some(face) = blocks::torch_face(state) {
+                if let Some(face) = blocks::attachment_face(state) {
                     let [dx, dy, dz] = blocks::FACE_NORMALS[face];
                     return (matches!(old, blocks::AIR | blocks::SHORT_GRASS)
                         || blocks::is_water(old))
@@ -4339,6 +4342,53 @@ mod tests {
                 1
             );
             assert_eq!(s.entities.len(), if offset == -1 { 2 } else { 1 });
+        }
+    }
+
+    #[test]
+    fn lanterns_and_ladders_need_their_support_and_drop_their_item() {
+        for state in [
+            blocks::LANTERN,
+            blocks::LANTERN + 1,
+            blocks::LADDER,
+            blocks::LADDER + 1,
+            blocks::LADDER + 2,
+            blocks::LADDER + 3,
+        ] {
+            let (mut s, [x, y, z]) = survival();
+            let pos = [x + 2, y + 2, z + 2];
+            let face = blocks::attachment_face(state).unwrap();
+            let support = std::array::from_fn(|axis| pos[axis] - blocks::FACE_NORMALS[face][axis]);
+            let [sx, sy, sz] = support;
+            let item = items::for_block(state).unwrap();
+            let stack = Stack {
+                item,
+                count: 1,
+                damage: 0,
+            };
+            s.clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .set(0, Some(stack))
+                .unwrap();
+
+            edit(&mut s, pos, state);
+            s.tick();
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+            assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
+
+            s.world.set_block(sx, sy, sz, blocks::STONE);
+            edit(&mut s, pos, state);
+            s.tick();
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(state));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+
+            s.change_block(1, support, blocks::AIR, false);
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+            assert_eq!(s.entities.len(), 1);
+            let drop = s.entities.values().next().unwrap();
+            assert_eq!((drop.item, drop.count), (item, 1));
         }
     }
 

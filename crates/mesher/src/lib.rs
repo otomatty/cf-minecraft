@@ -92,6 +92,34 @@ fn uv(face: usize, p: [i32; 3]) -> (u32, u32) {
     (u as u32, v as u32)
 }
 
+/// Map the decorative models to the occupied regions of the pack's tiles.
+fn model_uv(
+    state: BlockState,
+    model: blocks::Model,
+    part: usize,
+    face: usize,
+    bounds: &blocks::Box16,
+    p: [i32; 3],
+) -> (u32, u32) {
+    let (u, v) = uv(face, p);
+    let local = |axis: usize| (p[axis] - i32::from(bounds.min[axis])) as u32;
+    match model {
+        blocks::Model::Lantern if face <= UP => (local(0), 9 + local(2)),
+        blocks::Model::Lantern if part == 0 => {
+            (u - 5, (i32::from(bounds.max[1]) - p[1]) as u32 + 8)
+        }
+        blocks::Model::Lantern => {
+            let offset = if matches!(face, NORTH | EAST) { 6 } else { 7 };
+            let height = u32::from(bounds.max[1] - bounds.min[1]);
+            (11 + u - offset, 1 + (height - local(1)) * 4 / height)
+        }
+        blocks::Model::Anvil if state == blocks::ANVIL && part == 2 && face == UP => (v, 16 - u),
+        blocks::Model::Bell if part != 0 && face <= UP => (local(0), local(2)),
+        blocks::Model::Bell if part != 0 => (u - 4, v - 3),
+        _ => (u, v),
+    }
+}
+
 /// Fluid heights use the packed sixteenth coordinate and the existing 1/9 drop.
 #[derive(Clone, Copy)]
 struct FluidTop {
@@ -225,7 +253,7 @@ pub fn mesh_section_layers(
                     blocks::ShapePurpose::Render,
                     |b| boxes.push(b),
                 );
-                for bounds in &boxes {
+                for (part, bounds) in boxes.iter().enumerate() {
                     for (f, face) in FACES.iter().enumerate() {
                         let n = face.normal;
                         let (ax, ay, az) = (x + n[0], y + n[1], z + n[2]);
@@ -279,7 +307,13 @@ pub fn mesh_section_layers(
                                 )
                                 .is_some()
                             })
-                            .unwrap_or(info.tex[f]);
+                            .unwrap_or_else(|| match info.model {
+                                blocks::Model::Bell if part == 0 => {
+                                    blocks::info(blocks::OAK_PLANKS).tex[f]
+                                }
+                                blocks::Model::Anvil if part != 2 && f == UP => info.tex[DOWN],
+                                _ => info.tex[f],
+                            });
                         let mut words = [[0u32; 2]; 4];
                         let mut ao = [0u32; 4];
                         for (k, &(i, j)) in CORNERS.iter().enumerate() {
@@ -325,7 +359,7 @@ pub fn mesh_section_layers(
                             if let Some(top) = edge {
                                 p[1] = top.y;
                             }
-                            let (mut u, mut v) = uv(f, p);
+                            let (mut u, mut v) = model_uv(state, info.model, part, f, bounds, p);
                             if let Some(side) = door {
                                 // When the panel swings, its outside faces into the
                                 // opening. Both broad faces share the same hinge edge.
@@ -1301,6 +1335,78 @@ mod tests {
                     // Top edge of the block (y = 1) maps to the top row of the texture (v = 0).
                     assert_eq!(v.uv.1, 1 - v.pos[1] as u32);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn decorations_mesh_their_boxes_and_pack_faces() {
+        for state in blocks::LANTERN..blocks::COUNT {
+            let mut padded = empty();
+            padded[padded_index(8, 8, 8)] = state;
+            let mut out = Vec::new();
+            let cutout = state < blocks::ANVIL || blocks::is_ladder(state);
+            let faces = if state < blocks::ANVIL {
+                12
+            } else if cutout {
+                6
+            } else {
+                18
+            };
+            assert_eq!(
+                mesh_section_layers(&padded, None, &mut out),
+                if cutout { [0, faces, 0] } else { [faces, 0, 0] }
+            );
+            let mut boxes = Vec::new();
+            blocks::shape_boxes(
+                state,
+                |_, _, _| blocks::AIR,
+                blocks::ShapePurpose::Render,
+                |b| boxes.push(b),
+            );
+            let (parts, remainder) = out.as_chunks::<{ 6 * WORDS_PER_QUAD }>();
+            assert!(remainder.is_empty());
+            for (part_faces, bounds) in parts.iter().zip(boxes) {
+                for (face, quad) in part_faces
+                    .as_chunks::<WORDS_PER_QUAD>()
+                    .0
+                    .iter()
+                    .enumerate()
+                {
+                    let axis = [1, 2, 0][face / 2];
+                    let plane = if face % 2 == 0 {
+                        bounds.min[axis]
+                    } else {
+                        bounds.max[axis]
+                    };
+                    for vertex in quad.as_chunks::<2>().0 {
+                        assert_eq!((vertex[0] >> 27) & 7, face as u32);
+                        assert_eq!((vertex[0] >> (9 * axis)) & 511, 128 + u32::from(plane));
+                        assert!((vertex[1] >> 21) & 31 <= 16);
+                        assert!((vertex[1] >> 26) & 31 <= 16);
+                    }
+                }
+            }
+            let texture = |part: usize, face: usize| {
+                blocks::TEXTURES[(out[(part * 6 + face) * WORDS_PER_QUAD + 1] & 4095) as usize]
+            };
+            if state < blocks::ANVIL {
+                assert_eq!(texture(0, NORTH), "lantern");
+                assert_eq!(texture(1, UP), "lantern");
+            } else if state < blocks::BELL {
+                assert_eq!(texture(0, UP), "anvil_base");
+                assert_eq!(texture(2, UP), "anvil_top_damaged_0");
+            } else if state < blocks::LADDER {
+                assert_eq!(texture(0, SOUTH), "oak_planks");
+                assert_eq!(texture(1, UP), "bell_top");
+                assert_eq!(texture(1, EAST), "bell_side");
+                assert_eq!(texture(2, DOWN), "bell_bottom");
+            } else {
+                assert_eq!(texture(0, NORTH), "ladder");
+                let support = blocks::attachment_face(state).unwrap();
+                let [dx, _, dz] = blocks::FACE_NORMALS[support];
+                padded[padded_index(8 - dx, 8, 8 - dz)] = blocks::STONE;
+                assert_eq!(mesh_section_layers(&padded, None, &mut out)[1], 5);
             }
         }
     }

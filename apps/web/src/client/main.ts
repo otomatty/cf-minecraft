@@ -1486,7 +1486,8 @@ async function main(): Promise<void> {
 		const held = stack && items.find(item => item.id === stack.item);
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
 		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
-			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target)) : null;
+			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target),
+			(x, y, z, face) => core.hasFullFace(x, y, z, face)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
 			const mob = useEntityTarget(held?.name, aimedMobId(hit));
 			if (mob !== null) {

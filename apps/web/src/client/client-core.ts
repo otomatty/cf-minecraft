@@ -114,6 +114,7 @@ export interface ClientExports {
 	client_take_unloaded(): number;
 	client_get_block(x: number, y: number, z: number): number;
 	client_torch_placement(x: number, y: number, z: number, face: number): number;
+	client_has_full_face(x: number, y: number, z: number, face: number): number;
 	client_selection_bounds(x: number, y: number, z: number): number;
 	client_raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number;
 	client_raycast_sources(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number;
@@ -494,6 +495,10 @@ export class ClientCore {
 
 	torchPlacement(hit: RayHit): number {
 		return this.x.client_torch_placement(hit.x, hit.y, hit.z, hit.face);
+	}
+
+	hasFullFace(x: number, y: number, z: number, face: number): boolean {
+		return this.x.client_has_full_face(x, y, z, face) !== 0;
 	}
 
 	selectionBounds(x: number, y: number, z: number): DigBounds | null {
