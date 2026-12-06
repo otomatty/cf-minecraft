@@ -1308,6 +1308,45 @@ pub extern "C" fn client_get_block(x: i32, y: i32, z: i32) -> u32 {
         .map_or(u32::MAX, |b| b as u32)
 }
 
+/// Tests a world-space box against the same block shapes as player physics.
+#[no_mangle]
+pub extern "C" fn client_box_blocked(
+    min_x: f64,
+    min_y: f64,
+    min_z: f64,
+    max_x: f64,
+    max_y: f64,
+    max_z: f64,
+) -> u32 {
+    use physics::CollisionWorld;
+
+    let bounds = physics::Aabb {
+        min: [min_x, min_y, min_z],
+        max: [max_x, max_y, max_z],
+    };
+    if !(0..3).all(|a| {
+        bounds.min[a].is_finite() && bounds.max[a].is_finite() && bounds.min[a] < bounds.max[a]
+    }) {
+        return 0;
+    }
+    let [x0, y0, z0] = bounds.min.map(|v| v.floor() as i32);
+    let [x1, y1, z1] = bounds.max.map(|v| v.ceil() as i32);
+    let collisions = Collisions(&state().world);
+    // Fence collision boxes can reach half a block above their owner cell.
+    for y in y0.saturating_sub(1)..y1 {
+        for x in x0..x1 {
+            for z in z0..z1 {
+                let mut blocked = false;
+                collisions.collision_boxes(x, y, z, &mut |b| blocked |= bounds.intersects(b));
+                if blocked {
+                    return 1;
+                }
+            }
+        }
+    }
+    0
+}
+
 #[no_mangle]
 pub extern "C" fn client_torch_placement(x: i32, y: i32, z: i32, face: usize) -> u32 {
     blocks::torch_for_face(face)
@@ -3049,6 +3088,26 @@ mod tests {
                 expected_x
             );
         }
+    }
+
+    #[test]
+    fn box_blocked_uses_world_collision_shapes() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        state().world.set_lighting_enabled(false);
+        state().world.insert_chunk(Chunk::empty(0, 0));
+        state().world.set_block(2, 80, 2, blocks::OAK_FENCE);
+        assert_eq!(client_box_blocked(2.4, 80.0, 2.4, 2.6, 81.0, 2.6), 1);
+        assert_eq!(client_box_blocked(2.4, 81.0, 2.4, 2.6, 81.5, 2.6), 1);
+        assert_eq!(client_box_blocked(2.4, 81.5, 2.4, 2.6, 82.0, 2.6), 0);
+
+        state().world.set_block(2, 80, 2, blocks::STONE);
+        assert_eq!(client_box_blocked(2.4, 81.0, 2.4, 2.6, 81.5, 2.6), 0);
+        for block in [blocks::WATER, blocks::LAVA, blocks::RED_FLOWER] {
+            state().world.set_block(2, 80, 2, block);
+            assert_eq!(client_box_blocked(2.4, 80.1, 2.4, 2.6, 80.4, 2.6), 0);
+        }
+        assert_eq!(client_box_blocked(16.0, 80.1, 2.4, 16.4, 80.4, 2.6), 1);
     }
 
     #[test]
