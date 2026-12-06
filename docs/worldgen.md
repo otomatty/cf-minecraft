@@ -62,12 +62,13 @@ tint = ["top", "side"]
 `model` は省略時 `cube`。ほかに `bottom_slab`、`top_slab`、`cross`、`stairs`、`fence` がある。
 `layer` は省略時 `opaque`。ほかに `cutout`、`translucent` がある。
 花などの `cross` を cutout 描画する場合は `layer = "cutout"` を明示する。
+ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に、状態の `flower_textures`（表、裏の順）を使う東に傾いた花の面を重ねる。
 箱の座標、草花の箱、階段の角とフェンス接続の計算は Rust に残す。
 
 | フィールド | 省略時の値 |
 | --- | --- |
 | `occludes` | モデルが `cube` かつレイヤーが `opaque` の場合だけ true |
-| `solid` | `cross` の場合だけ false、それ以外は true |
+| `solid` | `cross` と `sunflower_top` は false、それ以外は true |
 | `cull_same` | モデルが `cube` かつレイヤーが `translucent` の場合だけ true |
 | `opacity` | 解決済みの `occludes` が true なら15、それ以外は0 |
 | `emission` | 0 |

@@ -7,7 +7,7 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch";
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch";
 	occludes: boolean;
 	washesAway: boolean;
 	texture: string;

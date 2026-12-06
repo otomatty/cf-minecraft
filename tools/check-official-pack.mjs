@@ -79,7 +79,7 @@ async function checkPack(path) {
 		"mud", "clay", "ice_packed", "moss_block", "calcite", "tuff",
 		"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 		"blue_ice", "emerald_ore",
-		"sunflower_bottom", "sunflower_top", "tall_grass_bottom", "tall_grass_top",
+		"sunflower_bottom", "sunflower_top", "sunflower_front", "sunflower_back", "tall_grass_bottom", "tall_grass_top",
 		"large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
 		"mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
 		"mushroom_block_skin_stem",

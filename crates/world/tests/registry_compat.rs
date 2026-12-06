@@ -304,11 +304,18 @@ fn tall_plants_and_mushroom_island_states_are_appended() {
                 info.tex.map(|layer| TEXTURES[layer as usize]),
                 [texture.as_str(); 6]
             );
-            assert_eq!(
-                (info.model, info.layer),
-                (Model::Cross, RenderLayer::Cutout)
-            );
+            if name == "sunflower" && half == "upper" {
+                let Model::SunflowerTop { front, back } = info.model else {
+                    panic!("expected sunflower_top model");
+                };
+                assert_eq!(TEXTURES[front as usize], "sunflower_front");
+                assert_eq!(TEXTURES[back as usize], "sunflower_back");
+            } else {
+                assert_eq!(info.model, Model::Cross);
+            }
+            assert_eq!(info.layer, RenderLayer::Cutout);
             assert!(!info.solid && !info.occludes && info.washes_away);
+            assert_eq!((info.opacity, info.emission), (0, 0));
             assert_eq!(info.dig_ticks, Some(0));
             assert_eq!(info.tint, [tinted; 6]);
             assert_eq!(has_grass_seed_drops(state), tinted);
@@ -318,7 +325,14 @@ fn tall_plants_and_mushroom_island_states_are_appended() {
         let item = items::info(item).unwrap();
         assert_eq!(item.name, name);
         assert_eq!(item.block, Some(lower));
-        assert_eq!(item.texture, Some(top.as_str()));
+        assert_eq!(
+            item.texture,
+            Some(if name == "sunflower" {
+                "sunflower_front"
+            } else {
+                top.as_str()
+            })
+        );
     }
 
     for (state, name, item, faces, tool) in [

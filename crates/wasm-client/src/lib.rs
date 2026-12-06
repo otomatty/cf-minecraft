@@ -1601,6 +1601,7 @@ pub extern "C" fn client_block_registry() -> usize {
             blocks::Model::Cube => "cube",
             blocks::Model::Boxes(_) => "boxes",
             blocks::Model::Cross => "cross",
+            blocks::Model::SunflowerTop { .. } => "sunflower_top",
             blocks::Model::Stairs => "stairs",
             blocks::Model::Fence => "fence",
             blocks::Model::Torch => "torch",

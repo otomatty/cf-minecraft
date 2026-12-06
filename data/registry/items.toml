@@ -1753,7 +1753,7 @@ texture = "emerald"
 name = "sunflower"
 id = 517
 block = "sunflower"
-texture = "sunflower_top"
+texture = "sunflower_front"
 
 [[items]]
 name = "tall_grass"

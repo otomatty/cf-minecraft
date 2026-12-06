@@ -349,6 +349,9 @@ test("tall plant placement predicts both halves and checks both cells and suppor
 		const upper = id(name + "[half=upper]");
 		assert.equal(lower, 287 + i * 2);
 		assert.equal(upper, lower + 1);
+		assert.equal(registry[lower].model, "cross");
+		assert.equal(registry[upper].model, name === "sunflower" ? "sunflower_top" : "cross");
+		assert.deepEqual(registry[upper].boxes, registry[lower].boxes);
 		assert.deepEqual(pickBlockItem(registry[upper], core.itemRegistry()), core.itemRegistry().find(item => item.id === 517 + i));
 		const expected = { x: 0, y: -1, z: 0, state: lower, upper: { x: 0, y: 0, z: 0, state: upper } };
 		assert.deepEqual(placementState(registry, lower, hit(1), 0, world()), expected);
@@ -456,8 +459,19 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 454);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 198, requiredLimit: undefined });
+	assert.equal(count, 456);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 200, requiredLimit: undefined });
+});
+
+test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {
+	const layout = gameTextureLayout(core);
+	const front = packTile("sunflower_front");
+	const back = packTile("sunflower_back");
+	assert.notDeepEqual(front, back);
+	for (const name of ["sunflower_front", "sunflower_back"]) {
+		assert.ok(usesCutoutMips(layout, layout.names.indexOf(name)));
+	}
+	assert.equal(core.itemRegistry().find(item => item.name === "sunflower")?.texture, "sunflower_front");
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {
