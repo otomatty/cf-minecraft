@@ -205,7 +205,7 @@ test("Ctrl sprint requires successful keyboard lock; custom keys are preserved",
 });
 
 test("assignments preserve reserved keys and Keyboard Lock excludes Escape", () => {
-	for (const code of ["Escape", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
+	for (const code of ["Escape", "F3", "F8", "F11", "Unidentified", "NotAKey", ""]) assert.equal(validKey(code), false);
 	for (const code of ["KeyE", "KeyW", "ControlLeft", "ControlRight", "ArrowUp", "Numpad0", "IntlYen"]) assert.equal(validKey(code), true);
 	assert.equal(LOCKABLE_CODES.includes("Escape"), false);
 	for (const code of ["KeyW", "ControlLeft", "ControlRight"]) assert.ok(LOCKABLE_CODES.includes(code));

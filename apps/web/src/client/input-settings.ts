@@ -61,7 +61,7 @@ export const LOCKABLE_CODES = [
 	"NumpadAdd", "NumpadSubtract", "NumpadMultiply", "NumpadDivide", "NumpadDecimal", "NumpadEnter", "NumpadEqual", "NumpadComma", "ContextMenu",
 ];
 export function validKey(code: unknown): code is string {
-	return typeof code === "string" && LOCKABLE_CODES.includes(code) && !["F8", "F11"].includes(code);
+	return typeof code === "string" && LOCKABLE_CODES.includes(code) && !["F3", "F8", "F11"].includes(code);
 }
 interface StorageReader { getItem(key: string): string | null }
 interface StorageWriter { setItem(key: string, value: string): void }
