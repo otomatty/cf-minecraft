@@ -144,6 +144,14 @@ fn registry_matches_pre_generation_snapshot() {
             RED_MUSHROOM,
             BLUE_ICE,
             EMERALD_ORE,
+            SUNFLOWER,
+            TALL_GRASS,
+            LARGE_FERN,
+            ROSE_BUSH,
+            MYCELIUM,
+            RED_MUSHROOM_BLOCK,
+            BROWN_MUSHROOM_BLOCK,
+            MUSHROOM_STEM,
             COUNT,
             LEGACY_COUNT
         ],
@@ -154,7 +162,8 @@ fn registry_matches_pre_generation_snapshot() {
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
-            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 14
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
+            298, 299, 14
         ]
     );
     for state in 0..COUNT {
@@ -269,6 +278,99 @@ fn terrain_v2_ice_and_emerald_blocks_are_appended() {
     assert_eq!(emerald, 516);
     assert_eq!(items::info(emerald).unwrap().block, None);
     assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
+}
+
+#[test]
+fn tall_plants_and_mushroom_island_states_are_appended() {
+    use world::items::{self, ToolKind};
+
+    for (lower, name, item, tinted) in [
+        (287, "sunflower", 517, false),
+        (289, "tall_grass", 518, true),
+        (291, "large_fern", 519, true),
+        (293, "rose_bush", 520, false),
+    ] {
+        let top = format!("{name}_top");
+        for (offset, half, texture) in [
+            (0, "lower", format!("{name}_bottom")),
+            (1, "upper", top.clone()),
+        ] {
+            let state = lower + offset;
+            let info = info(state);
+            assert_eq!(info.name, name);
+            assert_eq!(block(state).unwrap().count, 2);
+            assert_eq!(properties(state), [("half", half)]);
+            assert_eq!(
+                info.tex.map(|layer| TEXTURES[layer as usize]),
+                [texture.as_str(); 6]
+            );
+            assert_eq!(
+                (info.model, info.layer),
+                (Model::Cross, RenderLayer::Cutout)
+            );
+            assert!(!info.solid && !info.occludes && info.washes_away);
+            assert_eq!(info.dig_ticks, Some(0));
+            assert_eq!(info.tint, [tinted; 6]);
+            assert_eq!(has_grass_seed_drops(state), tinted);
+            assert_eq!(items::for_block(state), Some(item));
+            assert_eq!(items::mining_drop(state), (!tinted).then_some(item));
+        }
+        let item = items::info(item).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.block, Some(lower));
+        assert_eq!(item.texture, Some(top.as_str()));
+    }
+
+    for (state, name, item, faces, tool) in [
+        (
+            295,
+            "mycelium",
+            521,
+            [
+                "dirt",
+                "mycelium_top",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+            ],
+            ToolKind::Shovel,
+        ),
+        (
+            296,
+            "red_mushroom_block",
+            522,
+            ["mushroom_block_skin_red"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            297,
+            "brown_mushroom_block",
+            523,
+            ["mushroom_block_skin_brown"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            298,
+            "mushroom_stem",
+            524,
+            ["mushroom_block_skin_stem"; 6],
+            ToolKind::Axe,
+        ),
+    ] {
+        let info = info(state);
+        assert_eq!(info.name, name);
+        assert!(properties(state).is_empty());
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(info.tex.map(|layer| TEXTURES[layer as usize]), faces);
+        assert_eq!(info.tool, Some(tool));
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(state));
+    }
+    assert_eq!(items::mining_drop(MYCELIUM), items::by_name("dirt"));
+    assert_eq!(items::block_loot(RED_MUSHROOM_BLOCK), &[(513, 0, 2)]);
+    assert_eq!(items::block_loot(BROWN_MUSHROOM_BLOCK), &[(512, 0, 2)]);
+    assert_eq!(items::mining_drop(MUSHROOM_STEM), Some(524));
 }
 
 #[test]
