@@ -1182,11 +1182,11 @@ mod tests {
     }
 
     #[test]
-    fn respawn_point_round_trips_in_version_8_and_version_6_has_none() {
+    fn respawn_point_round_trips_in_version_9_and_version_6_has_none() {
         let (mut server, [x, y, z]) = joined(GameMode::Survival);
         let foot = [x + 2, y, z];
         let mut legacy = server.inventory_data(1).unwrap();
-        assert_eq!((legacy[0], legacy.len()), (8, 279));
+        assert_eq!((legacy[0], legacy.len()), (9, 280));
         legacy[0] = 6;
         legacy.truncate(258);
         server.disconnect(1);
@@ -1200,7 +1200,7 @@ mod tests {
             origin: [0.0; 3],
         });
         let saved = server.inventory_data(1).unwrap();
-        assert_eq!(saved.len(), 291);
+        assert_eq!(saved.len(), 292);
         assert_eq!(saved[258], 1);
         let asleep = server.state_hash();
         server.clients.get_mut(&1).unwrap().sleep = None;

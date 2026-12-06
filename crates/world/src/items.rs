@@ -47,6 +47,7 @@ pub struct Armor {
 pub struct ItemInfo {
     pub fuel: Option<u32>,
     pub food: Option<u8>,
+    pub food_healing: Option<u8>,
     pub compost_chance: Option<u8>,
     pub texture: Option<&'static str>,
     pub tool: Option<Tool>,
@@ -176,11 +177,12 @@ mod tests {
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
                 67 | 71 | 100 | 102 => Some(2),
-                68 | 72 => Some(6),
+                68 | 72 | 592 => Some(6),
                 98 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);
+            assert_eq!(item.food_healing, (item.id == 592).then_some(2));
         }
         assert_eq!(food(0), None);
     }

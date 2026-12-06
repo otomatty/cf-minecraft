@@ -2008,3 +2008,5 @@ texture = "emerald"
 name = "drink"
 id = 592
 texture = "honey_bottle"
+food = 6
+food_healing = 2

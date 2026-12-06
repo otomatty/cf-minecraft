@@ -1,4 +1,4 @@
-import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, SMOKER_SCREEN, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
+import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, SMOKER_SCREEN, STONECUTTER_CHOICES, STONECUTTER_SCREEN, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
 import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
@@ -420,7 +420,7 @@ async function main(): Promise<void> {
 				syncInventory();
 				syncArmor();
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
-				const kind = !core.dead && ([1, 2, 3] as const).find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
+				const kind = !core.dead && CONTAINER_KINDS.find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
 				if (kind) {
 					const view = inventoryViews[kind];
 					const title = core.screen === BLAST_FURNACE_SCREEN ? "溶鉱炉"
@@ -428,7 +428,15 @@ async function main(): Promise<void> {
 					view.heading.textContent = title;
 					view.screen.setAttribute("aria-label", title);
 					if (view.screen.hidden) openInventoryScreen(kind);
-				} else if (!tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) closeInventoryScreen(false);
+				} else if (visibleInventory()?.kind) closeInventoryScreen(false);
+			}
+			if (id === S2C.CartographyMap) {
+				const map = inventoryViews[CARTOGRAPHY_SCREEN].map;
+				if (map && !inventoryViews[CARTOGRAPHY_SCREEN].screen.hidden) {
+					const pixels = core.cartographyMap(data);
+					map.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(pixels), 64, 64), 0, 0);
+				}
+				return;
 			}
 			if (id === S2C.BlockUpdate) {
 				const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -980,28 +988,32 @@ async function main(): Promise<void> {
 
 	function createInventoryScreen(kind: InventoryScreenKind) {
 		const screen = document.createElement("section");
-		screen.id = ["inventory-screen", "crafting-table-screen", "furnace-screen", "chest-screen"][kind];
+		const jobSite = kind >= 7 ? JOB_SITE_SCREENS[kind as keyof typeof JOB_SITE_SCREENS] : undefined;
+		screen.id = jobSite ? `${jobSite.block.replaceAll("_", "-")}-screen`
+			: ["inventory-screen", "crafting-table-screen", "furnace-screen", "chest-screen"][kind];
 		screen.className = "inventory-screen";
 		screen.setAttribute("role", "dialog");
 		screen.setAttribute("aria-modal", "true");
-		const title = ["インベントリ / クラフト", "作業台", "かまど", "チェスト"][kind];
+		const title = jobSite?.title ?? ["インベントリ / クラフト", "作業台", "かまど", "チェスト"][kind];
 		screen.setAttribute("aria-label", kind === 0 ? "インベントリとクラフト" : title);
 		screen.hidden = true;
 		const heading = document.createElement("h2");
 		heading.textContent = title;
 		screen.append(heading);
-		const buttons = new Map<number, { canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
+		const buttons = new Map<number, { button: HTMLButtonElement; canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
 		const labels = kind === 3 ? ["チェスト", "所持品", "ホットバー"]
-			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", "防具"];
+			: ["所持品", "ホットバー", jobSite ? "材料" : kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", jobSite ? "加工先" : "防具"];
 		const craftingRow = document.createElement("div");
 		craftingRow.className = "inventory-crafting";
 		for (const [index, row] of SCREEN_ROWS[kind].entries()) {
+			if (row.length === 0) continue;
 			const group = document.createElement("div");
 			const label = labels[index];
 			const chestSlots = kind === 3 && index === 0;
 			const inputs = kind !== 3 && index === 2;
 			const result = kind !== 3 && index === 3;
 			const armorSlots = kind === 0 && index === 4;
+			const choices = kind === STONECUTTER_SCREEN && index === 4;
 			group.setAttribute("aria-label", label);
 			group.className = "inventory-slots";
 			if (chestSlots) group.classList.add("inventory-chest-grid");
@@ -1012,6 +1024,7 @@ async function main(): Promise<void> {
 			}
 			if (result) group.classList.add("inventory-result");
 			if (armorSlots) group.classList.add("inventory-armor");
+			if (choices) group.classList.add("stonecutter-choices");
 			if (!result && !chestSlots && !armorSlots) {
 				const title = document.createElement("h3");
 				title.textContent = label;
@@ -1022,6 +1035,8 @@ async function main(): Promise<void> {
 				button.type = "button";
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
+				if (jobSite && inputs) button.setAttribute("aria-label", jobSite.inputs[slot - 41]);
+				if (jobSite && result) button.setAttribute("aria-label", "結果を取る");
 				if (armorSlots) button.setAttribute("aria-label", `防具・${["頭", "胴", "脚", "足"][slot - 81]}`);
 				button.className = "inventory-slot";
 				const canvas = document.createElement("canvas");
@@ -1032,7 +1047,7 @@ async function main(): Promise<void> {
 				bindInventorySlot(button, slot, (slot, button, shift) => {
 					transport.send(core.encodeClickSlot(slot, button, shift));
 				});
-				buttons.set(slot,{canvas,count});
+				buttons.set(slot,{button,canvas,count});
 				group.append(button);
 			}
 			if (inputs) {
@@ -1049,6 +1064,15 @@ async function main(): Promise<void> {
 			} else {
 				screen.append(group);
 			}
+		}
+		let map: HTMLCanvasElement | undefined;
+		if (kind === CARTOGRAPHY_SCREEN) {
+			map = document.createElement("canvas");
+			map.width = map.height = 64;
+			map.className = "cartography-map";
+			map.setAttribute("role", "img");
+			map.setAttribute("aria-label", "製図台を中心とする 256×256 ブロックの地図。上が北");
+			screen.append(map);
 		}
 		const gauges: { progress: HTMLProgressElement; art: HTMLSpanElement }[] = [];
 		if (kind === 2) {
@@ -1077,17 +1101,11 @@ async function main(): Promise<void> {
 		close.addEventListener("click", () => closeInventoryScreen());
 		screen.append(close);
 		document.body.append(screen);
-		return { screen, title, heading, buttons, kind, gauges };
+		return { screen, title, heading, buttons, kind, gauges, map };
 	}
-	const inventoryView = createInventoryScreen(0);
-	const tableView = createInventoryScreen(1);
-	const inventoryScreen = inventoryView.screen;
-	const tableScreen = tableView.screen;
-	const furnaceView = createInventoryScreen(2);
-	const furnaceScreen = furnaceView.screen;
-	const chestView = createInventoryScreen(3);
-	const chestScreen = chestView.screen;
-	const inventoryViews = [inventoryView, tableView, furnaceView, chestView];
+	const inventoryViews = Object.fromEntries(([0, ...CONTAINER_KINDS] as const)
+		.map(kind => [kind, createInventoryScreen(kind)])) as Record<InventoryScreenKind, ReturnType<typeof createInventoryScreen>>;
+	const visibleInventory = () => Object.values(inventoryViews).find(view => !view.screen.hidden);
 	const cursorIcon = document.createElement("div");
 	cursorIcon.style.cssText = "position:fixed;pointer-events:none;z-index:30;color:white;text-shadow:1px 1px black";
 	const cursorCanvas = document.createElement("canvas");
@@ -1101,20 +1119,30 @@ async function main(): Promise<void> {
 		cursorIcon.style.top = `${event.clientY+12}px`;
 	});
 	function paintInventoryScreen(): void {
-		const active = !chestScreen.hidden ? chestView : !furnaceScreen.hidden ? furnaceView : !tableScreen.hidden ? tableView : inventoryView;
-		const display = inventoryDisplay(core.inventorySlots, active.kind);
+		const active = visibleInventory();
+		if (!active || active.kind === CARTOGRAPHY_SCREEN) {
+			cursorIcon.hidden = true;
+			return;
+		}
+		const slots = core.inventorySlots;
+		const display = inventoryDisplay(slots, active.kind);
 		for (const group of display.groups) for (const {slot,stack} of group) {
 			const view = active.buttons.get(slot)!;
 			paintItemIcon(view.canvas, stack?.item, stack?.damage, iconTint);
 			view.count.textContent = stack && stack.count >= 2 ? String(stack.count) : "";
 			view.canvas.dataset.count = String(stack?.count ?? 0);
+			if (active.kind === STONECUTTER_SCREEN && STONECUTTER_CHOICES.includes(slot)) {
+				view.button.hidden = !stack;
+				view.button.setAttribute("aria-label", stack ? view.canvas.title : "加工先");
+				view.button.setAttribute("aria-pressed", String(!!stack && stack.item === slots[40]?.item));
+			}
 			if (slot >= 81) {
 				view.canvas.style.backgroundImage = stack ? "" : hudArt.get(emptyArmorSlotImages[slot - 81]) ?? "";
 			}
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
 		const smeltTicks = core.screen === BLAST_FURNACE_SCREEN || core.screen === SMOKER_SCREEN ? 80 : 160;
-		for (const [index, { progress, art }] of furnaceView.gauges.entries()) {
+		for (const [index, { progress, art }] of inventoryViews[2].gauges.entries()) {
 			const value = index === 0 ? remaining : smelt;
 			const max = index === 0 ? total : smeltTicks;
 			progress.max = Math.max(1, max);
@@ -1127,7 +1155,7 @@ async function main(): Promise<void> {
 		}
 		paintItemIcon(cursorCanvas, display.cursor?.item, display.cursor?.damage, iconTint);
 		cursorCount.textContent = display.cursor && display.cursor.count >= 2 ? String(display.cursor.count) : "";
-		cursorIcon.hidden = (inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden) || !display.cursor;
+		cursorIcon.hidden = !display.cursor;
 	}
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
@@ -1139,8 +1167,12 @@ async function main(): Promise<void> {
 		if (locked()) document.exitPointerLock();
 	}
 	function setInventoryScreen(kind: InventoryScreenKind | null): void {
-		const previous = inventoryViews.find(view => !view.screen.hidden)?.kind ?? null;
-		for (const view of inventoryViews) view.screen.hidden = view.kind !== kind;
+		const previous = visibleInventory()?.kind ?? null;
+		for (const view of Object.values(inventoryViews)) view.screen.hidden = view.kind !== kind;
+		if (kind === CARTOGRAPHY_SCREEN) {
+			const map = inventoryViews[kind].map!;
+			map.getContext("2d")?.clearRect(0, 0, map.width, map.height);
+		}
 		for (const sound of inventoryScreenSounds(previous, kind)) audio.play(sound);
 	}
 	function hideInventoryScreens(): void {
@@ -1248,7 +1280,7 @@ async function main(): Promise<void> {
 		else $("menu-message").textContent = "少し待ってから、もう一度押してください。";
 	}
 	overlay.addEventListener("click", event => {
-		if (joined && !closed && !failed && connection === "open" && picker.hidden && inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden && (menuView === "start" || event.target === overlay)) void requestPointerLock();
+		if (joined && !closed && !failed && connection === "open" && picker.hidden && !visibleInventory() && (menuView === "start" || event.target === overlay)) void requestPointerLock();
 	});
 	document.addEventListener("pointerlockchange", () => {
 		if (!locked()) clearInput();
@@ -1273,7 +1305,7 @@ async function main(): Promise<void> {
 		}
 		if (locked()) { $("menu-message").textContent = ""; overlay.hidden = true; return; }
 		if (autopilot) { overlay.hidden = true; return; }
-		if (!picker.hidden || !inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) { overlay.hidden = true; return; }
+		if (!picker.hidden || visibleInventory()) { overlay.hidden = true; return; }
 		showMenuView(joined && !closed && connection === "open" ? "menu" : "start");
 	});
 	document.addEventListener("mousemove", (e) => {
@@ -1349,7 +1381,7 @@ async function main(): Promise<void> {
 			}
 			return;
 		}
-		if (!inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) {
+		if (visibleInventory()) {
 			if (matchesKey(e.code, settings.keys.inventory) || e.code === "Escape") {
 				e.preventDefault();
 				if (!e.repeat) closeInventoryScreen();
@@ -1457,7 +1489,7 @@ async function main(): Promise<void> {
 	}
 	// Pointer lock can take effect before pointerlockchange hides the overlay.
 	const canInteract = () => locked() && joined && connection === "open" && !core.dead && !core.sleeping && !chatOpen && !failed
-		&& picker.hidden && inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden;
+		&& picker.hidden && !visibleInventory();
 	function aimedMobId(block: RayHit | null): number | null {
 		return mobBeforeBlock([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), renderMobs, REACH, block);
 	}
@@ -2042,7 +2074,7 @@ async function main(): Promise<void> {
 			iconTint = nextIconTint;
 			biomeIcons.clear();
 			paintHotbar(core.inventory);
-			if (!inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) paintInventoryScreen();
+			if (visibleInventory()) paintInventoryScreen();
 		}
 		const renderArrows = core.arrows.map(arrow => ({
 			position: interpolateEntity(arrow.previous, arrow.position, now - (entityReceivedAt.get(arrow.id) ?? now)),

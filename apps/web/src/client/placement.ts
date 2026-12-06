@@ -1,5 +1,6 @@
 import type { RayHit } from "./client-core.ts";
 import { FACE_NORMALS } from "./client-core.ts";
+import { JOB_SITE_BLOCKS } from "./inventory-screen.ts";
 
 export interface BlockStateInfo {
 	digTicks?: number | null;
@@ -116,7 +117,7 @@ export function placementState(
 export function blockInteraction(blockName: string | undefined, shift: boolean): "open" | "place" {
     return (blockName === "crafting_table" || blockName === "furnace" || blockName === "chest"
         || blockName === "blast_furnace" || blockName === "smoker" || blockName === "barrel"
-        || blockName === "bed" || blockName?.endsWith("_door")) && !shift ? "open" : "place";
+        || blockName === "bed" || blockName?.endsWith("_door") || JOB_SITE_BLOCKS.has(blockName ?? "")) && !shift ? "open" : "place";
 }
 
 export function canTill(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {

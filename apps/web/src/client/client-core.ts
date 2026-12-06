@@ -26,6 +26,8 @@ export interface PlayerSkin {
 }
 export interface PlayerEntity { id: number; name: string; position: [number, number, number]; previous: [number, number, number]; yaw: number; pitch: number; skin: PlayerSkin }
 export interface ClientExports {
+	client_abi_version(): number;
+	client_cartography_map(generator: number, x: number, z: number): number;
 	client_enc_use_entity(id: number): number;
 	client_enc_attack(id: number): number;
 	client_enc_attack_player(id: number): number;
@@ -134,8 +136,9 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34 } as const;
 
+export const CLIENT_ABI_VERSION = 1;
 export const WORDS_PER_QUAD = 8;
 export const LIGHT_FRAME_BUDGET_MS = 2;
 export const MIN_Y = -64;
@@ -312,6 +315,10 @@ export class ClientCore {
 
 	constructor(instance: WebAssembly.Instance) {
 		this.x = instance.exports as unknown as ClientExports;
+		const abi = this.x.client_abi_version?.();
+		if (abi !== CLIENT_ABI_VERSION) {
+			throw new Error(`client.wasm ABI ${abi ?? "unversioned"}, host expects ${CLIENT_ABI_VERSION}`);
+		}
 		this.x.client_new();
 	}
 
@@ -617,6 +624,11 @@ export class ClientCore {
 	encodeStopUsingItem(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_stop_using_item()); }
 	encodeCancelUsingItem(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_cancel_using_item()); }
 	get screen(): number { return this.x.client_screen(); }
+	/** Render the coordinates from a CartographyMap packet accepted by packet(). */
+	cartographyMap(packet: Uint8Array): Uint8Array<ArrayBuffer> {
+		const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+		return this.out(this.x.client_cartography_map(view.getUint8(1), view.getInt32(2), view.getInt32(6)));
+	}
 	get table(): Array<InventorySlot | null> { return this.inventorySlots.slice(42, 51); }
 	get craftingResult(): InventorySlot | null { return this.inventorySlots[40]; }
 	encodeUseBucket(x: number, y: number, z: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_use_bucket(x, y, z)); }

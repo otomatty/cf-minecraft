@@ -131,8 +131,8 @@ test("inventory and game mode cross the server/client ABI and survive reconnect"
 	server.packet(1, client.encodeCreativeSetSlot(35, slab.id, 17)); server.tick();
 	assert.equal(server.takeOutbox().filter(p => p.data[0] === 6).length, 1);
 	const saved = server.inventoryData(1)!;
-	assert.equal(saved[0], 8);
-	assert.equal(saved.length, 279);
+	assert.equal(saved[0], 9);
+	assert.equal(saved.length, 280);
 	server.disconnect(1);
 	assert.equal(server.inventoryData(1), undefined);
 	join(saved);
@@ -161,9 +161,9 @@ test("a worn tool survives the WASM player save and inventory packet", () => {
 	server.tick();
 	for (const { data } of server.takeOutbox()) client.packet(data);
 	assert.deepEqual(client.inventory[0], { item, count: 1, damage });
-	const upgraded = new Uint8Array(279);
+	const upgraded = new Uint8Array(280);
 	upgraded.set(save);
-	upgraded[0] = 8;
+	upgraded[0] = 9;
 	assert.deepEqual(server.inventoryData(1), upgraded);
 });
 
@@ -180,7 +180,7 @@ test("returnCrafting clears transient stacks before taking a multiplayer snapsho
 	assert.equal(new DataView(before.buffer, before.byteOffset).getUint16(202), 5);
 	server.returnCrafting(1);
 	const saved = server.inventoryData(1)!;
-	assert.equal(saved[0], 8);
+	assert.equal(saved[0], 9);
 	assert.ok(saved.slice(182, 252).every(byte => byte === 0));
 	server.disconnect(1);
 	server.connect(1, false, undefined, saved);
@@ -206,7 +206,7 @@ test("crafting table screen and grid cross the WASM ABI and return before multip
 	assert.deepEqual(client.table[8], { item: 8, count: 1, damage: 0 });
 	assert.deepEqual(client.craftingResult, { item: 5, count: 4, damage: 0 });
 	const before = server.inventoryData(1)!;
-	assert.equal(before[0], 8);
+	assert.equal(before[0], 9);
 	assert.equal(new DataView(before.buffer, before.byteOffset).getUint16(247), 8);
 	server.returnCrafting(1);
 	const saved = server.inventoryData(1)!;

@@ -446,11 +446,20 @@ fn workstation_state_order_items_and_mining() {
             assert_eq!(collision_boxes(state, |_, _, _| AIR).len(), 1);
         }
     }
-    for (id, name, sprite) in [(591, "emerald", "emerald"), (592, "drink", "honey_bottle")] {
+    for (id, name, sprite, food, healing) in [
+        (591, "emerald", "emerald", None, None),
+        (592, "drink", "honey_bottle", Some(6), Some(2)),
+    ] {
         let item = items::info(id).unwrap();
         assert_eq!(
-            (item.name, item.block, item.texture, item.food),
-            (name, None, Some(sprite), None)
+            (
+                item.name,
+                item.block,
+                item.texture,
+                item.food,
+                item.food_healing
+            ),
+            (name, None, Some(sprite), food, healing)
         );
     }
 }

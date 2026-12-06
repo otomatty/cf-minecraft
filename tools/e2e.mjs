@@ -2093,6 +2093,57 @@ async function furnaceSmelting() {
     } finally { await page.close(); }
 }
 
+async function stonecutterCrafting() {
+	const { page, errors } = await open(`server=local&world=e2e-stonecutter-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
+	try {
+		await settle(page, "stonecutter", chunksInView(3));
+		await page.mouse.click(640, 360);
+		await resumePointerLock(page, "stonecutter initial pointer lock");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="cobblestone"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "cobblestone");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "stonecutter resume after selecting cobblestone");
+		await page.mouse.move(640, 360);
+		const target = await page.evaluate(() => {
+			const api = window.__mc;
+			const [sx, sy, sz] = api.stats().spawn.map(Math.floor);
+			const pos = [sx - 1, sy, sz];
+			if (!api.setBlock(...pos, api.stateId("stonecutter"))) throw new Error("stonecutter: could not place the block");
+			api.setCamera(sx + 0.5, sy + 1.62, sz + 0.5, 90, Math.atan2(1.12, 1) * 180 / Math.PI);
+			return pos;
+		});
+		await page.waitForFunction(([x, y, z]) => {
+			const api = window.__mc;
+			const camera = api.stats().camera;
+			const pitch = camera.pitch * Math.PI / 180;
+			const hit = api.raycast([camera.x, camera.y, camera.z], [-Math.cos(pitch), -Math.sin(pitch), 0], 6);
+			return hit?.x === x && hit?.y === y && hit?.z === z;
+		}, {}, target);
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(() => !document.getElementById("stonecutter-screen").hidden && window.__mc.stats().screen === 9);
+		const slot = n => `#stonecutter-screen [data-slot="${n}"]`;
+		await page.click(slot(0));
+		await page.click(slot(41));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(43));
+		await page.click(slot(43));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(50));
+		await page.click(slot(50));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").dataset.count === "0", {}, slot(41));
+		await page.click(slot(0));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(0));
+		await page.click("#stonecutter-screen > button:last-child");
+		await page.waitForFunction(() => document.getElementById("stonecutter-screen").hidden && window.__mc.stats().screen === 0);
+		check(await page.$eval("#hotbar canvas.selected", c => c.title === "cobblestone_stairs" && c.dataset.count === "1"),
+			"stonecutter: makes one cobblestone stair from one cobblestone");
+		check(errors.length === 0, `stonecutter: no page errors (${errors.join(", ")})`);
+	} catch (err) {
+		await diagnoseFailure(page, "stonecutter", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function chestStorage(container = "chest") {
 	const { page, errors } = await open(`server=local&world=e2e-${container}-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
 	try {
@@ -4562,6 +4613,7 @@ async function fullRun() {
 	await leafDecay();
 	await farming();
 	await furnaceSmelting();
+	await stonecutterCrafting();
 	await chestStorage();
 	await chestStorage("barrel");
 	await armor();

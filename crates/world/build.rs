@@ -25,6 +25,7 @@ struct Item {
     durability: Option<u16>,
     fuel: Option<u32>,
     food: Option<u8>,
+    food_healing: Option<u8>,
     compost_chance: Option<u8>,
 }
 #[derive(Deserialize)]
@@ -672,6 +673,11 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             "items.toml: fuel must be positive"
         );
         assert!(
+            item.food_healing
+                .is_none_or(|value| item.food.is_some() && (1..=20).contains(&value)),
+            "items.toml: food healing requires food and must be 1..=20"
+        );
+        assert!(
             item.food.is_none_or(|value| (1..=20).contains(&value)),
             "items.toml: food must be 1..=20"
         );
@@ -757,8 +763,8 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, compost_chance: {:?}, durability: {:?} }},",
-            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.compost_chance, item.durability
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, compost_chance: {:?}, durability: {:?} }},",
+            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.food_healing, item.compost_chance, item.durability
         )
         .unwrap();
     }
@@ -1000,6 +1006,8 @@ struct Recipes {
     #[serde(default)]
     groups: BTreeMap<String, Vec<String>>,
     recipes: Vec<Recipe>,
+    #[serde(default)]
+    stonecutting: Vec<StonecuttingRecipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1016,6 +1024,12 @@ struct Recipe {
 struct RecipeResult {
     item: String,
     count: u8,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StonecuttingRecipe {
+    input: String,
+    results: Vec<RecipeResult>,
 }
 fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
     let recipes: Recipes = read(&root.join("recipes.toml"));
@@ -1146,6 +1160,38 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
             .collect::<Vec<_>>()
             .join(", ");
         writeln!(out,"Recipe {{ width: {width}, height: {height}, ingredients: &[{ingredients}], table_only: {}, item: {}, count: {} }},", recipe.table_only, result.id, recipe.result.count).unwrap();
+    }
+    out.push_str("];\n");
+    out.push_str("pub const STONECUTTING: &[(u16, &[(u16, u8)])] = &[\n");
+    let mut stone_inputs = BTreeSet::new();
+    for recipe in recipes.stonecutting {
+        let input = resolve(&recipe.input);
+        assert!(
+            stone_inputs.insert(input.id),
+            "recipes.toml: duplicate stonecutting input"
+        );
+        assert!(
+            (1..=7).contains(&recipe.results.len()),
+            "recipes.toml: stonecutting allows up to seven options"
+        );
+        let mut outputs = BTreeSet::new();
+        let results: Vec<_> = recipe
+            .results
+            .into_iter()
+            .map(|result| {
+                let output = resolve(&result.item);
+                assert!(
+                    output.id != input.id && outputs.insert(output.id),
+                    "recipes.toml: duplicate or unchanged stonecutting result"
+                );
+                assert!(
+                    (1..=output.max_stack).contains(&result.count),
+                    "recipes.toml: invalid stonecutting result count"
+                );
+                (output.id, result.count)
+            })
+            .collect();
+        writeln!(out, "({}, &{results:?}),", input.id).unwrap();
     }
     out.push_str("];\n");
     fs::write(dest.join("recipes.rs"), out).unwrap();

@@ -343,6 +343,7 @@ test("client initial lighting stops starting chunks when the frame budget is spe
 	let now = 0, pending = 10;
 	t.mock.method(performance, "now", () => now);
 	const core = new ClientCore({ exports: {
+		client_abi_version: () => 1,
 		client_new() {},
 		client_light_pending: () => pending,
 		client_light_step(x, z) { assert.equal(x, 12); assert.equal(z, 34); pending--; now += 0.75; return 1; },

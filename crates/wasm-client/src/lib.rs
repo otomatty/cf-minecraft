@@ -12,7 +12,7 @@ use mesher::{padded_index, PADDED_LEN};
 use protocol::{
     ItemStack, MobKind, WoolColor, C2S, MAX_AIR, MAX_FOOD, MAX_HEALTH, PROTOCOL_VERSION, S2C,
 };
-use world::biomes::{Precipitation, BIOMES};
+use world::biomes::{Precipitation, TerrainKind, BIOMES};
 use world::io::Reader;
 use world::{blocks, Chunk, World, HEIGHT, MIN_Y, SECTIONS};
 use worldgen::{Generator, TerrainGenerator};
@@ -142,6 +142,49 @@ pub extern "C" fn client_biome_colors() -> usize {
         out.extend_from_slice(&biome.water_color);
     }
     out.len()
+}
+
+/// The version of the client exports used by the browser.
+#[no_mangle]
+pub extern "C" fn client_abi_version() -> u32 {
+    1
+}
+
+/// Writes 64×64 RGBA pixels from north to south. Samples the centers of
+/// 4×4 cells, covering [center - 128, center + 128) along each axis.
+#[no_mangle]
+pub extern "C" fn client_cartography_map(generator: u32, x: i32, z: i32) -> usize {
+    let st = state();
+    st.out.clear();
+    if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+        return 0;
+    }
+    let generator = Generator::from_id(generator);
+    let terrain = TerrainGenerator::for_generator(generator, st.seed);
+    for dz in 0..64 {
+        for dx in 0..64 {
+            let (x, z) = (x - 126 + dx * 4, z - 126 + dz * 4);
+            let (height, biome) = match &terrain {
+                Some(terrain) => {
+                    let column = terrain.column_info(x, z);
+                    (column.surface_y, &BIOMES[usize::from(column.biome)])
+                }
+                None => (worldgen::surface_y(generator, st.seed, x, z), &BIOMES[0]),
+            };
+            let color = match biome.terrain {
+                TerrainKind::DeepSea
+                | TerrainKind::Sea
+                | TerrainKind::Shallows
+                | TerrainKind::River => biome.water_color,
+                _ => biome.grass_color,
+            };
+            let shade = (65 + height * 100 / 440).clamp(50, 125) as u16;
+            st.out
+                .extend(color.map(|channel| (u16::from(channel) * shade / 100).min(255) as u8));
+            st.out.push(255);
+        }
+    }
+    st.out.len()
 }
 
 /// Writes one precipitation byte per biome ID to client_out_ptr.
@@ -562,6 +605,8 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.selected = selected;
             st.slots = slots;
         }
+        // The browser renders the map when the matching dialog is visible.
+        S2C::CartographyMap { .. } => {}
         S2C::Weather { raining } => st.raining = raining,
         S2C::Sleeping { sleeping } => {
             st.sleeping = sleeping;

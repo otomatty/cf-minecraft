@@ -26,6 +26,7 @@ mod falling_blocks;
 pub mod furnace;
 mod health;
 pub mod inventory;
+mod job_screens;
 pub mod mob;
 mod random_ticks;
 mod saplings;
@@ -34,6 +35,7 @@ mod water;
 mod weather;
 mod workstations;
 use inventory::{Inventory, Stack};
+use job_screens::JobSite;
 pub use random_ticks::RANDOM_TICKS_PER_SECTION;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -209,6 +211,8 @@ struct Client {
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
+    lectern_preview: Option<Stack>,
+    cartography_sent: bool,
     joined: bool,
     view: i32,
     pos: [f64; 3],
@@ -460,6 +464,7 @@ impl Server {
     fn inventory_screen_id(&self, screen: inventory::Screen) -> u8 {
         match screen {
             inventory::Screen::None => 0,
+            inventory::Screen::JobSite { kind, .. } => kind as u8,
             inventory::Screen::CraftingTable { .. } => 1,
             inventory::Screen::Furnace { pos } => match self.furnaces.get(&pos).map(|f| f.kind) {
                 Some(FurnaceKind::BlastFurnace) => protocol::SCREEN_BLAST_FURNACE,
@@ -477,9 +482,23 @@ impl Server {
     }
 
     fn send_inventory(&mut self, id: u32) {
-        let screen = self.inventory_screen_id(self.clients[&id].inventory.screen);
+        let active = self.clients[&id].inventory.screen;
+        let screen = self.inventory_screen_id(active);
+        let result = match active {
+            inventory::Screen::JobSite { kind, .. } => self.clients[&id].inventory.job_result(
+                kind,
+                self.game_time,
+                self.lectern_bookshelves(active),
+            ),
+            _ => self.clients[&id].inventory.result(),
+        };
         let client = self.clients.get_mut(&id).expect("client");
         client.inventory_dirty = false;
+        client.lectern_preview = if screen == protocol::SCREEN_LECTERN {
+            result
+        } else {
+            None
+        };
         let f = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
             self.furnaces.get(&pos).cloned().unwrap_or_default()
         } else {
@@ -500,9 +519,9 @@ impl Server {
                 total: f.total.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
                 progress: f.progress,
                 screen,
-                table: client.inventory.table.map(|s| s.map(Stack::wire)),
+                table: client.inventory.table_display(),
                 crafting: client.inventory.crafting.map(|s| s.map(Stack::wire)),
-                result: client.inventory.result().map(Stack::wire),
+                result: result.map(Stack::wire),
                 cursor: client.inventory.cursor.map(Stack::wire),
                 selected: client.inventory.selected(),
                 slots: client
@@ -514,6 +533,25 @@ impl Server {
             }
             .encode(),
         ));
+        if let (
+            inventory::Screen::JobSite {
+                kind: JobSite::CartographyTable,
+                pos: [x, _, z],
+            },
+            false,
+        ) = (active, client.cartography_sent)
+        {
+            client.cartography_sent = true;
+            self.outbox.push((
+                id,
+                S2C::CartographyMap {
+                    generator: self.generator as u8,
+                    x,
+                    z,
+                }
+                .encode(),
+            ));
+        }
     }
 
     pub fn entities(&self) -> &BTreeMap<u32, entity::Entity> {
@@ -895,6 +933,8 @@ impl Server {
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
                 inventory_dirty: false,
+                lectern_preview: None,
+                cartography_sent: false,
                 joined: false,
                 view: DEFAULT_VIEW_DISTANCE,
                 pos,
@@ -1385,7 +1425,7 @@ impl Server {
         let changed: Vec<_> = self
             .clients
             .iter()
-            .filter(|(_, c)| c.joined && c.inventory_dirty)
+            .filter(|(_, c)| c.joined && (c.inventory_dirty || self.lectern_preview_changed(c)))
             .map(|(&id, _)| id)
             .collect();
         for id in changed {
@@ -1518,6 +1558,11 @@ impl Server {
                     self.stats.packets_rejected += 1;
                     return;
                 }
+                let bookshelves = if slot == 50 {
+                    self.lectern_bookshelves(client.inventory.screen)
+                } else {
+                    0
+                };
                 let client = self.clients.get_mut(&id).unwrap();
                 let result = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
                     let f = self.furnaces.get_mut(&pos).expect("open furnace");
@@ -1535,6 +1580,14 @@ impl Server {
                         self.container_changed(pos, inventory::Screen::Chest { pos });
                     }
                     result
+                } else if matches!(client.inventory.screen, inventory::Screen::JobSite { .. }) {
+                    client.inventory.click_job_site(
+                        slot,
+                        button,
+                        shift,
+                        self.game_time,
+                        bookshelves,
+                    )
                 } else {
                     client.inventory.click(slot, button, shift)
                 };
@@ -1571,6 +1624,7 @@ impl Server {
                 let client = self.clients.get_mut(&id).unwrap();
                 client.inventory_dirty = true;
                 let furnace_kind = target.and_then(FurnaceKind::for_block);
+                let job_site = target.and_then(JobSite::for_block);
                 match target {
                     Some(state) if is_storage_container(state) => {
                         self.chests.entry(pos).or_default();
@@ -1594,6 +1648,10 @@ impl Server {
                             state,
                             held.and_then(|item| item.compost_chance),
                         );
+                    }
+                    _ if let Some(kind) = job_site => {
+                        client.cartography_sent = false;
+                        client.inventory.screen = inventory::Screen::JobSite { pos, kind };
                     }
                     Some(blocks::CRAFTING_TABLE) => {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
@@ -2357,7 +2415,54 @@ impl Server {
                 self.world.get_block(x, y, z) == Some(blocks::CRAFTING_TABLE)
                     && self.within_reach(client.pos, [x, y, z])
             }
+            inventory::Screen::JobSite {
+                pos: [x, y, z],
+                kind,
+            } => {
+                self.world.get_block(x, y, z).and_then(JobSite::for_block) == Some(kind)
+                    && self.within_reach(client.pos, [x, y, z])
+            }
         }
+    }
+
+    fn lectern_bookshelves(&self, screen: inventory::Screen) -> u16 {
+        let inventory::Screen::JobSite {
+            kind: JobSite::Lectern,
+            pos: [x, y, z],
+        } = screen
+        else {
+            return 0;
+        };
+        let mut count = 0;
+        for dz in -2..=2 {
+            for dx in -2..=2 {
+                for dy in -2..=2 {
+                    if self.get_block(x + dx, y + dy, z + dz) == Some(blocks::BOOKSHELF) {
+                        count += 1;
+                        if count == 15 {
+                            return count;
+                        }
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    fn lectern_preview_changed(&self, client: &Client) -> bool {
+        let screen = client.inventory.screen;
+        matches!(
+            screen,
+            inventory::Screen::JobSite {
+                kind: JobSite::Lectern,
+                ..
+            }
+        ) && client.inventory.table[0].is_some()
+            && client.inventory.job_result(
+                JobSite::Lectern,
+                self.game_time,
+                self.lectern_bookshelves(screen),
+            ) != client.lectern_preview
     }
 
     fn container_changed(&mut self, pos: [i32; 3], screen: inventory::Screen) {
@@ -2996,11 +3101,20 @@ impl Server {
             h.u8(self.inventory_screen_id(client.inventory.screen));
             if let inventory::Screen::CraftingTable { pos }
             | inventory::Screen::Furnace { pos }
-            | inventory::Screen::Chest { pos } = client.inventory.screen
+            | inventory::Screen::Chest { pos }
+            | inventory::Screen::JobSite { pos, .. } = client.inventory.screen
             {
                 for v in pos {
                     h.bytes(&v.to_be_bytes());
                 }
+            }
+            if let Some(choice) = client.inventory.stonecutting_choice {
+                h.bytes(b"stonecutting");
+                h.u8(choice as u8);
+            }
+            if let Some(tick) = client.inventory.lectern_last_use {
+                h.bytes(b"lectern");
+                h.i64(tick);
             }
             if !self.mobs.is_empty() {
                 h.bytes(&client.yaw.to_bits().to_be_bytes());
