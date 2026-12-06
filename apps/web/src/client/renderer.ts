@@ -292,6 +292,7 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 
 const cutoutBlockTextures = new Set([
 	"glass", ...leafTextures, ...flowerNames, "short_grass",
+	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);
 

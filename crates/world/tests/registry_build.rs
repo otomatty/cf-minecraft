@@ -414,13 +414,14 @@ fn omitted_defaults_match_explicit_values() {
 }
 
 #[test]
-fn only_sand_gravel_and_concrete_powder_fall() {
+fn only_sand_red_sand_gravel_and_concrete_powder_fall() {
     use world::blocks;
     let falling: Vec<_> = (0..blocks::COUNT)
         .filter(|&state| blocks::info(state).falls)
         .collect();
     let mut expected = vec![blocks::SAND, blocks::GRAVEL];
     expected.extend(blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER);
+    expected.push(blocks::RED_SAND);
     assert_eq!(falling, expected);
 }
 
@@ -742,9 +743,10 @@ fn smelting_and_fuel_validation() {
 }
 
 #[test]
-fn loot_requires_known_mobs_and_items_and_an_ordered_range() {
+fn loot_requires_known_mobs_blocks_and_items_and_an_ordered_range() {
     for (from, to, message) in [
         ("cow", "unknown", "unknown mob unknown"),
+        ("dead_bush", "unknown", "unknown block unknown"),
         ("raw_beef", "unknown", "unknown item unknown"),
         ("max = 3", "max = 0", "min must be <= max"),
     ] {

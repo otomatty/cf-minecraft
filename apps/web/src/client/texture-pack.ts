@@ -71,6 +71,7 @@ const bindings = new Map<string, Binding>([
 	["water", ["still_water_grey", "water_still_grey"]], ["water_flow", ["flowing_water_grey", "water_flow_grey"]],
 	["lava", ["still_lava", "lava_still"]], ["red_flower", ["red_flower", "flower_rose"]],
 	["yellow_flower", ["yellow_flower", "flower_dandelion"]], ["short_grass", ["tallgrass", "tallgrass"]],
+	["red_sand", ["sand", "red_sand", 1]], ["fern", ["tallgrass", "fern", 2]],
 	["snow_block", ["snow", "snow"]], ["sandstone", ["sandstone_side", "sandstone_normal"]],
 	["coarse_dirt", ["coarse_dirt", "coarse_dirt"]], ["crafting_table_bottom", ["crafting_table_bottom", "planks_oak"]],
 	["chest_top", ["chest_inventory", "chest_top", 0]], ["chest_side", ["chest_inventory", "chest_side", 1]],

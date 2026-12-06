@@ -670,7 +670,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         }
     }
     out.push_str("];\n");
-    generate_loot(root, &mut out, &items.items);
+    generate_loot(root, &mut out, &items.items, &registry.blocks);
     fs::write(dest.join("items.rs"), out).unwrap();
 
     generate_recipes(root, dest, &items.items);
@@ -950,29 +950,48 @@ struct LootTable {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LootEntry {
-    mob: String,
+    mob: Option<String>,
+    block: Option<String>,
     item: String,
     min: u8,
     max: u8,
 }
 
-fn generate_loot(root: &Path, out: &mut String, items: &[Item]) {
+fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]) {
     let data: LootTable = read(&root.join("loot.toml"));
     const MOB_NAMES: &[&str] = &[
         "cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
     ];
     let mut loot = vec![Vec::new(); MOB_NAMES.len()];
+    let mut block_loot = BTreeMap::<_, Vec<_>>::new();
     for entry in data.loot {
-        let kind = MOB_NAMES
-            .iter()
-            .position(|&name| name == entry.mob)
-            .unwrap_or_else(|| panic!("loot.toml: unknown mob {}", entry.mob));
         let item = items
             .iter()
             .find(|item| item.name == entry.item)
             .unwrap_or_else(|| panic!("loot.toml: unknown item {}", entry.item));
         assert!(entry.min <= entry.max, "loot.toml: min must be <= max");
-        loot[kind].push((item.id, entry.min, entry.max));
+        let drop = (item.id, entry.min, entry.max);
+        match (entry.mob, entry.block) {
+            (Some(mob), None) => {
+                let kind = MOB_NAMES
+                    .iter()
+                    .position(|&name| name == mob)
+                    .unwrap_or_else(|| panic!("loot.toml: unknown mob {mob}"));
+                loot[kind].push(drop);
+            }
+            (None, Some(name)) => {
+                assert!(
+                    blocks.iter().any(|block| block.name == name),
+                    "loot.toml: unknown block {name}"
+                );
+                assert!(
+                    entry.max <= item.max_stack,
+                    "loot.toml: block loot must fit in a stack"
+                );
+                block_loot.entry(name).or_default().push(drop);
+            }
+            _ => panic!("loot.toml: specify exactly one of mob or block"),
+        }
     }
     for (name, entries) in MOB_NAMES.iter().zip(loot) {
         let name = name.to_ascii_uppercase();
@@ -982,4 +1001,9 @@ fn generate_loot(root: &Path, out: &mut String, items: &[Item]) {
         )
         .unwrap();
     }
+    out.push_str("fn block_loot_by_name(name: &str) -> &'static [(u16, u8, u8)] { match name {\n");
+    for (name, entries) in block_loot {
+        writeln!(out, "{name:?} => &{entries:?},").unwrap();
+    }
+    out.push_str("_ => &[],\n}}\n");
 }

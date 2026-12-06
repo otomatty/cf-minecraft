@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 271);
+	assert.equal(registry.length, 285);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -241,9 +241,20 @@ test("ordinary placement replaces air or water, and rejects occupied or unloaded
 });
 
 test("plants require an occluding block directly beneath the destination", () => {
-	for (const name of ["red_flower", "yellow_flower", "short_grass"]) {
+	for (const name of ["red_flower", "yellow_flower", "short_grass", "fern", "short_dry_grass", "brown_mushroom", "red_mushroom"]) {
 		for (const support of [stone, slab + 2]) assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, support))?.state, id(name));
 		for (const support of [air, slab, slab + 1, id("glass"), id("water"), -1]) assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, support)), null);
+	}
+});
+
+test("dead bushes require dry ground, and short dry grass can grow on it", () => {
+	for (const name of ["dead_bush", "short_dry_grass"]) {
+		for (const support of ["sand", "red_sand", "coarse_dirt", "terracotta", "orange_terracotta"]) {
+			assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, id(support)))?.state, id(name));
+		}
+	}
+	for (const support of [air, stone, id("dirt")]) {
+		assert.equal(placementState(registry, id("dead_bush"), hit(5), 0, world(stone, air, support)), null);
 	}
 });
 
@@ -423,8 +434,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 421);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 165, requiredLimit: undefined });
+	assert.equal(count, 438);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 182, requiredLimit: undefined });
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {
@@ -641,7 +652,8 @@ test("lava buckets place into air, flowing lava, or flowers", () => {
 test("filled buckets can target a washable block directly or next to the hit face", () => {
 	const target = hit(5);
 	const washed = [...flowerNames, "short_grass", "wheat", "torch", "wall_torch",
-		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"];
+		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine",
+		"fern", "dead_bush", "short_dry_grass", "brown_mushroom", "red_mushroom"];
 	for (const block of registry) {
 		assert.equal(block.washesAway, washed.includes(block.name) || isSapling(block.name), block.stateName);
 		if (!block.washesAway) continue;

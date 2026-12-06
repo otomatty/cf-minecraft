@@ -66,6 +66,12 @@ const featuredColors = {
 	chest_top: [183, 123, 64], chest_side: [159, 101, 48], chest_front: [159, 101, 48],
 	glass: [192, 233, 250], water: [170, 170, 170], water_flow: [178, 178, 178],
 	red_flower: [242, 29, 36], yellow_flower: [238, 206, 35], short_grass: [168, 184, 84],
+	dirt_podzol_top: [104, 71, 39], dirt_podzol_side: [115, 80, 49], red_sand: [194, 102, 46],
+	redsandstone_top: [184, 93, 42], redsandstone_side: [175, 85, 38], redsandstone_bottom: [164, 80, 36],
+	mud: [67, 61, 65], clay: [158, 165, 179], ice_packed: [144, 179, 239],
+	moss_block: [89, 115, 46], calcite: [223, 222, 212], tuff: [109, 112, 100],
+	fern: [171, 171, 171], deadbush: [126, 88, 41], short_dry_grass: [176, 143, 75],
+	mushroom_brown: [143, 105, 77], mushroom_red: [202, 46, 42],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
 	ink_sac: [43, 37, 56],
@@ -133,7 +139,8 @@ function fixturePng(name, item, color) {
 		}
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
-		else if (name === "short_grass") opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
+		else if (["short_grass", "fern", "deadbush", "short_dry_grass"].includes(name)) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
+		else if (name === "mushroom_brown" || name === "mushroom_red") opaque = (y >= 7 && y <= 10 && x >= 3 && x <= 12) || (y > 10 && x >= 7 && x <= 8);
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
 		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
 		else if (stem) opaque = y > 3 && (x === 7 || x === 8);

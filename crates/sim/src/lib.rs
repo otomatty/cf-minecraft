@@ -1868,9 +1868,24 @@ impl Server {
         height: f64,
     ) {
         let mut blast_random = exploded.then(|| self.block_drop_random(pos));
-        if state == blocks::SHORT_GRASS {
+        let loot = items::block_loot(state);
+        if blocks::has_grass_seed_drops(state) {
             if let Some(item) = grass_seed_drop(self.block_drop_random(pos)) {
                 self.spawn_block_drop_with_random(item, 1, pos, height, blast_random.as_mut());
+            }
+        } else if !loot.is_empty() {
+            let mut random = self.block_drop_random(pos);
+            for &(item, min, max) in loot {
+                let count = min + random.next_int_bound(i32::from(max) - i32::from(min) + 1) as u8;
+                if count != 0 {
+                    self.spawn_block_drop_with_random(
+                        item,
+                        count,
+                        pos,
+                        height,
+                        blast_random.as_mut(),
+                    );
+                }
             }
         } else if let Some(mut item) = items::mining_drop(state) {
             let count = match state {
