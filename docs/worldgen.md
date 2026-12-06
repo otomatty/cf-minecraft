@@ -354,13 +354,14 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | --- | --- | --- |
 | 0 | Flat | クラシックフラット |
 | 1 | DebugHills | 従来の仮の丘陵、決定論の台本、旧ワールド |
-| 2 | Terrain | 新規ワールドの既定 |
+| 2 | Terrain | 旧ワールド(村なし) |
+| 3 | TerrainVillages | Terrain の地形 + 村。新規ワールドの既定 |
 
 生成方式 3(TerrainVillages、村あり)は [村の生成](villages.md) を参照。
 
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。
-ローカルでは `?gen=flat|hills|terrain` で新規ワールドの生成方式を選択する。
-指定なし・不明な名前は Terrain。保存済みの seed と generator は URL より優先される。
+ローカルでは `?gen=villages|terrain|hills|flat` で新規ワールドの生成方式を選択する。
+指定なし・不明な名前は TerrainVillages。保存済みの seed と generator は URL より優先される。
 OPFS の meta.json に数値の generator を起動前に保存する。既存 meta に generator がない場合は1を補う。
 初期化の読み取り・判定・書き込みは、インポートと共通のワールド単位の Web Lock
 (`mcworld-import-${world}`) の中で行う。ロック取得後に読み直し、既存値があればそれを返す。
@@ -375,14 +376,14 @@ Web Locks がない環境ではタブ間の排他を保証できないため、O
 読み込み先に補完した meta を保存する。world-import の保存完了・移動の手順はそのまま使う。
 
 DO では seed が既にあれば保存値を使い、generator だけなければ1を補って保存する。
-seed がなければ新規ワールドとして2を保存する (古い generator だけが残っていても2を優先)。
+seed がなければ新規ワールドとして3を保存する (古い generator だけが残っていても3を優先)。
 seed と generator は同じ SQLite トランザクションで確定する。evict は両方を残して再起動する。
 seed を削除するワールドリセット処理は現在ない。
 F3 と debug stats は保存済みの実際のジェネレーター名を表示する。
 ローカルは worker の ready、DO は接続時の worldInfo テキストフレームでホストから通知し、
 ゲームのバイナリパケットや既存のシナリオ指紋は変更しない。
 
-E2E は Terrain を既定のまま使い、出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
+既定の生成方式を使う E2E では、出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
 地表と下層のブロック名を実際のレジストリから読み、設置先は地形の凹凸に依存しない出現地点の列の頭上に置く。
 旧来の固定原点への依存を避け、tick-probe も出現地点の列にマーカーを置く。
 今回の環境では E2E を実行せず、`node --check tools/e2e.mjs` と tick-probe の構文検査まで行った。
