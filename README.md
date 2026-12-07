@@ -145,6 +145,8 @@ cf workers secrets update WORLD_CREATORS --worker minecraft --type secret_text -
 cf workers secrets update ACCESS_TOKEN --worker minecraft --type secret_text --text '<運用者トークン>'
 pnpm run deploy
 MC_ACCESS_TOKEN='<運用者トークン>' node tools/tick-probe.mjs --edge https://<デプロイ先> --players 8 --seconds 60
+# 新しいワールドで周囲の読み込み時間を測る（地形生成の外部化の比較、docs/metrics.md）
+MC_ACCESS_TOKEN='<運用者トークン>' node tools/tick-probe.mjs --edge https://<デプロイ先> --mode load --world probe-gen-$(date +%s) --view 6
 ```
 
 認証に必要な5つの secret が足りないと、認証が要るルートは 503 で閉じます。`WORLD_CREATORS` が空なら誰も作成できません。`ACCESS_TOKEN` が空なら運用者トークンは無効です。運用者トークンは `Authorization: Bearer <値>` だけで有効です。任意のワールドへの接続と metrics の取得に使えます。間違ったトークンにはレート制限がかかります。
