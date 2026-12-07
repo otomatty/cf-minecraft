@@ -1592,7 +1592,7 @@ impl S2C {
             }
             id::S2C_CARTOGRAPHY_MAP => {
                 let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
-                if generator > 5 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+                if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
                     return Err(DecodeError);
                 }
                 S2C::CartographyMap { generator, x, z }
@@ -3018,7 +3018,7 @@ mod tests {
     #[test]
     fn cartography_map_coordinates_round_trip_and_validate() {
         let packet = S2C::CartographyMap {
-            generator: 5,
+            generator: 3,
             x: -412,
             z: 87,
         };
@@ -3029,7 +3029,7 @@ mod tests {
             assert!(S2C::decode(&bytes[..end]).is_err());
         }
         let mut bad = bytes;
-        bad[1] = 6;
+        bad[1] = 4;
         assert!(S2C::decode(&bad).is_err());
         bad[1] = 0;
         bad[2..6].copy_from_slice(&i32::MIN.to_be_bytes());

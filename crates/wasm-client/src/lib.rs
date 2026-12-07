@@ -174,7 +174,7 @@ pub extern "C" fn client_abi_version() -> u32 {
 pub extern "C" fn client_cartography_map(generator: u32, x: i32, z: i32) -> usize {
     let st = state();
     st.out.clear();
-    if generator > 5 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+    if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
         return 0;
     }
     let generator = Generator::from_id(generator);
