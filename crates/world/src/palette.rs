@@ -41,6 +41,22 @@ impl PalettedContainer {
         (self.bits == 0).then(|| self.palette[0])
     }
 
+    /// Replaces every stored value with `f(value)`. Works on the palette when
+    /// there is one, so a whole section is remapped without touching entries.
+    /// The palette may then hold repeated values; reads stay correct.
+    pub fn map_values(&mut self, f: impl Fn(BlockState) -> BlockState) {
+        if self.bits == DIRECT_BITS {
+            for i in 0..SIZE {
+                let value = f(self.raw_get(i) as BlockState);
+                self.raw_set(i, u32::from(value));
+            }
+        } else {
+            for value in &mut self.palette {
+                *value = f(*value);
+            }
+        }
+    }
+
     /// Whether this state could occur. Direct storage has no palette to consult.
     pub fn may_contain(&self, state: BlockState) -> bool {
         self.bits == DIRECT_BITS || self.palette.contains(&state)

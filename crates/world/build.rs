@@ -154,6 +154,7 @@ struct State {
     model: Option<String>,
     occludes: Option<bool>,
     opacity: Option<u8>,
+    emission: Option<u8>,
     texture: Option<String>,
     flower_textures: Option<[String; 2]>,
     #[serde(alias = "up")]
@@ -614,8 +615,9 @@ fn generate(root: &Path, dest: &Path) {
                     .or(b.opacity)
                     .unwrap_or(if occludes { 15 } else { 0 })
             };
+            let emission = s.emission.unwrap_or(b.emission);
             assert!(
-                opacity <= 15 && b.emission <= 15,
+                opacity <= 15 && emission <= 15,
                 "blocks.toml: {}: opacity/emission must be 0..=15",
                 b.name
             );
@@ -677,7 +679,7 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, waterlogged: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, b.waterlogged, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, waterlogged: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, b.waterlogged, cull_same, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }

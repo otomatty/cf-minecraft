@@ -53,6 +53,15 @@ const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
 const PILLAR_BLOCK_SALT: u64 = 0xe61f_2b48_93ac_d705;
 const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
 const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
+const DEEPSLATE_SALT: u64 = 0x6f31_c8a4_29e7_5d0b;
+const CAVE_DECOR_SALT: u64 = 0xd58e_17a3_b04c_92f6;
+/// Stone below this height becomes deepslate; the next 8 layers blend.
+const DEEPSLATE_TOP: i32 = 0;
+const DEEPSLATE_BLEND: i32 = 8;
+/// Cave decoration stays this far below the geological surface.
+const CAVE_DECOR_DEPTH: i32 = 6;
+/// Sculk depths start below this height.
+const SCULK_TOP: i32 = -16;
 /// Pillars stand at most one per plot of this size.
 const PILLAR_PLOT: i32 = 8;
 /// Largest pillar radius allowed by the registry; bounds the plot halo.
@@ -129,6 +138,10 @@ struct NoiseV2 {
     patch: Fbm,
     band: Fbm,
     jag: Fbm,
+    /// Generator 5 cave regions: lush, dripstone and sculk depths.
+    cave_lush: Fbm,
+    cave_drip: Fbm,
+    cave_deep: Fbm,
 }
 
 // V2 densities are strictly positive at y <= 8 and negative at y >= 272.
@@ -230,6 +243,9 @@ impl NoiseV2 {
             patch: field(0xb8e1_afed_6a26_7e96, 2),
             band: field(0xba7c_9045_f12c_7f99, 2),
             jag: field(0x5e4c_1d93_a7b0_2f61, 2),
+            cave_lush: field(0x8e2b_4c71_d03f_a95e, 2),
+            cave_drip: field(0x41d7_9a02_c6e8_3b1f, 2),
+            cave_deep: field(0xb37f_0d25_6a91_e4c8, 2),
         }
     }
 
@@ -427,9 +443,59 @@ impl NoiseV2 {
         biomes::select_for(generator, temperature, humidity, kind)
     }
 
+    /// Cave regions of a column (generator 5): the region above `SCULK_TOP`
+    /// and the one below it. The sculk depths win below `SCULK_TOP`.
+    fn cave_regions(&self, x: i32, z: i32) -> (CaveRegion, CaveRegion) {
+        let (x, z) = (x as f64, z as f64);
+        let upper = if self.cave_lush.sample2(x / 200.0, z / 200.0) > 0.25 {
+            CaveRegion::Lush
+        } else if self.cave_drip.sample2(x / 200.0, z / 200.0) > 0.25 {
+            CaveRegion::Dripstone
+        } else {
+            CaveRegion::Plain
+        };
+        let lower = if self.cave_deep.sample2(x / 180.0, z / 180.0) > 0.28 {
+            CaveRegion::Sculk
+        } else {
+            upper
+        };
+        (upper, lower)
+    }
+
     fn patch_value(&self, x: i32, z: i32) -> f64 {
         TerrainGenerator::climate_map(self.patch.sample2(x as f64 / 24.0, z as f64 / 24.0))
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaveRegion {
+    Plain,
+    Lush,
+    Dripstone,
+    Sculk,
+}
+
+/// Deepslate counterpart of stone and the stone ores; other states unchanged.
+fn deepslate_of(state: BlockState) -> BlockState {
+    use blocks::*;
+    match state {
+        STONE => DEEPSLATE,
+        COAL_ORE => DEEPSLATE_COAL_ORE,
+        COPPER_ORE => DEEPSLATE_COPPER_ORE,
+        IRON_ORE => DEEPSLATE_IRON_ORE,
+        GOLD_ORE => DEEPSLATE_GOLD_ORE,
+        DIAMOND_ORE => DEEPSLATE_DIAMOND_ORE,
+        EMERALD_ORE => DEEPSLATE_EMERALD_ORE,
+        other => other,
+    }
+}
+
+/// Natural rock that cave decoration may cover.
+fn cave_rock(state: BlockState) -> bool {
+    matches!(
+        state,
+        blocks::STONE | blocks::DEEPSLATE | blocks::GRAVEL | blocks::DIRT | blocks::TUFF
+    )
 }
 
 fn patched(b: &Biome, value: f64, fallback: BlockState) -> BlockState {
@@ -1084,6 +1150,10 @@ impl TerrainGenerator {
         if ores && v2 {
             Self::place_emeralds(self.seed, &mut chunk, &heights, &biomes);
         }
+        if self.wild && caves && ores {
+            self.deepen_rock(&mut chunk);
+            self.decorate_caves(&mut chunk, &heights);
+        }
         let structures = self.villages && matches!(decorate, Decoration::All);
         let villages = if structures {
             crate::structures::plan(self, cx, cz, &mut surface)
@@ -1119,6 +1189,151 @@ impl TerrainGenerator {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
         }
         chunk
+    }
+
+    /// Generator 5: stone and stone ores below `DEEPSLATE_TOP` become their
+    /// deepslate forms; the layers just above blend by a per-block hash.
+    fn deepen_rock(&self, chunk: &mut Chunk) {
+        for (i, section) in chunk.sections.iter_mut().enumerate() {
+            if MIN_Y + i as i32 * 16 + 15 < DEEPSLATE_TOP {
+                section.states.map_values(deepslate_of);
+            }
+        }
+        let (cx, cz) = (i64::from(chunk.cx), i64::from(chunk.cz));
+        for y in DEEPSLATE_TOP..DEEPSLATE_TOP + DEEPSLATE_BLEND {
+            // Fewer deepslate blocks higher up: 8/9 at the bottom, 1/9 at the top.
+            let share =
+                f64::from(DEEPSLATE_TOP + DEEPSLATE_BLEND - y) / f64::from(DEEPSLATE_BLEND + 1);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let old = chunk.get(x, y, z);
+                    let new = deepslate_of(old);
+                    if new != old
+                        && lattice(
+                            self.seed,
+                            cx * 16 + x as i64,
+                            cz * 16 + z as i64,
+                            DEEPSLATE_SALT ^ (y as u64),
+                        ) < share
+                    {
+                        chunk.set(x, y, z, new);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Generator 5: dresses cave floors and ceilings by region. Lush caves get
+    /// moss, moss carpets and hanging vines; dripstone caves get dripstone and
+    /// points; the depths get sculk. Uses only this chunk's columns.
+    fn decorate_caves(&self, chunk: &mut Chunk, heights: &[[i32; 18]; 18]) {
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let (cx, cz) = (chunk.cx, chunk.cz);
+        for z in 0..16usize {
+            for x in 0..16usize {
+                let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                let (upper, lower) = noise.cave_regions(wx, wz);
+                if upper == CaveRegion::Plain && lower == CaveRegion::Plain {
+                    continue;
+                }
+                let ceiling = heights[z + 1][x + 1] - CAVE_DECOR_DEPTH;
+                // From the top down, so hanging vines never see their own blocks as air.
+                let mut y = ceiling;
+                while y > MIN_Y + 1 {
+                    // Sections without air need no per-block work.
+                    let section = &chunk.sections[((y - MIN_Y) / 16) as usize];
+                    if section.states.uniform().is_some_and(|s| s != blocks::AIR) {
+                        y = MIN_Y + ((y - MIN_Y) / 16) * 16 - 1;
+                        continue;
+                    }
+                    if chunk.get(x, y, z) != blocks::AIR {
+                        y -= 1;
+                        continue;
+                    }
+                    let region = if y < SCULK_TOP { lower } else { upper };
+                    if region != CaveRegion::Plain {
+                        y = self.decorate_cave_cell(chunk, x, y, z, wx, wz, region);
+                    }
+                    y -= 1;
+                }
+            }
+        }
+    }
+
+    /// Decorates the air cell at (x, y, z) and returns the lowest cell it filled
+    /// (y itself when nothing hangs below it).
+    #[allow(clippy::too_many_arguments)]
+    fn decorate_cave_cell(
+        &self,
+        chunk: &mut Chunk,
+        x: usize,
+        y: i32,
+        z: usize,
+        wx: i32,
+        wz: i32,
+        region: CaveRegion,
+    ) -> i32 {
+        use blocks::*;
+        let roll = |salt: u64| {
+            lattice(
+                self.seed,
+                i64::from(wx),
+                i64::from(wz),
+                CAVE_DECOR_SALT ^ salt ^ (y as u64).wrapping_mul(0x9e37_79b9),
+            )
+        };
+        let above = chunk.get(x, y + 1, z);
+        let below = chunk.get(x, y - 1, z);
+        let (floor, roof) = match region {
+            CaveRegion::Lush => (MOSS_BLOCK, MOSS_BLOCK),
+            CaveRegion::Dripstone => (DRIPSTONE_BLOCK, DRIPSTONE_BLOCK),
+            CaveRegion::Sculk => (SCULK, SCULK),
+            CaveRegion::Plain => return y,
+        };
+        let (floor_share, roof_share) = match region {
+            CaveRegion::Lush => (0.85, 0.45),
+            CaveRegion::Dripstone => (0.6, 0.6),
+            _ => (0.55, 0.2),
+        };
+        if cave_rock(below) && roll(1) < floor_share {
+            chunk.set(x, y - 1, z, floor);
+        }
+        if cave_rock(above) && roll(2) < roof_share {
+            chunk.set(x, y + 1, z, roof);
+        }
+        let below = chunk.get(x, y - 1, z);
+        let above = chunk.get(x, y + 1, z);
+        match region {
+            CaveRegion::Lush => {
+                if blocks::occludes(above) && roll(3) < 0.10 {
+                    // 1 to 4 vines; the lowest one is the head.
+                    let length = 1 + (roll(4) * 4.0) as i32;
+                    let mut bottom = y;
+                    while bottom > y - length + 1 && chunk.get(x, bottom - 1, z) == AIR {
+                        bottom -= 1;
+                    }
+                    for vy in bottom + 1..=y {
+                        chunk.set(x, vy, z, cave_vine_body());
+                    }
+                    chunk.set(x, bottom, z, cave_vine_head());
+                    return bottom;
+                }
+                if below == MOSS_BLOCK && roll(5) < 0.25 {
+                    chunk.set(x, y, z, MOSS_CARPET);
+                }
+            }
+            CaveRegion::Dripstone => {
+                if blocks::occludes(above) && roll(3) < 0.14 {
+                    chunk.set(x, y, z, pointed_dripstone_down());
+                } else if blocks::occludes(below) && roll(5) < 0.08 {
+                    chunk.set(x, y, z, pointed_dripstone_up());
+                }
+            }
+            _ => {}
+        }
+        y
     }
 
     /// Single emerald ores in the stone of highland and mountain columns.
@@ -2708,6 +2923,9 @@ mod tests {
                 || matches!(state, TUBE_CORAL_BLOCK..=HORN_CORAL_BLOCK)
                 || blocks::info(state).name == "lily_pad"
                 || blocks::info(state).name == "vine"
+                || matches!(state, DEEPSLATE | SCULK | DRIPSTONE_BLOCK | MOSS_CARPET)
+                || blocks::is_cave_vine(state)
+                || blocks::is_pointed_dripstone(state)
         };
         // Sea, reef, wetland and jungle chunks from the generator 5 tests.
         let chunks = [
@@ -2717,6 +2935,8 @@ mod tests {
             (-420, -512),
             (148, -502),
             (200, -512),
+            (-15, -12),
+            (-12, -18),
         ];
         for gen in [Generator::Terrain2, Generator::Terrain2Villages] {
             let t = TerrainGenerator::for_generator(gen, 0).unwrap();
@@ -2746,8 +2966,78 @@ mod tests {
     }
 
     #[test]
+    fn wild_caves_have_deepslate_depths_and_decorated_regions() {
+        use blocks::*;
+
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let stone_ores = [
+            COAL_ORE,
+            COPPER_ORE,
+            IRON_ORE,
+            GOLD_ORE,
+            DIAMOND_ORE,
+            EMERALD_ORE,
+        ];
+        let mut found = [false; 6];
+        for (cx, cz) in [(-15, -12), (-6, 0), (-12, -18), (-18, -18)] {
+            let chunk = t.generate(cx, cz);
+            assert_eq!(chunk, t.generate(cx, cz));
+            for z in 0..16 {
+                for x in 0..16 {
+                    for y in MIN_Y + 1..MIN_Y + world::HEIGHT - 1 {
+                        let state = chunk.get(x, y, z);
+                        if y < DEEPSLATE_TOP {
+                            assert!(
+                                state != STONE && !stone_ores.contains(&state),
+                                "{x},{y},{z}"
+                            );
+                        }
+                        if y >= DEEPSLATE_TOP + DEEPSLATE_BLEND {
+                            assert_ne!(state, DEEPSLATE, "{x},{y},{z}");
+                        }
+                        let (above, below) = (chunk.get(x, y + 1, z), chunk.get(x, y - 1, z));
+                        if state == cave_vine_head() {
+                            found[0] = true;
+                            assert_ne!(below, cave_vine_body());
+                        }
+                        if blocks::is_cave_vine(state) {
+                            assert!(above == cave_vine_body() || occludes(above), "{x},{y},{z}");
+                        }
+                        if state == MOSS_CARPET {
+                            found[1] = true;
+                            assert!(occludes(below));
+                        }
+                        if state == pointed_dripstone_down() {
+                            found[2] = true;
+                            assert!(occludes(above));
+                        }
+                        if state == pointed_dripstone_up() {
+                            assert!(occludes(below));
+                        }
+                        found[3] |= state == SCULK;
+                        found[4] |= state == DEEPSLATE_IRON_ORE || state == DEEPSLATE_COAL_ORE;
+                        found[5] |= state == DRIPSTONE_BLOCK;
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            found, [true; 6],
+            "head, carpet, dripstone, sculk, deep ore, dripstone block"
+        );
+        // Decorations are column-local, so neighbours agree in either generation order.
+        let order: Vec<_> = (-16..=-14)
+            .flat_map(|cz| (-13..=-11).map(move |cx| (cx, cz)))
+            .collect();
+        let forward: Vec<_> = order.iter().map(|&(cx, cz)| t.generate(cx, cz)).collect();
+        for (&(cx, cz), chunk) in order.iter().zip(&forward).rev() {
+            assert_eq!(*chunk, t.generate(cx, cz));
+        }
+    }
+
+    #[test]
     fn wild_reference_fingerprint() {
-        assert_eq!(wild_fingerprint(2026), 0x8073_33f8_4aa2_00e5);
+        assert_eq!(wild_fingerprint(2026), 0xd851_fd53_4390_2535);
     }
 
     #[test]

@@ -79,6 +79,8 @@ const bindings = new Map<string, Binding>([
 	["seagrass_short", ["seagrass_short", "seagrass"]],
 	["pointed_dripstone_down_tip", ["pointed_dripstone_tip", "pointed_dripstone_down_tip", 0]],
 	["pointed_dripstone_up_tip", ["pointed_dripstone_tip", "pointed_dripstone_up_tip", 1]],
+	["cave_vines_body", ["cave_vines_body", "cave_vines_body", 0]],
+	["cave_vines_head_berries", ["cave_vines_head", "cave_vines_head_berries", 1]],
 	["tube_coral_block", ["coral_block", "coral_blue", 0]],
 	["brain_coral_block", ["coral_block", "coral_pink", 1]],
 	["bubble_coral_block", ["coral_block", "coral_purple", 2]],

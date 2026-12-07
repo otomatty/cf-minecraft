@@ -75,7 +75,7 @@ textures = [
   "deepslate_coal_ore", "deepslate_copper_ore", "deepslate_iron_ore",
   "deepslate_gold_ore", "deepslate_diamond_ore", "deepslate_emerald_ore",
   "dripstone_block", "pointed_dripstone_down_tip", "pointed_dripstone_up_tip",
-  "cave_vines_body", "cave_vines_head", "sculk",
+  "cave_vines_body", "cave_vines_head_berries", "sculk",
 ]
 legacy_count = 14
 
@@ -2398,7 +2398,7 @@ layer = "cutout"
 dig_ticks = 0
 states = [
   { properties = [["part", "body"]], texture = "cave_vines_body" },
-  { properties = [["part", "head"]], texture = "cave_vines_head" },
+  { properties = [["part", "head"]], texture = "cave_vines_head_berries", emission = 10 },
 ]
 
 [[blocks]]

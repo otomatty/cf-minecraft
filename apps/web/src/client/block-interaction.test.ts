@@ -469,7 +469,7 @@ test("cave blocks predict dripstone direction, carpet support and vine growth", 
 	assert.equal(pickBlockItem(registry[up], core.itemRegistry())?.name, "pointed_dripstone");
 	assert.equal(core.itemRegistry().find(item => item.name === "cave_vines"), undefined);
 	assert.equal(pickBlockItem(registry[head], core.itemRegistry()), undefined);
-	for (const texture of ["pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head"]) {
+	for (const texture of ["pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head_berries"]) {
 		assert.ok(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(texture)), texture);
 	}
 });
