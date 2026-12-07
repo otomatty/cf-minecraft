@@ -56,8 +56,12 @@ WorldDO は Workers Analytics Engine の `cf_minecraft_world` データセット
 | `double5` | バースト中のタイマー呼び出し間隔の p99（ミリ秒） |
 | `double6` | バースト中のタイマー呼び出し間隔の最大値（ミリ秒） |
 | `double7` | バースト中にスキップした tick 数 |
+| `double8` | ChunkGen が WorldDO と同じ isolate で生成した数（定期の点の `double18` と同じ累計） |
+| `double9` | ChunkGen が別の isolate で生成した数（定期の点の `double19` と同じ累計） |
+| `double10` | バースト終了時の外部地形生成の往復時間の平均（直近 100 件、ミリ秒） |
 
-タイマー間隔とスキップ数には、最後に増えた直後のタイマー呼び出しまでを含めます。同期生成ではその tick の処理の遅れが次の呼び出しの間隔に出るためです。
+タイマー間隔とスキップ数には、最後に増えた直後のタイマー呼び出しまでを含めます。同期生成ではその tick の処理の遅れが次の呼び出しの間隔に出るためです。60 秒で区切る場合も、その直後の呼び出しまで含めてから書き込みます。tick ループが止まるときに読み込み中だったバーストは、その時点で書き込みます。
+`double8` から `double10` は、`tick-probe --mode load` のように定期の点（60 秒後）より前に切断する計測でも isolate の件数を残すためのものです。
 
 ## SQL API で問い合わせる
 
@@ -83,7 +87,7 @@ curl "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ana
 SELECT
   blob4 AS version,
   blob2 AS mode,
-  COUNT() AS bursts,
+  SUM(_sample_interval) AS bursts,
   SUM(_sample_interval * double5) / SUM(_sample_interval) AS avg_gap_p99_ms,
   MAX(double6) AS worst_gap_ms,
   SUM(_sample_interval * double7) AS skipped_ticks,
@@ -96,17 +100,16 @@ GROUP BY version, mode
 ORDER BY version
 ```
 
-ChunkGen が WorldDO と同じ isolate で動いた数を、ワールドごとに取得します。累計なので最大値を使います。
+ChunkGen が WorldDO と同じ isolate で動いた数を、ワールドごとに取得します。生成バーストの点を使うので、読み込み後すぐに切断する `tick-probe --mode load` の計測でも残ります。件数は累計なので最大値を、往復時間はバーストごとの値の平均を使います。
 
 ```sql
 SELECT
   blob1 AS world,
-  MAX(double18) AS same_isolate,
-  MAX(double19) AS other_isolate,
-  MAX(double16) AS rpc_latency_mean_ms,
-  MAX(double15) AS fallback
+  MAX(double8) AS same_isolate,
+  MAX(double9) AS other_isolate,
+  SUM(_sample_interval * double10) / SUM(_sample_interval) AS avg_rpc_latency_ms
 FROM cf_minecraft_world
-WHERE blob3 = 'periodic' AND blob2 != 'sync'
+WHERE blob3 = 'burst' AND blob2 = 'external'
   AND blob1 LIKE 'probe-gen-%'
   AND timestamp > NOW() - INTERVAL '1' DAY
 GROUP BY blob1

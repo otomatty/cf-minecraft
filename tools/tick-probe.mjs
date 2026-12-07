@@ -132,9 +132,9 @@ async function ensureAccess() {
 	}
 }
 
-async function metrics() {
+async function metrics(timeoutMs = 15000) {
 	const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
-	const res = await fetch(`${edge}/api/worlds/${world}/metrics`, { headers });
+	const res = await fetch(`${edge}/api/worlds/${world}/metrics`, { headers, signal: AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))) });
 	if (!res.ok) throw new Error(`metrics request failed (${res.status})`);
 	const body = await res.json();
 	// A world's metrics always carry these; anything else is not a metrics payload.
@@ -156,24 +156,31 @@ function cadence(times) {
 }
 
 async function load() {
+	// --seconds bounds the whole run, from the first connection.
+	const deadline = performance.now() + seconds * 1000;
+	const remaining = () => Math.max(0, deadline - performance.now());
 	const all = Array.from({ length: players }, (_, i) => connect(i));
-	await Promise.all(all.map((p) => p.opened));
-	await waitFor(() => all.every((p) => p.joined), "welcome");
+	let timer;
+	await Promise.race([
+		Promise.all(all.map((p) => p.opened)),
+		new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out waiting for connections")), remaining()); }),
+	]).finally(() => clearTimeout(timer));
+	await waitFor(() => all.every((p) => p.joined), "welcome", remaining());
 	const settled = () => {
 		if (!all.every((p) => p.lastChunkAt !== undefined)) return false;
 		return performance.now() - Math.max(...all.map((p) => p.lastChunkAt)) >= settleMs;
 	};
 	// Silence alone is not enough: a stalled RPC can stay quiet for longer than
 	// the settle window before the server falls back. Also wait for the
-	// server's generation queue to drain.
-	const deadline = performance.now() + seconds * 1000;
+	// server's generation queue to drain, and for silence to hold across the
+	// metrics request (chunks queued for sending can still arrive meanwhile).
 	let server;
 	for (;;) {
-		await waitFor(settled, "chunks to settle", Math.max(0, deadline - performance.now()));
-		server = await metrics();
+		await waitFor(settled, "chunks to settle", remaining());
+		server = await metrics(remaining());
 		const pending = (server.generation?.inFlight ?? 0) + (server.generation?.queued ?? 0);
-		if (pending === 0) break;
-		if (performance.now() > deadline) throw new Error(`timed out with ${pending} generation request(s) pending`);
+		if (pending === 0 && settled()) break;
+		if (remaining() === 0) throw new Error(`timed out with ${pending} generation request(s) pending`);
 		await sleep(200);
 	}
 	for (const p of all) p.ws.close();

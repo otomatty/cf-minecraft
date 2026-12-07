@@ -20,6 +20,8 @@ interface Active {
 	/** Number of gaps to keep: through the callback after the last growth. */
 	keep: number;
 	skippedAtStart: number;
+	/** Past `maxMs`: growth no longer extends the kept callbacks, so the burst closes. */
+	closing: boolean;
 	/** Skipped ticks through the kept callbacks. */
 	skippedAtEnd: number;
 }
@@ -55,17 +57,29 @@ export class BurstTracker {
 			if (grew === 0) return null;
 			burst = this.active = {
 				startedAt: now - gapMs, lastGrowthAt: now, chunks: 0, gaps: [], keep: 0,
-				skippedAtStart: before, skippedAtEnd: skipped,
+				skippedAtStart: before, skippedAtEnd: skipped, closing: false,
 			};
 		}
 		burst.gaps.push(gapMs);
 		if (grew > 0) {
 			burst.chunks += grew;
 			burst.lastGrowthAt = now;
-			burst.keep = burst.gaps.length + 1;
+			if (!burst.closing) burst.keep = burst.gaps.length + 1;
 		}
 		if (burst.gaps.length <= burst.keep) burst.skippedAtEnd = skipped;
-		if (now - burst.lastGrowthAt < this.quietMs && now - burst.startedAt < this.maxMs) return null;
+		if (now - burst.startedAt >= this.maxMs) burst.closing = true;
+		const quiet = now - burst.lastGrowthAt >= this.quietMs;
+		// A long burst still waits for the callback after its last kept growth.
+		if (!quiet && !(burst.closing && burst.gaps.length >= burst.keep)) return null;
+		return this.finish(burst);
+	}
+
+	/** Ends the current burst early, e.g. when the tick loop stops. */
+	flush(): GenerationBurst | null {
+		return this.active ? this.finish(this.active) : null;
+	}
+
+	private finish(burst: Active): GenerationBurst {
 		this.active = null;
 		return {
 			durationMs: burst.lastGrowthAt - burst.startedAt,

@@ -1819,7 +1819,8 @@ test("DO writes a burst point when the loaded chunk count stops growing", async 
 	assert.ok(point, "a burst point is written once loading settles");
 	assert.deepEqual(point.indexes, ["lobby"]);
 	assert.deepEqual(point.blobs, ["lobby", "sync", "burst", "v-test"]);
-	const [players, durationMs, chunks, , , maxGap, skipped] = point.doubles;
+	const [players, durationMs, chunks, , , maxGap, skipped, same, other] = point.doubles;
+	assert.deepEqual([same, other], [0, 0]);
 	assert.equal(players, 1);
 	assert.ok(durationMs >= 50);
 	assert.equal(chunks, f.world.core.loadedChunks);
@@ -2542,3 +2543,29 @@ test("DO keeps both completed backup objects when pruning fails", async t => {
 	assert.equal(aborted(), 0);
 	assert.deepEqual(warnings.mock.calls.map(call => call.arguments), [["Failed to prune old world backups", "lobby", error]]);
 });
+
+test("DO writes an unfinished burst when the tick loop stops", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const writeDataPoint = t.mock.fn((_point: AnalyticsEngineDataPoint) => {});
+	const f = fixture(t, false, false, { writeDataPoint });
+	delete f.world.ensureCore;
+	delete f.world.startTicking;
+	f.world.env.GEN_OFFLOAD = "0";
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	assert.equal((await f.join("dev:player")).status, 101);
+	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+	f.world.core.packet(1, client.encodeHello(2));
+	now += 50;
+	f.world.onTimer();
+	assert.ok(f.world.core.loadedChunks > 0);
+	const bursts = () => writeDataPoint.mock.calls.map(call => call.arguments[0]).filter(point => point.blobs?.[2] === "burst");
+	assert.equal(bursts().length, 0);
+	f.world.stopTicking();
+	assert.equal(bursts().length, 1);
+	assert.equal(bursts()[0].doubles[2], f.world.core.loadedChunks);
+	f.world.stopTicking();
+	assert.equal(bursts().length, 1);
+});
+

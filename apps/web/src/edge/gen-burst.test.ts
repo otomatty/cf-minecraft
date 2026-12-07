@@ -33,6 +33,17 @@ test("BurstTracker ignores unloads and splits bursts longer than the limit", () 
 	assert.equal(tracker.observe(100, 50, 18, 0), null);
 	let burst = null;
 	for (let t = 150; !burst; t += 50) burst = tracker.observe(t, 50, 18 + t / 50, 0);
-	assert.equal(burst.durationMs, 500);
+	// The burst passes 500 ms at t=550 and closes on the next callback.
+	assert.equal(burst.durationMs, 550);
+	assert.equal(burst.timerGap.samples, 11);
 	assert.equal(burst.ticksSkipped, 0);
+});
+
+test("BurstTracker flushes an unfinished burst once", () => {
+	const tracker = new BurstTracker(0, 0);
+	assert.equal(tracker.flush(), null);
+	tracker.observe(50, 50, 3, 0);
+	assert.deepEqual(tracker.flush()?.chunks, 3);
+	assert.equal(tracker.flush(), null);
+	assert.equal(tracker.observe(2000, 50, 3, 0), null);
 });

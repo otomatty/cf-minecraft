@@ -33,8 +33,15 @@ export function worldDataPoint(world: string, metrics: WorldMetrics, version = "
 	return { indexes: [world], blobs: [world, metrics.generationMode, "periodic", version], doubles };
 }
 
+/** External generation counters at the end of a burst. Cumulative since the world's core started. */
+export interface BurstGeneration {
+	isolates: { same: number; other: number };
+	latencyMean: number;
+}
+
 export function burstDataPoint(
 	world: string, players: number, burst: GenerationBurst, mode: GenerationMode, version = "",
+	generation: BurstGeneration = { isolates: { same: 0, other: 0 }, latencyMean: 0 },
 ): AnalyticsEngineDataPoint {
 	const doubles = [
 		players,
@@ -44,6 +51,10 @@ export function burstDataPoint(
 		burst.timerGap.p99Ms,
 		burst.timerGap.maxMs,
 		burst.ticksSkipped,
+		// Also here, because a short probe can leave before the first periodic point.
+		generation.isolates.same,
+		generation.isolates.other,
+		generation.latencyMean,
 	];
 	return { indexes: [world], blobs: [world, mode, "burst", version], doubles };
 }

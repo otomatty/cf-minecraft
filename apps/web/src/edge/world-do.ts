@@ -13,7 +13,7 @@ import {
 	PartWriter, playersKey, pruneBackups, writeWorldArchive, type BackupOutcome,
 } from "./backup.ts";
 import { createDB, type GameMode, type Role } from "./db.ts";
-import { BurstTracker } from "./gen-burst.ts";
+import { BurstTracker, type GenerationBurst } from "./gen-burst.ts";
 import type { GeneratedChunk } from "./index.ts";
 import { isolateId } from "./isolate.ts";
 import serverWasm from "../wasm/server.wasm";
@@ -814,7 +814,10 @@ export class WorldDO extends DurableObject<Env> {
 		this.timer = null;
 		this.lastMetrics = this.loopMetrics();
 		this.pacer = null;
+		// Record a load that was still in progress when the loop stopped.
+		const burst = this.bursts?.flush();
 		this.bursts = null;
+		if (burst) this.writeBurst(burst);
 	}
 
 	private onTimer(): void {
@@ -829,9 +832,15 @@ export class WorldDO extends DurableObject<Env> {
 	/** Writes one point per chunk loading burst, so loading can be compared with and without offload. */
 	private observeBurst(now: number, gapMs: number, skipped: number): void {
 		const burst = this.bursts?.observe(now, gapMs, this.core?.loadedChunks ?? 0, skipped);
-		if (!burst || this.worldName === null) return;
+		if (burst) this.writeBurst(burst);
+	}
+
+	private writeBurst(burst: GenerationBurst): void {
+		if (this.worldName === null) return;
 		try {
-			this.env.METRICS?.writeDataPoint(burstDataPoint(this.worldName, this.sockets.size, burst, this.generationMode(), this.versionId()));
+			this.env.METRICS?.writeDataPoint(burstDataPoint(this.worldName, this.sockets.size, burst, this.generationMode(), this.versionId(), {
+				isolates: this.generationIsolates, latencyMean: this.generation?.stats().latencyMean ?? 0,
+			}));
 		} catch (error) {
 			console.warn("Failed to write generation burst", this.worldName, error);
 		}

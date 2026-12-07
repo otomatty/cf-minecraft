@@ -45,9 +45,10 @@ test("burstDataPoint records one loading burst", () => {
 		durationMs: 4200, chunks: 169, ticksSkipped: 3,
 		timerGap: { samples: 80, meanMs: 55, p50Ms: 50, p99Ms: 180, maxMs: 240 },
 	};
-	assert.deepEqual(burstDataPoint("lobby", 2, burst, "failed", "v1"), {
+	assert.deepEqual(burstDataPoint("lobby", 2, burst, "external", "v1", { isolates: { same: 160, other: 9 }, latencyMean: 25 }), {
 		indexes: ["lobby"],
-		blobs: ["lobby", "failed", "burst", "v1"],
-		doubles: [2, 4200, 169, 50, 180, 240, 3],
+		blobs: ["lobby", "external", "burst", "v1"],
+		doubles: [2, 4200, 169, 50, 180, 240, 3, 160, 9, 25],
 	});
+	assert.deepEqual(burstDataPoint("lobby", 2, burst, "sync").doubles.slice(7), [0, 0, 0]);
 });
