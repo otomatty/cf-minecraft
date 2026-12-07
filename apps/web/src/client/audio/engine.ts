@@ -141,7 +141,7 @@ export class GameAudio {
 		return { variant, buffer };
 	}
 
-	/** Call directly from a trusted user gesture. */
+	/** Retry directly from a trusted user gesture if autoplay blocks activation. */
 	activate(click: boolean): void {
 		if (!this.visible || this.unavailable) return;
 		try {
@@ -186,7 +186,9 @@ export class GameAudio {
 					this.play({ kind: "click" });
 				}
 			}).catch(error => {
-				if (this.resuming === request) this.disable(error);
+				if (this.resuming === request && !(error instanceof DOMException && error.name === "NotAllowedError")) {
+					this.disable(error);
+				}
 			}).finally(() => {
 				if (this.resuming === request) this.resuming = null;
 			});
@@ -340,7 +342,7 @@ export class GameAudio {
 			packPlayed: this.packPlayed, synthesizedPlayed: this.synthesizedPlayed };
 	}
 
-	private state(): "running" | "suspended" | "unavailable" {
+	state(): "running" | "suspended" | "unavailable" {
 		if (this.unavailable || this.graph?.context.state === "closed") return "unavailable";
 		return this.visible && this.graph?.context.state === "running" ? "running" : "suspended";
 	}

@@ -59,7 +59,7 @@ const browser = await puppeteer.launch({
 	protocolTimeout: 150000,
 });
 
-async function open(query, path = "/play.html") {
+async function open(query, path = "/play.html", onNewDocument) {
 	const page = await browser.newPage();
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(String(e)));
@@ -67,6 +67,7 @@ async function open(query, path = "/play.html") {
 		if (m.type() === "error") errors.push(m.text());
 	});
 	await watchForCrash(page, (message) => errors.push(`page crashed: ${message}`));
+	if (onNewDocument) await page.evaluateOnNewDocument(onNewDocument);
 	await page.goto(`${edge}${path}${query ? "?" + query : ""}`, { waitUntil: "load" });
 	// Pointer lock is only granted to the focused tab.
 	await page.bringToFront();
@@ -253,7 +254,7 @@ async function dayNight() {
 
 async function torches() {
 	const view = 2;
-	const { page, errors } = await open(`server=local&world=e2e-torches-${run}&mode=creative&gen=flat&view=${view}&time=18000`);
+	const { page, errors } = await open(`server=local&world=e2e-torches-${run}&mode=creative&gen=flat&view=${view}&time=18000&debug=1`);
 	const waitForBlock = (pos, name) => page.waitForFunction(
 		(pos, name) => window.__mc.getBlock(...pos) === window.__mc.stateId(name), {}, pos, name,
 	);
@@ -527,7 +528,7 @@ async function playthrough(kind) {
 	// Let the orbiting camera draw a few frames, then look at what is on screen.
 	await new Promise((r) => setTimeout(r, 1500));
 	const drawn = await page.evaluate(() => window.__mc.stats());
-	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2 autopilot moves the camera`);
+	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Villages autopilot moves the camera`);
 	check(drawn.drawn > 0 && drawn.quads > 1000, `${kind}: sections drawn`, `${drawn.drawn} sections, ${drawn.quads} quads`);
 	// Server clock is advancing at 20 ticks per second. Measured before the
 	// screenshot below, which blocks the page for more than a second.
@@ -539,7 +540,7 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === 3 && drawn.generatorName === "Terrain2", `${kind}: new world uses Terrain2`, drawn.generatorName);
+	check(drawn.generator === Generator.Terrain2Villages && drawn.generatorName === "Terrain2+Villages", `${kind}: new world uses Terrain2+Villages`, drawn.generatorName);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
@@ -803,7 +804,7 @@ async function gameModeChange() {
 /** Real input events: pointer lock, keyboard movement, mouse look, break and place by clicking. */
 async function inputs() {
 	const view = 3;
-	const { page, errors } = await open(`world=e2e-input-${run}&view=${view}&seed=7`);
+	const { page, errors } = await open(`world=e2e-input-${run}&view=${view}&seed=7&debug=1`);
 	const stats = await settle(page, "input", chunksInView(view));
 	const [sx, sy, sz] = stats.spawn.map(Math.floor);
 
@@ -838,8 +839,15 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === 3, "input: movement and mouse placement run on Terrain2");
+	check(stats.generator === Generator.Terrain2Villages, "input: movement and mouse placement run on Terrain2+Villages");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
+	const hudHidden = () => page.evaluate(() => document.getElementById("hud").hidden);
+	const hudBefore = await hudHidden();
+	await page.keyboard.press("F3");
+	const hudToggled = await hudHidden();
+	await page.keyboard.press("F3");
+	const hudRestored = await hudHidden();
+	check(hudBefore === false && hudToggled === true && hudRestored === false, "input: F3 toggles the debug HUD off and back on");
 
 	await page.mouse.down({ button: "left" });
 	await page.mouse.up({ button: "left" });
@@ -864,19 +872,161 @@ async function inputs() {
 
 	// Flight from rest: acceleration 0.05/tick (input scaled by 0.98), drag 0.91.
 	// 15–25 ticks travel about 4.0–8.6 blocks; allow a small timing/interpolation margin.
-	// W for one second at yaw 30 moves along the view direction.
-	const from = await page.evaluate(() => window.__mc.stats().camera);
+	const from = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
 	await page.keyboard.down("KeyW");
-	await new Promise((r) => setTimeout(r, 1000));
-	await page.keyboard.up("KeyW");
-	const to = await page.evaluate(() => window.__mc.stats().camera);
-	const [dx, dz] = [to.x - from.x, to.z - from.z];
+	const reached = await page.waitForFunction(
+		start => window.__mc.stats().playerTicks - start >= 20,
+		{ timeout: 15_000 },
+		from.playerTicks,
+	).finally(() => page.keyboard.up("KeyW"));
+	await reached.dispose();
+	const { camera: to, playerTicks } = await page.evaluate(() => {
+		const { camera, playerTicks } = window.__mc.stats();
+		return { camera, playerTicks };
+	});
+	const [dx, dz] = [to.x - from.camera.x, to.z - from.camera.z];
 	const dist = Math.hypot(dx, dz);
 	const heading = (Math.atan2(-dx, dz) * 180) / Math.PI;
-	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}`);
+	check(dist > 3.9 && dist < 9 && Math.abs(heading - 30) < 1, "input: W flies forward along the view direction", `${dist.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - from.playerTicks} ticks`);
+
+	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 30), stats.spawn);
+	const checkCamera = async (mode, label) => {
+		try {
+			await page.waitForFunction(mode => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				const crosshairHidden = getComputedStyle(document.getElementById("crosshair")).display === "none";
+				if (cameraMode !== mode || selfDrawn !== (mode !== "first")
+					|| crosshairHidden !== (mode === "front")) return false;
+				return mode !== "back" || Math.hypot(view.x - camera.x,
+					view.y - camera.y - 2, view.z - camera.z + 2 * Math.sqrt(3)) < 0.1;
+			}, { timeout: 1500 }, mode);
+		} catch (err) {
+			if (err.name !== "TimeoutError") throw err;
+			const actual = await page.evaluate(() => {
+				const { cameraMode, camera, view, selfDrawn } = window.__mc.stats();
+				return { cameraMode, camera, view, selfDrawn };
+			});
+			check(false, label, JSON.stringify(actual));
+			return;
+		}
+		check(true, label);
+	};
+	await checkCamera("first", "input: starts in first person without the local model");
+	await page.keyboard.press("KeyV");
+	await checkCamera("back", "input: V draws the local model from four blocks behind");
+	await page.keyboard.press("KeyV");
+	await checkCamera("front", "input: V draws the local model from the front and hides the crosshair");
+	await page.keyboard.press("KeyV");
+	await checkCamera("first", "input: V returns to first person and hides the local model");
 
 	check(errors.length === 0, "input: no page errors", errors.slice(0, 3).join(" | "));
 	await page.close();
+}
+
+async function gamepad() {
+	const view = 2;
+	const { page, errors } = await open(`world=e2e-pad-${run}&view=${view}&seed=7`, "/play.html", () => {
+		window.__pad = {
+			index: 0,
+			id: "e2e pad",
+			connected: true,
+			mapping: "standard",
+			timestamp: 0,
+			axes: [0, 0, 0, 0],
+			buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+		};
+		Object.defineProperty(navigator, "getGamepads", { value: () => [window.__pad, null, null, null] });
+	});
+	const failureCount = failures.length;
+	const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+	const press = async index => {
+		for (const pressed of [true, false]) {
+			const frame = await page.evaluate((index, pressed) => {
+				window.__pad.buttons[index] = { pressed, touched: pressed, value: Number(pressed) };
+				window.__pad.timestamp++;
+				return window.__mc.frames;
+			}, index, pressed);
+			await delay(100);
+			await (await page.waitForFunction(frame => window.__mc.frames >= frame + 2, { timeout: 2000 }, frame)).dispose();
+		}
+	};
+	const setAxis = (index, value) => page.evaluate((index, value) => {
+		window.__pad.axes[index] = value;
+		window.__pad.timestamp++;
+		return window.__mc.stats().playerTicks;
+	}, index, value);
+	const tilt = async (index, value, ms) => {
+		await setAxis(index, value);
+		await delay(ms);
+		await setAxis(index, 0);
+	};
+	const buttons = { A: 0, B: 1, Y: 3, VIEW: 8, MENU: 9, RIGHT: 15 };
+	const playing = () => page.evaluate(() => document.getElementById("overlay").hidden && document.pointerLockElement === null);
+	try {
+		const { spawn } = await settle(page, "gamepad", chunksInView(view));
+		const atStart = await page.evaluate(() => Boolean(document.querySelector("#overlay:not([hidden]) #start-panel:not([hidden])")));
+		await press(buttons.A);
+		check(atStart && await playing(), "gamepad: A starts play without pointer lock");
+
+		const from = await page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x, y + 20, z, 0, 0);
+			return window.__mc.stats().camera;
+		}, spawn);
+		const startTick = await setAxis(1, -1);
+		const reached = await page.waitForFunction(
+			start => window.__mc.stats().playerTicks - start >= 20,
+			{ timeout: 15_000 },
+			startTick,
+		).finally(() => setAxis(1, 0));
+		await reached.dispose();
+		const { camera: to, playerTicks } = await page.evaluate(() => window.__mc.stats());
+		const [dx, dz] = [to.x - from.x, to.z - from.z];
+		const distance = Math.hypot(dx, dz);
+		const heading = Math.atan2(-dx, dz) * 180 / Math.PI;
+		check(distance >= 3 && Math.abs(heading) < 1, "gamepad: left stick flies forward",
+			`${distance.toFixed(1)} blocks, heading ${heading.toFixed(1)}, ${playerTicks - startTick} ticks`);
+
+		await tilt(2, 1, 500);
+		const yaw = await page.evaluate(() => window.__mc.stats().camera.yaw);
+		check(yaw - to.yaw >= 10, "gamepad: right stick turns the camera right", `yaw ${yaw.toFixed(1)}`);
+
+		const modes = [];
+		for (let i = 0; i < 3; i++) {
+			await press(buttons.VIEW);
+			modes.push(await page.evaluate(() => window.__mc.stats().cameraMode));
+		}
+		check(modes.join(",") === "back,front,first", "gamepad: View cycles the camera view", modes.join(","));
+
+		await press(buttons.Y);
+		check(await page.$eval("#block-picker", picker => !picker.hidden), "gamepad: Y opens the creative block picker");
+		const before = await page.evaluateHandle(() => document.activeElement);
+		await press(buttons.RIGHT);
+		check(await page.evaluate(before => {
+			const after = document.activeElement;
+			const block = "#block-picker #block-grid button[data-block]";
+			return before?.matches(block) && after?.matches(block) && before !== after;
+		}, before), "gamepad: D-pad right focuses a different block");
+		await before.dispose();
+		await press(buttons.B);
+		check(await page.$eval("#block-picker", picker => picker.hidden) && await playing(),
+			"gamepad: B closes the block picker and resumes play");
+
+		await press(buttons.MENU);
+		check(await page.evaluate(() => !document.getElementById("overlay").hidden && !document.getElementById("game-menu").hidden),
+			"gamepad: Menu opens the game menu");
+		await press(buttons.B);
+		check(await playing(), "gamepad: B closes the game menu and resumes play");
+		check(errors.length === 0, "gamepad: no page errors", errors.join(" | "));
+		if (failures.length > failureCount) await diagnoseFailure(page, "gamepad", new Error("gamepad checks failed"), true);
+	} catch (err) {
+		await diagnoseFailure(page, "gamepad", err, true);
+		throw err;
+	} finally {
+		await page.close();
+	}
 }
 
 /** Real placement/UI input plus resolved physics; debug edits prepare and clear fixtures. */
@@ -1225,7 +1375,7 @@ async function audio() {
 
 async function partialModels() {
 	const view = 3;
-	const { page, errors } = await open(`world=e2e-models-${run}&view=${view}&seed=2026&time=6000`);
+	const { page, errors } = await open(`world=e2e-models-${run}&view=${view}&seed=2026&time=6000&debug=1`);
 	const waitFor = async (label, predicate, options = {}, ...args) => {
 		try { return await page.waitForFunction(predicate, options, ...args); }
 		catch (error) { throw new Error(`models ${label}: ${error.message}`, { cause: error }); }
@@ -1586,10 +1736,10 @@ async function biomeTints() {
 	}
 }
 
-async function checkTerrain2Village(page) {
-	// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
-	const village = [222, 74, 704, 56];
-	check(await page.evaluate(() => window.__mc.stats().generator === 3), "village: world uses Terrain2");
+async function checkTerrain2Villages(page) {
+	// Seed 2026: [x, y, z, extent] from nearest_villages_for_seed_2026.
+	const village = [-848, 61, -807, 40];
+	check(await page.evaluate(() => window.__mc.stats().generator) === Generator.Terrain2Villages, "village: world uses Terrain2+Villages");
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
 	await page.waitForFunction(([x, y, z, extent]) => {
 		for (let cz = Math.floor((z - extent) / 16); cz <= Math.floor((z + extent) / 16); cz++) {
@@ -1668,7 +1818,7 @@ async function sectionCulling() {
 					return changed / (pixels[0].length / 4);
 				}, images);
 				check(fraction < 0.005, "culling: fewer than 0.5% different pixels", `${(fraction * 100).toFixed(3)}%`);
-				await checkTerrain2Village(page);
+				await checkTerrain2Villages(page);
 				check(errors.length === 0, "village: no page errors", errors.join(" | "));
 			}
 		} catch (err) {
@@ -4175,49 +4325,66 @@ async function squids() {
 		check(true, "squid: kind 8 appeared in stats().mobs", `id ${id}`);
 
 		const screenshotSession = await page.createCDPSession();
-		const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
-			const api = window.__mc;
-			const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-			const water = api.stateId("water");
-			const bx = Math.floor(x), bz = Math.floor(z);
-			let surface = Math.floor(y + 0.4);
-			if (api.getBlock(bx, surface, bz) !== water) throw new Error("squid: body is outside the water column");
-			while (api.getBlock(bx, surface, bz) === water) surface++;
-			if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
-			api.setCamera(x, surface + 2, z, 0, 90);
-			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-		}, id);
-		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(data, "base64"));
-		const matchingPixels = await page.evaluate(async (data, [red, green, blue]) => {
+		// The fixture water cycles three brightness frames, and the bright one hides the squid's red.
+		// Recapture until a darker frame shows through, waiting so the animation can advance.
+		const countSquidPixels = data => page.evaluate(async (data, [red, green, blue]) => {
 			const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 			const canvas = new OffscreenCanvas(img.width, img.height);
 			const ctx = canvas.getContext("2d");
 			ctx.drawImage(img, 0, 0);
 			const span = Math.round(img.height / 6);
-			const side = 2 * span;
 			const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-				side, side).data;
-			const redExcess = (r, g, b) => r - 0.65 * g - 0.1 * b;
-			// Use the surrounding water in this frame as the baseline. The water tint
-			// and the brightness of its animated frame shift the blended squid color.
-			const border = Math.max(1, Math.floor(span / 4));
-			const waterRedExcess = [];
-			for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-				if (x >= border && x < side - border && y >= border && y < side - border) continue;
-				const i = (y * side + x) * 4;
-				waterRedExcess.push(redExcess(pixels[i], pixels[i + 1], pixels[i + 2]));
-			}
-			waterRedExcess.sort((a, b) => a - b);
-			const threshold = waterRedExcess[Math.floor(waterRedExcess.length * 0.9)] + (red - green) * 0.045;
+				2 * span, 2 * span).data;
 			let matching = 0;
-			for (let y = border; y < side - border; y++) for (let x = border; x < side - border; x++) {
-				const i = (y * side + x) * 4;
+			for (let i = 0; i < pixels.length; i += 4) {
 				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-				if (redExcess(r, g, b) > threshold && r / b > (red / blue) * 0.06) matching++;
+				// The surface has low red relative to green and blue, even over the seabed.
+				if (r - 0.65 * g - 0.1 * b > (red - green) * 0.045 && r / b > (red / blue) * 0.06) matching++;
 			}
 			return matching;
 		}, data, fixtureMobColors.squid);
-		check(matchingPixels > 20, "squid: the fixture skin is visible through the water surface", `${matchingPixels} matching pixels`);
+		let best = -1, bestImage, info;
+		let attempts = 0;
+		while (attempts < 6 && best <= 20) {
+			if (attempts > 0) await new Promise(r => setTimeout(r, 130));
+			const data = await captureMobScreenshot(page, screenshotSession, "squid", async id => {
+				const api = window.__mc;
+				const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+				const water = api.stateId("water");
+				const bx = Math.floor(x), bz = Math.floor(z);
+				let surface = Math.floor(y + 0.4);
+				if (api.getBlock(bx, surface, bz) !== water) throw new Error("squid: body is outside the water column");
+				while (api.getBlock(bx, surface, bz) === water) surface++;
+				if (api.getBlock(bx, surface, bz) !== 0) throw new Error("squid: water surface is obstructed");
+				api.setCamera(x, surface + 2, z, 0, 90);
+				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			}, id);
+			info = await page.evaluate(id => {
+				const api = window.__mc;
+				const stats = api.stats();
+				const mob = stats.mobs.find(mob => mob.id === id);
+				if (!mob) return null;
+				const [x, y, z] = mob.position;
+				const water = api.stateId("water");
+				const bx = Math.floor(x), bz = Math.floor(z);
+				let surface = Math.floor(y + 0.4);
+				while (api.getBlock(bx, surface, bz) === water) surface++;
+				const shot = { position: [x, y, z], surface, depth: surface - y };
+				const { camera } = stats;
+				if (camera && [camera.x, camera.y, camera.z].every(Number.isFinite)) {
+					shot.camera = { x: camera.x, y: camera.y, z: camera.z };
+				}
+				return shot;
+			}, id);
+			const matchingPixels = await countSquidPixels(data);
+			attempts++;
+			if (matchingPixels > best) {
+				best = matchingPixels;
+				bestImage = data;
+			}
+		}
+		writeFileSync(join(shots, "mobs-squid.png"), Buffer.from(bestImage, "base64"));
+		check(best > 20, "squid: the fixture skin is visible through the water surface", `${best} matching pixels after ${attempts} capture(s); ${JSON.stringify(info)}`);
 		check(errors.length === 0, "squid: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "squid", err, true);
@@ -4504,9 +4671,9 @@ async function armorRender() {
 			window.__mc.setCamera(x + 0.5, y + 2.62, z + 0.5, 0, 0);
 			return window.__mc.frames;
 		}, [x, y, z]);
-		const countArmorPixels = async () => {
-			const image = await observer.page.screenshot({ encoding: "base64" });
-			return observer.page.evaluate(async (image, [red, green, blue]) => {
+		const countArmorPixels = async (page = observer.page) => {
+			const image = await page.screenshot({ encoding: "base64" });
+			return page.evaluate(async (image, [red, green, blue]) => {
 				const img = new Image();
 				img.src = `data:image/png;base64,${image}`;
 				await img.decode();
@@ -4521,11 +4688,35 @@ async function armorRender() {
 				return count;
 			}, image, fixtureArmorColor);
 		};
+		const showWearerFront = async pointerLockLabel => {
+			// Move the observer aside so their model cannot cover the wearer's front view.
+			const observerX = x + 2.5;
+			await observer.page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y, z, 0, 0),
+				[observerX, y + 2.62, z + 0.5]);
+			await wearer.page.bringToFront();
+			await resumePointerLock(wearer.page, pointerLockLabel);
+			const start = await wearer.page.evaluate(() => {
+				window.__mc.toggleCamera();
+				window.__mc.toggleCamera();
+				return window.__mc.frames;
+			});
+			await wearer.page.waitForFunction((start, observerX) => {
+				const { cameraMode, camera, view, players } = window.__mc.stats();
+				return cameraMode === "front" && window.__mc.frames >= start + 2
+					&& Math.hypot(view.x - camera.x, view.y - camera.y, view.z - camera.z) >= 3.9
+					&& players.some(({ position }) => Math.abs(position[0] - observerX) < 0.05);
+			}, { timeout: 3000 }, start, observerX);
+		};
+		const restoreWearerFirst = async () => {
+			await wearer.page.evaluate(() => window.__mc.toggleCamera());
+			await wearer.page.waitForFunction(() => window.__mc.stats().cameraMode === "first", { timeout: 3000 });
+		};
 		await observer.page.waitForFunction(frame => window.__mc.frames > frame + 2, {}, await aim());
 		check(await countArmorPixels() === 0, "armor-render: unequipped player has no helmet pixels");
 
-		await wearer.page.bringToFront();
-		await resumePointerLock(wearer.page, "armor-render: wearer pointer lock");
+		await showWearerFront("armor-render: wearer pointer lock");
+		check(await countArmorPixels(wearer.page) === 0, "armor-render: own front view has no helmet pixels before equipping");
+		await restoreWearerFirst();
 		await wearer.page.keyboard.press("KeyE");
 		await wearer.page.waitForSelector("#block-picker:not([hidden])");
 		await wearer.page.click('#block-grid [data-block="diamond_helmet"]');
@@ -4542,6 +4733,14 @@ async function armorRender() {
 		const deadline = Date.now() + 10000;
 		do { matching = await countArmorPixels(); } while (matching <= 20 && Date.now() < deadline);
 		check(matching > 20, "armor-render: equipping a helmet changes the other page's player pixels", `${matching} pixels`);
+
+		await showWearerFront("armor-render: own helmet camera");
+		const ownDeadline = Date.now() + 10000;
+		do { matching = await countArmorPixels(wearer.page); } while (matching <= 20 && Date.now() < ownDeadline);
+		const selfDrawn = await wearer.page.evaluate(() => window.__mc.stats().selfDrawn);
+		check(matching > 20 && selfDrawn === true, "armor-render: own front view shows the equipped helmet", `${matching} pixels, selfDrawn: ${selfDrawn}`);
+		await restoreWearerFirst();
+
 		const errors = [...wearer.errors, ...observer.errors];
 		check(errors.length === 0, "armor-render: no page errors", errors.join(" | "));
 	} catch (error) {
@@ -4692,6 +4891,7 @@ async function fullRun() {
 	await sectionCulling();
 	await biomeTints();
 	await inputs();
+	await gamepad();
 	if (process.env.MC_E2E_ONLY === "input") throw new Error("stopped after the input stage");
 	await waterFlow();
 	await lavaFlow();

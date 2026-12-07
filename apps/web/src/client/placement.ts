@@ -1,5 +1,5 @@
 import type { MobKind, RayHit } from "./client-core.ts";
-import { FACE_NORMALS } from "./client-core.ts";
+import { FACE_NORMALS, MIN_Y } from "./client-core.ts";
 import { JOB_SITE_BLOCKS } from "./inventory-screen.ts";
 
 export interface BlockStateInfo {
@@ -8,7 +8,7 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
 		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
 	washesAway: boolean;
@@ -35,6 +35,14 @@ export function isSapling(name: string): boolean {
 
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
 const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
+const maxBuildY = MIN_Y + 384 - 1;
+
+interface BlockEdit {
+	x: number;
+	y: number;
+	z: number;
+	state: number;
+}
 
 /**
  * Returns a concrete edit, or null if the client cannot place here.
@@ -51,7 +59,7 @@ export function placementState(
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
 	hasFullFace?: (x: number, y: number, z: number, face: number) => boolean,
-): { x: number; y: number; z: number; state: number } | null {
+): (BlockEdit & { upper?: BlockEdit }) | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
 	if (!block || block.name === "air" || !normal || !Number.isFinite(hit.hitY)) return null;
@@ -63,6 +71,17 @@ export function placementState(
 	const facingStride = workstationFacing.get(block.name);
 	if ((stairs || bed || door || axial || facingStride) && !Number.isFinite(yaw)) return null;
 	const target = getBlock(hit.x, hit.y, hit.z);
+	if (registry[block.first].stateName.endsWith("[half=lower]")) {
+		const [x, y, z] = registry[target]?.name === "short_grass"
+			? [hit.x, hit.y, hit.z]
+			: [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
+		const replaceable = ["air", "short_grass"];
+		if (y < MIN_Y || y >= maxBuildY
+			|| !replaceable.includes(registry[getBlock(x, y, z)]?.name)
+			|| !replaceable.includes(registry[getBlock(x, y + 1, z)]?.name)
+			|| !registry[getBlock(x, y - 1, z)]?.occludes) return null;
+		return { x, y, z, state: block.first, upper: { x, y: y + 1, z, state: block.first + 1 } };
+	}
 	if (slab && registry[target]?.first === block.first
 		&& ((target === block.first && hit.face === 1) || (target === block.first + 1 && hit.face === 0))) {
 		return { x: hit.x, y: hit.y, z: hit.z, state: block.first + 2 };

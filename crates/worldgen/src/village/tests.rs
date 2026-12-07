@@ -3,8 +3,28 @@ use buildings::Kind;
 use std::collections::{BTreeMap, BTreeSet};
 use world::{blocks, HEIGHT, MIN_Y};
 
-fn terrain2(seed: i64) -> TerrainGenerator {
-    TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
+fn village_terrain(seed: i64) -> TerrainGenerator {
+    TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap()
+}
+
+#[test]
+fn village_search_reserves_space_at_coordinate_limits() {
+    for (min, max) in [
+        (i32::MIN, i32::MIN + CENTER_MARGIN - 1),
+        (i32::MAX - CENTER_MARGIN + 1, i32::MAX),
+    ] {
+        for [x0, z0, x1, z1] in [[min, -384, max, 384], [-384, min, 384, max]] {
+            assert!(village_centers(2026, x0, z0, x1, z1).is_empty());
+        }
+    }
+    for [min, max] in [[i32::MIN, i32::MIN + 384], [i32::MAX - 384, i32::MAX]] {
+        let clipped_min = min.max(i32::MIN + CENTER_MARGIN);
+        let clipped_max = max.min(i32::MAX - CENTER_MARGIN);
+        assert_eq!(
+            village_centers(2026, min, min, max, max),
+            village_centers(2026, clipped_min, clipped_min, clipped_max, clipped_max),
+        );
+    }
 }
 
 fn nearest_first(terrain: &TerrainGenerator) -> impl Iterator<Item = Village> + '_ {
@@ -84,7 +104,8 @@ fn assert_foundation_terrain(terrain: &TerrainGenerator, village: &Village, layo
     assert!(CENTER_HEIGHT.contains(&h0));
     assert_eq!(h0, info.surface_y);
     assert!(!info.underwater && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland));
-    assert!(!has_entrance(terrain, x, z));
+    let bounds = Bounds::square([x, z], village.extent());
+    assert!(!terrain.entrance_overlaps(bounds.entrance_query(), &mut terrain.surface_sampler()));
     let mut heights = vec![h0];
     for [dx, dz] in survey_points(village.extent()) {
         let info = terrain.column_info(x + dx, z + dz);
@@ -95,9 +116,7 @@ fn assert_foundation_terrain(terrain: &TerrainGenerator, village: &Village, layo
     let mut surface = terrain.surface_sampler();
     let mut surface = |[dx, dz]: [i32; 2]| surface(x + dx, z + dz);
     for lot in &layout.lots {
-        let Some(floor) = lot.floor(h0, &mut surface, |[dx, dz]| {
-            has_entrance(terrain, x + dx, z + dz)
-        }) else {
+        let Some(floor) = lot.floor(h0, &mut surface) else {
             continue;
         };
         let mut tops: Vec<_> = lot.footprint().columns().map(&mut surface).collect();
@@ -112,7 +131,6 @@ fn assert_foundation_terrain(terrain: &TerrainGenerator, village: &Village, layo
             assert!(
                 !info.underwater && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland)
             );
-            assert!(!has_entrance(terrain, x + dx, z + dz));
             assert!(i == 0 || (info.surface_y - floor).abs() <= 4);
         }
     }
@@ -132,8 +150,9 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
     let mut sizes = BTreeSet::new();
     let mut tree_removed = false;
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
-        let reverse = terrain2(seed);
+        let terrain = village_terrain(seed);
+        let reverse = village_terrain(seed);
+        let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
         let mut found = BTreeSet::new();
         let villages: Vec<_> = nearest_first(&terrain)
             .filter(|village| found.insert(village.size))
@@ -182,7 +201,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
             for expected in forward.into_iter().rev() {
                 let (cx, cz) = (expected.cx, expected.cz);
                 let chunk = reverse.generate(cx, cz);
-                let baseline = terrain.generate_without_structures(cx, cz);
+                let baseline = terrain2.generate(cx, cz);
                 assert_eq!(expected, chunk, "seed {seed}, chunk {cx} {cz}");
                 let at = |n: i32| n.rem_euclid(16) as usize;
                 for (&(_, _, bx, y, bz), &state) in reference.range(
@@ -219,7 +238,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
 #[test]
 fn village_surface_sampler_matches_geological_height() {
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
+        let terrain = village_terrain(seed);
         let mut sample = terrain.surface_sampler();
         for z in (-1536..=1536).step_by(127) {
             for x in (-1536..=1536).step_by(97) {
@@ -271,7 +290,7 @@ fn buildings_and_loot_appear_in_generated_villages() {
     let mut distribution = BTreeMap::new();
     let mut per_seed = Vec::new();
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
+        let terrain = village_terrain(seed);
         let mut seed_counts = [0; Kind::ALL.len()];
         let mut decor = [0; 2];
         for village in nearest_first(&terrain).take(6) {
@@ -288,11 +307,7 @@ fn buildings_and_loot_appear_in_generated_villages() {
                 reference.insert([x, y, z], block);
             });
             for lot in &layout.lots {
-                let Some(floor) =
-                    lot.floor(h0, &mut |[dx, dz]| surface(x + dx, z + dz), |[dx, dz]| {
-                        has_entrance(&terrain, x + dx, z + dz)
-                    })
-                else {
+                let Some(floor) = lot.floor(h0, &mut |[dx, dz]| surface(x + dx, z + dz)) else {
                     continue;
                 };
                 placed[lot.kind as usize] += 1;
@@ -397,7 +412,7 @@ fn buildings_and_loot_appear_in_generated_villages() {
 
 #[test]
 fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
-    let terrain = terrain2(2026);
+    let terrain = village_terrain(2026);
     let village = &nearest_first(&terrain).next().unwrap();
     let [x, _, z] = village.center;
     let range = Bounds::square([x, z], village.extent());
@@ -418,7 +433,7 @@ fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
         if lot.beds().next().is_none() {
             continue;
         }
-        let Some(floor) = village.floor(&terrain, lot, &mut terrain.surface_sampler()) else {
+        let Some(floor) = village.floor(lot, &mut terrain.surface_sampler()) else {
             continue;
         };
         let [door_x, door_z] = lot.door_column().unwrap();
@@ -470,7 +485,7 @@ fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
 
 #[test]
 fn nearest_villages_for_seed_2026() {
-    let terrain = terrain2(2026);
+    let terrain = village_terrain(2026);
     let villages: Vec<_> = nearest_first(&terrain).take(3).collect();
     let centers: Vec<_> = villages
         .iter()
@@ -486,12 +501,13 @@ fn nearest_villages_for_seed_2026() {
     assert_eq!(
         centers,
         [
-            ([222, 74, 704], 56, "dune_waste"),
-            ([803, 68, 220], 72, "mire_flats"),
-            ([629, 65, -658], 56, "dune_waste"),
+            ([-848, 61, -807], 40, "pale_thicket"),
+            ([-1170, 65, 831], 56, "spruce_reach"),
+            ([1382, 75, 871], 56, "pale_thicket"),
         ]
     );
     let village = &villages[0];
+    assert_eq!(nearest_village(&terrain), Some(village.center));
     let mut names = BTreeSet::new();
     village.blocks(
         &terrain,
@@ -505,7 +521,12 @@ fn nearest_villages_for_seed_2026() {
         assert!(names.contains(name), "nearest village is missing {name}");
     }
     assert!(names.iter().any(|name| name.ends_with("_door")));
-    for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+    for generator in [
+        Generator::Flat,
+        Generator::DebugHills,
+        Generator::Terrain,
+        Generator::Terrain2,
+    ] {
         for [cx, cz] in around_chunks(Bounds::square(village.position(), village.extent())) {
             let chunk = crate::generate(generator, 2026, cx, cz);
             for section in &chunk.sections {
@@ -518,4 +539,30 @@ fn nearest_villages_for_seed_2026() {
             }
         }
     }
+}
+
+#[test]
+fn village_rejects_passage_with_root_outside_its_bounds() {
+    let terrain = village_terrain(2026);
+    let [x, y, z] = [629, 65, -658];
+    let extent = 56;
+    let mut surface = terrain.surface_sampler();
+    assert_eq!(surface(x, z), y);
+    assert!(CENTER_HEIGHT.contains(&y));
+    assert!(suitable_surface(x, y, z, extent, &mut surface));
+    assert!(terrain.caves.entrance_value(x, z) <= crate::caves::ENTRANCE_THRESHOLD);
+
+    let bounds = Bounds::square([x, z], extent);
+    let passage_crosses_bounds = around_chunks(bounds)
+        .flat_map(|[cx, cz]| terrain.entrances_for_chunk(cx, cz, 0))
+        .any(|entrance| {
+            let [rx, _, rz] = entrance.root;
+            !bounds.contains([rx, rz])
+                && entrance
+                    .block_list()
+                    .into_iter()
+                    .any(|[bx, _, bz]| bounds.contains([bx, bz]))
+        });
+    assert!(passage_crosses_bounds);
+    assert!(find_villages(&terrain, bounds, None, &mut surface).is_empty());
 }

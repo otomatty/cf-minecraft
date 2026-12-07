@@ -1802,6 +1802,7 @@ impl Server {
             C2S::StopSleeping => self.stop_sleeping(id),
             C2S::SetBlock { x, y, z, state } => {
                 let old = self.world.get_block(x, y, z);
+                let tall_plant_lower = blocks::tall_plant_is_upper(state) == Some(false);
                 let survival_ok = self.game_mode == GameMode::Creative
                     || if state == blocks::AIR {
                         false
@@ -1821,9 +1822,20 @@ impl Server {
                                         && blocks::torch_face(state).is_some())
                             })
                     };
-                if !self.can_edit(id, x, y, z, state) || !survival_ok {
+                if !self.can_edit(id, x, y, z, state)
+                    || !survival_ok
+                    || (tall_plant_lower
+                        && (y == MIN_Y + HEIGHT - 1
+                            || !matches!(
+                                self.world.get_block(x, y + 1, z),
+                                Some(blocks::AIR | blocks::SHORT_GRASS)
+                            )))
+                {
                     self.stats.packets_rejected += 1;
                     self.correct_block(id, x, y, z);
+                    if tall_plant_lower {
+                        self.correct_block(id, x, y.saturating_add(1), z);
+                    }
                     return;
                 }
                 if blocks::is_bed(state) {
@@ -1837,6 +1849,9 @@ impl Server {
                 let facing = bed::facing_from_yaw(self.clients[&id].yaw) ^ 1;
                 let state = blocks::workstation_for_facing(state, facing);
                 self.change_block(id, [x, y, z], state, true);
+                if tall_plant_lower {
+                    self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
+                }
             }
         }
     }
@@ -1871,11 +1886,11 @@ impl Server {
 
                 self.abort_digs_at([x, y, z]);
                 if self.game_mode == GameMode::Survival {
-                    if state == blocks::AIR {
-                        if drops {
-                            self.spawn_mining_drops([x, y, z], old, false);
-                        }
-                    } else if consume {
+                    if drops && (state == blocks::AIR || blocks::tall_plant_is_upper(old).is_some())
+                    {
+                        self.spawn_mining_drops([x, y, z], old, false);
+                    }
+                    if state != blocks::AIR && consume {
                         let client = self.clients.get_mut(&id).unwrap();
                         client.inventory.take_selected();
                         client.inventory_dirty = true;
@@ -1886,6 +1901,7 @@ impl Server {
                 } else if clear_pair && blocks::is_door(old) {
                     self.on_door_removed([x, y, z], old, false);
                 }
+                self.remove_tall_plant_partner([x, y, z], old, false);
                 self.finish_block_change([x, y, z], state, false);
                 self.harden_concrete_powder([x, y, z], state);
             }
@@ -1942,6 +1958,12 @@ impl Server {
         }
         self.drop_block_contents([x, y, z], old);
         self.abort_digs_at([x, y, z]);
+        // A tall plant uses its usual harvest once when either half is destroyed.
+        let drops = if blocks::tall_plant_is_upper(old).is_some() {
+            self.game_mode == GameMode::Survival
+        } else {
+            drops
+        };
         if drops {
             self.spawn_mining_drops([x, y, z], old, true);
         }
@@ -1950,7 +1972,25 @@ impl Server {
         } else if blocks::is_door(old) {
             self.on_door_removed([x, y, z], old, true);
         }
+        self.remove_tall_plant_partner([x, y, z], old, true);
         self.finish_block_change([x, y, z], blocks::AIR, true);
+    }
+
+    fn remove_tall_plant_partner(&mut self, [x, y, z]: [i32; 3], old: u16, exploded: bool) {
+        let Some(upper) = blocks::tall_plant_is_upper(old) else {
+            return;
+        };
+        let (partner_y, partner_state) = if upper {
+            (y - 1, old - 1)
+        } else {
+            (y + 1, old + 1)
+        };
+        if self.world.get_block(x, partner_y, z) == Some(partner_state) {
+            self.world.set_block(x, partner_y, z, blocks::AIR);
+            let partner = [x, partner_y, z];
+            self.abort_digs_at(partner);
+            self.finish_block_change(partner, blocks::AIR, exploded);
+        }
     }
 
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
@@ -2680,7 +2720,7 @@ impl Server {
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if self.generator != Generator::Terrain2 {
+        if self.generator != Generator::Terrain2Villages {
             return;
         }
         let terrain = self.terrain.as_ref().unwrap();
@@ -4499,7 +4539,7 @@ mod tests {
                 assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
             }
             s.world.set_block(x, y + 1, z + 1, blocks::AIR);
-            for invalid in [lower ^ 1, lower ^ 2] {
+            for invalid in [lower ^ 1, lower + 2] {
                 edit(&mut s, pos, invalid);
                 s.tick();
                 assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
@@ -4508,7 +4548,7 @@ mod tests {
             edit(&mut s, pos, blocks::OAK_DOOR);
             s.tick();
             assert_eq!(s.get_block(x, y, z + 1), Some(lower));
-            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower ^ 2));
+            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower + 2));
             assert!(s.clients[&1].inventory.selected_stack().is_none());
             s.world.set_block(x, y, z + 1, blocks::AIR);
             s.world.set_block(x, y + 1, z + 1, blocks::AIR);
@@ -4580,7 +4620,7 @@ mod tests {
         let z = z + 1;
         let lower = blocks::OAK_DOOR;
         s.world.set_block(x, y, z, lower);
-        s.world.set_block(x, y + 1, z, lower ^ 2);
+        s.world.set_block(x, y + 1, z, lower + 2);
         let start = [f64::from(x) + 0.5, f64::from(y), f64::from(z) - 0.5];
         let end = [start[0], start[1], start[2] + 2.0];
         assert!(!movement_clear(&s.world, start, end));
@@ -4601,7 +4641,7 @@ mod tests {
             let lower = blocks::BIRCH_DOOR + 1;
             s.world.set_block(x, y - 1, z, blocks::OAK_PLANKS);
             s.world.set_block(x, y, z, lower);
-            s.world.set_block(x, y + 1, z, lower ^ 2);
+            s.world.set_block(x, y + 1, z, lower + 2);
             dig_start(&mut s, 1, [x, y + offset, z]);
             for _ in 0..=items::mining(lower, None).unwrap().0 {
                 s.tick();
@@ -5239,7 +5279,11 @@ mod tests {
 
     #[test]
     fn terrain_spawn_and_prepared_chunks_match_worldgen() {
-        for generator in [Generator::Terrain, Generator::Terrain2] {
+        for generator in [
+            Generator::Terrain,
+            Generator::Terrain2,
+            Generator::Terrain2Villages,
+        ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
                 let [x, y, z] = worldgen::spawn_point(generator, seed);
@@ -6854,6 +6898,7 @@ mod tests {
             Generator::DebugHills,
             Generator::Terrain,
             Generator::Terrain2,
+            Generator::Terrain2Villages,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
@@ -6927,6 +6972,7 @@ mod tests {
             Generator::DebugHills,
             Generator::Terrain,
             Generator::Terrain2,
+            Generator::Terrain2Villages,
         ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
@@ -8481,9 +8527,9 @@ mod chest_server_tests {
     #[test]
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2);
-        let [x, _, z] = [222_i32, 74, 704_i32];
-        let extent = 56;
+        let mut server = Server::new(seed, Generator::Terrain2Villages);
+        let [x, _, z] = [-848_i32, 61, -807_i32];
+        let extent = 40;
         let (cx, cz) = ((z - extent).div_euclid(16)..=(z + extent).div_euclid(16))
             .flat_map(|cz| {
                 ((x - extent).div_euclid(16)..=(x + extent).div_euclid(16)).map(move |cx| (cx, cz))
@@ -8513,7 +8559,7 @@ mod chest_server_tests {
         }
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut worker_host = Server::new(seed, Generator::Terrain2);
+        let mut worker_host = Server::new(seed, Generator::Terrain2Villages);
         worker_host.set_external_generation(1);
         assert!(!worker_host.ensure_chunk((cx, cz)));
         assert_eq!(worker_host.take_generation_requests(), vec![(cx, cz)]);
@@ -8523,21 +8569,26 @@ mod chest_server_tests {
         server.container_changed(pos, Screen::Chest { pos });
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2);
+        let mut restored = Server::new(seed, Generator::Terrain2Villages);
         assert!(restored.load_chunk(cx, cz, &saved));
         assert_eq!(restored.chests, server.chests);
 
-        let mut without_saved_loot = Server::new(seed, Generator::Terrain2);
+        let mut without_saved_loot = Server::new(seed, Generator::Terrain2Villages);
         assert!(without_saved_loot.load_chunk(cx, cz, &raw));
         assert!(without_saved_loot.chests.is_empty());
 
-        let mut terrain = Server::new(seed, Generator::Terrain);
-        terrain.generate_now(cx, cz);
-        assert_ne!(
-            terrain.get_block(pos[0], pos[1], pos[2]),
-            Some(blocks::CHEST)
-        );
-        assert!(terrain.chests.is_empty());
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            let mut terrain = Server::new(seed, generator);
+            terrain.generate_now(cx, cz);
+            assert_ne!(
+                terrain.get_block(pos[0], pos[1], pos[2]),
+                Some(blocks::CHEST)
+            );
+            assert!(terrain.chests.is_empty());
+            // Even a worker payload containing a chest receives no village loot.
+            terrain.fill_generated_chests(&server.world.chunks[&(cx, cz)]);
+            assert!(terrain.chests.is_empty());
+        }
     }
 
     #[test]

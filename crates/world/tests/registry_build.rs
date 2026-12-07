@@ -111,6 +111,11 @@ fn data_errors_identify_the_problem() {
             "texture = \"missing\"",
             "unknown texture missing",
         ),
+        (
+            "texture = \"sunflower_top\"",
+            "texture = \"missing\"",
+            "sunflower: unknown texture missing",
+        ),
         ("solid = false", "typo = false", "unknown field `typo`"),
         (
             "name = \"oak_slab\"",

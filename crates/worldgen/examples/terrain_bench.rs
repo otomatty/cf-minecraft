@@ -22,6 +22,7 @@ fn measure<T>(name: &str, cx: i32, cz: i32, radius: i32, mut sample: impl FnMut(
 fn main() {
     let terrain = TerrainGenerator::new(SEED);
     let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, SEED).unwrap();
+    let with_villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, SEED).unwrap();
     let [x, y, z] = village_centers(SEED, -4096, -4096, 4096, 4096)
         .into_iter()
         .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
@@ -31,26 +32,22 @@ fn main() {
 
     // Five chunks in each direction cover the complete 72-block radius,
     // including the offset of the center within its chunk.
-    // The second-nearest village for this seed is a large mire_flats village.
-    let (large_cx, large_cz) = (803_i32.div_euclid(16), 220_i32.div_euclid(16));
+    // The nearest large village for this seed.
+    let (large_cx, large_cz) = (1152_i32.div_euclid(16), 2359_i32.div_euclid(16));
     for (area, x, z, radius) in [
         ("origin", 0, 0, 12),
         ("nearest village", cx, cz, 5),
         ("large village", large_cx, large_cz, 5),
     ] {
+        measure(&format!("Terrain2 ({area})"), x, z, radius, |cx, cz| {
+            terrain2.generate(cx, cz)
+        });
         measure(
-            &format!("Terrain2 without structures ({area})"),
+            &format!("Terrain2+Villages ({area})"),
             x,
             z,
             radius,
-            |cx, cz| terrain2.generate_without_structures(cx, cz),
-        );
-        measure(
-            &format!("Terrain2 with villages ({area})"),
-            x,
-            z,
-            radius,
-            |cx, cz| terrain2.generate(cx, cz),
+            |cx, cz| with_villages.generate(cx, cz),
         );
     }
 

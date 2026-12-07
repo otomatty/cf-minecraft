@@ -1984,7 +1984,7 @@ impl Server {
     }
 
     pub(super) fn spawn_generated_villagers(&mut self, cx: i32, cz: i32) {
-        if self.generator != worldgen::Generator::Terrain2 {
+        if self.generator != worldgen::Generator::Terrain2Villages {
             return;
         }
         let spawns = self.terrain.as_ref().unwrap().village_villagers(cx, cz);

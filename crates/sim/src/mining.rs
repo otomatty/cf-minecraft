@@ -71,12 +71,22 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     assert_eq!(drop.count, 1);
                 }
             }
-            blocks::PODZOL | blocks::DIRT_PATH => {
+            blocks::PODZOL | blocks::MYCELIUM | blocks::DIRT_PATH => {
                 assert_eq!(s.entities.len(), 1);
                 assert_eq!(
                     Some(s.entities.values().next().unwrap().item),
                     items::by_name("dirt")
                 );
+            }
+            blocks::RED_MUSHROOM_BLOCK | blocks::BROWN_MUSHROOM_BLOCK => {
+                let mut same_roll = Server::new(s.seed, Generator::Flat);
+                same_roll.game_time = started + i64::from(ticks);
+                let count = same_roll.block_drop_random([x, y, z]).next_int_bound(3) as u8;
+                assert_eq!(s.entities.len(), usize::from(count != 0));
+                if let Some(drop) = s.entities.values().next() {
+                    assert_eq!(drop.item, items::block_loot(state)[0].0);
+                    assert_eq!(drop.count, count);
+                }
             }
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
@@ -91,6 +101,156 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn tall_plant_placement_requires_both_cells_and_consumes_one_item() {
+    let (mut s, [x, y, z]) = setup();
+    let plant = blocks::SUNFLOWER;
+    let stack = Stack {
+        item: items::for_block(plant).unwrap(),
+        count: 2,
+        damage: 0,
+    };
+    s.clients
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .set(0, Some(stack))
+        .unwrap();
+    s.world.set_block(x, y - 1, z, blocks::STONE);
+    s.world.set_block(x, y, z, blocks::SHORT_GRASS);
+    s.world.set_block(x, y + 1, z, blocks::STONE);
+    s.apply(
+        1,
+        C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: plant,
+        },
+    );
+    assert_eq!(s.get_block(x, y, z), Some(blocks::SHORT_GRASS));
+    assert_eq!(s.get_block(x, y + 1, z), Some(blocks::STONE));
+    assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
+    let corrections: Vec<_> = s
+        .take_outbox()
+        .into_iter()
+        .filter_map(|(id, packet)| match S2C::decode(&packet).unwrap() {
+            S2C::BlockUpdate { y, state, .. } if id == 1 => Some((y, state)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        corrections,
+        [(y, blocks::SHORT_GRASS), (y + 1, blocks::STONE)]
+    );
+
+    s.world.set_block(x, y + 1, z, blocks::SHORT_GRASS);
+    s.apply(
+        1,
+        C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: plant + 1,
+        },
+    );
+    assert_eq!(s.get_block(x, y, z), Some(blocks::SHORT_GRASS));
+    s.apply(
+        1,
+        C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: plant,
+        },
+    );
+    assert_eq!(s.get_block(x, y, z), Some(plant));
+    assert_eq!(s.get_block(x, y + 1, z), Some(plant + 1));
+    assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().count, 1);
+
+    s.change_block_naturally([x, y - 1, z], blocks::AIR);
+    assert_eq!(s.get_block(x, y, z), Some(plant));
+    assert_eq!(s.get_block(x, y + 1, z), Some(plant + 1));
+
+    let top = MIN_Y + HEIGHT - 1;
+    s.clients.get_mut(&1).unwrap().pos = [f64::from(x) + 0.5, f64::from(top), f64::from(z) + 0.5];
+    s.world.set_block(x, top - 1, z, blocks::STONE);
+    s.apply(
+        1,
+        C2S::SetBlock {
+            x,
+            y: top,
+            z,
+            state: plant,
+        },
+    );
+    assert_eq!(s.get_block(x, top, z), Some(blocks::AIR));
+    assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().count, 1);
+}
+
+#[test]
+fn mining_either_half_removes_both_and_drops_once() {
+    for plant in [
+        blocks::SUNFLOWER,
+        blocks::TALL_GRASS,
+        blocks::LARGE_FERN,
+        blocks::ROSE_BUSH,
+    ] {
+        for half in 0..2 {
+            let (mut s, [x, y, z]) = setup();
+            s.world.set_block(x, y, z, plant);
+            s.world.set_block(x, y + 1, z, plant + 1);
+            let pos = [x, y + half, z];
+            let seed_drops = blocks::has_grass_seed_drops(plant);
+            if seed_drops {
+                // Both halves would drop a seed if harvested independently.
+                while [y, y + 1]
+                    .into_iter()
+                    .any(|py| grass_seed_drop(s.block_drop_random([x, py, z])).is_none())
+                {
+                    s.game_time += 1;
+                }
+            }
+            let now = s.game_time;
+            start(&mut s, pos);
+            s.tick();
+            assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+            assert_eq!(s.get_block(x, y + 1, z), Some(blocks::AIR));
+            if seed_drops {
+                assert_grass_drop(&s, pos, now);
+            } else {
+                assert_eq!(s.entities.len(), 1);
+                let drop = s.entities.values().next().unwrap();
+                assert_eq!(Some(drop.item), items::for_block(plant));
+                assert_eq!(drop.count, 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn explosions_and_overwrites_remove_the_other_plant_half() {
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        let (mut s, [x, y, z]) = setup();
+        s.set_game_mode(mode);
+        for exploded in [false, true] {
+            s.entities.clear();
+            s.world.set_block(x, y, z, blocks::ROSE_BUSH);
+            s.world.set_block(x, y + 1, z, blocks::ROSE_BUSH + 1);
+            if exploded {
+                s.break_exploded_block([x, y + 1, z], mode == GameMode::Creative);
+                s.break_exploded_block([x, y, z], true);
+                assert_eq!(s.get_block(x, y + 1, z), Some(blocks::AIR));
+            } else {
+                s.change_block_naturally([x, y + 1, z], blocks::STONE);
+                assert_eq!(s.get_block(x, y + 1, z), Some(blocks::STONE));
+            }
+            assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+            assert_eq!(s.entities.len(), usize::from(mode == GameMode::Survival));
         }
     }
 }

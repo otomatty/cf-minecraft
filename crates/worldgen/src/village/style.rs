@@ -16,7 +16,7 @@ pub(super) struct Style {
 impl Style {
     pub(super) fn for_biome(name: &str, alternate: bool) -> Self {
         let (pillar, wall, stairs, slab, door, foundation, road) = match name {
-            "amber_savanna" | "amber_plateau" => (
+            "amber_savanna" | "amber_plateau" | "mesa_woods" => (
                 ACACIA_LOG,
                 ACACIA_PLANKS,
                 ACACIA_STAIRS,
@@ -25,7 +25,7 @@ impl Style {
                 COBBLESTONE,
                 DIRT_PATH,
             ),
-            "verdant_tangle" => (
+            "verdant_tangle" | "sparse_tangle" => (
                 JUNGLE_LOG,
                 JUNGLE_PLANKS,
                 JUNGLE_STAIRS,
@@ -34,7 +34,7 @@ impl Style {
                 MOSSY_COBBLESTONE,
                 DIRT_PATH,
             ),
-            "birch_glade" => (
+            "birch_glade" | "tall_birchwood" => (
                 BIRCH_LOG,
                 BIRCH_PLANKS,
                 OAK_STAIRS,
@@ -79,7 +79,8 @@ impl Style {
                 COBBLESTONE,
                 DIRT_PATH,
             ),
-            "spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops" => (
+            "spruce_reach" | "old_spruce_reach" | "snowy_spruce" | "tundra_flat" | "frost_tops"
+            | "spike_field" | "sharp_crest" => (
                 SPRUCE_LOG,
                 SPRUCE_PLANKS,
                 SPRUCE_STAIRS,
@@ -97,7 +98,7 @@ impl Style {
                 SANDSTONE,
                 SANDSTONE,
             ),
-            "red_mesa" => (
+            "red_mesa" | "spire_badlands" => (
                 TERRACOTTA,
                 RED_SANDSTONE,
                 COBBLESTONE_STAIRS,
@@ -118,7 +119,7 @@ impl Style {
         };
         let flat_roof = match name {
             "dune_waste" => Some(TERRACOTTA),
-            "red_mesa" => Some(RED_SANDSTONE),
+            "red_mesa" | "spire_badlands" => Some(RED_SANDSTONE),
             _ => None,
         };
         Self {
