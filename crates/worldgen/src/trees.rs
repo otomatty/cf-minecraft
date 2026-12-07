@@ -6,7 +6,7 @@ use world::{
     blocks, BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{entrances::Entrance, Generator, TerrainGenerator, SEA_LEVEL};
+use crate::{entrances::Entrance, TerrainGenerator, SEA_LEVEL};
 
 pub(crate) const PLOT_SIZE: i32 = 4;
 pub(crate) const MAX_CROWN_RADIUS: i32 = 3;
@@ -464,7 +464,7 @@ impl TerrainGenerator {
         if root.r >= b.tree_density {
             return None;
         }
-        let v2 = self.generator() == Generator::Terrain2;
+        let v2 = self.generator().is_terrain2();
         let kind = if v2 {
             choose_kind(b.trees, root.variation)?
         } else {
@@ -594,6 +594,7 @@ impl TerrainGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Generator;
     use std::collections::{BTreeMap, BTreeSet};
 
     #[test]
@@ -603,9 +604,9 @@ mod tests {
             (
                 0,
                 [
-                    ("spruce_reach", &[(-284, -491), (-41, -491), (-410, -482)]),
-                    ("birch_glade", &[(319, -500), (-419, -482), (202, -482)]),
-                    ("verdant_tangle", &[(166, -500), (175, -500), (184, -500)]),
+                    ("spruce_reach", &[(-41, -491), (-410, -482), (-41, -482)]),
+                    ("birch_glade", &[(318, -500), (201, -482), (-428, -464)]),
+                    ("verdant_tangle", &[(166, -500), (175, -500), (-464, -365)]),
                     ("broadleaf_wood", &[(337, -500), (184, -491), (193, -482)]),
                     ("dune_waste", &[(-482, -500), (31, -500), (247, -500)]),
                 ],
@@ -613,12 +614,12 @@ mod tests {
             (
                 2026,
                 [
-                    ("spruce_reach", &[(211, -500), (211, -491), (220, -491)]),
-                    ("birch_glade", &[(103, -491), (94, -482), (436, -455)]),
-                    ("verdant_tangle", &[(-500, -500), (337, -500), (-95, -491)]),
+                    ("spruce_reach", &[(211, -500), (220, -491), (-230, -482)]),
+                    ("birch_glade", &[(104, -492), (94, -482), (436, -455)]),
+                    ("verdant_tangle", &[(-500, -500), (337, -500), (337, -491)]),
                     (
                         "broadleaf_wood",
-                        &[(364, -500), (373, -500), (382, -500), (-194, -491)],
+                        &[(364, -500), (373, -500), (382, -500), (328, -464)],
                     ),
                     ("dune_waste", &[(-122, -500), (-50, -500), (-131, -491)]),
                 ],
@@ -627,8 +628,8 @@ mod tests {
                 -71,
                 [
                     ("spruce_reach", &[(-167, -500), (-158, -500), (166, -482)]),
-                    ("birch_glade", &[(148, -482), (-383, -473), (265, -464)]),
-                    ("verdant_tangle", &[(13, -500), (71, -502), (337, -455)]),
+                    ("birch_glade", &[(147, -483), (-383, -473), (265, -464)]),
+                    ("verdant_tangle", &[(11, -498), (319, -446), (-194, -401)]),
                     (
                         "broadleaf_wood",
                         &[(-464, -500), (-401, -500), (-230, -500)],

@@ -431,7 +431,11 @@ mod tests {
 
     #[test]
     fn terrain_uses_column_biomes_to_allow_only_rain() {
-        for generator in [Generator::Terrain, Generator::Terrain2] {
+        for generator in [
+            Generator::Terrain,
+            Generator::Terrain2,
+            Generator::Terrain2Villages,
+        ] {
             let mut server = Server::new(2026, generator);
             assert!(server.set_weather_data(101));
             let mut seen = [false; 3];

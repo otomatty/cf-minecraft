@@ -336,10 +336,11 @@ impl Mob {
                         hit |= segment_overlaps_aabb(pos, delta, bounds);
                     });
                     if hit {
-                        return Some((
-                            [bx, by - i32::from(upper), bz],
-                            if upper { state ^ 2 } else { state },
-                        ));
+                        return if upper {
+                            blocks::door_partner([bx, by, bz], state)
+                        } else {
+                            Some(([bx, by, bz], state))
+                        };
                     }
                 }
             }
@@ -424,7 +425,7 @@ impl Server {
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
-                let weights = if self.generator == worldgen::Generator::Terrain2 {
+                let weights = if self.generator == worldgen::Generator::Terrain2Villages {
                     let biome = Self::biome_id_at_position(
                         self.terrain.as_ref(),
                         self.generator,
@@ -667,11 +668,12 @@ impl Server {
                 continue;
             }
             let (x, z) = ((x & 15) as usize, (z & 15) as usize);
-            if chunk.get(x, y, z) == door.state && chunk.get(x, y + 1, z) == door.state ^ 2 {
+            let upper = door.state + 2;
+            if chunk.get(x, y, z) == door.state && chunk.get(x, y + 1, z) == upper {
                 // A villager can unload mid-crossing. Save the door in its resting state.
                 let snapshot = snapshot.get_or_insert_with(|| chunk.clone());
                 snapshot.set(x, y, z, door.state ^ 1);
-                snapshot.set(x, y + 1, z, door.state ^ 3);
+                snapshot.set(x, y + 1, z, upper ^ 1);
             }
         }
         snapshot.as_ref().unwrap_or(chunk).write(w);
@@ -753,9 +755,9 @@ mod tests {
     #[test]
     fn generated_residents_spawn_once_restore_their_plaza_and_take_jobs() {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2);
-        let [x, _, z] = [222_i32, 74, 704_i32];
-        let extent = 56;
+        let mut server = Server::new(seed, Generator::Terrain2Villages);
+        let [x, _, z] = [-848_i32, 61, -807_i32];
+        let extent = 40;
         let chunks: Vec<_> = ((z - extent) >> 4..=(z + extent) >> 4)
             .flat_map(|cz| (((x - extent) >> 4)..=((x + extent) >> 4)).map(move |cx| (cx, cz)))
             .collect();
@@ -783,7 +785,23 @@ mod tests {
         check_residents(&server);
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut worker = Server::new(seed, Generator::Terrain2);
+        let mut terrain2 = Server::new(seed, Generator::Terrain2);
+        terrain2.generate_now(cx, cz);
+        assert!(terrain2.mobs.is_empty());
+        assert!(terrain2
+            .terrain
+            .as_ref()
+            .unwrap()
+            .village_villagers(cx, cz)
+            .is_empty());
+        let mut terrain2_worker = Server::new(seed, Generator::Terrain2);
+        terrain2_worker.set_external_generation(1);
+        assert!(!terrain2_worker.ensure_chunk((cx, cz)));
+        assert_eq!(terrain2_worker.take_generation_requests(), [(cx, cz)]);
+        assert!(terrain2_worker.deliver_generated(cx, cz, &raw));
+        assert!(terrain2_worker.mobs.is_empty());
+
+        let mut worker = Server::new(seed, Generator::Terrain2Villages);
         worker.set_external_generation(1);
         assert!(!worker.ensure_chunk((cx, cz)));
         assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
@@ -793,11 +811,11 @@ mod tests {
 
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2);
+        let mut restored = Server::new(seed, Generator::Terrain2Villages);
         assert!(restored.load_chunk(cx, cz, &saved));
         restored.generate_now(cx, cz);
         check_residents(&restored);
-        let mut without_residents = Server::new(seed, Generator::Terrain2);
+        let mut without_residents = Server::new(seed, Generator::Terrain2Villages);
         assert!(without_residents.load_chunk(cx, cz, &raw));
         assert!(without_residents.mobs.is_empty());
 
@@ -809,7 +827,7 @@ mod tests {
         }
         assert!(server.mobs.values().any(|mob| {
             mob.villager.as_ref().is_some_and(|resident| {
-                resident.plaza == Some([222, 74, 704])
+                resident.plaza == Some([-848, 61, -807])
                     && resident.profession() != VillagerProfession::Unemployed
             })
         }));
@@ -879,17 +897,28 @@ mod tests {
     }
 
     #[test]
-    fn terrain2_villagers_prefer_a_favored_workplace_over_a_closer_one() {
-        let pos = [222.5, 280.0, 704.5];
-        let near = [223, 280, 704];
-        let far = [224, 280, 704];
-        for (generator, expected) in [(Generator::Terrain2, far), (Generator::Flat, near)] {
+    fn village_world_villagers_prefer_a_favored_workplace_over_a_closer_one() {
+        // Find a desert column, where stonemasons outweigh fishermen nine to one.
+        let probe = Server::new(2026, Generator::Terrain2Villages);
+        let [x, z] = (0..64)
+            .flat_map(|i| (0..64).map(move |j| [i * 64 - 2048, j * 64 - 2048]))
+            .find(|&[x, z]| {
+                probe.biome_at_position([f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5])
+                    == "dune_waste"
+            })
+            .expect("a desert column near the origin");
+        drop(probe);
+        let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
+        let near = [x + 1, 280, z];
+        let far = [x + 2, 280, z];
+        for (generator, expected) in [
+            (Generator::Terrain2Villages, far),
+            (Generator::Terrain2, near),
+            (Generator::Flat, near),
+        ] {
             let mut server = Server::new(2026, generator);
-            if generator == Generator::Terrain2 {
-                assert_eq!(server.biome_at_position(pos), "dune_waste");
-            }
-            server.generate_now(222 >> 4, 704 >> 4);
-            server.generate_now(224 >> 4, 704 >> 4);
+            server.generate_now(x >> 4, z >> 4);
+            server.generate_now((x + 2) >> 4, z >> 4);
             server
                 .world
                 .set_block(near[0], near[1], near[2], blocks::BARREL);
@@ -899,7 +928,11 @@ mod tests {
             let id = server.next_entity_id;
             server.spawn_mob(MobKind::Villager, pos);
             tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
-            assert_eq!(villager(&server, id).workplace.unwrap().pos, expected);
+            assert_eq!(
+                villager(&server, id).workplace.unwrap().pos,
+                expected,
+                "{generator:?}"
+            );
         }
     }
 
@@ -934,7 +967,7 @@ mod tests {
     fn villager_opens_both_door_halves_and_closes_them_after_crossing() {
         let mut server = flat();
         let lower = blocks::door_state(blocks::OAK_DOOR, 2, false, false);
-        let upper = lower ^ 2;
+        let upper = lower + 2;
         server.world.set_block(7, -60, 7, lower);
         server.world.set_block(7, -59, 7, upper);
         server.world.set_block(12, -60, 7, blocks::BLAST_FURNACE);
@@ -944,7 +977,7 @@ mod tests {
             tick_at(&mut server, time, 6000);
             let bottom = server.world.get_block(7, -60, 7).unwrap();
             let top = server.world.get_block(7, -59, 7).unwrap();
-            assert_eq!(top, bottom ^ 2);
+            assert_eq!(top, bottom + 2);
             opened |= bottom == lower ^ 1;
         }
         assert!(opened);

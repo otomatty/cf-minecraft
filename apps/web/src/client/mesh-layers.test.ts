@@ -24,7 +24,8 @@ const packTile = (name: string): Uint8Array => {
 };
 
 test("the registry texture array includes block and item layers, cracks, water and the missing tile", () => {
-	const itemTextures = core.itemRegistry().flatMap(item => item.texture ? [item.texture] : []);
+	const blockLayers = coreLayout.names.slice(0, coreLayout.spriteStart);
+	const itemTextures = core.itemRegistry().flatMap(item => item.texture && !blockLayers.includes(item.texture) ? [item.texture] : []);
 	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), itemTextures);
 	assert.equal(atlas.tiles.length, coreLayout.spriteStart + itemTextures.length);
 	assert.equal(atlas.water.length, 64);
@@ -743,8 +744,8 @@ test("registry sprite layers resolve pack art for inventory, drops and held item
 	const core = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
 	const keys = core.itemRegistry().flatMap(item => item.texture ? [item.texture] : []);
 	const layout = gameTextureLayout(core);
-	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...keys, "bow"])]);
 	const blockLayers = new Set(layout.names.slice(0, layout.spriteStart));
+	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...keys.filter(name => !blockLayers.has(name)), "bow"])]);
 	for (const block of core.blockRegistry().filter(block => block.name !== "air")) {
 		for (const name of block.faces) assert.ok(blockLayers.has(name), name);
 	}
@@ -757,7 +758,12 @@ test("registry sprite layers resolve pack art for inventory, drops and held item
 		const alpha = pixels.filter((_, i) => i % 4 === 3);
 		assert.deepEqual(new Set(alpha), new Set([0, 255]), name);
 		const layer = layout.names.indexOf(name);
-		assert.ok(layer >= layout.spriteStart, name);
+		if (blockLayers.has(name)) {
+			assert.ok(layer >= 0 && layer < layout.spriteStart, name);
+			assert.equal(layout.names.lastIndexOf(name), layer);
+		} else {
+			assert.ok(layer >= layout.spriteStart, name);
+		}
 		assert.ok(usesCutoutMips(layout, layer), name);
 		assert.equal(prepared.tiles[layer], pixels, name);
 	}

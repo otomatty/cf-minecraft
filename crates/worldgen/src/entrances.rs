@@ -7,6 +7,10 @@ use crate::{caves::ENTRANCE_THRESHOLD, TerrainGenerator, SEA_LEVEL};
 
 const PLOT_SIZE: i32 = 32;
 pub(crate) const MAX_ENTRANCE_REACH: i32 = 40;
+const CONFLICT_PLOT_RADIUS: i32 = 3;
+// Account for the search plots, conflict plots, their bounds, and water checks.
+pub(crate) const ENTRANCE_QUERY_MARGIN: i32 =
+    2 * MAX_ENTRANCE_REACH + (CONFLICT_PLOT_RADIUS + 1) * PLOT_SIZE + 1;
 const SALT: u64 = 0x6e31_a954_b807_2dda;
 const CHANCE: f64 = 0.65;
 const MAX_STEPS: i32 = 36;
@@ -232,7 +236,7 @@ impl Entrance {
     }
 
     #[cfg(test)]
-    fn block_list(&self) -> Vec<[i32; 3]> {
+    pub(crate) fn block_list(&self) -> Vec<[i32; 3]> {
         let mut result = Vec::new();
         self.blocks(|x, y, z| result.push([x, y, z]));
         result.sort_unstable();
@@ -253,6 +257,25 @@ pub(crate) fn removable(state: BlockState, y: i32, lowest_neighbor: i32) -> bool
             blocks::SANDSTONE,
             blocks::GRAVEL,
             blocks::COARSE_DIRT,
+            blocks::PODZOL,
+            blocks::RED_SAND,
+            blocks::RED_SANDSTONE,
+            blocks::MUD,
+            blocks::CLAY,
+            blocks::PACKED_ICE,
+            blocks::MOSS_BLOCK,
+            blocks::ANDESITE,
+            blocks::CALCITE,
+            blocks::TUFF,
+            blocks::TERRACOTTA,
+            blocks::WHITE_TERRACOTTA,
+            blocks::ORANGE_TERRACOTTA,
+            blocks::YELLOW_TERRACOTTA,
+            blocks::LIGHT_GRAY_TERRACOTTA,
+            blocks::BROWN_TERRACOTTA,
+            blocks::RED_TERRACOTTA,
+            blocks::BLUE_ICE,
+            blocks::EMERALD_ORE,
         ]
         .contains(&state)
 }
@@ -362,8 +385,8 @@ impl<S: FnMut(i32, i32) -> i32> EntranceQuery<'_, S> {
 
     fn entrance(&mut self, qx: i32, qz: i32) -> Option<Rc<Entrance>> {
         let candidate = self.fitted(qx, qz)?;
-        for nz in qz - 3..=qz + 3 {
-            for nx in qx - 3..=qx + 3 {
+        for nz in qz - CONFLICT_PLOT_RADIUS..=qz + CONFLICT_PLOT_RADIUS {
+            for nx in qx - CONFLICT_PLOT_RADIUS..=qx + CONFLICT_PLOT_RADIUS {
                 if (nz, nx) >= (qz, qx) {
                     continue;
                 }
@@ -430,6 +453,47 @@ impl TerrainGenerator {
     #[cfg(test)]
     pub(crate) fn entrances_for_chunk(&self, cx: i32, cz: i32, halo: i32) -> Vec<Entrance> {
         self.entrances_for_chunk_with_surface(cx, cz, halo, self.surface_sampler())
+    }
+
+    pub(crate) fn entrance_overlaps(
+        &self,
+        bounds @ [min_x, max_x, min_z, max_z]: [i32; 4],
+        surface: impl FnMut(i32, i32) -> i32,
+    ) -> bool {
+        let reach = MAX_ENTRANCE_REACH;
+        let plots = |min: i32, max: i32| {
+            min.saturating_sub(reach).div_euclid(PLOT_SIZE)
+                ..=max.saturating_add(reach).div_euclid(PLOT_SIZE)
+        };
+        let mut query = EntranceQuery {
+            terrain: self,
+            surface,
+            candidates: BTreeMap::new(),
+        };
+        for qz in plots(min_z, max_z) {
+            for qx in plots(min_x, max_x) {
+                let Some(spec) = query.spec(qx, qz) else {
+                    continue;
+                };
+                if overlap_bounds(spec.bounds(), bounds).is_none() {
+                    continue;
+                }
+                let Some(candidate) = query.fitted(qx, qz) else {
+                    continue;
+                };
+                let Some([x0, x1, z0, z1]) = overlap_bounds(candidate.bounds(), bounds) else {
+                    continue;
+                };
+                // Fitting records the exact columns used by carve. Resolve
+                // conflicts only for a passage that reaches the village.
+                if (z0..=z1).any(|z| (x0..=x1).any(|x| candidate.covers(x, z)))
+                    && query.entrance(qx, qz).is_some()
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub(crate) fn entrances_for_chunk_with_surface(
@@ -526,6 +590,23 @@ pub(crate) fn carve(
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn terrain2_entrance_carves_podzol() {
+        let t = TerrainGenerator::for_generator(crate::Generator::Terrain2, 2026).unwrap();
+        let (cx, cz) = (15, -2);
+        let (x, z) = (3, 7);
+        let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+        let entrance = t.entrance(7, -1).unwrap();
+        assert!(entrance.contains(wx, 85, wz));
+        let before = t.generate_features(cx, cz, false, false, false);
+        assert_eq!(before.get(x, 85, z), blocks::PODZOL);
+        let after = t.generate(cx, cz);
+        let floor = entrance.floor_at(wx, wz);
+        for y in floor + 1..=floor + 4 {
+            assert_eq!(after.get(x, y, z), blocks::AIR, "y={y}");
+        }
+    }
 
     // Split off the fraction before rounding: adding 0.5 first can round an
     // almost-half value up, or change an already-integral large value.
@@ -1273,10 +1354,13 @@ mod tests {
         assert!(!removable(blocks::STONE, 55, 50));
         for state in [
             blocks::WATER,
+            blocks::LAVA,
             blocks::ICE,
             blocks::BEDROCK,
             blocks::OAK_LOG,
             blocks::OAK_LEAVES,
+            blocks::FERN,
+            blocks::OAK_PLANKS,
         ] {
             assert!(!removable(state, 80, 80));
         }

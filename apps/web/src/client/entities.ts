@@ -116,10 +116,9 @@ export interface RenderSprite {
 export const MAX_RENDER_ITEMS = 1024;
 export const ITEM_VERTEX_FLOATS = 10;
 
-/** Biome-tinted block drops use the block's own face materials. */
+/** Biome-tinted drops use the item texture or the block's face materials. */
 export function dropBlockFaces(item: ItemInfo, registry: readonly BlockStateInfo[], textureNames: readonly string[]): RenderItem["blockFaces"] {
-	if (item.texture !== null || item.block === null) return undefined;
-	const faces = registry[item.block]?.faces;
+	const faces = item.texture !== null ? [item.texture] : item.block === null ? undefined : registry[item.block]?.faces;
 	if (!faces?.some(name => blockItemTint(name))) return undefined;
 	return faces.map(name => ({ name, texture: textureNames.indexOf(name) }));
 }
@@ -176,7 +175,7 @@ export function itemVertices(items: readonly RenderItem[], camera: readonly numb
 		const itemFaces = item.flat ? [[0,1,2,3],[1,0,3,2]] : faces;
 		const y = item.position[1] - camera[1];
 		for (const [face, indices] of itemFaces.entries()) {
-			const material = item.blockFaces?.[item.flat ? 1 : face];
+			const material = item.flat ? item.blockFaces?.[1] ?? item.blockFaces?.[0] : item.blockFaces?.[face];
 			const rgb = material && blockItemTint(material.name, item.cellTint);
 			// Zero marks untinted vertices. All RGB8 values plus one fit exactly in f32.
 			const tint = rgb ? 1 + (rgb[0] | rgb[1] << 8 | rgb[2] << 16) : 0;
@@ -219,6 +218,7 @@ export interface RenderMob extends RenderPose {
 
 export interface RenderPlayer extends RenderPose {
 	id: number;
+	self?: boolean;
 	name: string;
 	pitch: number;
 	skin: PlayerSkin;

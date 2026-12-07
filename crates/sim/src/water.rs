@@ -621,6 +621,33 @@ mod tests {
     }
 
     #[test]
+    fn water_washes_away_both_tall_plant_halves_with_one_drop() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            for half in [0, 1] {
+                let mut server = setup(mode);
+                let [x, y, z] = SOURCE;
+                put(&mut server, SOURCE, blocks::SUNFLOWER);
+                put(&mut server, [x, y + 1, z], blocks::SUNFLOWER + 1);
+                let washed = [x, y + half, z];
+                let partner = [x, y + 1 - half, z];
+                let source = offset(washed, HORIZONTAL[0]);
+                put(&mut server, offset(source, BELOW), blocks::STONE);
+                server.change_block_naturally(source, blocks::WATER);
+                advance(&mut server, WATER_FLOW_DELAY);
+
+                assert_eq!(at(&server, washed), blocks::FLOWING_WATER);
+                assert_eq!(at(&server, partner), blocks::AIR);
+                let expected: &[_] = if mode == GameMode::Survival {
+                    &[("sunflower", 1)]
+                } else {
+                    &[]
+                };
+                assert_drops(&server, washed, expected);
+            }
+        }
+    }
+
+    #[test]
     fn water_drops_the_harvest_for_each_new_crop_state_and_lava_drops_nothing() {
         for mode in [GameMode::Creative, GameMode::Survival] {
             for fluid in [Fluid::WATER, Fluid::LAVA] {

@@ -18,7 +18,7 @@ cleric = 4
 
 [[groups]]
 name = "snow"
-biomes = ["tundra_flat", "snowy_spruce", "frost_tops", "snow_peaks"]
+biomes = ["tundra_flat", "snowy_spruce", "frost_tops", "snow_peaks", "spike_field", "sharp_crest"]
 [groups.weights]
 armorer = 5
 weaponsmith = 3
@@ -36,7 +36,7 @@ cleric = 3
 
 [[groups]]
 name = "taiga"
-biomes = ["spruce_reach"]
+biomes = ["spruce_reach", "old_spruce_reach"]
 [groups.weights]
 armorer = 3
 weaponsmith = 3
@@ -54,7 +54,7 @@ cleric = 3
 
 [[groups]]
 name = "forest"
-biomes = ["broadleaf_wood", "birch_glade", "pale_thicket"]
+biomes = ["broadleaf_wood", "birch_glade", "pale_thicket", "tall_birchwood", "wooded_hills"]
 [groups.weights]
 armorer = 3
 weaponsmith = 3
@@ -126,7 +126,7 @@ cleric = 3
 
 [[groups]]
 name = "jungle"
-biomes = ["verdant_tangle"]
+biomes = ["verdant_tangle", "sparse_tangle"]
 [groups.weights]
 armorer = 2
 weaponsmith = 3
@@ -162,7 +162,7 @@ cleric = 9
 
 [[groups]]
 name = "mesa"
-biomes = ["red_mesa"]
+biomes = ["red_mesa", "spire_badlands", "mesa_woods"]
 [groups.weights]
 armorer = 7
 weaponsmith = 6

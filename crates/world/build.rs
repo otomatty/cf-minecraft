@@ -158,6 +158,7 @@ struct State {
     emission: Option<u8>,
     texture: Option<String>,
     surface: Option<String>,
+    flower_textures: Option<[String; 2]>,
     #[serde(alias = "up")]
     top: Option<String>,
     #[serde(alias = "down")]
@@ -177,6 +178,8 @@ struct Biomes {
 struct Biome {
     #[serde(default = "default_biome_generator")]
     generator: u8,
+    #[serde(default = "default_climate_select")]
+    climate_select: bool,
     precipitation: String,
     tree_density: f64,
     tree_shape: String,
@@ -209,6 +212,30 @@ struct Biome {
     trees: Vec<BiomeTree>,
     #[serde(default)]
     plants: Vec<BiomePlant>,
+    #[serde(default)]
+    pillars: Option<BiomePillars>,
+    #[serde(default)]
+    huge_mushrooms: Option<BiomeHugeMushrooms>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeHugeMushrooms {
+    chance: f64,
+    height: [u8; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomePillars {
+    /// Omitted: each block follows the biome's bands at its height.
+    block: Option<String>,
+    accent: Option<String>,
+    #[serde(default)]
+    accent_chance: f64,
+    chance: f64,
+    height: [u8; 2],
+    radius: [u8; 2],
 }
 
 #[derive(Deserialize)]
@@ -239,6 +266,10 @@ struct BiomePlant {
 
 fn default_biome_generator() -> u8 {
     2
+}
+
+fn default_climate_select() -> bool {
+    true
 }
 
 fn tree_shape(name: &str) -> Option<&'static str> {
@@ -376,6 +407,7 @@ fn model(s: &str) -> &'static str {
         "bottom_slab" => "Model::Boxes(&BOTTOM)",
         "top_slab" => "Model::Boxes(&TOP)",
         "cross" => "Model::Cross",
+        "sunflower_top" => "Model::SunflowerTop",
         "stairs" => "Model::Stairs",
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
@@ -528,11 +560,30 @@ fn generate(root: &Path, dest: &Path) {
         for s in states {
             let tex = b.textures(s, textures);
             let m = s.model.as_deref().unwrap_or(&b.model);
+            let sunflower_top = m == "sunflower_top";
+            assert_eq!(
+                sunflower_top,
+                s.flower_textures.is_some(),
+                "blocks.toml: {}: flower_textures are required exactly for sunflower_top",
+                b.name
+            );
+            assert!(
+                !sunflower_top || b.layer == "cutout",
+                "blocks.toml: {}: sunflower_top requires the cutout layer",
+                b.name
+            );
+            let model = if let Some([front, back]) = &s.flower_textures {
+                let front = b.texture_index(front, textures);
+                let back = b.texture_index(back, textures);
+                format!("Model::SunflowerTop {{ front: {front}, back: {back} }}")
+            } else {
+                model(m).to_owned()
+            };
             let occludes = s
                 .occludes
                 .or(b.occludes)
                 .unwrap_or(m == "cube" && b.layer == "opaque");
-            let solid = b.solid.unwrap_or(m != "cross");
+            let solid = b.solid.unwrap_or(m != "cross" && !sunflower_top);
             assert!(
                 !b.falls || (m == "cube" && solid),
                 "blocks.toml: {}: falls requires a solid cube",
@@ -600,7 +651,7 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, model(m), occludes, solid, b.falls, b.washes_away, cull_same, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }
@@ -862,18 +913,27 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             );
         }
         writeln!(out, "Biome {{ generator: {}, precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{tree_shape}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?},", b.generator, b.tree_density, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
+        writeln!(out, "climate_select: {},", b.climate_select).unwrap();
         generate_biome_recipes(&mut out, b, resolve);
         out.push_str("},\n");
     }
     out.push_str("];\n");
+    let mushroom_isle = biomes
+        .biomes
+        .iter()
+        .position(|b| b.name == "mushroom_isle" && b.generator == 3 && !b.climate_select)
+        .expect("biomes.toml: generator 3 requires mushroom_isle with climate_select = false");
+    writeln!(out, "pub const MUSHROOM_ISLE: BiomeId = {mushroom_isle};").unwrap();
     for (generator, required_kinds, ids) in [
         (2, &kinds[..5], &ids_by_generator[0]),
         (3, &kinds[..], &ids_by_generator[1]),
     ] {
         for kind in required_kinds {
             assert!(
-                ids.iter()
-                    .any(|&id| biomes.biomes[usize::from(id)].terrain == *kind),
+                ids.iter().any(|&id| {
+                    let b = &biomes.biomes[usize::from(id)];
+                    b.climate_select && b.terrain == *kind
+                }),
                 "biomes.toml: missing terrain kind {kind} for generator {generator}"
             );
         }
@@ -895,7 +955,10 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
                 && b.bands.is_empty()
                 && !b.ice_floes
                 && b.trees.is_empty()
-                && b.plants.is_empty()),
+                && b.plants.is_empty()
+                && b.pillars.is_none()
+                && b.huge_mushrooms.is_none()
+                && b.climate_select),
         "biomes.toml: {}: extended surface recipes require generator 3",
         b.name
     );
@@ -1000,6 +1063,61 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
         b.name
     );
     out.push_str("],\n");
+
+    match &b.pillars {
+        None => out.push_str("pillars: None,\n"),
+        Some(p) => {
+            let name = &b.name;
+            assert!(
+                (0.0..=1.0).contains(&p.chance) && (0.0..=1.0).contains(&p.accent_chance),
+                "biomes.toml: {name}: pillar chances must be in 0..=1"
+            );
+            assert!(
+                3 <= p.height[0] && p.height[0] <= p.height[1] && p.height[1] <= 24,
+                "biomes.toml: {name}: pillar height must satisfy 3 <= min <= max <= 24"
+            );
+            assert!(
+                p.radius[0] <= p.radius[1] && p.radius[1] <= 2,
+                "biomes.toml: {name}: pillar radius must satisfy min <= max <= 2"
+            );
+            assert!(
+                p.block.is_some() || !b.bands.is_empty(),
+                "biomes.toml: {name}: pillars without block require bands"
+            );
+            assert!(
+                p.accent.is_some() || p.accent_chance == 0.0,
+                "biomes.toml: {name}: accent_chance requires accent"
+            );
+            let block = p.block.as_deref().map(&resolve);
+            let accent = p.accent.as_deref().map(&resolve).unwrap_or(0);
+            writeln!(
+                out,
+                "pillars: Some(Pillars {{ block: {block:?}, accent: {accent}, accent_chance: {:?}, chance: {:?}, height: {:?}, radius: {:?} }}),",
+                p.accent_chance, p.chance, p.height, p.radius
+            )
+            .unwrap();
+        }
+    }
+    match &b.huge_mushrooms {
+        None => out.push_str("huge_mushrooms: None,\n"),
+        Some(m) => {
+            let name = &b.name;
+            assert!(
+                (0.0..=1.0).contains(&m.chance),
+                "biomes.toml: {name}: huge mushroom chance must be in 0..=1"
+            );
+            assert!(
+                3 <= m.height[0] && m.height[0] <= m.height[1] && m.height[1] <= 10,
+                "biomes.toml: {name}: huge mushroom height must satisfy 3 <= min <= max <= 10"
+            );
+            writeln!(
+                out,
+                "huge_mushrooms: Some(HugeMushrooms {{ chance: {:?}, height: {:?} }}),",
+                m.chance, m.height
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[derive(Deserialize)]

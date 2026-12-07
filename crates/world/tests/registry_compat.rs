@@ -142,6 +142,16 @@ fn registry_matches_pre_generation_snapshot() {
             SHORT_DRY_GRASS,
             BROWN_MUSHROOM,
             RED_MUSHROOM,
+            BLUE_ICE,
+            EMERALD_ORE,
+            SUNFLOWER,
+            TALL_GRASS,
+            LARGE_FERN,
+            ROSE_BUSH,
+            MYCELIUM,
+            RED_MUSHROOM_BLOCK,
+            BROWN_MUSHROOM_BLOCK,
+            MUSHROOM_STEM,
             SPRUCE_STAIRS,
             BIRCH_STAIRS,
             JUNGLE_STAIRS,
@@ -168,8 +178,9 @@ fn registry_matches_pre_generation_snapshot() {
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
-            277, 278, 279, 280, 281, 282, 283, 284, 285, 293, 301, 309, 317, 325, 333, 341, 344,
-            347, 350, 353, 356, 359, 362, 363, 563, 14
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
+            298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
+            577, 14
         ]
     );
     for state in 0..COUNT {
@@ -234,9 +245,9 @@ fn door_registry_order_pairs_and_items() {
     .into_iter()
     .enumerate()
     {
-        assert_eq!(first, 364 + wood_index as u16 * 16);
+        assert_eq!(first, 378 + wood_index as u16 * 16);
         assert_eq!(
-            &TEXTURES[257 + wood_index * 2..259 + wood_index * 2],
+            &TEXTURES[274 + wood_index * 2..276 + wood_index * 2],
             &textures
         );
         let item = 566 + wood_index as u16;
@@ -264,7 +275,10 @@ fn door_registry_order_pairs_and_items() {
                     );
                     assert_eq!(
                         door_partner([1, 2, 3], state),
-                        Some(([1, if half == 0 { 3 } else { 1 }, 3], state ^ 2))
+                        Some((
+                            [1, if half == 0 { 3 } else { 1 }, 3],
+                            first + ((state - first) ^ 2)
+                        ))
                     );
                     let door = info(state);
                     assert_eq!(
@@ -295,28 +309,28 @@ fn village_decorations_keep_state_order_items_and_materials() {
 
     let entries: [(u16, u16, Model, u16, &[&str]); 4] = [
         (
-            492,
+            506,
             574,
             Model::Lantern,
             IRON_BLOCK,
             &["lantern[hanging=false]", "lantern[hanging=true]"],
         ),
         (
-            494,
+            508,
             575,
             Model::Anvil,
             IRON_BLOCK,
             &["anvil[axis=x]", "anvil[axis=z]"],
         ),
         (
-            496,
+            510,
             576,
             Model::Bell,
             GOLD_BLOCK,
             &["bell[axis=x]", "bell[axis=z]"],
         ),
         (
-            498,
+            512,
             577,
             Model::Ladder,
             OAK_PLANKS,
@@ -385,19 +399,19 @@ fn workstation_state_order_items_and_mining() {
 
     let horizontal = ["north", "south", "west", "east"];
     for (item_offset, (first, name, states, tool, tier, ticks)) in [
-        (502, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
-        (510, "smoker", 8, ToolKind::Pickaxe, 1, 70),
-        (518, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
-        (522, "smithing_table", 1, ToolKind::Axe, 0, 50),
-        (523, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
-        (527, "loom", 4, ToolKind::Axe, 0, 50),
-        (531, "fletching_table", 1, ToolKind::Axe, 0, 50),
-        (532, "cartography_table", 1, ToolKind::Axe, 0, 50),
-        (533, "lectern", 4, ToolKind::Axe, 0, 50),
-        (537, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
-        (541, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
-        (542, "composter", 9, ToolKind::Axe, 0, 40),
-        (551, "barrel", 12, ToolKind::Axe, 0, 50),
+        (516, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
+        (524, "smoker", 8, ToolKind::Pickaxe, 1, 70),
+        (532, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
+        (536, "smithing_table", 1, ToolKind::Axe, 0, 50),
+        (537, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
+        (541, "loom", 4, ToolKind::Axe, 0, 50),
+        (545, "fletching_table", 1, ToolKind::Axe, 0, 50),
+        (546, "cartography_table", 1, ToolKind::Axe, 0, 50),
+        (547, "lectern", 4, ToolKind::Axe, 0, 50),
+        (551, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
+        (555, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
+        (556, "composter", 9, ToolKind::Axe, 0, 40),
+        (565, "barrel", 12, ToolKind::Axe, 0, 50),
     ]
     .into_iter()
     .enumerate()
@@ -446,22 +460,17 @@ fn workstation_state_order_items_and_mining() {
             assert_eq!(collision_boxes(state, |_, _, _| AIR).len(), 1);
         }
     }
-    for (id, name, sprite, food, healing) in [
-        (591, "emerald", "emerald", None, None),
-        (592, "drink", "honey_bottle", Some(6), Some(2)),
-    ] {
-        let item = items::info(id).unwrap();
-        assert_eq!(
-            (
-                item.name,
-                item.block,
-                item.texture,
-                item.food,
-                item.food_healing
-            ),
-            (name, None, Some(sprite), food, healing)
-        );
-    }
+    let item = items::info(592).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("drink", None, Some("honey_bottle"), Some(6), Some(2))
+    );
 }
 
 #[test]
@@ -477,8 +486,8 @@ fn village_v2_items_place_the_appended_states() {
         let offset = offset as u16;
         let texture = format!("{wood}_planks");
         for (shape, first, id, oak, count) in [
-            ("stairs", 285 + offset * 8, 550 + offset, OAK_STAIRS, 8),
-            ("slab", 341 + offset * 3, 557 + offset, OAK_SLAB, 3),
+            ("stairs", 299 + offset * 8, 550 + offset, OAK_STAIRS, 8),
+            ("slab", 355 + offset * 3, 557 + offset, OAK_SLAB, 3),
         ] {
             let name = format!("{wood}_{shape}");
             assert_eq!(items::by_name(&name), Some(id));
@@ -506,7 +515,7 @@ fn village_v2_items_place_the_appended_states() {
     }
 
     assert_eq!(
-        &TEXTURES[254..257],
+        &TEXTURES[271..274],
         ["grass_path_top", "grass_path_side", "bookshelf"]
     );
     for (state, name, id, material, bottom, top, side, drop) in [
@@ -626,6 +635,155 @@ fn terrain_v2_items_place_the_appended_states() {
         (2, 2, false, 1)
     );
     assert_eq!(recipe.ingredients, &[Item(501); 4]);
+}
+
+#[test]
+fn terrain_v2_ice_and_emerald_blocks_are_appended() {
+    use world::items;
+
+    for (state, name, texture, id) in [
+        (BLUE_ICE, "blue_ice", "blue_ice", 514),
+        (EMERALD_ORE, "emerald_ore", "emerald_ore", 515),
+    ] {
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.model, block.layer),
+            (Model::Cube, RenderLayer::Opaque)
+        );
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::for_block(state), Some(id));
+    }
+    assert_eq!((BLUE_ICE, EMERALD_ORE), (285, 286));
+    assert_eq!(items::mining_drop(BLUE_ICE), Some(514));
+    let emerald = items::by_name("emerald").unwrap();
+    assert_eq!(emerald, 516);
+    assert!(items::info(591).is_none());
+    let item = items::info(emerald).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("emerald", None, Some("emerald"), None, None)
+    );
+    assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
+}
+
+#[test]
+fn tall_plants_and_mushroom_island_states_are_appended() {
+    use world::items::{self, ToolKind};
+
+    for (lower, name, item, tinted) in [
+        (287, "sunflower", 517, false),
+        (289, "tall_grass", 518, true),
+        (291, "large_fern", 519, true),
+        (293, "rose_bush", 520, false),
+    ] {
+        let top = format!("{name}_top");
+        for (offset, half, texture) in [
+            (0, "lower", format!("{name}_bottom")),
+            (1, "upper", top.clone()),
+        ] {
+            let state = lower + offset;
+            let info = info(state);
+            assert_eq!(info.name, name);
+            assert_eq!(block(state).unwrap().count, 2);
+            assert_eq!(properties(state), [("half", half)]);
+            assert_eq!(
+                info.tex.map(|layer| TEXTURES[layer as usize]),
+                [texture.as_str(); 6]
+            );
+            if name == "sunflower" && half == "upper" {
+                let Model::SunflowerTop { front, back } = info.model else {
+                    panic!("expected sunflower_top model");
+                };
+                assert_eq!(TEXTURES[front as usize], "sunflower_front");
+                assert_eq!(TEXTURES[back as usize], "sunflower_back");
+            } else {
+                assert_eq!(info.model, Model::Cross);
+            }
+            assert_eq!(info.layer, RenderLayer::Cutout);
+            assert!(!info.solid && !info.occludes && info.washes_away);
+            assert_eq!((info.opacity, info.emission), (0, 0));
+            assert_eq!(info.dig_ticks, Some(0));
+            assert_eq!(info.tint, [tinted; 6]);
+            assert_eq!(has_grass_seed_drops(state), tinted);
+            assert_eq!(items::for_block(state), Some(item));
+            assert_eq!(items::mining_drop(state), (!tinted).then_some(item));
+        }
+        let item = items::info(item).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.block, Some(lower));
+        assert_eq!(
+            item.texture,
+            Some(if name == "sunflower" {
+                "sunflower_front"
+            } else {
+                top.as_str()
+            })
+        );
+    }
+
+    for (state, name, item, faces, tool) in [
+        (
+            295,
+            "mycelium",
+            521,
+            [
+                "dirt",
+                "mycelium_top",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+            ],
+            ToolKind::Shovel,
+        ),
+        (
+            296,
+            "red_mushroom_block",
+            522,
+            ["mushroom_block_skin_red"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            297,
+            "brown_mushroom_block",
+            523,
+            ["mushroom_block_skin_brown"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            298,
+            "mushroom_stem",
+            524,
+            ["mushroom_block_skin_stem"; 6],
+            ToolKind::Axe,
+        ),
+    ] {
+        let info = info(state);
+        assert_eq!(info.name, name);
+        assert!(properties(state).is_empty());
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(info.tex.map(|layer| TEXTURES[layer as usize]), faces);
+        assert_eq!(info.tool, Some(tool));
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(state));
+    }
+    assert_eq!(items::mining_drop(MYCELIUM), items::by_name("dirt"));
+    assert_eq!(items::block_loot(RED_MUSHROOM_BLOCK), &[(513, 0, 2)]);
+    assert_eq!(items::block_loot(BROWN_MUSHROOM_BLOCK), &[(512, 0, 2)]);
+    assert_eq!(items::mining_drop(MUSHROOM_STEM), Some(524));
 }
 
 #[test]
