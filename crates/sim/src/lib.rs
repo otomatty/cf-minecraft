@@ -18,6 +18,7 @@
 
 mod arrow;
 mod bed;
+mod door;
 mod egg;
 pub mod entity;
 mod entity_storage;
@@ -25,13 +26,17 @@ mod falling_blocks;
 pub mod furnace;
 mod health;
 pub mod inventory;
+mod job_screens;
+mod maps;
 pub mod mob;
 mod random_ticks;
 mod saplings;
 pub mod scenario;
 mod water;
 mod weather;
+mod workstations;
 use inventory::{Inventory, Stack};
+use job_screens::JobSite;
 pub use random_ticks::RANDOM_TICKS_PER_SECTION;
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -46,8 +51,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use protocol::{
     ChatKind, DeathCause, ARMOR_SLOT_COUNT, C2S, CHEST_SLOT_COUNT, MAX_FURNACE_DISPLAY_TICKS, S2C,
 };
-use world::io::Reader;
+use workstations::{is_barrel, is_storage_container, COMPOST_READY};
 use world::{blocks, items, Chunk, Fnv64, World, HEIGHT, MIN_Y};
+use world::{io::Reader, smelting::FurnaceKind};
 use worldgen::Generator;
 
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -110,14 +116,15 @@ impl SurvivalMovement {
     fn advance(self, world: &World, from: [f64; 3], to: [f64; 3], tick: i64) -> Option<Self> {
         let y = to[1];
         let blocks = physics::BlockWorld(|x, y, z| world.get_block(x, y, z));
-        if physics::in_water(&blocks, to) {
+        if physics::in_water(&blocks, to) || physics::Player::new(to).on_ladder(&blocks) {
             return Some(Self {
                 jump_base_y: Some(y),
                 airborne_progress: None,
             });
         }
-        let from_water = physics::in_water(&blocks, from);
-        let jump_base_y = if from_water || health::grounded(world, from) {
+        let from_supported =
+            physics::in_water(&blocks, from) || physics::Player::new(from).on_ladder(&blocks);
+        let jump_base_y = if from_supported || health::grounded(world, from) {
             Some(from[1])
         } else {
             self.jump_base_y
@@ -133,7 +140,8 @@ impl SurvivalMovement {
         }
         let airborne_progress = if grounded {
             None
-        } else if let Some((last_tick, height)) = self.airborne_progress.filter(|_| !from_water) {
+        } else if let Some((last_tick, height)) = self.airborne_progress.filter(|_| !from_supported)
+        {
             if y <= height - MIN_AIRBORNE_DESCENT {
                 Some((tick, y))
             } else if tick - last_tick >= AIRBORNE_GRACE_TICKS && y > from[1] - MIN_AIRBORNE_DESCENT
@@ -182,6 +190,7 @@ const OPERATOR_HELP: &[&str] = &[
     "/time add <1〜24000>: 時刻を進めます",
     "/weather <clear|rain> [秒数]: 天候を変えます",
     "/seed: シードを表示します",
+    "/summon villager: クリエイティブで村人を出現させます",
 ];
 
 struct Client {
@@ -204,6 +213,9 @@ struct Client {
     health: health::Health,
     survival_movement: SurvivalMovement,
     inventory_dirty: bool,
+    lectern_preview: Option<Stack>,
+    cartography_sent: bool,
+    map_view: maps::MapView,
     joined: bool,
     view: i32,
     pos: [f64; 3],
@@ -335,15 +347,20 @@ struct SavedChunk {
     chests: BTreeMap<[i32; 3], ChestSlots>,
     scheduled_blocks: Vec<(u16, [i32; 3])>,
     entities: Vec<entity_storage::SavedEntity>,
+    workplace_claims: BTreeMap<[i32; 3], mob::WorkplaceClaim>,
 }
 
 pub struct Server {
+    compost_attempts: u32,
     scheduled_blocks: BTreeSet<(i64, [i32; 3])>,
     scheduled_block_times: BTreeMap<[i32; 3], i64>,
     furnaces: BTreeMap<[i32; 3], furnace::Furnace>,
     chests: BTreeMap<[i32; 3], ChestSlots>,
     entities: BTreeMap<u32, entity::Entity>,
     mobs: BTreeMap<u32, mob::Mob>,
+    villager_doors: BTreeMap<[i32; 3], mob::OpenedDoor>,
+    workplace_claims: BTreeMap<[i32; 3], mob::WorkplaceClaim>,
+    workplace_releases: BTreeMap<[i32; 3], (i64, u32)>,
     arrows: BTreeMap<u32, arrow::Arrow>,
     eggs: BTreeMap<u32, egg::Egg>,
     next_entity_id: u32,
@@ -362,6 +379,7 @@ pub struct Server {
     /// Consecutive ticks in which every joined living player is asleep.
     sleep_ticks: u32,
     world: World,
+    maps: maps::Maps,
     clients: BTreeMap<u32, Client>,
     pending: Vec<(u32, C2S)>,
     outbox: Vec<(u32, Vec<u8>)>,
@@ -402,12 +420,16 @@ impl Server {
         let terrain = worldgen::TerrainGenerator::for_generator(generator, seed);
         let [x, y, z] = worldgen::spawn_point(generator, seed);
         Self {
+            compost_attempts: 0,
             scheduled_blocks: BTreeSet::new(),
             scheduled_block_times: BTreeMap::new(),
             furnaces: BTreeMap::new(),
             chests: BTreeMap::new(),
             entities: BTreeMap::new(),
             mobs: BTreeMap::new(),
+            villager_doors: BTreeMap::new(),
+            workplace_claims: BTreeMap::new(),
+            workplace_releases: BTreeMap::new(),
             arrows: BTreeMap::new(),
             eggs: BTreeMap::new(),
             next_entity_id: 1,
@@ -426,6 +448,7 @@ impl Server {
             sleep_ticks: 0,
             // The simulation does not use lighting.
             world: World::with_lighting(false),
+            maps: maps::Maps::default(),
             clients: BTreeMap::new(),
             pending: Vec::new(),
             outbox: Vec::new(),
@@ -450,9 +473,46 @@ impl Server {
             .map(|c| c.inventory.to_bytes(c.health.vitals, c.respawn))
     }
 
+    fn inventory_screen_id(&self, screen: inventory::Screen) -> u8 {
+        match screen {
+            inventory::Screen::None => 0,
+            inventory::Screen::Trading { .. } => protocol::SCREEN_TRADING,
+            inventory::Screen::JobSite { kind, .. } => kind as u8,
+            inventory::Screen::CraftingTable { .. } => 1,
+            inventory::Screen::Furnace { pos } => match self.furnaces.get(&pos).map(|f| f.kind) {
+                Some(FurnaceKind::BlastFurnace) => protocol::SCREEN_BLAST_FURNACE,
+                Some(FurnaceKind::Smoker) => protocol::SCREEN_SMOKER,
+                _ => 2,
+            },
+            inventory::Screen::Chest { pos: [x, y, z] } => {
+                if self.get_block(x, y, z).is_some_and(is_barrel) {
+                    protocol::SCREEN_BARREL
+                } else {
+                    3
+                }
+            }
+        }
+    }
+
     fn send_inventory(&mut self, id: u32) {
+        let active = self.clients[&id].inventory.screen;
+        let screen = self.inventory_screen_id(active);
+        let result = match active {
+            inventory::Screen::Trading { .. } => self.trading_result(&self.clients[&id].inventory),
+            inventory::Screen::JobSite { kind, .. } => self.clients[&id].inventory.job_result(
+                kind,
+                self.game_time,
+                self.lectern_bookshelves(active),
+            ),
+            _ => self.clients[&id].inventory.result(),
+        };
         let client = self.clients.get_mut(&id).expect("client");
         client.inventory_dirty = false;
+        client.lectern_preview = if screen == protocol::SCREEN_LECTERN {
+            result
+        } else {
+            None
+        };
         let f = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
             self.furnaces.get(&pos).cloned().unwrap_or_default()
         } else {
@@ -472,15 +532,10 @@ impl Server {
                 burn: f.burn.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
                 total: f.total.min(u32::from(MAX_FURNACE_DISPLAY_TICKS)) as u16,
                 progress: f.progress,
-                screen: match client.inventory.screen {
-                    inventory::Screen::None => 0,
-                    inventory::Screen::CraftingTable { .. } => 1,
-                    inventory::Screen::Furnace { .. } => 2,
-                    inventory::Screen::Chest { .. } => 3,
-                },
-                table: client.inventory.table.map(|s| s.map(Stack::wire)),
+                screen,
+                table: client.inventory.table_display(),
                 crafting: client.inventory.crafting.map(|s| s.map(Stack::wire)),
-                result: client.inventory.result().map(Stack::wire),
+                result: result.map(Stack::wire),
                 cursor: client.inventory.cursor.map(Stack::wire),
                 selected: client.inventory.selected(),
                 slots: client
@@ -492,6 +547,28 @@ impl Server {
             }
             .encode(),
         ));
+        if let (
+            inventory::Screen::JobSite {
+                kind: JobSite::CartographyTable,
+                pos: [x, _, z],
+            },
+            false,
+        ) = (active, client.cartography_sent)
+        {
+            client.cartography_sent = true;
+            self.outbox.push((
+                id,
+                S2C::CartographyMap {
+                    generator: self.generator as u8,
+                    x,
+                    z,
+                }
+                .encode(),
+            ));
+        }
+        if let Some(packet) = self.trading_offers(active) {
+            self.outbox.push((id, packet.encode()));
+        }
     }
 
     pub fn entities(&self) -> &BTreeMap<u32, entity::Entity> {
@@ -799,17 +876,26 @@ impl Server {
 
     /// Biome at the last server-accepted player column (spawn before connection).
     pub fn client_biome(&self, id: u32) -> &'static str {
-        let [x, _, z] = self.client_position(id).unwrap_or(self.spawn);
-        let biome = match &self.terrain {
-            Some(t) => t.biome_at(x.floor() as i32, z.floor() as i32),
-            None => worldgen::biome_at(
-                self.generator,
-                self.seed,
-                x.floor() as i32,
-                z.floor() as i32,
-            ),
-        };
+        self.biome_at_position(self.client_position(id).unwrap_or(self.spawn))
+    }
+
+    fn biome_at_position(&self, pos: [f64; 3]) -> &'static str {
+        let biome =
+            Self::biome_id_at_position(self.terrain.as_ref(), self.generator, self.seed, pos);
         world::biomes::BIOMES[biome as usize].name
+    }
+
+    fn biome_id_at_position(
+        terrain: Option<&worldgen::TerrainGenerator>,
+        generator: Generator,
+        seed: i64,
+        [x, _, z]: [f64; 3],
+    ) -> world::biomes::BiomeId {
+        let (x, z) = (x.floor() as i32, z.floor() as i32);
+        match terrain {
+            Some(terrain) => terrain.biome_at(x, z),
+            None => worldgen::biome_at(generator, seed, x, z),
+        }
     }
 
     pub fn client_count(&self) -> usize {
@@ -873,6 +959,9 @@ impl Server {
                 health: health::Health::new(vitals, pos[1]),
                 survival_movement: SurvivalMovement::default(),
                 inventory_dirty: false,
+                lectern_preview: None,
+                cartography_sent: false,
+                map_view: maps::MapView::default(),
                 joined: false,
                 view: DEFAULT_VIEW_DISTANCE,
                 pos,
@@ -1001,6 +1090,12 @@ impl Server {
                 return;
             }
             self.command_weather(id, args);
+        } else if name.eq_ignore_ascii_case("summon") {
+            if !operator || self.game_mode != GameMode::Creative {
+                self.reply(id, "このコマンドを使う権限がありません");
+                return;
+            }
+            self.command_summon(id, args);
         } else if name.eq_ignore_ascii_case("seed") {
             if !operator {
                 self.reply(id, "このコマンドを使う権限がありません");
@@ -1154,10 +1249,12 @@ impl Server {
             || client.inventory.crafting.iter().any(Option::is_some)
             || client.inventory.table.iter().any(Option::is_some)
             || client.inventory.screen != inventory::Screen::None;
+        let screen = client.inventory.screen;
         let overflow = client.inventory.return_crafting();
         client.inventory_dirty |= had_transient;
         let pos = client.pos;
         self.drop_carried_stacks(overflow, pos);
+        self.refresh_barrel(screen);
     }
 
     fn drop_carried_stacks(&mut self, stacks: impl IntoIterator<Item = Stack>, pos: [f64; 3]) {
@@ -1300,6 +1397,7 @@ impl Server {
     }
 
     pub fn tick(&mut self) {
+        self.compost_attempts = 0;
         // Expire immunity before processing attacks, so a new hit keeps all ten ticks.
         for mob in self.mobs.values_mut() {
             mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
@@ -1360,12 +1458,13 @@ impl Server {
         let changed: Vec<_> = self
             .clients
             .iter()
-            .filter(|(_, c)| c.joined && c.inventory_dirty)
+            .filter(|(_, c)| c.joined && (c.inventory_dirty || self.lectern_preview_changed(c)))
             .map(|(&id, _)| id)
             .collect();
         for id in changed {
             self.send_inventory(id);
         }
+        self.tick_maps();
         self.tick_sleep();
     }
 
@@ -1411,6 +1510,7 @@ impl Server {
         }
         {
             let client = self.clients.get_mut(&id).unwrap();
+            client.update_held_map();
             if before != after || client.inventory.screen != inventory::Screen::None {
                 client.health.bow = None;
             }
@@ -1422,7 +1522,11 @@ impl Server {
         match packet {
             C2S::Chat { .. } => unreachable!("chat is handled before gameplay"),
             C2S::Respawn => self.respawn(id),
-            C2S::UseItem => self.use_item(id),
+            C2S::UseItem => {
+                if !self.use_map(id) {
+                    self.use_item(id);
+                }
+            }
             C2S::StopUsingItem => self.stop_using_item(id),
             C2S::CancelUsingItem => self
                 .clients
@@ -1493,9 +1597,14 @@ impl Server {
                     self.stats.packets_rejected += 1;
                     return;
                 }
+                let bookshelves = if slot == 50 {
+                    self.lectern_bookshelves(client.inventory.screen)
+                } else {
+                    0
+                };
                 let client = self.clients.get_mut(&id).unwrap();
                 let result = if let inventory::Screen::Furnace { pos } = client.inventory.screen {
-                    let f = self.furnaces.entry(pos).or_default();
+                    let f = self.furnaces.get_mut(&pos).expect("open furnace");
                     let before = f.clone();
                     let result = client.inventory.click_furnace(f, slot, button, shift);
                     if *f != before {
@@ -1510,6 +1619,28 @@ impl Server {
                         self.container_changed(pos, inventory::Screen::Chest { pos });
                     }
                     result
+                } else if matches!(client.inventory.screen, inventory::Screen::Trading { .. }) {
+                    self.click_trade(id, slot, button, shift)
+                } else if let inventory::Screen::JobSite { kind, .. } = client.inventory.screen {
+                    if slot == 50
+                        && button <= 1
+                        && kind == JobSite::Lectern
+                        && client
+                            .inventory
+                            .job_result(kind, self.game_time, bookshelves)
+                            != client.lectern_preview
+                    {
+                        // The inventory update below sends the changed preview.
+                        Ok(())
+                    } else {
+                        client.inventory.click_job_site(
+                            slot,
+                            button,
+                            shift,
+                            self.game_time,
+                            bookshelves,
+                        )
+                    }
                 } else {
                     client.inventory.click(slot, button, shift)
                 };
@@ -1521,34 +1652,59 @@ impl Server {
             }
             C2S::UseBucket { x, y, z } => self.use_bucket(id, [x, y, z]),
             C2S::UseBlock { x, y, z } => {
-                let (target, held) = {
+                let pos = [x, y, z];
+                let (allowed, held) = {
                     let client = &self.clients[&id];
-                    let pos = [x, y, z];
                     let allowed = client.joined
                         && client.inventory.screen == inventory::Screen::None
                         && self.within_reach(client.pos, pos);
-                    let target = allowed.then(|| self.world.get_block(x, y, z)).flatten();
                     let held = client
                         .inventory
                         .selected_stack()
                         .and_then(|stack| items::info(stack.item));
-                    (target, held)
+                    (allowed, held)
                 };
-                if target.is_some_and(blocks::is_bed) {
-                    self.use_bed(id, [x, y, z]);
+                let target = self.world.get_block(x, y, z);
+                if let Some(state) = target.filter(|&state| blocks::is_door(state)) {
+                    self.use_door(id, pos, state, allowed);
                     return;
                 }
-                let pos = [x, y, z];
+                let target = target.filter(|_| allowed);
+                if target.is_some_and(blocks::is_bed) {
+                    self.use_bed(id, pos);
+                    return;
+                }
                 let client = self.clients.get_mut(&id).unwrap();
                 client.inventory_dirty = true;
+                let furnace_kind = target.and_then(FurnaceKind::for_block);
+                let job_site = target.and_then(JobSite::for_block);
                 match target {
-                    Some(blocks::CHEST) => {
+                    Some(state) if is_storage_container(state) => {
                         self.chests.entry(pos).or_default();
-                        client.inventory.screen = inventory::Screen::Chest { pos };
+                        let screen = inventory::Screen::Chest { pos };
+                        client.inventory.screen = screen;
+                        self.refresh_barrel(screen);
                     }
-                    Some(blocks::FURNACE) => {
-                        self.furnaces.entry(pos).or_default();
+                    _ if let Some(kind) = furnace_kind => {
+                        self.furnaces
+                            .entry(pos)
+                            .or_insert_with(|| furnace::Furnace {
+                                kind,
+                                ..furnace::Furnace::default()
+                            });
                         client.inventory.screen = inventory::Screen::Furnace { pos };
+                    }
+                    Some(state @ blocks::COMPOSTER..=COMPOST_READY) => {
+                        self.use_composter(
+                            id,
+                            pos,
+                            state,
+                            held.and_then(|item| item.compost_chance),
+                        );
+                    }
+                    _ if let Some(kind) = job_site => {
+                        client.cartography_sent = false;
+                        client.inventory.screen = inventory::Screen::JobSite { pos, kind };
                     }
                     Some(blocks::CRAFTING_TABLE) => {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
@@ -1715,6 +1871,12 @@ impl Server {
                     self.place_bed(id, [x, y, z], state);
                     return;
                 }
+                if blocks::is_door(state) {
+                    self.place_door(id, [x, y, z], state);
+                    return;
+                }
+                let facing = bed::facing_from_yaw(self.clients[&id].yaw) ^ 1;
+                let state = blocks::workstation_for_facing(state, facing);
                 self.change_block(id, [x, y, z], state, true);
                 if tall_plant_lower {
                     self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
@@ -1739,14 +1901,16 @@ impl Server {
         if let Some(old) = self.world.set_block(x, y, z, state) {
             if old != state {
                 self.drop_block_contents([x, y, z], old);
-                match state {
-                    blocks::FURNACE => {
-                        self.furnaces.insert([x, y, z], furnace::Furnace::default());
-                    }
-                    blocks::CHEST => {
-                        self.chests.insert([x, y, z], ChestSlots::default());
-                    }
-                    _ => {}
+                if let Some(kind) = FurnaceKind::for_block(state) {
+                    self.furnaces.insert(
+                        [x, y, z],
+                        furnace::Furnace {
+                            kind,
+                            ..furnace::Furnace::default()
+                        },
+                    );
+                } else if is_storage_container(state) {
+                    self.chests.insert([x, y, z], ChestSlots::default());
                 }
 
                 self.abort_digs_at([x, y, z]);
@@ -1763,6 +1927,8 @@ impl Server {
                 }
                 if clear_pair && blocks::is_bed(old) {
                     self.on_bed_removed([x, y, z], old, false);
+                } else if clear_pair && blocks::is_door(old) {
+                    self.on_door_removed([x, y, z], old, false);
                 }
                 self.remove_tall_plant_partner([x, y, z], old, false);
                 self.finish_block_change([x, y, z], state, false);
@@ -1772,18 +1938,26 @@ impl Server {
     }
 
     fn drop_block_contents(&mut self, pos: [i32; 3], old: u16) {
-        match old {
-            blocks::FURNACE => {
-                if let Some(furnace) = self.furnaces.remove(&pos) {
-                    self.drop_container_slots(pos, furnace.slots);
-                }
+        let screen = if FurnaceKind::for_block(old).is_some() {
+            if let Some(furnace) = self.furnaces.remove(&pos) {
+                self.drop_container_slots(pos, furnace.slots);
             }
-            blocks::CHEST => {
-                if let Some(chest) = self.chests.remove(&pos) {
-                    self.drop_container_slots(pos, chest);
-                }
+            inventory::Screen::Furnace { pos }
+        } else if is_storage_container(old) {
+            if let Some(chest) = self.chests.remove(&pos) {
+                self.drop_container_slots(pos, chest);
             }
-            _ => {}
+            inventory::Screen::Chest { pos }
+        } else {
+            return;
+        };
+        let viewers: Vec<_> = self
+            .clients
+            .iter()
+            .filter_map(|(&id, client)| (client.inventory.screen == screen).then_some(id))
+            .collect();
+        for id in viewers {
+            self.return_crafting(id);
         }
     }
 
@@ -1824,6 +1998,8 @@ impl Server {
         }
         if blocks::is_bed(old) {
             self.on_bed_removed([x, y, z], old, true);
+        } else if blocks::is_door(old) {
+            self.on_door_removed([x, y, z], old, true);
         }
         self.remove_tall_plant_partner([x, y, z], old, true);
         self.finish_block_change([x, y, z], blocks::AIR, true);
@@ -1847,12 +2023,19 @@ impl Server {
     }
 
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
+        self.on_workplace_block_changed([x, y, z], state);
         self.stats.blocks_changed += 1;
         self.broadcast_block(x, y, z, state);
         self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
-        self.check_torches_supported_by([x, y, z], exploded);
+        self.check_attachments_supported_by([x, y, z], exploded);
+        if let Some(door) = self.world.get_block(x, y + 1, z).filter(|&above| {
+            matches!(blocks::door_facing_half_open(above), Some((_, false, _)))
+                && !self.world.has_full_face([x, y, z], 1)
+        }) {
+            self.break_unsupported_block([x, y + 1, z], door, exploded);
+        }
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
             // A horizontal neighbor can change a stair's corner geometry.
@@ -1861,20 +2044,21 @@ impl Server {
                 .get_block(x + dx, y, z + dz)
                 .is_some_and(|s| blocks::info(s).model == blocks::Model::Stairs)
             {
-                self.check_torches_supported_by(neighbor, exploded);
+                self.check_attachments_supported_by(neighbor, exploded);
             }
         }
     }
 
-    fn check_torches_supported_by(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
-        for (face, [dx, dy, dz]) in blocks::FACE_NORMALS.iter().copied().enumerate().skip(1) {
+    fn check_attachments_supported_by(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
+        for (face, [dx, dy, dz]) in blocks::FACE_NORMALS.into_iter().enumerate() {
             let pos = [x + dx, y + dy, z + dz];
-            let Some(torch) = self.world.get_block(pos[0], pos[1], pos[2]) else {
+            let Some(attached) = self.world.get_block(pos[0], pos[1], pos[2]) else {
                 continue;
             };
-            if blocks::torch_face(torch) == Some(face) && !self.world.has_full_face([x, y, z], face)
+            if blocks::attachment_face(attached) == Some(face)
+                && !self.world.has_full_face([x, y, z], face)
             {
-                self.break_unsupported_block(pos, torch, exploded);
+                self.break_unsupported_block(pos, attached, exploded);
             }
         }
     }
@@ -2307,19 +2491,75 @@ impl Server {
     fn container_screen_valid(&self, client: &Client) -> bool {
         match client.inventory.screen {
             inventory::Screen::None => true,
+            inventory::Screen::Trading {
+                mob, profession, ..
+            } => self.trading_valid(client, mob, profession),
             inventory::Screen::Chest { pos: [x, y, z] } => {
-                self.world.get_block(x, y, z) == Some(blocks::CHEST)
+                self.world
+                    .get_block(x, y, z)
+                    .is_some_and(is_storage_container)
                     && self.within_reach(client.pos, [x, y, z])
             }
             inventory::Screen::Furnace { pos: [x, y, z] } => {
-                self.world.get_block(x, y, z) == Some(blocks::FURNACE)
-                    && self.within_reach(client.pos, [x, y, z])
+                self.furnaces.get(&[x, y, z]).is_some_and(|f| {
+                    self.world
+                        .get_block(x, y, z)
+                        .and_then(FurnaceKind::for_block)
+                        == Some(f.kind)
+                }) && self.within_reach(client.pos, [x, y, z])
             }
             inventory::Screen::CraftingTable { pos: [x, y, z] } => {
                 self.world.get_block(x, y, z) == Some(blocks::CRAFTING_TABLE)
                     && self.within_reach(client.pos, [x, y, z])
             }
+            inventory::Screen::JobSite {
+                pos: [x, y, z],
+                kind,
+            } => {
+                self.world.get_block(x, y, z).and_then(JobSite::for_block) == Some(kind)
+                    && self.within_reach(client.pos, [x, y, z])
+            }
         }
+    }
+
+    fn lectern_bookshelves(&self, screen: inventory::Screen) -> u16 {
+        let inventory::Screen::JobSite {
+            kind: JobSite::Lectern,
+            pos: [x, y, z],
+        } = screen
+        else {
+            return 0;
+        };
+        let mut count = 0;
+        for dz in -2..=2 {
+            for dx in -2..=2 {
+                for dy in -2..=2 {
+                    if self.get_block(x + dx, y + dy, z + dz) == Some(blocks::BOOKSHELF) {
+                        count += 1;
+                        if count == 15 {
+                            return count;
+                        }
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    fn lectern_preview_changed(&self, client: &Client) -> bool {
+        let screen = client.inventory.screen;
+        matches!(
+            screen,
+            inventory::Screen::JobSite {
+                kind: JobSite::Lectern,
+                ..
+            }
+        ) && client.inventory.table[0].is_some()
+            && client.inventory.job_result(
+                JobSite::Lectern,
+                self.game_time,
+                self.lectern_bookshelves(screen),
+            ) != client.lectern_preview
     }
 
     fn container_changed(&mut self, pos: [i32; 3], screen: inventory::Screen) {
@@ -2342,11 +2582,18 @@ impl Server {
             let before = f.clone();
             f.tick();
             if *f != before {
-                changed.push(pos);
+                let lit = (f.kind != FurnaceKind::Furnace && (before.burn == 0) != (f.burn == 0))
+                    .then_some(f.burn != 0);
+                changed.push((pos, lit));
             }
         }
-        for pos in changed {
+        for (pos @ [x, y, z], lit) in changed {
             self.container_changed(pos, inventory::Screen::Furnace { pos });
+            if let Some(lit) = lit {
+                if let Some(state) = self.get_block(x, y, z) {
+                    self.set_workstation_state(pos, (state & !1) | u16::from(lit));
+                }
+            }
         }
     }
     fn tick_screens(&mut self) {
@@ -2372,7 +2619,7 @@ impl Server {
         }
         self.within_reach(client.pos, [x, y, z])
             && self.world.get_block(x, y, z).is_some_and(|old| {
-                if let Some(face) = blocks::torch_face(state) {
+                if let Some(face) = blocks::attachment_face(state) {
                     let [dx, dy, dz] = blocks::FACE_NORMALS[face];
                     return (matches!(old, blocks::AIR | blocks::SHORT_GRASS)
                         || blocks::is_water(old))
@@ -2468,9 +2715,7 @@ impl Server {
             }) => {
                 self.furnaces.extend(furnaces);
                 self.chests.extend(chests);
-                self.fill_generated_chests(&chunk);
-                self.world.insert_chunk(chunk);
-                self.stats.chunks_generated += 1;
+                self.insert_generated_chunk(chunk);
                 self.stats.chunks_generated_externally += 1;
                 true
             }
@@ -2492,16 +2737,25 @@ impl Server {
             Some(terrain) => terrain.generate(c.0, c.1),
             None => worldgen::generate(self.generator, self.seed, c.0, c.1),
         };
+        self.insert_generated_chunk(chunk);
+    }
+
+    fn insert_generated_chunk(&mut self, chunk: Chunk) {
+        let (cx, cz) = (chunk.cx, chunk.cz);
         self.fill_generated_chests(&chunk);
         self.world.insert_chunk(chunk);
+        self.spawn_generated_villagers(cx, cz);
         self.stats.chunks_generated += 1;
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if self.generator != Generator::Terrain2Villages {
+        if !matches!(
+            self.generator,
+            Generator::Terrain2Villages | Generator::Terrain2VillagesV2
+        ) {
             return;
         }
-        let seed = self.seed;
+        let terrain = self.terrain.as_ref().unwrap();
         for (sy, section) in chunk.sections.iter().enumerate() {
             if !section.states.may_contain(blocks::CHEST) {
                 continue;
@@ -2517,7 +2771,7 @@ impl Server {
                 ];
                 self.chests.entry(pos).or_insert_with(|| {
                     let mut slots = ChestSlots::default();
-                    for (slot, name, count) in worldgen::chest_loot(seed, pos) {
+                    for (slot, name, count) in terrain.chest_loot(pos) {
                         let item = items::by_name(name).expect("village loot item must exist");
                         slots[slot] = Some(Stack {
                             item,
@@ -2628,7 +2882,7 @@ impl Server {
         // Transient entities in otherwise unloadable chunks despawn on schedule.
         if !waiting_for_save.is_empty() {
             self.mobs.retain(|_, mob| {
-                mob.is_animal() || waiting_for_save.binary_search(&mob.chunk()).is_err()
+                mob.is_persistent() || waiting_for_save.binary_search(&mob.chunk()).is_err()
             });
             self.arrows
                 .retain(|_, arrow| waiting_for_save.binary_search(&arrow.chunk()).is_err());
@@ -2645,6 +2899,7 @@ impl Server {
             self.scheduled_block_times.retain(|&pos, _| keep(pos));
         }
         for &(cx, cz) in removed {
+            self.forget_villager_chunk((cx, cz));
             self.world.remove_chunk(cx, cz);
             self.furnaces
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
@@ -2693,6 +2948,7 @@ impl Server {
                 chests,
                 scheduled_blocks,
                 entities,
+                workplace_claims,
             }) if entities.len() as u64 <= self.remaining_entity_ids() => {
                 for (delay, pos) in scheduled_blocks {
                     self.queue_scheduled_tick(pos, self.game_time.saturating_add(i64::from(delay)));
@@ -2700,6 +2956,7 @@ impl Server {
                 self.furnaces.extend(furnaces);
                 self.chests.extend(chests);
                 self.world.insert_chunk(chunk);
+                self.restore_workplace_claims(c, workplace_claims);
                 for entity in entities {
                     let id = self.allocate_entity_id().unwrap();
                     match entity {
@@ -2716,7 +2973,7 @@ impl Server {
                 true
             }
             _ => {
-                self.stored.remove(&c);
+                self.chunk_missing(cx, cz);
                 false
             }
         }
@@ -2726,6 +2983,7 @@ impl Server {
     pub fn chunk_missing(&mut self, cx: i32, cz: i32) {
         self.requested.remove(&(cx, cz));
         self.stored.remove(&(cx, cz));
+        self.restore_workplace_claims((cx, cz), BTreeMap::new());
     }
 
     /// Next chunk that needs saving, serialized. The chunk counts as saved
@@ -2740,7 +2998,7 @@ impl Server {
         self.stored.insert((chunk.cx, chunk.cz));
         let (cx, cz) = (chunk.cx, chunk.cz);
         let mut w = world::io::Writer::new();
-        w.raw(&chunk.to_bytes());
+        self.write_villager_chunk_blocks(&self.world.chunks[&(cx, cz)], &mut w);
         let entries: Vec<_> = self
             .furnaces
             .iter()
@@ -2787,6 +3045,7 @@ impl Server {
                 Stack::write_slot(slot, &mut w, true);
             }
         }
+        self.write_workplace_claims(c, &mut w);
         self.entity_changes.remove(&c);
         self.entity_dirty.remove(&c);
         if self.entity_unloads.remove(&c) && !players_keep_chunk(&self.clients, cx, cz) {
@@ -2808,7 +3067,7 @@ impl Server {
             world::PalettedContainer::read(&mut r, blocks::COUNT)?;
         }
         let prefix = bytes.len() - r.remaining();
-        let chunk = Chunk::read(cx, cz, &mut Reader::new(&bytes[..prefix]))?;
+        let mut chunk = Chunk::read(cx, cz, &mut Reader::new(&bytes[..prefix]))?;
         let mut furnaces = BTreeMap::new();
         if r.remaining() > 0 {
             let header = r.varint()?;
@@ -2830,11 +3089,10 @@ impl Server {
                     y,
                     cz.wrapping_mul(16).wrapping_add(z as i32),
                 ];
-                if chunk.get(x as usize, y, z as usize) != blocks::FURNACE {
-                    return Err(DecodeError);
-                }
+                let kind = FurnaceKind::for_block(chunk.get(x as usize, y, z as usize))
+                    .ok_or(DecodeError)?;
                 if furnaces
-                    .insert(p, furnace::Furnace::read(&mut r, with_damage)?)
+                    .insert(p, furnace::Furnace::read(&mut r, with_damage, kind)?)
                     .is_some()
                 {
                     return Err(DecodeError);
@@ -2868,7 +3126,7 @@ impl Server {
         if r.remaining() > 0 {
             const RECORD_LEN: usize = 6 + CHEST_SLOT_COUNT * 5;
             let count = r.varint()? as usize;
-            if count > 16 * 16 * HEIGHT as usize || r.remaining() != count * RECORD_LEN {
+            if count > 16 * 16 * HEIGHT as usize || r.remaining() < count * RECORD_LEN {
                 return Err(DecodeError);
             }
             for _ in 0..count {
@@ -2878,7 +3136,7 @@ impl Server {
                 if x >= 16
                     || z >= 16
                     || !(MIN_Y..MIN_Y + HEIGHT).contains(&y)
-                    || chunk.get(usize::from(x), y, usize::from(z)) != blocks::CHEST
+                    || !is_storage_container(chunk.get(usize::from(x), y, usize::from(z)))
                 {
                     return Err(DecodeError);
                 }
@@ -2896,12 +3154,15 @@ impl Server {
                 }
             }
         }
+        let workplace_claims = mob::WorkplaceClaim::read_chunk(&chunk, &mut r)?;
+        workstations::close_loaded_barrels(&mut chunk);
         Ok(SavedChunk {
             chunk,
             furnaces,
             scheduled_blocks,
             entities,
             chests,
+            workplace_claims,
         })
     }
     pub fn dirty_chunks(&self) -> usize {
@@ -2948,19 +3209,33 @@ impl Server {
                 h.u8(slot.map_or(0, |s| s.count));
                 h.bytes(&slot.map_or(0, |s| s.damage).to_be_bytes());
             }
-            h.u8(match client.inventory.screen {
-                inventory::Screen::None => 0,
-                inventory::Screen::CraftingTable { .. } => 1,
-                inventory::Screen::Furnace { .. } => 2,
-                inventory::Screen::Chest { .. } => 3,
-            });
+            h.u8(self.inventory_screen_id(client.inventory.screen));
             if let inventory::Screen::CraftingTable { pos }
             | inventory::Screen::Furnace { pos }
-            | inventory::Screen::Chest { pos } = client.inventory.screen
+            | inventory::Screen::Chest { pos }
+            | inventory::Screen::JobSite { pos, .. } = client.inventory.screen
             {
                 for v in pos {
                     h.bytes(&v.to_be_bytes());
                 }
+            }
+            if let inventory::Screen::Trading {
+                mob,
+                profession,
+                selected,
+            } = client.inventory.screen
+            {
+                h.bytes(&mob.to_be_bytes());
+                h.u8(profession as u8);
+                h.u8(selected.unwrap_or(u8::MAX));
+            }
+            if let Some(choice) = client.inventory.stonecutting_choice {
+                h.bytes(b"stonecutting");
+                h.u8(choice as u8);
+            }
+            if let Some(tick) = client.inventory.lectern_last_use {
+                h.bytes(b"lectern");
+                h.i64(tick);
             }
             if !self.mobs.is_empty() {
                 h.bytes(&client.yaw.to_bits().to_be_bytes());
@@ -3049,9 +3324,12 @@ impl Server {
             h.u8(e.on_ground as u8);
         }
         self.hash_mobs(&mut h);
+        self.hash_villager_doors(&mut h);
+        self.hash_workplaces(&mut h);
         self.hash_arrows(&mut h);
         self.hash_eggs(&mut h);
         self.world.hash_into(&mut h);
+        self.maps.hash_into(&mut h);
         h.finish()
     }
 }
@@ -4267,6 +4545,287 @@ mod tests {
     }
 
     #[test]
+    fn doors_face_the_player_and_place_only_with_room_for_both_halves() {
+        let (mut s, [x, y, z]) = survival();
+        let pos = [x, y, z + 1];
+        let item = items::for_block(blocks::OAK_DOOR).unwrap();
+        let stack = Stack {
+            item,
+            count: 1,
+            damage: 0,
+        };
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(0, Some(stack))
+            .unwrap();
+        for (yaw, facing) in [(0.0, 0), (90.0, 3), (180.0, 1), (270.0, 2)] {
+            s.clients.get_mut(&1).unwrap().yaw = yaw;
+            let lower = blocks::door_state(blocks::OAK_DOOR, facing, false, false);
+            for blocked in [blocks::STONE, blocks::WATER] {
+                s.world.set_block(x, y + 1, z + 1, blocked);
+                edit(&mut s, pos, lower);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.get_block(x, y + 1, z + 1), Some(blocked));
+                assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
+            }
+            s.world.set_block(x, y + 1, z + 1, blocks::AIR);
+            for invalid in [lower ^ 1, lower + 2] {
+                edit(&mut s, pos, invalid);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.get_block(x, y + 1, z + 1), Some(blocks::AIR));
+            }
+            edit(&mut s, pos, blocks::OAK_DOOR);
+            s.tick();
+            assert_eq!(s.get_block(x, y, z + 1), Some(lower));
+            assert_eq!(s.get_block(x, y + 1, z + 1), Some(lower + 2));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+            s.world.set_block(x, y, z + 1, blocks::AIR);
+            s.world.set_block(x, y + 1, z + 1, blocks::AIR);
+            s.clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .set(0, Some(stack))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn door_placement_at_the_build_ceiling_requires_space_for_both_halves() {
+        let (mut server, [x, _, z]) = survival();
+        let stack = Stack {
+            item: items::for_block(blocks::OAK_DOOR).unwrap(),
+            count: 1,
+            damage: 0,
+        };
+        let top = MIN_Y + HEIGHT - 1;
+        let client = server.clients.get_mut(&1).unwrap();
+        client.pos[1] = f64::from(top - 2);
+        client.inventory.set(0, Some(stack)).unwrap();
+
+        server
+            .world
+            .set_block(x, top - 1, z + 1, blocks::STONE)
+            .unwrap();
+        edit(&mut server, [x, top, z + 1], blocks::OAK_DOOR);
+        server.tick();
+        assert_eq!(server.get_block(x, top, z + 1), Some(blocks::AIR));
+        assert_eq!(server.clients[&1].inventory.selected_stack(), Some(stack));
+
+        server
+            .world
+            .set_block(x, top - 1, z + 1, blocks::AIR)
+            .unwrap();
+        server
+            .world
+            .set_block(x, top - 2, z + 1, blocks::STONE)
+            .unwrap();
+        edit(&mut server, [x, top - 1, z + 1], blocks::OAK_DOOR);
+        server.tick();
+        let lower = server.get_block(x, top - 1, z + 1).unwrap();
+        assert!(matches!(
+            blocks::door_facing_half_open(lower),
+            Some((_, false, false))
+        ));
+        assert_eq!(server.get_block(x, top, z + 1), Some(lower + 2));
+        assert_eq!(server.clients[&1].inventory.selected_stack(), None);
+    }
+
+    #[test]
+    fn same_tick_container_replacement_closes_all_old_viewers() {
+        for (old, replacement) in [
+            (blocks::BLAST_FURNACE, blocks::SMOKER),
+            (blocks::CHEST, blocks::BARREL),
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 1, y, z];
+            server.edit_block(1, pos, old, false, false, true);
+            for id in [1, 2] {
+                if id == 2 {
+                    server.connect(2);
+                    let pos = server.clients[&1].pos;
+                    let viewer = server.clients.get_mut(&2).unwrap();
+                    viewer.joined = true;
+                    viewer.pos = pos;
+                }
+                server.apply(id, C2S::UseBlock { x: x + 1, y, z });
+            }
+            let furnace = old == blocks::BLAST_FURNACE;
+            let screen = if furnace {
+                inventory::Screen::Furnace { pos }
+            } else {
+                inventory::Screen::Chest { pos }
+            };
+            if furnace {
+                server.set_workstation_state(pos, old + 1);
+            }
+            for id in [1, 2] {
+                assert_eq!(server.clients[&id].inventory.screen, screen);
+            }
+            server.break_exploded_block(pos, false);
+            server.edit_block(1, pos, replacement, false, false, true);
+            for id in [1, 2] {
+                assert_eq!(
+                    server.clients[&id].inventory.screen,
+                    inventory::Screen::None
+                );
+                assert!(server.clients[&id].inventory_dirty);
+            }
+        }
+    }
+
+    #[test]
+    fn workstations_place_inactive_and_face_the_player_or_the_clicked_side() {
+        let (mut s, [x, y, z]) = survival();
+        let pos = [x, y, z + 1];
+        for (selected, invalid, placed) in [
+            (
+                blocks::BLAST_FURNACE,
+                Some(blocks::BLAST_FURNACE + 1),
+                blocks::BLAST_FURNACE + 6,
+            ),
+            (blocks::SMOKER, Some(blocks::SMOKER + 1), blocks::SMOKER + 6),
+            (blocks::GRINDSTONE, None, blocks::GRINDSTONE + 3),
+            (blocks::STONECUTTER, None, blocks::STONECUTTER + 3),
+            (blocks::LOOM, None, blocks::LOOM + 3),
+            (blocks::LECTERN, None, blocks::LECTERN + 3),
+            (
+                blocks::CAULDRON,
+                Some(blocks::CAULDRON + 3),
+                blocks::CAULDRON,
+            ),
+            (
+                blocks::COMPOSTER,
+                Some(blocks::COMPOSTER + 8),
+                blocks::COMPOSTER,
+            ),
+            (
+                blocks::BARREL + 2,
+                Some(blocks::BARREL + 3),
+                blocks::BARREL + 2,
+            ),
+        ] {
+            let client = s.clients.get_mut(&1).unwrap();
+            client.yaw = 90.0;
+            let stack = Some(Stack {
+                item: items::for_block(selected).unwrap(),
+                count: 1,
+                damage: 0,
+            });
+            client.inventory.set(0, stack).unwrap();
+            if let Some(state) = invalid {
+                edit(&mut s, pos, state);
+                s.tick();
+                assert_eq!(s.get_block(x, y, z + 1), Some(blocks::AIR));
+                assert_eq!(s.clients[&1].inventory.selected_stack(), stack);
+            }
+            edit(&mut s, pos, selected);
+            s.tick();
+            assert_eq!(s.get_block(x, y, z + 1), Some(placed));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+            s.world.set_block(x, y, z + 1, blocks::AIR);
+        }
+    }
+
+    #[test]
+    fn using_either_door_half_swings_both_and_changes_player_clearance() {
+        let (mut s, [x, y, z]) = survival();
+        let z = z + 1;
+        let lower = blocks::OAK_DOOR;
+        s.world.set_block(x, y, z, lower);
+        s.world.set_block(x, y + 1, z, lower + 2);
+        let start = [f64::from(x) + 0.5, f64::from(y), f64::from(z) - 0.5];
+        let end = [start[0], start[1], start[2] + 2.0];
+        assert!(!movement_clear(&s.world, start, end));
+        for (clicked_y, open) in [(y + 1, 1), (y, 0)] {
+            s.handle_packet(1, &C2S::UseBlock { x, y: clicked_y, z }.encode());
+            s.tick();
+            assert_eq!(s.get_block(x, y, z), Some(lower + open));
+            assert_eq!(s.get_block(x, y + 1, z), Some(lower + 2 + open));
+            assert_eq!(movement_clear(&s.world, start, end), open == 1);
+        }
+    }
+
+    #[test]
+    fn mining_either_door_half_or_its_support_drops_one_door() {
+        for offset in [-1, 0, 1] {
+            let (mut s, [x, y, z]) = survival();
+            let z = z + 1;
+            let lower = blocks::BIRCH_DOOR + 1;
+            s.world.set_block(x, y - 1, z, blocks::OAK_PLANKS);
+            s.world.set_block(x, y, z, lower);
+            s.world.set_block(x, y + 1, z, lower + 2);
+            dig_start(&mut s, 1, [x, y + offset, z]);
+            for _ in 0..=items::mining(lower, None).unwrap().0 {
+                s.tick();
+            }
+            assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+            assert_eq!(s.get_block(x, y + 1, z), Some(blocks::AIR));
+            let door_item = items::for_block(lower).unwrap();
+            assert_eq!(
+                s.entities
+                    .values()
+                    .filter(|drop| drop.item == door_item)
+                    .map(|drop| u32::from(drop.count))
+                    .sum::<u32>(),
+                1
+            );
+            assert_eq!(s.entities.len(), if offset == -1 { 2 } else { 1 });
+        }
+    }
+
+    #[test]
+    fn lanterns_and_ladders_need_their_support_and_drop_their_item() {
+        for state in [
+            blocks::LANTERN,
+            blocks::LANTERN + 1,
+            blocks::LADDER,
+            blocks::LADDER + 1,
+            blocks::LADDER + 2,
+            blocks::LADDER + 3,
+        ] {
+            let (mut s, [x, y, z]) = survival();
+            let pos = [x + 2, y + 2, z + 2];
+            let face = blocks::attachment_face(state).unwrap();
+            let support = std::array::from_fn(|axis| pos[axis] - blocks::FACE_NORMALS[face][axis]);
+            let [sx, sy, sz] = support;
+            let item = items::for_block(state).unwrap();
+            let stack = Stack {
+                item,
+                count: 1,
+                damage: 0,
+            };
+            s.clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .set(0, Some(stack))
+                .unwrap();
+
+            edit(&mut s, pos, state);
+            s.tick();
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+            assert_eq!(s.clients[&1].inventory.selected_stack(), Some(stack));
+
+            s.world.set_block(sx, sy, sz, blocks::STONE);
+            edit(&mut s, pos, state);
+            s.tick();
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(state));
+            assert!(s.clients[&1].inventory.selected_stack().is_none());
+
+            s.change_block(1, support, blocks::AIR, false);
+            assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+            assert_eq!(s.entities.len(), 1);
+            let drop = s.entities.values().next().unwrap();
+            assert_eq!((drop.item, drop.count), (item, 1));
+        }
+    }
+
+    #[test]
     fn torches_place_only_against_full_faces_and_consume_the_held_item() {
         let torch = items::by_name("torch").unwrap();
         let run = || {
@@ -4841,6 +5400,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
@@ -6457,6 +7017,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
@@ -6531,6 +7092,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
@@ -8084,12 +8646,20 @@ mod chest_server_tests {
 
     #[test]
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
+        for (generator, center, extent) in [
+            (Generator::Terrain2Villages, [469, 65, -626], 36),
+            (Generator::Terrain2VillagesV2, [-848, 61, -807], 40),
+        ] {
+            check_village_chests(generator, center, extent);
+        }
+    }
+
+    fn check_village_chests(generator: Generator, [x, _, z]: [i32; 3], extent: i32) {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2Villages);
-        let [x, _, z] = [469_i32, 65, -626_i32];
-        let (cx, cz) = ((z - 36).div_euclid(16)..=(z + 36).div_euclid(16))
+        let mut server = Server::new(seed, generator);
+        let (cx, cz) = ((z - extent).div_euclid(16)..=(z + extent).div_euclid(16))
             .flat_map(|cz| {
-                ((x - 36).div_euclid(16)..=(x + 36).div_euclid(16)).map(move |cx| (cx, cz))
+                ((x - extent).div_euclid(16)..=(x + extent).div_euclid(16)).map(move |cx| (cx, cz))
             })
             .find(|&(cx, cz)| {
                 server.generate_now(cx, cz);
@@ -8101,7 +8671,29 @@ mod chest_server_tests {
             server.get_block(pos[0], pos[1], pos[2]),
             Some(blocks::CHEST)
         );
-        let loot = worldgen::chest_loot(seed, pos);
+        let loot = server.terrain.as_ref().unwrap().chest_loot(pos);
+        if generator == Generator::Terrain2Villages {
+            assert_eq!(pos, [460, 64, -644]);
+            assert_eq!(
+                loot,
+                [
+                    (0, "wheat", 7),
+                    (1, "apple", 1),
+                    (3, "bread", 1),
+                    (15, "torch", 2),
+                    (24, "wheat_seeds", 2),
+                    (26, "carrot", 2),
+                ]
+            );
+            assert!(blocks::is_bed(server.get_block(460, 64, -645).unwrap()));
+            assert!(server.mobs.is_empty());
+        } else {
+            assert_eq!(pos, [-813, 63, -835]);
+            assert_eq!(
+                loot,
+                [(2, "feather", 2), (6, "arrow", 12), (22, "stick", 8)]
+            );
+        }
         assert!((3..=6).contains(&loot.len()));
         assert_eq!(slots.iter().flatten().count(), loot.len());
         for (slot, name, count) in loot {
@@ -8116,21 +8708,24 @@ mod chest_server_tests {
         }
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut worker_host = Server::new(seed, Generator::Terrain2Villages);
+        let mut worker_host = Server::new(seed, generator);
         worker_host.set_external_generation(1);
         assert!(!worker_host.ensure_chunk((cx, cz)));
         assert_eq!(worker_host.take_generation_requests(), vec![(cx, cz)]);
         assert!(worker_host.deliver_generated(cx, cz, &raw));
         assert_eq!(worker_host.chests, server.chests);
+        if generator == Generator::Terrain2Villages {
+            assert!(worker_host.mobs.is_empty());
+        }
 
         server.container_changed(pos, Screen::Chest { pos });
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2Villages);
+        let mut restored = Server::new(seed, generator);
         assert!(restored.load_chunk(cx, cz, &saved));
         assert_eq!(restored.chests, server.chests);
 
-        let mut without_saved_loot = Server::new(seed, Generator::Terrain2Villages);
+        let mut without_saved_loot = Server::new(seed, generator);
         assert!(without_saved_loot.load_chunk(cx, cz, &raw));
         assert!(without_saved_loot.chests.is_empty());
 

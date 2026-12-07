@@ -2,10 +2,20 @@ import type { ArmorSlot, ItemInfo } from "../client-core.ts";
 import type { MobBone, MobCube, Vec3 } from "./model.ts";
 
 /** MobKind follows protocol order. */
-export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat"] as const;
+export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager"] as const;
 export const entityNames = [...mobNames, "player"] as const;
 export type EntityName = typeof mobNames[number] | "player";
-export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim"] as const;
+// IDs match the protocol's VillagerProfession and VillagerBiome.
+export const villagerProfessions = ["unemployed", "armorer", "weaponsmith", "toolsmith", "butcher",
+	"cartographer", "fletcher", "librarian", "stonemason", "leatherworker", "fisherman", "shepherd", "farmer", "cleric"] as const;
+export const villagerBiomes = ["plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga"] as const;
+export const villagerProfessionAssets = villagerProfessions.slice(1).map(name => `villager/professions/${name}` as const);
+export const villagerBiomeAssets = villagerBiomes.map(name => `villager/biomes/biome_${name}` as const);
+export const villagerClothingAssets = [...villagerProfessionAssets, ...villagerBiomeAssets];
+export const babyVillagerBiomeAssets = villagerBiomes.map(name => `villager/baby/biome_${name}` as const);
+export const babyVillagerAssets = ["villager/baby", ...babyVillagerBiomeAssets] as const;
+
+export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim", ...villagerClothingAssets, ...babyVillagerAssets] as const;
 export type EntityAssetKey = typeof entityAssetKeys[number];
 
 const armorMaterials = ["leather", "copper", "iron", "gold", "diamond"] as const;
@@ -85,6 +95,7 @@ export const entityPoses: Readonly<Record<EntityName, Pose>> = {
 		walkYaw: { rightWing: 40, leftWing: -40, rightWingTip: 30, leftWingTip: -30 },
 		restRotation: { body: [40, 0, 0] },
 	},
+	villager: { walkPitch: { leg0: 32, leg1: -32 }, restRotation: { arms: [-43, 0, 0], brim: [-90, 0, 0] } },
 	player: { walkPitch: humanoidWalk(25, 20) },
 };
 

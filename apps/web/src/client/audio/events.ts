@@ -29,8 +29,10 @@ export type SynthesizedSound = BlockSound | MobSound | { kind: "armorEquip"; mat
 	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
 } | {
 	kind: "bubblePop" | "screenOpen" | "screenClose" | "pageTurn";
+} | {
+	kind: "doorOpen" | "doorClose"; cherry: boolean;
 };
-export type Sound = SynthesizedSound | AmbientSound | { kind: "fizz" };
+export type Sound = SynthesizedSound | AmbientSound | { kind: "fizz" | "villagerYes" };
 
 export function shouldPlayBubblePop(before: number | null, after: number, dead: boolean): boolean {
 	return !dead && before !== null && after < before;

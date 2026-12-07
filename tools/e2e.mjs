@@ -25,7 +25,7 @@ import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
 import { fixtureArmorColor, fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
-import { ClientCore } from "../apps/web/src/client/client-core.ts";
+import { ClientCore, S2C } from "../apps/web/src/client/client-core.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
 import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
 import { encodeArchive } from "../apps/web/src/shared/world-archive.ts";
@@ -528,7 +528,7 @@ async function playthrough(kind) {
 	// Let the orbiting camera draw a few frames, then look at what is on screen.
 	await new Promise((r) => setTimeout(r, 1500));
 	const drawn = await page.evaluate(() => window.__mc.stats());
-	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Villages autopilot moves the camera`);
+	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Villages2 autopilot moves the camera`);
 	check(drawn.drawn > 0 && drawn.quads > 1000, `${kind}: sections drawn`, `${drawn.drawn} sections, ${drawn.quads} quads`);
 	// Server clock is advancing at 20 ticks per second. Measured before the
 	// screenshot below, which blocks the page for more than a second.
@@ -540,7 +540,7 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === Generator.Terrain2Villages && drawn.generatorName === "Terrain2+Villages", `${kind}: new world uses Terrain2+Villages`, drawn.generatorName);
+	check(drawn.generator === Generator.Terrain2VillagesV2 && drawn.generatorName === "Terrain2+Villages2", `${kind}: new world uses Terrain2+Villages2`, drawn.generatorName);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
@@ -839,7 +839,7 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === Generator.Terrain2Villages, "input: movement and mouse placement run on Terrain2+Villages");
+	check(stats.generator === Generator.Terrain2VillagesV2, "input: movement and mouse placement run on Terrain2+Villages2");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
 	const hudHidden = () => page.evaluate(() => document.getElementById("hud").hidden);
 	const hudBefore = await hudHidden();
@@ -1736,50 +1736,53 @@ async function biomeTints() {
 	}
 }
 
-async function checkTerrain2Villages(page) {
-	// Nearest village to the origin for seed 2026, pinned in worldgen's tests.
-	const village = [469, 65, -626];
-	check(await page.evaluate(() => window.__mc.stats().generator) === Generator.Terrain2Villages, "village: world uses Terrain2+Villages");
+async function checkTerrain2Villages2(page) {
+	// Seed 2026: [x, y, z, extent] from nearest_villages_for_seed_2026.
+	const village = [-848, 61, -807, 40];
+	check(await page.evaluate(() => window.__mc.stats().generator) === Generator.Terrain2VillagesV2, "village: world uses Terrain2+Villages2");
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
-	await page.waitForFunction(([x, y, z]) => {
-		for (let cz = Math.floor((z - 36) / 16); cz <= Math.floor((z + 36) / 16); cz++) {
-			for (let cx = Math.floor((x - 36) / 16); cx <= Math.floor((x + 36) / 16); cx++) {
+	await page.waitForFunction(([x, y, z, extent]) => {
+		for (let cz = Math.floor((z - extent) / 16); cz <= Math.floor((z + extent) / 16); cz++) {
+			for (let cx = Math.floor((x - extent) / 16); cx <= Math.floor((x + extent) / 16); cx++) {
 				if (window.__mc.getBlock(cx * 16, y, cz * 16) < 0) return false;
 			}
 		}
 		return true;
 	}, { timeout: 10_000 }, village);
-	const counts = await page.evaluate(([x, y, z]) => {
+	const counts = await page.evaluate(([x, y, z, extent]) => {
 		const api = window.__mc;
 		const chest = api.stateId("chest");
-		const torch = api.stateId("torch");
-		const lamp = api.stateId("lamp_block");
-		const counts = { chest: 0, bed: 0, torch: 0, lamp_block: 0 };
-		for (let bz = z - 36; bz <= z + 36; bz++) {
-			for (let bx = x - 36; bx <= x + 36; bx++) {
+		const counts = { chest: 0, bed: 0, door: 0, light: 0 };
+		for (let bz = z - extent; bz <= z + extent; bz++) {
+			for (let bx = x - extent; bx <= x + extent; bx++) {
 				for (let by = y - 36; by <= y + 36; by++) {
 					const id = api.getBlock(bx, by, bz);
 					if (id === chest) counts.chest++;
-					if (id === lamp) counts.lamp_block++;
 					const name = api.stateName(id);
 					if (name.startsWith("bed[")) counts.bed++;
-					if (id === torch || name.startsWith("wall_torch")) counts.torch++;
+					if (name.includes("_door[")) counts.door++;
+					if (name.startsWith("lantern[") || name === "torch" || name.startsWith("wall_torch")) counts.light++;
 				}
 			}
 		}
 		return counts;
 	}, village);
-	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, torch and lamp block", JSON.stringify(counts));
+	check(Object.values(counts).every(count => count > 0), "village: seed 2026 has a chest, bed, door and lantern or torch", JSON.stringify(counts));
+	await page.waitForFunction(([x, , z, extent]) => window.__mc.stats().mobs.some(mob =>
+		mob.kind === 10 && Math.abs(mob.position[0] - x) <= extent && Math.abs(mob.position[2] - z) <= extent
+	), { timeout: 10_000 }, village);
+	check(true, "village: seed 2026 has at least one villager");
 }
 
 /** Same generated world and fixed camera; freeze presentation time to compare exact pixels. */
 async function sectionCulling() {
 	const images = [];
+	const view = 4;
 	let camera;
 	for (const disabled of [false, true]) {
-		const { page, errors } = await open(`server=local&world=e2e-culling-${run}&seed=2026&view=3&time=6000${disabled ? "&cull=0" : ""}`);
+		const { page, errors } = await open(`server=local&world=e2e-culling-${run}&seed=2026&view=${view}&time=6000${disabled ? "&cull=0" : ""}`);
 		try {
-			const initial = await settle(page, "culling initial", chunksInView(3));
+			const initial = await settle(page, "culling initial", chunksInView(view));
 			camera ??= [initial.spawn[0], initial.spawn[1] + 2, initial.spawn[2], 0, 20];
 			await page.evaluate(async camera => {
 				// E2E runs against the dev server. Patch only presentation time, leaving
@@ -1792,7 +1795,7 @@ async function sectionCulling() {
 				window.__mc.setCamera(...camera);
 				await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 			}, camera);
-			const stats = await settle(page, "culling fixed camera", chunksInView(3));
+			const stats = await settle(page, "culling fixed camera", chunksInView(view));
 			check(disabled ? stats.visibleSections === stats.sections : stats.visibleSections < stats.sections,
 				`culling ${disabled ? "disabled: all sections visible" : "surface: hidden sections exist"}`, `${stats.visibleSections}/${stats.sections}`);
 			await page.addStyleTag({ content: "body > :not(#view) { visibility: hidden !important; }" });
@@ -1815,7 +1818,7 @@ async function sectionCulling() {
 					return changed / (pixels[0].length / 4);
 				}, images);
 				check(fraction < 0.005, "culling: fewer than 0.5% different pixels", `${(fraction * 100).toFixed(3)}%`);
-				await checkTerrain2Villages(page);
+				await checkTerrain2Villages2(page);
 				check(errors.length === 0, "village: no page errors", errors.join(" | "));
 			}
 		} catch (err) {
@@ -2244,23 +2247,74 @@ async function furnaceSmelting() {
     } finally { await page.close(); }
 }
 
-async function chestStorage() {
-	const { page, errors } = await open(`server=local&world=e2e-chest-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
+async function stonecutterCrafting() {
+	const { page, errors } = await open(`server=local&world=e2e-stonecutter-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
 	try {
-		const { gameMode, generatorName, spawn } = await settle(page, "chest storage", chunksInView(3));
-		check(gameMode === "creative" && generatorName === "Flat", "chest: Flat creative world");
-		await resumePointerLock(page, "chest: initial pointer lock");
-		for (const [slot, name] of [[0, "chest"], [1, "iron_ore"]]) {
+		await settle(page, "stonecutter", chunksInView(3));
+		await page.mouse.click(640, 360);
+		await resumePointerLock(page, "stonecutter initial pointer lock");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="cobblestone"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "cobblestone");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "stonecutter resume after selecting cobblestone");
+		await page.mouse.move(640, 360);
+		const target = await page.evaluate(() => {
+			const api = window.__mc;
+			const [sx, sy, sz] = api.stats().spawn.map(Math.floor);
+			const pos = [sx - 1, sy, sz];
+			if (!api.setBlock(...pos, api.stateId("stonecutter"))) throw new Error("stonecutter: could not place the block");
+			api.setCamera(sx + 0.5, sy + 1.62, sz + 0.5, 90, Math.atan2(1.12, 1) * 180 / Math.PI);
+			return pos;
+		});
+		await page.waitForFunction(([x, y, z]) => {
+			const api = window.__mc;
+			const camera = api.stats().camera;
+			const pitch = camera.pitch * Math.PI / 180;
+			const hit = api.raycast([camera.x, camera.y, camera.z], [-Math.cos(pitch), -Math.sin(pitch), 0], 6);
+			return hit?.x === x && hit?.y === y && hit?.z === z;
+		}, {}, target);
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(() => !document.getElementById("stonecutter-screen").hidden && window.__mc.stats().screen === 9);
+		const slot = n => `#stonecutter-screen [data-slot="${n}"]`;
+		await page.click(slot(0));
+		await page.click(slot(41));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(43));
+		await page.click(slot(43));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(50));
+		await page.click(slot(50));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").dataset.count === "0", {}, slot(41));
+		await page.click(slot(0));
+		await page.waitForFunction(selector => document.querySelector(selector + " canvas").title === "cobblestone_stairs", {}, slot(0));
+		await page.click("#stonecutter-screen > button:last-child");
+		await page.waitForFunction(() => document.getElementById("stonecutter-screen").hidden && window.__mc.stats().screen === 0);
+		check(await page.$eval("#hotbar canvas.selected", c => c.title === "cobblestone_stairs" && c.dataset.count === "1"),
+			"stonecutter: makes one cobblestone stair from one cobblestone");
+		check(errors.length === 0, `stonecutter: no page errors (${errors.join(", ")})`);
+	} catch (err) {
+		await diagnoseFailure(page, "stonecutter", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
+async function chestStorage(container = "chest") {
+	const { page, errors } = await open(`server=local&world=e2e-${container}-${run}&mode=creative&gen=flat&seed=2026&view=3&time=6000`);
+	try {
+		const { gameMode, generatorName, spawn } = await settle(page, `${container} storage`, chunksInView(3));
+		check(gameMode === "creative" && generatorName === "Flat", `${container}: Flat creative world`);
+		await resumePointerLock(page, `${container}: initial pointer lock`);
+		for (const [slot, name] of [[0, container], [1, "iron_ore"]]) {
 			await page.keyboard.press(`Digit${slot + 1}`);
 			await page.waitForFunction(slot => window.__mc.stats().selectedSlot === slot, {}, slot);
 			await page.keyboard.press("KeyE");
 			await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
 			await page.click(`#block-grid [data-block="${name}"]`);
 			await page.waitForFunction(name => document.querySelector("#hotbar canvas.selected")?.title === name, {}, name);
-			check(true, `chest: picker selects ${name}`);
+			check(true, `${container}: picker selects ${name}`);
 			await page.keyboard.press("KeyE");
 			await page.waitForFunction(() => document.getElementById("block-picker").hidden);
-			await resumePointerLock(page, `chest: resume after selecting ${name}`);
+			await resumePointerLock(page, `${container}: resume after selecting ${name}`);
 		}
 		const target = await page.evaluate(([sx, sy, sz]) => {
 			const api = window.__mc;
@@ -2286,25 +2340,27 @@ async function chestStorage() {
 		await page.waitForFunction(() => window.__mc.stats().selectedSlot === 0);
 		await aim(true);
 		await page.mouse.click(640, 360, { button: "right" });
-		await page.waitForFunction(target => window.__mc.getBlock(...target) === window.__mc.stateId("chest"), {}, target);
-		check(true, "chest: places chest on the ground");
+		await page.waitForFunction((target, name) => window.__mc.getBlock(...target) === window.__mc.stateId(name), {}, target, container);
+		if (container === "chest") check(true, "chest: places chest on the ground");
 
-		const openChest = async () => {
+		const openContainer = async () => {
 			await aim(false);
 			await page.mouse.click(640, 360, { button: "right" });
-			await page.waitForFunction(() => !document.getElementById("chest-screen").hidden
-				&& window.__mc.stats().screen === 3 && !document.pointerLockElement);
+			await page.waitForFunction(screen => !document.getElementById("chest-screen").hidden
+				&& window.__mc.stats().screen === screen && !document.pointerLockElement, {}, container === "barrel" ? 6 : 3);
 		};
-		await openChest();
-		check(true, "chest: right-click opens chest screen");
-		check(await page.$eval("#chest-screen", screen => {
-			const groups = [...screen.querySelectorAll(".inventory-slots")];
-			const slots = groups.map(group => [...group.querySelectorAll("[data-slot]")].map(button => Number(button.dataset.slot)));
-			return screen.querySelector("h2")?.textContent === "チェスト" && groups.length === 3
-				&& getComputedStyle(groups[0]).gridTemplateColumns.split(" ").length === 9
-				&& [[54, 27], [9, 27], [0, 9]].every(([start, length], i) =>
-					slots[i].length === length && slots[i].every((slot, j) => slot === start + j));
-		}), "chest: shows 27 chest slots in nine columns above inventory and hotbar");
+		await openContainer();
+		if (container === "chest") {
+			check(true, "chest: right-click opens chest screen");
+			check(await page.$eval("#chest-screen", screen => {
+				const groups = [...screen.querySelectorAll(".inventory-slots")];
+				const slots = groups.map(group => [...group.querySelectorAll("[data-slot]")].map(button => Number(button.dataset.slot)));
+				return screen.querySelector("h2")?.textContent === "チェスト" && groups.length === 3
+					&& getComputedStyle(groups[0]).gridTemplateColumns.split(" ").length === 9
+					&& [[54, 27], [9, 27], [0, 9]].every(([start, length], i) =>
+						slots[i].length === length && slots[i].every((slot, j) => slot === start + j));
+			}), "chest: shows 27 chest slots in nine columns above inventory and hotbar");
+		}
 		const slotButton = slot => `#chest-screen [data-slot="${slot}"]`;
 		const waitForSlot = (slot, count, name) => page.waitForFunction((selector, count, name) => {
 			const canvas = document.querySelector(selector);
@@ -2315,6 +2371,16 @@ async function chestStorage() {
 		await waitForSlot(1, 0);
 		await page.click(slotButton(54));
 		await waitForSlot(54, 1, "iron_ore");
+		if (container === "barrel") {
+			await page.click("#chest-screen > button:last-child");
+			await page.waitForFunction(() => document.getElementById("chest-screen").hidden && window.__mc.stats().screen === 0);
+			await resumePointerLock(page, "barrel: resume after closing");
+			await openContainer();
+			await waitForSlot(54, 1, "iron_ore");
+			check(await page.$eval("#chest-screen h2", heading => heading.textContent === "樽") && errors.length === 0,
+				"barrel: shows its title and keeps iron ore in slot 54 after reopening", errors.join(" | "));
+			return;
+		}
 		check(true, "chest: moves iron ore from hotbar into slot 54");
 
 		const shiftClick = async slot => {
@@ -2340,12 +2406,12 @@ async function chestStorage() {
 		await page.waitForFunction(() => document.getElementById("chest-screen").hidden && window.__mc.stats().screen === 0);
 		check(true, "chest: closes chest screen");
 		await resumePointerLock(page, "chest: resume after closing chest");
-		await openChest();
+		await openContainer();
 		await waitForSlot(54, 1, "iron_ore");
 		check(true, "chest: iron ore remains in slot 54 after reopening");
 		check(errors.length === 0, "chest: no page errors", errors.join(" | "));
 	} catch (err) {
-		await diagnoseFailure(page, "chest", err);
+		await diagnoseFailure(page, container, err);
 		throw err;
 	} finally { await page.close(); }
 }
@@ -2419,7 +2485,34 @@ async function armor() {
 }
 
 async function sleeping() {
-	const { page, errors } = await open(`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`);
+	const { page, errors } = await open(
+		`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`,
+		"/play.html", () => {
+			window.Worker = new Proxy(window.Worker, {
+				construct(Worker, args) {
+					const worker = Reflect.construct(Worker, args);
+					worker.addEventListener("message", ({ data }) => {
+						const watch = window.__doorUpdates;
+						if (!watch || data?.type !== "packets") return;
+						for (const buffer of data.list) {
+							const packet = new DataView(buffer);
+							if (packet.getUint8(0) !== watch.packetId) continue;
+							const [x, y, z] = watch.pos;
+							const half = packet.getInt32(5) - y;
+							if (packet.getInt32(1) !== x || packet.getInt32(9) !== z || (half !== 0 && half !== 1)) continue;
+							// The block-state VarInt follows the three i32 coordinates.
+							let state = 0;
+							for (let i = 13, shift = 0; i < packet.byteLength; i++, shift += 7) {
+								state |= (packet.getUint8(i) & 0x7f) << shift;
+							}
+							watch.states[half] = state;
+						}
+					});
+					return worker;
+				},
+			});
+		},
+	);
 	try {
 		// Start as soon as the spawn terrain arrives. Creative mobs do not pursue
 		// the player and hostiles spawn in a ring well outside the bed's range.
@@ -2500,6 +2593,90 @@ async function sleeping() {
 		await rightClick();
 		await waitForMessage("夜にならないと眠れません");
 		check(true, "sleep: using the bed in daylight shows the system message");
+
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="oak_door"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "oak_door");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => document.getElementById("block-picker").hidden);
+		await resumePointerLock(page, "door: resume after selecting the door");
+
+		const door = [sx - 1, y, z + 2];
+		const clickAndWaitForDoor = async open => {
+			await page.evaluate((pos, packetId) => {
+				window.__doorUpdates = { pos, packetId, states: [null, null] };
+			}, door, S2C.BlockUpdate);
+			await rightClick();
+			await page.waitForFunction(([x, y, z], open) => {
+				const api = window.__mc;
+				return ["lower", "upper"].every((half, dy) => {
+					const state = api.stateId(`oak_door[facing=east,half=${half},open=${open}]`);
+					return window.__doorUpdates.states[dy] === state && api.getBlock(x, y + dy, z) === state;
+				});
+			}, {}, door, open);
+		};
+		const aimDoor = async ground => {
+			await page.mouse.move(640, 360);
+			await page.evaluate(([x, y, z], ground) => {
+				const pitch = ground ? Math.atan2(1.62, 1) * 180 / Math.PI : 0;
+				// The north edge stays in the ray after the east-facing door opens.
+				window.__mc.setCamera(x + 1.5, y + 1.62, z + 0.1, 90, pitch);
+			}, door, ground);
+		};
+		await aimDoor(true);
+		await clickAndWaitForDoor(false);
+		await aimDoor(false);
+		await clickAndWaitForDoor(true);
+		await clickAndWaitForDoor(false);
+		await page.evaluate(() => { delete window.__doorUpdates; });
+		check(true, "door: right-click places, opens, and closes both halves");
+
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="ladder"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "ladder");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => document.getElementById("block-picker").hidden);
+		await resumePointerLock(page, "ladder: resume after selecting the ladder");
+
+		// Puppeteer's click also moves the mouse. Move it before aiming so the
+		// delta from the resume overlay cannot change the pointer-locked view.
+		await page.mouse.move(640, 360);
+		const ladder = [sx + 1, y, z + 2];
+		await page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			api.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, 0);
+			for (let dy = 0; dy < 2; dy++) api.setBlock(x, y + dy, z + 1, api.stateId("stone"));
+		}, ladder);
+		for (let dy = 0; dy < 2; dy++) {
+			await page.evaluate(([x, y, z], dy) => {
+				const pitch = Math.atan2(1.12 - dy, 1.5) * 180 / Math.PI;
+				window.__mc.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, pitch);
+			}, ladder, dy);
+			await page.waitForFunction(([x, y, z], dy) => {
+				const api = window.__mc;
+				const c = api.stats().camera, pitch = c.pitch * Math.PI / 180;
+				if (c.yaw !== 0) return false;
+				const hit = api.raycast([c.x, c.y, c.z], [0, -Math.sin(pitch), Math.cos(pitch)], 6);
+				return hit?.x === x && hit?.y === y + dy && hit?.z === z + 1 && hit.face === 2;
+			}, { timeout: 5000 }, ladder, dy);
+			await page.mouse.down({ button: "right" });
+			await page.mouse.up({ button: "right" });
+			await page.waitForFunction(([x, y, z], dy) => {
+				const api = window.__mc;
+				return api.getBlock(x, y + dy, z) === api.stateId("ladder[facing=north]");
+			}, { timeout: 5000 }, ladder, dy);
+		}
+		await page.evaluate(([x, y, z]) => {
+			window.__mc.setCamera(x + 0.5, y + 1.62, z - 0.5, 0, 0);
+			if (window.__mc.toggleFlight()) throw new Error("ladder: player is still flying after teleport");
+		}, ladder);
+		await page.keyboard.down("KeyW");
+		try {
+			await page.waitForFunction(y => window.__mc.playerPosition()[1] > y + 1.2, { timeout: 5000 }, y);
+		} finally { await page.keyboard.up("KeyW"); }
+		check(true, "ladder: right-click attaches both ladders to the wall and walking climbs them");
 		check(errors.length === 0, "sleep: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "sleep", err);
@@ -4248,6 +4425,167 @@ async function squids() {
 	} finally { await page.close(); }
 }
 
+async function heldMap() {
+	const { page, errors } = await open(`server=local&world=e2e-map-${run}&mode=creative&gen=flat&seed=2026&view=2`);
+	try {
+		page.setDefaultTimeout(5000);
+		await page.waitForFunction(() => {
+			const stats = window.__mc.stats();
+			return stats.joined && stats.chunks > 0;
+		}, { timeout: 15000 });
+		await resumePointerLock(page, "map: enter the world");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#block-picker:not([hidden])");
+		const empty = '#block-grid [data-block="empty_map"]';
+		await page.$eval(empty, button => {
+			button.scrollIntoView({ block: "nearest" });
+		});
+		await page.click(empty);
+		await page.waitForFunction(() => {
+			const { inventory, selectedSlot } = window.__mc.stats();
+			return inventory[selectedSlot]?.item === 610;
+		}, { timeout: 5000 });
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "map: use the empty map");
+		// The Creative hotbar starts full, and using the map leaves the blank in slot 1.
+		await page.keyboard.press("Digit2");
+		await page.keyboard.press("KeyQ");
+		await page.waitForFunction(() => window.__mc.stats().inventory[1] === null);
+		await page.keyboard.press("Digit1");
+		await page.mouse.click(640, 360, { button: "right" });
+		const slotHandle = await page.waitForFunction(() => {
+			const index = window.__mc.stats().inventory.findIndex(stack => stack?.item === 611 && stack.damage > 0);
+			return index >= 0 ? index + 1 : false;
+		}, { timeout: 5000 });
+		const slot = await slotHandle.jsonValue();
+		await slotHandle.dispose();
+		check(slot <= 9, "map: using an empty map adds a numbered map to the hotbar");
+		if (slot > 9) return;
+
+		const start = await page.evaluate(() => window.__mc.stats().gameTime);
+		await page.keyboard.press(`Digit${slot}`);
+		const painted = await page.waitForFunction(start => {
+			if (window.__mc.stats().gameTime - start > 50) return "tick budget exceeded";
+			const panel = document.querySelector("#held-map:not([hidden])");
+			if (!panel) return false;
+			const pixels = panel.querySelector("canvas").getContext("2d").getImageData(0, 0, 128, 128).data;
+			return pixels.some((channel, index) => index % 4 === 3 && channel === 255);
+		}, { timeout: 8000 }, start);
+		check(await painted.jsonValue() === true, "map: the held map panel paints surveyed pixels within 50 ticks");
+		await painted.dispose();
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#block-picker:not([hidden])");
+		await page.waitForSelector("#held-map[hidden]");
+		check(errors.length === 0, "map: no browser errors", errors.join(" / "));
+	} catch (err) {
+		await diagnoseFailure(page, "map", err);
+		throw err;
+	} finally {
+		await page.close();
+	}
+}
+
+async function villagers() {
+	const { page, errors } = await open(`server=local&world=e2e-villagers-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
+	try {
+		await settle(page, "villager", chunksInView(2));
+		await resumePointerLock(page, "villager: summon");
+		await page.keyboard.press("Slash");
+		await page.waitForFunction(() => document.activeElement?.id === "chat-input");
+		await page.keyboard.type("summon villager");
+		await page.keyboard.press("Enter");
+		const villager = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 10 && mob.profession === 0),
+			{ timeout: LOAD_TIMEOUT });
+		const { id, position } = await villager.jsonValue();
+		await villager.dispose();
+		const job = await page.evaluate(([x, y, z]) => {
+			const api = window.__mc;
+			const pos = [Math.floor(x) + 1, Math.floor(y), Math.floor(z)];
+			if (!api.setBlock(...pos, api.stateId("blast_furnace"))) throw new Error("villager: could not place blast furnace");
+			return pos;
+		}, position);
+		await page.waitForFunction(([x, y, z]) => window.__mc.getBlock(x, y, z) !== 0, {}, job);
+		await page.waitForFunction(id => window.__mc.stats().mobs.some(mob => mob.id === id && mob.kind === 10 && mob.profession === 1),
+			{ timeout: 15000, polling: 100 }, id);
+		check(true, "villager: the summoned villager became an armorer beside a blast furnace", `id ${id}`);
+		for (let slot = 0; slot < 5; slot++) {
+			await page.keyboard.press(`Digit${slot + 1}`);
+			await page.waitForFunction(slot => window.__mc.stats().selectedSlot === slot, {}, slot);
+			await page.keyboard.press("KeyE");
+			await page.waitForSelector("#block-picker:not([hidden])");
+			await page.click('#block-grid [data-block="emerald"]');
+			await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "emerald");
+			await page.keyboard.press("KeyE");
+			await page.waitForSelector("#block-picker[hidden]");
+			await resumePointerLock(page, "villager: return from the creative picker");
+		}
+		await page.mouse.move(640, 360);
+		await page.waitForFunction(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			if (stats.aimedMob === id) return true;
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return false;
+			const [x, y, z] = mob.position;
+			api.setCamera(x, y + 1.62, z - 2, 0, 0);
+			return false;
+		}, { timeout: 15000, polling: 100 }, id);
+		await page.mouse.click(640, 360, { button: "right" });
+		const trading = "#trading-screen";
+		await page.waitForSelector(`${trading}:not([hidden])`);
+		await page.click(`${trading} [data-slot="44"]`);
+		await page.waitForSelector(`${trading} [data-slot="44"][aria-pressed="true"]`);
+		for (let slot = 0; slot < 5; slot++) {
+			await page.click(`${trading} [data-slot="${slot}"]`);
+			await page.waitForSelector(`${trading} [data-slot="${slot}"] canvas[data-count="0"]`);
+			await page.click(`${trading} [data-slot="41"]`);
+			await page.waitForSelector(`${trading} [data-slot="41"] canvas[data-count="${slot + 1}"]`);
+		}
+		await page.waitForSelector(`${trading} [data-slot="50"] canvas[title="iron_helmet"][data-count="1"]`);
+		await page.click(`${trading} [data-slot="50"]`);
+		await page.waitForSelector(`${trading} [data-slot="41"] canvas[data-count="0"]`);
+		await page.waitForSelector(`${trading} [data-slot="44"][data-remaining="7"]`);
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector(`${trading}[hidden]`);
+		await page.waitForFunction(() => Array.from(document.querySelectorAll("#hotbar canvas")).some(canvas => canvas.title === "iron_helmet"));
+		check(true, "villager: five emeralds bought an iron helmet and reduced the offer stock");
+
+		// Leave space between the armorer and the child so the armorer cannot block the aiming ray.
+		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x - 5, y + 1.62, z - 2, 0, 0), position);
+		await resumePointerLock(page, "villager: summon child");
+		await page.keyboard.press("Slash");
+		await page.waitForFunction(() => document.activeElement?.id === "chat-input", { timeout: 3000 });
+		await page.keyboard.type("summon villager baby");
+		await page.keyboard.press("Enter");
+		const child = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 10 && mob.baby === true),
+			{ timeout: 5000 });
+		const { id: childId } = await child.jsonValue();
+		await child.dispose();
+		await page.waitForFunction(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			if (stats.aimedMob === id && stats.babyVillagersDrawn >= 1 && document.pointerLockElement?.id === "view") return true;
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return false;
+			const [x, y, z] = mob.position;
+			const yaw = mob.yaw * Math.PI / 180;
+			const pitch = Math.atan2(1.62 - 0.55, 2) * 180 / Math.PI;
+			api.setCamera(x - 2 * Math.sin(yaw), y + 1.62, z + 2 * Math.cos(yaw), mob.yaw + 180, pitch);
+			return false;
+		}, { timeout: 5000, polling: 100 }, childId);
+		check(true, "villager: the summoned child was drawn and its hitbox was aimed at", `id ${childId}`);
+		await page.mouse.click(640, 360, { button: "right" });
+		await new Promise(resolve => setTimeout(resolve, 500));
+		check(await page.$eval(trading, screen => screen.hidden), "villager: right-clicking the child kept trading closed");
+		check(errors.length === 0, "villager: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "villager", err);
+		throw err;
+	} finally {
+		await page.close();
+	}
+}
+
 async function bats() {
 	const { page, errors } = await open(`server=local&world=e2e-bats-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
@@ -4386,7 +4724,10 @@ async function pvp() {
 				await b.page.waitForFunction(tick => window.__mc.stats().server?.gameTime >= tick + 20,
 					{ timeout: 10000, polling: 50 }, tick);
 				const after = await b.page.evaluate(() => window.__mc.stats());
-				check(after.health === before.health, "pvp: a creative left click leaves the other player's health unchanged");
+				// The survival hit left the victim injured, so natural regeneration may add health
+				// during this window. Only a drop would mean the creative click dealt damage.
+				check(after.health >= before.health, "pvp: a creative left click does not lower the other player's health",
+					`${before.health} -> ${after.health}`);
 			}
 		}
 		const errors = [...a.errors, ...b.errors];
@@ -4630,14 +4971,18 @@ async function skins() {
 	}
 }
 
-try {
-	await testTitleBackground(browser, edge, shots, textureFixture);
-	const title = await browser.newPage();
+async function installTextureFixture() {
+	const page = await browser.newPage();
 	try {
-		await installFixture(title, edge, textureFixture);
+		await installFixture(page, edge, textureFixture);
 	} finally {
-		await title.close();
+		await page.close();
 	}
+}
+
+async function fullRun() {
+	await testTitleBackground(browser, edge, shots, textureFixture);
+	await installTextureFixture();
 	await testTexturePacks(browser, edge, shots, textureFixture);
 	await sectionCulling();
 	await biomeTints();
@@ -4669,12 +5014,16 @@ try {
 	await leafDecay();
 	await farming();
 	await furnaceSmelting();
+	await stonecutterCrafting();
 	await chestStorage();
+	await chestStorage("barrel");
 	await armor();
 	await sleeping();
 	await spiders();
 	await squids();
 	await bats();
+	await villagers();
+	await heldMap();
 	await pvp();
 	await armorRender();
 	await skins();
@@ -4702,6 +5051,16 @@ try {
 	await playerPersistence();
 	await protocolMismatch();
 	await gameModeChange();
+}
+
+try {
+	if (process.env.MC_E2E_ONLY === "sleep") {
+		await installTextureFixture();
+		await sleeping();
+	} else if (process.env.MC_E2E_ONLY === "map") {
+		await installTextureFixture();
+		await heldMap();
+	} else await fullRun();
 } catch (err) {
 	if (shouldDiagnoseRunFailure(err)) {
 		// Enumerating pages can itself require CDP; keep the failure path bounded.

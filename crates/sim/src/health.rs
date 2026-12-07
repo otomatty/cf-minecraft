@@ -75,6 +75,16 @@ impl Health {
     /// `prev` is the last accepted position. With no fall in progress, leaving
     /// ground starts from that height, and leaving a fluid starts from `pos`.
     pub fn observe_fall(&mut self, world: &World, prev: [f64; 3], pos: [f64; 3]) {
+        let blocks = physics::BlockWorld(|x, y, z| world.get_block(x, y, z));
+        if physics::Player::new(pos).on_ladder(&blocks) {
+            self.fall_start_y = None;
+            return;
+        }
+        let prev = if physics::Player::new(prev).on_ladder(&blocks) {
+            pos
+        } else {
+            prev
+        };
         let damage = track_fall(
             world,
             prev,
@@ -326,13 +336,14 @@ impl Client {
         self.health.damage(amount, cause);
     }
 
-    fn selected_food(&self) -> Option<u8> {
+    fn selected_food(&self) -> Option<&'static items::ItemInfo> {
         if self.health.vitals.food == MAX_FOOD || self.inventory.screen != Screen::None {
             return None;
         }
         self.inventory
             .selected_stack()
-            .and_then(|stack| items::food(stack.item))
+            .and_then(|stack| items::info(stack.item))
+            .filter(|item| item.food.is_some())
     }
 
     fn bow_selected(&self) -> bool {
@@ -368,7 +379,9 @@ impl Client {
         if eating.ticks == EAT_TICKS {
             self.inventory.take_selected();
             self.inventory_dirty = true;
-            self.health.vitals.food = (self.health.vitals.food + food).min(MAX_FOOD);
+            self.health.vitals.food = (self.health.vitals.food + food.food.unwrap()).min(MAX_FOOD);
+            self.health.vitals.health =
+                (self.health.vitals.health + food.food_healing.unwrap_or(0)).min(MAX_HEALTH);
             eating.ticks = 0;
         }
         self.health.eating = Some(eating);
@@ -488,8 +501,10 @@ impl Server {
         let client = self.clients.get_mut(&id).unwrap();
         client.inventory_dirty = true;
         let pos = client.pos;
+        let screen = client.inventory.screen;
         let stacks: Vec<_> = client.inventory.take_all().collect();
         self.drop_carried_stacks(stacks, pos);
+        self.refresh_barrel(screen);
     }
 }
 
@@ -1494,6 +1509,22 @@ mod tests {
     }
 
     #[test]
+    fn drinking_restores_six_food_and_two_health_with_caps() {
+        let drink = items::by_name("drink").unwrap();
+        for (food, health, next_food, next_health) in [(10, 15, 16, 17), (17, 19, 20, 20)] {
+            let mut s = with_food(GameMode::Survival, food, drink);
+            s.clients.get_mut(&1).unwrap().health.vitals.health = health;
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, u32::from(EAT_TICKS));
+            assert_eq!(
+                (vitals(&s).food, vitals(&s).health),
+                (next_food, next_health)
+            );
+            assert_eq!(s.clients[&1].inventory.selected_stack().unwrap().count, 1);
+        }
+    }
+
+    #[test]
     fn eating_new_crop_foods_consumes_one_and_restores_the_configured_food() {
         for (name, restored) in [
             ("carrot", 3),
@@ -1855,7 +1886,7 @@ mod tests {
             assert!(statuses(packets(&mut s)).contains(&dead.packet()));
 
             let mut bytes = s.inventory_data(1).unwrap();
-            assert_eq!(bytes[0], 8);
+            assert_eq!(bytes[0], 9);
             assert_eq!(bytes[256], 5);
             assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);

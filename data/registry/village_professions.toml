@@ -1,0 +1,179 @@
+# Relative weights in village layouts and villager workplace selection.
+# Unlisted biomes use the default profile.
+
+[default]
+armorer = 4
+weaponsmith = 4
+toolsmith = 4
+butcher = 5
+cartographer = 4
+fletcher = 4
+librarian = 4
+stonemason = 4
+leatherworker = 4
+fisherman = 4
+shepherd = 6
+farmer = 6
+cleric = 4
+
+[[groups]]
+name = "snow"
+biomes = ["tundra_flat", "snowy_spruce", "frost_tops", "snow_peaks", "spike_field", "sharp_crest"]
+[groups.weights]
+armorer = 5
+weaponsmith = 3
+toolsmith = 3
+butcher = 6
+cartographer = 3
+fletcher = 3
+librarian = 3
+stonemason = 3
+leatherworker = 8
+fisherman = 9
+shepherd = 3
+farmer = 3
+cleric = 3
+
+[[groups]]
+name = "taiga"
+biomes = ["spruce_reach", "old_spruce_reach"]
+[groups.weights]
+armorer = 3
+weaponsmith = 3
+toolsmith = 7
+butcher = 4
+cartographer = 6
+fletcher = 8
+librarian = 3
+stonemason = 3
+leatherworker = 5
+fisherman = 4
+shepherd = 3
+farmer = 4
+cleric = 3
+
+[[groups]]
+name = "forest"
+biomes = ["broadleaf_wood", "birch_glade", "pale_thicket", "tall_birchwood", "wooded_hills"]
+[groups.weights]
+armorer = 3
+weaponsmith = 3
+toolsmith = 6
+butcher = 3
+cartographer = 3
+fletcher = 8
+librarian = 6
+stonemason = 3
+leatherworker = 3
+fisherman = 3
+shepherd = 4
+farmer = 5
+cleric = 4
+
+[[groups]]
+name = "blossom"
+biomes = ["blossom_vale"]
+[groups.weights]
+armorer = 2
+weaponsmith = 2
+toolsmith = 3
+butcher = 3
+cartographer = 8
+fletcher = 3
+librarian = 8
+stonemason = 3
+leatherworker = 3
+fisherman = 3
+shepherd = 7
+farmer = 5
+cleric = 6
+
+[[groups]]
+name = "swamp"
+biomes = ["mire_flats"]
+[groups.weights]
+armorer = 2
+weaponsmith = 2
+toolsmith = 3
+butcher = 3
+cartographer = 3
+fletcher = 3
+librarian = 5
+stonemason = 2
+leatherworker = 6
+fisherman = 9
+shepherd = 1
+farmer = 4
+cleric = 7
+
+[[groups]]
+name = "savanna"
+biomes = ["amber_savanna", "amber_plateau"]
+[groups.weights]
+armorer = 3
+weaponsmith = 4
+toolsmith = 3
+butcher = 9
+cartographer = 3
+fletcher = 4
+librarian = 2
+stonemason = 3
+leatherworker = 8
+fisherman = 2
+shepherd = 6
+farmer = 5
+cleric = 3
+
+[[groups]]
+name = "jungle"
+biomes = ["verdant_tangle", "sparse_tangle"]
+[groups.weights]
+armorer = 2
+weaponsmith = 3
+toolsmith = 3
+butcher = 4
+cartographer = 7
+fletcher = 8
+librarian = 3
+stonemason = 3
+leatherworker = 3
+fisherman = 4
+shepherd = 1
+farmer = 5
+cleric = 7
+
+[[groups]]
+name = "desert"
+biomes = ["dune_waste"]
+[groups.weights]
+armorer = 3
+weaponsmith = 3
+toolsmith = 3
+butcher = 3
+cartographer = 5
+fletcher = 2
+librarian = 6
+stonemason = 9
+leatherworker = 4
+fisherman = 1
+shepherd = 1
+farmer = 4
+cleric = 9
+
+[[groups]]
+name = "mesa"
+biomes = ["red_mesa", "spire_badlands", "mesa_woods"]
+[groups.weights]
+armorer = 7
+weaponsmith = 6
+toolsmith = 7
+butcher = 3
+cartographer = 3
+fletcher = 2
+librarian = 2
+stonemason = 8
+leatherworker = 3
+fisherman = 1
+shepherd = 2
+farmer = 3
+cleric = 3

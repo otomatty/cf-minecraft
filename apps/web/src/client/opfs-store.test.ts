@@ -402,6 +402,47 @@ test("pending reads retry only when due and never overlap for the same coordinat
 	assert.deepEqual(target.missing, []);
 });
 
+test("the save barrier waits for in-flight and queued chunk reads", async () => {
+	let release!: (data: Uint8Array) => void;
+	const blocked = new Promise<Uint8Array>(resolve => { release = resolve; });
+	const reads = new PendingChunkReads(async cx => cx === 3 ? blocked : old);
+	const requests = [[5, 6] as const];
+	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
+	const active = reads.serve([[3, 4]], target);
+	assert.equal(reads.flushing, false);
+	const flush = reads.flush(target);
+	assert.equal(reads.flushing, true);
+	assert.equal(reads.flush(target), flush, "concurrent saves share the same read barrier");
+	let settled = false;
+	const snapshot = flush.then(() => { settled = true; });
+	await Promise.resolve();
+	assert.equal(settled, false);
+	assert.deepEqual(target.loaded, []);
+	release(newer);
+	await Promise.all([active, snapshot]);
+	assert.deepEqual(target.loaded, [[3, 4, newer], [5, 6, old]]);
+	assert.equal(reads.flushing, false);
+});
+
+test("a save with a failed chunk read can be retried without losing the pending request", async t => {
+	t.mock.method(console, "warn", () => {});
+	let available = false;
+	const reads = new PendingChunkReads(async () => {
+		if (!available) throw new Error("temporary I/O failure");
+		return newer;
+	});
+	const requests = [[3, 4] as const];
+	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
+	await assert.rejects(reads.flush(target), /チャンクを読み込めない/);
+	assert.equal(reads.flushing, false);
+	assert.equal(reads.retrying, true);
+	assert.deepEqual(target.loaded, []);
+	available = true;
+	await reads.flush(target);
+	assert.deepEqual(target.loaded, [[3, 4, newer]]);
+	assert.equal(reads.retrying, false);
+});
+
 test("a pending read can resolve to missing, corrupt, or empty saved data", async (t) => {
 	t.mock.method(console, "warn", () => {});
 	for (const result of [null, new CorruptRegionError(), new Uint8Array()]) {
@@ -466,6 +507,76 @@ test("archive import preserves chunks and metadata, refuses overwrite, writes me
 	// Restore the root after the read helpers installed their mock.
 	Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => ({ async *keys() { yield "world-copied"; } }) } });
 	await assert.rejects(store.importArchive("copied", bytes), /既に存在/);
+});
+
+test("OPFS saves a WASM map and restores the same state after an archive round trip", async () => {
+	const dir = new MemoryDirectory();
+	const store = await open(dir);
+	const core = ServerCore.fromModule(module);
+	const client = new ClientCore(new WebAssembly.Instance(clientModule, {}));
+	core.start(2026n, Generator.Flat);
+	core.setExternalGeneration(8);
+	core.connect(1);
+	core.packet(1, client.encodeHello(2));
+	const emptyMap = client.itemRegistry().find(({ name }) => name === "empty_map")!;
+	core.packet(1, client.encodeCreativeSetSlot(0, emptyMap.id, 1));
+	core.packet(1, client.encodeUseItem());
+	core.tick();
+	core.disconnect(1);
+	const maps = core.takeDirtyMaps();
+	assert.deepEqual(maps.map(({ number }) => number), [1]);
+	const metadata = {
+		...meta, seed: "2026", generator: Generator.Flat,
+		gameTime: core.gameTime.toString(), dayTime: core.dayTime.toString(), weather: core.weather.toString(),
+	};
+	const saves = new PendingChunkSaves(store);
+	await saves.save([], metadata, undefined, maps);
+	assert.equal(saves.retrying, false);
+	assert.deepEqual(dir.files.get("map.1.dat")!.durable, maps[0].data);
+
+	const assertRestored = async (source: OpfsStore) => {
+		const saved = (await source.readMeta())!;
+		const restored = ServerCore.fromModule(module);
+		restored.start(BigInt(saved.seed), saved.generator);
+		restored.setTime(BigInt(saved.gameTime), BigInt(saved.dayTime));
+		restored.setWeather(BigInt(saved.weather!));
+		assert.notEqual(restored.stateHash(), core.stateHash());
+		await source.loadMaps(restored);
+		assert.equal(restored.stateHash(), core.stateHash());
+		assert.deepEqual(restored.takeDirtyMaps(), []);
+	};
+	await assertRestored(await open(dir));
+
+	const archive = await store.exportArchive();
+	const dirs = importRoot();
+	await store.importArchive("map-copy", archive);
+	await assertRestored(await open(dirs.get("world-map-copy")!));
+});
+
+test("OPFS retries failed map writes with the newest snapshot and loads in numeric order", async t => {
+	const dir = new MemoryDirectory();
+	const store = await open(dir);
+	const saves = new PendingChunkSaves(store);
+	const warnings = t.mock.method(console, "warn", () => {});
+	dir.failFlush = 1;
+	await saves.save([], meta, undefined, [{ number: 10, data: old }, { number: 2, data: old }]);
+	assert.equal(saves.retrying, true);
+	assert.equal(warnings.mock.callCount(), 1);
+	dir.crash();
+
+	await saves.save([], meta, undefined, [{ number: 10, data: newer }]);
+	assert.equal(saves.retrying, false);
+	dir.seed("map.07.dat", Uint8Array.of(7));
+	dir.seed("map.3.dat", Uint8Array.of(3));
+	const loaded: { number: number; data: Uint8Array }[] = [];
+	await store.loadMaps({ loadMap(number, data) {
+		loaded.push({ number, data });
+		return data.length !== 1;
+	} });
+	assert.deepEqual(loaded.map(({ number }) => number), [2, 3, 10]);
+	assert.deepEqual(loaded.map(({ data }) => data), [old, Uint8Array.of(3), newer]);
+	assert.equal(warnings.mock.callCount(), 2);
+	assert.match(warnings.mock.calls[1].arguments[0], /map\.3\.dat/);
 });
 
 test("invalid archives, metadata, region tables and world names never create a directory", async (t) => {
@@ -658,16 +769,20 @@ test("real WASM standalone compression uses the fixed native bytes and decodes e
 test("OPFS persists the requested generator for new worlds and keeps the saved choice", async () => {
 	const dir = new MemoryDirectory();
 	let store = await open(dir);
-	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2Villages);
+	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2VillagesV2);
 	dir.crash();
 	store = await open(dir);
-	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2Villages);
+	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2VillagesV2);
 	assert.equal((await store.readMeta())!.seed, "2026");
 	const legacy = new MemoryDirectory();
 	legacy.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42"})));
 	const oldStore = await open(legacy);
 	assert.equal((await oldStore.initializeMeta("7", parseGenerator(null))).generator, Generator.DebugHills);
 	assert.equal((await oldStore.readMeta())!.seed, "42");
+	const savedVillages = new MemoryDirectory();
+	savedVillages.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42", generator: 4})));
+	const villagesStore = await open(savedVillages);
+	assert.equal((await villagesStore.initializeMeta("7", parseGenerator(null))).generator, Generator.Terrain2Villages);
 	const freshFlat = await open(new MemoryDirectory());
 	assert.equal((await freshFlat.initializeMeta("1", Generator.Flat)).generator, Generator.Flat);
 	const freshTerrain = await open(new MemoryDirectory());

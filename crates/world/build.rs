@@ -25,6 +25,8 @@ struct Item {
     durability: Option<u16>,
     fuel: Option<u32>,
     food: Option<u8>,
+    food_healing: Option<u8>,
+    compost_chance: Option<u8>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,6 +121,7 @@ struct Block {
     emission: u8,
     texture: Option<String>,
     backed_leaf_texture: Option<String>,
+    detail: Option<String>,
     #[serde(alias = "up")]
     top: Option<String>,
     #[serde(alias = "down")]
@@ -152,10 +155,14 @@ struct State {
     model: Option<String>,
     occludes: Option<bool>,
     opacity: Option<u8>,
+    emission: Option<u8>,
     texture: Option<String>,
+    surface: Option<String>,
     flower_textures: Option<[String; 2]>,
     #[serde(alias = "up")]
     top: Option<String>,
+    #[serde(alias = "down")]
+    bottom: Option<String>,
     north: Option<String>,
     south: Option<String>,
     west: Option<String>,
@@ -321,6 +328,7 @@ impl Block {
             &self.east,
             &state.texture,
             &state.top,
+            &state.bottom,
             &state.north,
             &state.south,
             &state.west,
@@ -332,7 +340,7 @@ impl Block {
             self.texture_index(name, atlas);
         }
         [
-            self.bottom.as_ref(),
+            state.bottom.as_ref().or(self.bottom.as_ref()),
             state.top.as_ref().or(self.top.as_ref()),
             state.north.as_ref().or(self.north.as_ref()),
             state.south.as_ref().or(self.south.as_ref()),
@@ -404,6 +412,17 @@ fn model(s: &str) -> &'static str {
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
         "bed" => "Model::Boxes(&BED_BOX)",
+        "door" => "Model::Door",
+        "lantern" => "Model::Lantern",
+        "anvil" => "Model::Anvil",
+        "bell" => "Model::Bell",
+        "ladder" => "Model::Ladder",
+        "grindstone" => "Model::Grindstone",
+        "stonecutter" => "Model::Stonecutter",
+        "lectern" => "Model::Lectern",
+        "cauldron" => "Model::Cauldron",
+        "brewing_stand" => "Model::BrewingStand",
+        "composter" => "Model::Composter",
         _ => panic!("blocks.toml: unknown model {s:?}"),
     }
 }
@@ -492,6 +511,8 @@ fn generate(root: &Path, dest: &Path) {
     let mut props = String::new();
     let mut blocks = String::new();
     let mut backed_leaf_textures = String::new();
+    let mut model_details = String::new();
+    let mut contained_surfaces = String::new();
     let mut count = 0usize;
     let mut state_names = BTreeSet::new();
     for b in &registry.blocks {
@@ -509,6 +530,10 @@ fn generate(root: &Path, dest: &Path) {
         let tint = b.tint();
         let backed_leaf_tex = b
             .backed_leaf_texture
+            .as_deref()
+            .map(|name| b.texture_index(name, textures));
+        let detail = b
+            .detail
             .as_deref()
             .map(|name| b.texture_index(name, textures));
         let layer = match b.layer.as_str() {
@@ -576,8 +601,9 @@ fn generate(root: &Path, dest: &Path) {
                 .opacity
                 .or(b.opacity)
                 .unwrap_or(if occludes { 15 } else { 0 });
+            let emission = s.emission.unwrap_or(b.emission);
             assert!(
-                opacity <= 15 && b.emission <= 15,
+                opacity <= 15 && emission <= 15 && b.emission <= 15,
                 "blocks.toml: {}: opacity/emission must be 0..=15",
                 b.name
             );
@@ -625,9 +651,16 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
+            }
+            if let Some(tex) = detail {
+                writeln!(model_details, "{count} => Some({tex}),").unwrap();
+            }
+            if let Some(surface) = &s.surface {
+                let tex = b.texture_index(surface, textures);
+                writeln!(contained_surfaces, "{count} => Some({tex}),").unwrap();
             }
             let pairs: Vec<_> = s
                 .properties
@@ -663,6 +696,18 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
 }}"
     )
     .unwrap();
+    writeln!(
+        out,
+        "/// Material for an interior wall, blade, or cross.
+pub fn model_detail(state: BlockState) -> Option<u16> {{
+    match state {{ {model_details} _ => None }}
+}}
+/// Material for a state-dependent surface inside a container.
+pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
+    match state {{ {contained_surfaces} _ => None }}
+}}"
+    )
+    .unwrap();
     fs::write(dest.join("blocks.rs"), out).unwrap();
 
     let items: Items = read(&root.join("items.toml"));
@@ -679,8 +724,18 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             "items.toml: fuel must be positive"
         );
         assert!(
+            item.food_healing
+                .is_none_or(|value| item.food.is_some() && (1..=20).contains(&value)),
+            "items.toml: food healing requires food and must be 1..=20"
+        );
+        assert!(
             item.food.is_none_or(|value| (1..=20).contains(&value)),
             "items.toml: food must be 1..=20"
+        );
+        assert!(
+            item.compost_chance
+                .is_none_or(|value| (1..=100).contains(&value)),
+            "items.toml: compost_chance must be 1..=100"
         );
         assert!(
             names.insert(item.name.clone()),
@@ -759,8 +814,8 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, durability: {:?} }},",
-            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.durability
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, compost_chance: {:?}, durability: {:?} }},",
+            item.id, item.name, item.max_stack, block, item.fuel, item.food, item.food_healing, item.compost_chance, item.durability
         )
         .unwrap();
     }
@@ -782,6 +837,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
 
     generate_recipes(root, dest, &items.items);
     generate_smelting(root, dest, &items.items);
+    generate_trades(root, dest, &items.items);
 
     let biomes: Biomes = read(&root.join("biomes.toml"));
     let mut names = BTreeSet::new();
@@ -889,6 +945,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
     )
     .unwrap();
     fs::write(dest.join("biomes.rs"), out).unwrap();
+    generate_village_professions(root, dest, &biomes.biomes);
 }
 
 fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) -> u16) {
@@ -1069,6 +1126,8 @@ struct Recipes {
     #[serde(default)]
     groups: BTreeMap<String, Vec<String>>,
     recipes: Vec<Recipe>,
+    #[serde(default)]
+    stonecutting: Vec<StonecuttingRecipe>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1085,6 +1144,12 @@ struct Recipe {
 struct RecipeResult {
     item: String,
     count: u8,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StonecuttingRecipe {
+    input: String,
+    results: Vec<RecipeResult>,
 }
 fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
     let recipes: Recipes = read(&root.join("recipes.toml"));
@@ -1217,6 +1282,38 @@ fn generate_recipes(root: &Path, dest: &Path, items: &[Item]) {
         writeln!(out,"Recipe {{ width: {width}, height: {height}, ingredients: &[{ingredients}], table_only: {}, item: {}, count: {} }},", recipe.table_only, result.id, recipe.result.count).unwrap();
     }
     out.push_str("];\n");
+    out.push_str("pub const STONECUTTING: &[(u16, &[(u16, u8)])] = &[\n");
+    let mut stone_inputs = BTreeSet::new();
+    for recipe in recipes.stonecutting {
+        let input = resolve(&recipe.input);
+        assert!(
+            stone_inputs.insert(input.id),
+            "recipes.toml: duplicate stonecutting input"
+        );
+        assert!(
+            (1..=7).contains(&recipe.results.len()),
+            "recipes.toml: stonecutting allows up to seven options"
+        );
+        let mut outputs = BTreeSet::new();
+        let results: Vec<_> = recipe
+            .results
+            .into_iter()
+            .map(|result| {
+                let output = resolve(&result.item);
+                assert!(
+                    output.id != input.id && outputs.insert(output.id),
+                    "recipes.toml: duplicate or unchanged stonecutting result"
+                );
+                assert!(
+                    (1..=output.max_stack).contains(&result.count),
+                    "recipes.toml: invalid stonecutting result count"
+                );
+                (output.id, result.count)
+            })
+            .collect();
+        writeln!(out, "({}, &{results:?}),", input.id).unwrap();
+    }
+    out.push_str("];\n");
     fs::write(dest.join("recipes.rs"), out).unwrap();
 }
 
@@ -1230,11 +1327,13 @@ struct Smelting {
 struct Smelt {
     input: String,
     output: String,
+    #[serde(default)]
+    blast_furnace: bool,
 }
 fn generate_smelting(root: &Path, dest: &Path, items: &[Item]) {
     let data: Smelting = read(&root.join("smelting.toml"));
     let mut seen = BTreeSet::new();
-    let mut out = String::from("pub const RECIPES: &[(u16,u16)] = &[\n");
+    let mut out = String::from("const RECIPES: &[(u16,u16,bool)] = &[\n");
     for r in data.smelting {
         let resolve = |name: &str| {
             items
@@ -1246,7 +1345,7 @@ fn generate_smelting(root: &Path, dest: &Path, items: &[Item]) {
         let input = resolve(&r.input);
         let output = resolve(&r.output);
         assert!(seen.insert(input), "smelting.toml: duplicate input");
-        writeln!(out, "({input}, {output}),").unwrap();
+        writeln!(out, "({input}, {output}, {}),", r.blast_furnace).unwrap();
     }
     out.push_str("];\n");
     fs::write(dest.join("smelting.rs"), out).unwrap();
@@ -1317,4 +1416,170 @@ fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]
         writeln!(out, "{name:?} => &{entries:?},").unwrap();
     }
     out.push_str("_ => &[],\n}}\n");
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradeRow {
+    stage: u8,
+    payment: Vec<RecipeResult>,
+    result: RecipeResult,
+    max_uses: u8,
+}
+
+const PROFESSIONS: [&str; 13] = [
+    "armorer",
+    "weaponsmith",
+    "toolsmith",
+    "butcher",
+    "cartographer",
+    "fletcher",
+    "librarian",
+    "stonemason",
+    "leatherworker",
+    "fisherman",
+    "shepherd",
+    "farmer",
+    "cleric",
+];
+
+fn generate_trades(root: &Path, dest: &Path, items: &[Item]) {
+    let mut data: BTreeMap<String, Vec<TradeRow>> = read(&root.join("trades.toml"));
+    let mut out = String::new();
+    for profession in PROFESSIONS {
+        let rows = data
+            .remove(profession)
+            .unwrap_or_else(|| panic!("trades.toml: missing profession {profession}"));
+        assert!(
+            matches!(rows.iter().map(|row| row.stage).collect::<Vec<_>>().as_slice(),
+                [1, 1, 2, 3] | [1, 1, 2, 2, 3]),
+            "trades.toml: {profession}: expected two stage 1 rows, one or two stage 2 rows, and one stage 3 row"
+        );
+        writeln!(
+            out,
+            "pub const {}: &[Trade] = &[",
+            profession.to_uppercase()
+        )
+        .unwrap();
+        let resolve = |stack: &RecipeResult| {
+            let item = items
+                .iter()
+                .find(|item| item.name == stack.item)
+                .unwrap_or_else(|| {
+                    panic!("trades.toml: {profession}: unknown item {}", stack.item)
+                });
+            assert!(
+                (1..=item.max_stack).contains(&stack.count),
+                "trades.toml: {profession}: invalid stack count for {}",
+                stack.item
+            );
+            (item.id, stack.count)
+        };
+        for row in rows {
+            assert!(
+                (1..=2).contains(&row.payment.len()) && row.max_uses > 0,
+                "trades.toml: {profession}: expected one or two payments and a positive use limit"
+            );
+            assert!(
+                row.result.item == "emerald"
+                    || row.payment.iter().any(|stack| stack.item == "emerald"),
+                "trades.toml: {profession}: trade must use emeralds"
+            );
+            let first = resolve(&row.payment[0]);
+            let second = row.payment.get(1).map_or_else(
+                || "None".to_owned(),
+                |stack| format!("Some({:?})", resolve(stack)),
+            );
+            let result = resolve(&row.result);
+            writeln!(out, "Trade {{ stage: {}, payment: [Some({first:?}), {second}], result: {result:?}, max_uses: {} }},",
+                row.stage, row.max_uses).unwrap();
+        }
+        out.push_str("];\n");
+    }
+    assert!(
+        data.is_empty(),
+        "trades.toml: unknown professions {:?}",
+        data.keys()
+    );
+    fs::write(dest.join("trades.rs"), out).unwrap();
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VillageProfessions {
+    default: BTreeMap<String, u8>,
+    #[serde(default)]
+    groups: Vec<VillageProfessionGroup>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VillageProfessionGroup {
+    name: String,
+    biomes: Vec<String>,
+    weights: BTreeMap<String, u8>,
+}
+
+fn generate_village_professions(root: &Path, dest: &Path, biomes: &[Biome]) {
+    let path = root.join("village_professions.toml");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let source =
+        fs::read_to_string(path).unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
+    let data: VillageProfessions =
+        toml::from_str(&source).unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
+    let weights = |name: &str, mut map: BTreeMap<String, u8>| {
+        let weights = PROFESSIONS.map(|profession| {
+            let weight = map.remove(profession).unwrap_or_else(|| {
+                panic!("village_professions.toml: {name}: missing profession {profession}")
+            });
+            assert!(
+                (1..=10).contains(&weight),
+                "village_professions.toml: {name}: {profession} weight must be in 1..=10"
+            );
+            weight
+        });
+        assert!(
+            map.is_empty(),
+            "village_professions.toml: {name}: unknown professions {:?}",
+            map.keys()
+        );
+        weights
+    };
+    let defaults = weights("default", data.default);
+    let mut out = String::from(
+        "fn profile(biome: u16) -> (&'static str, &'static [u8; PROFESSIONS]) { match biome {\n",
+    );
+    let mut names = BTreeSet::new();
+    let mut assigned_biomes = BTreeSet::new();
+    for group in data.groups {
+        let name = group.name;
+        assert!(
+            names.insert(name.clone()),
+            "village_professions.toml: duplicate group name {name}"
+        );
+        let weights = weights(&name, group.weights);
+        let mut ids = Vec::new();
+        for biome in group.biomes {
+            let (id, entry) = biomes
+                .iter()
+                .enumerate()
+                .find(|(_, entry)| entry.name == biome)
+                .unwrap_or_else(|| panic!("village_professions.toml: unknown biome {biome}"));
+            assert!(
+                entry.generator == 3 && matches!(entry.terrain.as_str(), "Land" | "Highland" | "Mountain"),
+                "village_professions.toml: {biome} must be a generator 3 Land, Highland or Mountain biome"
+            );
+            assert!(
+                assigned_biomes.insert(id),
+                "village_professions.toml: duplicate biome {biome}"
+            );
+            ids.push(id.to_string());
+        }
+        if !ids.is_empty() {
+            writeln!(out, "{} => ({name:?}, &{weights:?}),", ids.join(" | ")).unwrap();
+        }
+    }
+    writeln!(out, "_ => (\"default\", &{defaults:?}),\n}}}}").unwrap();
+    fs::write(dest.join("village_professions.rs"), out)
+        .unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
 }

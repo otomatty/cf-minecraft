@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -26,7 +26,14 @@ const mobHitboxes = [
 	{ width: 1.4, height: 0.9 },
 	{ width: 0.8, height: 0.8 },
 	{ width: 0.5, height: 0.9 },
+	{ width: 0.6, height: 1.95 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
+
+const babyVillagerHitbox = { width: 0.4, height: 0.95 };
+
+function mobHitbox({ kind, baby }: { kind: MobKind; baby?: boolean }) {
+	return kind === 10 && baby ? babyVillagerHitbox : mobHitboxes[kind];
+}
 
 interface TargetPosition {
 	id: number;
@@ -35,11 +42,12 @@ interface TargetPosition {
 
 interface MobPosition extends TargetPosition {
 	kind: MobKind;
+	baby?: boolean;
 }
 
 /** Find the first mob hit by a unit ray, using the server's foot-centered hitbox. */
 export function aimedMob(origin: readonly number[], dir: readonly number[], mobs: readonly MobPosition[], reach: number): { id: number; distance: number } | null {
-	return aimedEntity(origin, dir, mobs, reach, mob => mobHitboxes[mob.kind]);
+	return aimedEntity(origin, dir, mobs, reach, mobHitbox);
 }
 
 function aimedEntity<T extends TargetPosition>(origin: readonly number[], dir: readonly number[], entities: readonly T[], reach: number, hitbox: (entity: T) => { width: number; height: number }): { id: number; distance: number } | null {
@@ -211,6 +219,9 @@ export interface RenderMob extends RenderPose {
 	burning?: boolean;
 	woolColor?: WoolColor;
 	sheared?: boolean;
+	profession?: number;
+	villagerBiome?: number;
+	baby?: boolean;
 }
 
 export interface RenderPlayer extends RenderPose {
@@ -222,8 +233,9 @@ export interface RenderPlayer extends RenderPose {
 	armor?: readonly (ArmorSkin | undefined)[];
 }
 
-export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
-	const { width, height } = mobHitboxes[kind];
+export function mobInFrustum(mob: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
+	const { kind, position: [x, y, z] } = mob;
+	const { width, height } = mobHitbox(mob);
 	// Animated limbs, held items and swelling can extend past the hitbox.
 	const half = width / 2 + 1;
 	const below = kind === 8 ? 1.25 : 0.125;
@@ -235,10 +247,11 @@ export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: read
 export function flameVertices(mobs: readonly RenderMob[], camera: readonly number[], timeMs: number, firstFrame: number, frameCount: number): Float32Array {
 	const out: number[] = [];
 	const frame = Math.floor(timeMs / 90);
-	for (const { burning, kind, position } of mobs) {
+	for (const mob of mobs) {
+		const { burning, position } = mob;
 		if (!burning) continue;
 		const [x, y, z] = position.map((value, axis) => value - camera[axis]);
-		const { width, height } = mobHitboxes[kind];
+		const { width, height } = mobHitbox(mob);
 		const half = width * 0.62;
 		for (const direction of [-1, 1]) {
 			const dz = direction * half;
@@ -327,11 +340,15 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const arm = bone.name === "rightArm" || bone.name === "leftArm";
 		const legacyArm = custom === "legacySlim" && arm;
 		const cubes = bone.neverRender ? [] : (bone.cubes ?? []).map(cube => compileCube(cube, bone, uvWidth, uvHeight, legacyArm));
+		const clothing = name === "villager" && !marker && !bone.neverRender ? [0.06, 0.12].map(offset =>
+			(bone.cubes ?? []).map(cube => compileCube({
+				...cube, inflate: (cube.inflate ?? bone.inflate ?? 0) + offset,
+			}, bone, uvWidth, uvHeight))) : [];
 		const armor = name === "player" ? playerArmorCubes(bone).map(({ slot, cube }) => ({
 			slot, cube: compileCube(cube, bone, atlasWidth, atlasHeight, arm),
 		})) : [];
 		for (const cube of cubes) restPoints.push(...cube.points.map(pose));
-		return { bone, parent, rotation, walkPitch, walkYaw, swimYaw, cubes, armor };
+		return { bone, parent, rotation, walkPitch, walkYaw, swimYaw, cubes, armor, clothing };
 	});
 	const floats = bones.reduce((sum, { cubes }) => sum +
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
@@ -344,7 +361,7 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 	// Blend the outer layer over the opaque body, while keeping the bone hierarchy in pose order.
 	const drawOrder = bones.map((_, index) => index);
 	if (custom) drawOrder.sort((a, b) => Number(playerOverlays.has(bones[a].bone.name)) - Number(playerOverlays.has(bones[b].bone.name)));
-	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, hasBow: name === "skeleton" && !marker };
+	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, headScale: 1, hasBow: name === "skeleton" && !marker };
 }
 
 const markerSkin = { width: TEX_SIZE, height: TEX_SIZE, pixels: missingTile };
@@ -389,9 +406,22 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		} else if (name === "spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
-		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" });
+		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" || name === "villager" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
+	const adultVillager = mobs[10];
+	const babyVillager = assets.has("villager/baby") || adultVillager.marker
+		? compile("villager", babyVillagerHitbox, "villager/baby")
+		: { ...adultVillager, scale: adultVillager.scale * 0.5, headScale: 1.4 };
+	const clothingLayer = (key: string, baseKey = "villager") => {
+		const texture = assets.get(key)?.texture;
+		const base = assets.get(baseKey)?.texture;
+		if (!texture || !base || texture.width !== base.width || texture.height !== base.height) return undefined;
+		return skins.push(texture) - 1;
+	};
+	const babyVillagerBiomes = babyVillagerBiomeAssets.map(key => clothingLayer(key, "villager/baby"));
+	const villagerBiomes = villagerBiomeAssets.map(key => clothingLayer(key));
+	const villagerProfessions = villagerProfessionAssets.map(key => clothingLayer(key));
 	const player = compile("player", playerHitbox, "player", classicAsset);
 	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
@@ -418,7 +448,8 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		armorLayers.set(path, skins.length);
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
-	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep };
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy,
+		shearedSheep, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
 }
 
 export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
@@ -436,14 +467,20 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
 	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
-		if (!("kind" in mob)) return playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin);
+		if (!("kind" in mob)) return { ...(playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin)), overlays: [] };
+		if (mob.kind === 10 && mob.baby) {
+			const model = models.babyVillager;
+			return { model, layer: model.layer, overlays: [models.babyVillagerBiomes[mob.villagerBiome ?? 0]] };
+		}
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
-		return { model, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
+		const overlays = mob.kind === 10 ? [models.villagerBiomes[mob.villagerBiome ?? 0]] : [];
+		if (mob.kind === 10 && mob.profession) overlays.push(models.villagerProfessions[mob.profession - 1]);
+		return { model, overlays, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
 	});
-	const out = new Float32Array(draws.reduce((sum, { model }) => sum + model.floats, 0));
+	const out = new Float32Array(draws.reduce((sum, { model, overlays }) => sum + model.floats * (1 + overlays.filter(layer => layer !== undefined).length), 0));
 	let i = 0;
 	for (const [index, mob] of mobs.entries()) {
-		const { model: { bones, drawOrder, scale, floor, centerZ, marker, hasBow }, layer: skinLayer } = draws[index];
+		const { model: { bones, drawOrder, scale, floor, centerZ, marker, headScale, hasBow }, layer: skinLayer, overlays } = draws[index];
 		const headPitch = "pitch" in mob ? mob.pitch : 0;
 		const fuse = Math.min(("fuse" in mob ? mob.fuse : undefined) ?? 0, 30);
 		const swell = marker ? 1 : 1 + 0.2 * fuse / 30;
@@ -471,6 +508,11 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 				pose = rotate(bone.pivot, rotation, 0, radial);
 			} else {
 				pose = rotate(bone.pivot, rotation, pitch, base, walkYaw * stride);
+			}
+			if (headScale !== 1 && bone.name === "head") {
+				const headPose = pose;
+				const [px, py, pz] = bone.pivot;
+				pose = ([x, y, z]) => headPose([px + (x - px) * headScale, py + (y - py) * headScale, pz + (z - pz) * headScale]);
 			}
 			poses.push(pose);
 			if (sprites && hasBow && bone.name === skeletonBow.bone) {
@@ -514,6 +556,14 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 				const skin = armor[slot];
 				const layer = skin && models.armorLayers.get(skin);
 				if (layer !== undefined) writeCube(cube, pose, layer, armorVertices, armorVertices.length);
+			}
+		}
+		for (const [overlay, layer] of overlays.entries()) {
+			if (layer === undefined) continue;
+			for (const boneIndex of drawOrder) {
+				for (const cube of bones[boneIndex].clothing[overlay] ?? []) {
+					i = writeCube(cube, poses[boneIndex], layer, out, i);
+				}
 			}
 		}
 	}

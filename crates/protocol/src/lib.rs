@@ -8,9 +8,35 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 39;
-/// Item ID, count, and accumulated damage.
+pub const PROTOCOL_VERSION: u32 = 45;
+/// Maximum generator ID accepted by the cartography map packet.
+pub const MAX_GENERATOR_ID: u8 = 5;
+pub const SCREEN_BLAST_FURNACE: u8 = 4;
+pub const SCREEN_SMOKER: u8 = 5;
+pub const SCREEN_BARREL: u8 = 6;
+pub const SCREEN_GRINDSTONE: u8 = 7;
+pub const SCREEN_SMITHING_TABLE: u8 = 8;
+pub const SCREEN_STONECUTTER: u8 = 9;
+pub const SCREEN_LOOM: u8 = 10;
+pub const SCREEN_FLETCHING_TABLE: u8 = 11;
+pub const SCREEN_BREWING_STAND: u8 = 12;
+pub const SCREEN_CARTOGRAPHY_TABLE: u8 = 13;
+pub const SCREEN_LECTERN: u8 = 14;
+pub const SCREEN_TRADING: u8 = 15;
+/// Trade choices are virtual slots following the two payment slots.
+pub const TRADE_CHOICE_START: u8 = 43;
+/// Stonecutter choices are virtual slots in the workstation's table payload.
+pub const STONECUTTER_CHOICE_START: u8 = 43;
+pub const STONECUTTER_CHOICE_COUNT: usize = 7;
+/// Item ID, count, and accumulated damage or map number.
 pub type ItemStack = (u16, u8, u16);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TradeOffer {
+    pub payment: [Option<ItemStack>; 2],
+    pub result: ItemStack,
+    pub remaining: u8,
+}
 
 pub const MAX_HEALTH: u8 = 20;
 pub const MAX_FOOD: u8 = 20;
@@ -64,6 +90,7 @@ pub enum MobKind {
     Spider = 7,
     Squid = 8,
     Bat = 9,
+    Villager = 10,
 }
 
 impl MobKind {
@@ -83,6 +110,77 @@ impl MobKind {
             7 => Ok(Self::Spider),
             8 => Ok(Self::Squid),
             9 => Ok(Self::Bat),
+            10 => Ok(Self::Villager),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum VillagerProfession {
+    #[default]
+    Unemployed = 0,
+    Armorer = 1,
+    Weaponsmith = 2,
+    Toolsmith = 3,
+    Butcher = 4,
+    Cartographer = 5,
+    Fletcher = 6,
+    Librarian = 7,
+    Stonemason = 8,
+    Leatherworker = 9,
+    Fisherman = 10,
+    Shepherd = 11,
+    Farmer = 12,
+    Cleric = 13,
+}
+
+impl VillagerProfession {
+    pub fn from_wire_id(id: u8) -> Result<Self, DecodeError> {
+        match id {
+            0 => Ok(Self::Unemployed),
+            1 => Ok(Self::Armorer),
+            2 => Ok(Self::Weaponsmith),
+            3 => Ok(Self::Toolsmith),
+            4 => Ok(Self::Butcher),
+            5 => Ok(Self::Cartographer),
+            6 => Ok(Self::Fletcher),
+            7 => Ok(Self::Librarian),
+            8 => Ok(Self::Stonemason),
+            9 => Ok(Self::Leatherworker),
+            10 => Ok(Self::Fisherman),
+            11 => Ok(Self::Shepherd),
+            12 => Ok(Self::Farmer),
+            13 => Ok(Self::Cleric),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum VillagerBiome {
+    #[default]
+    Plains = 0,
+    Desert = 1,
+    Jungle = 2,
+    Savanna = 3,
+    Snow = 4,
+    Swamp = 5,
+    Taiga = 6,
+}
+
+impl VillagerBiome {
+    pub fn from_wire_id(id: u8) -> Result<Self, DecodeError> {
+        match id {
+            0 => Ok(Self::Plains),
+            1 => Ok(Self::Desert),
+            2 => Ok(Self::Jungle),
+            3 => Ok(Self::Savanna),
+            4 => Ok(Self::Snow),
+            5 => Ok(Self::Swamp),
+            6 => Ok(Self::Taiga),
             _ => Err(DecodeError),
         }
     }
@@ -514,6 +612,17 @@ pub enum S2C {
         color: WoolColor,
         sheared: bool,
     },
+    /// Sent after a villager spawns and whenever its profession or age group changes.
+    VillagerAppearance {
+        id: u32,
+        profession: VillagerProfession,
+        biome: VillagerBiome,
+        baby: bool,
+    },
+    /// Sent once per parent when a villager is born.
+    VillagerHearts {
+        id: u32,
+    },
     /// Blast center. Sent once on the tick the explosion happens.
     Explosion {
         center: [f64; 3],
@@ -535,6 +644,26 @@ pub enum S2C {
         crafting: [Option<ItemStack>; 4],
         result: Option<ItemStack>,
         cursor: Option<ItemStack>,
+    },
+    TradeOffers {
+        stage: u8,
+        selected: Option<u8>,
+        offers: Vec<TradeOffer>,
+    },
+    MapData {
+        number: u16,
+        ax: i32,
+        az: i32,
+        x0: u8,
+        z0: u8,
+        w: u8,
+        h: u8,
+        pixels: Vec<u8>,
+    },
+    CartographyMap {
+        generator: u8,
+        x: i32,
+        z: i32,
     },
     Welcome {
         seed: i64,
@@ -639,6 +768,11 @@ pub mod id {
     pub const S2C_SLEEPING: u8 = 0x1f;
     pub const S2C_WEATHER: u8 = 0x20;
     pub const S2C_PLAYER_ARMOR: u8 = 0x21;
+    pub const S2C_CARTOGRAPHY_MAP: u8 = 0x22;
+    pub const S2C_VILLAGER_APPEARANCE: u8 = 0x23;
+    pub const S2C_TRADE_OFFERS: u8 = 0x24;
+    pub const S2C_VILLAGER_HEARTS: u8 = 0x25;
+    pub const S2C_MAP_DATA: u8 = 0x26;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1043,6 +1177,22 @@ impl S2C {
                 w.u8(*color as u8);
                 w.u8(u8::from(*sheared));
             }
+            S2C::VillagerAppearance {
+                id: entity,
+                profession,
+                biome,
+                baby,
+            } => {
+                w.u8(id::S2C_VILLAGER_APPEARANCE);
+                w.i32(*entity as i32);
+                w.u8(*profession as u8);
+                w.u8(*biome as u8);
+                w.u8(u8::from(*baby));
+            }
+            S2C::VillagerHearts { id: entity } => {
+                w.u8(id::S2C_VILLAGER_HEARTS);
+                w.i32(*entity as i32);
+            }
             S2C::Explosion { center } => {
                 w.u8(id::S2C_EXPLOSION);
                 for value in center {
@@ -1054,6 +1204,48 @@ impl S2C {
                 w.i32(*entity as i32);
             }
 
+            S2C::TradeOffers {
+                stage,
+                selected,
+                offers,
+            } => {
+                w.u8(id::S2C_TRADE_OFFERS);
+                w.u8(*stage);
+                w.u8(selected.unwrap_or(u8::MAX));
+                w.u8(offers.len() as u8);
+                for offer in offers {
+                    for payment in offer.payment {
+                        write_stack(&mut w, payment);
+                    }
+                    write_stack(&mut w, Some(offer.result));
+                    w.u8(offer.remaining);
+                }
+            }
+            S2C::MapData {
+                number,
+                ax,
+                az,
+                x0,
+                z0,
+                w: width,
+                h,
+                pixels,
+            } => {
+                w.u8(id::S2C_MAP_DATA);
+                w.u16(*number);
+                w.i32(*ax);
+                w.i32(*az);
+                for field in [x0, z0, width, h] {
+                    w.u8(*field);
+                }
+                w.raw(pixels);
+            }
+            S2C::CartographyMap { generator, x, z } => {
+                w.u8(id::S2C_CARTOGRAPHY_MAP);
+                w.u8(*generator);
+                w.i32(*x);
+                w.i32(*z);
+            }
             S2C::Inventory {
                 armor,
                 furnace,
@@ -1333,12 +1525,83 @@ impl S2C {
                 };
                 S2C::SheepAppearance { id, color, sheared }
             }
+            id::S2C_VILLAGER_APPEARANCE => S2C::VillagerAppearance {
+                id: entity_id(&mut r)?,
+                profession: VillagerProfession::from_wire_id(r.u8()?)?,
+                biome: VillagerBiome::from_wire_id(r.u8()?)?,
+                baby: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError),
+                },
+            },
+            id::S2C_VILLAGER_HEARTS => S2C::VillagerHearts {
+                id: entity_id(&mut r)?,
+            },
             id::S2C_EXPLOSION => S2C::Explosion {
                 center: entity_pos(&mut r)?,
             },
             id::S2C_ENTITY_REMOVE => S2C::EntityRemove {
                 id: entity_id(&mut r)?,
             },
+            id::S2C_TRADE_OFFERS => {
+                let (stage, selected, count) = (r.u8()?, r.u8()?, r.u8()?);
+                if !(1..=3).contains(&stage)
+                    || !(1..=world::trades::MAX_OFFERS).contains(&usize::from(count))
+                    || (selected != u8::MAX && selected >= count)
+                {
+                    return Err(DecodeError);
+                }
+                let mut offers = Vec::with_capacity(usize::from(count));
+                for _ in 0..count {
+                    let first = read_stack(&mut r)?.ok_or(DecodeError)?;
+                    let second = read_stack(&mut r)?;
+                    let result = read_stack(&mut r)?.ok_or(DecodeError)?;
+                    offers.push(TradeOffer {
+                        payment: [Some(first), second],
+                        result,
+                        remaining: r.u8()?,
+                    });
+                }
+                S2C::TradeOffers {
+                    stage,
+                    selected: (selected != u8::MAX).then_some(selected),
+                    offers,
+                }
+            }
+            id::S2C_MAP_DATA => {
+                let (number, ax, az) = (r.u16()?, r.i32()?, r.i32()?);
+                let (x0, z0, w, h) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+                if number == 0
+                    || w == 0
+                    || h == 0
+                    || u16::from(x0) + u16::from(w) > 128
+                    || u16::from(z0) + u16::from(h) > 128
+                    || r.remaining() != usize::from(w) * usize::from(h)
+                {
+                    return Err(DecodeError);
+                }
+                S2C::MapData {
+                    number,
+                    ax,
+                    az,
+                    x0,
+                    z0,
+                    w,
+                    h,
+                    pixels: r.rest().to_vec(),
+                }
+            }
+            id::S2C_CARTOGRAPHY_MAP => {
+                let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
+                if generator > MAX_GENERATOR_ID
+                    || x.unsigned_abs() > 30_000_000
+                    || z.unsigned_abs() > 30_000_000
+                {
+                    return Err(DecodeError);
+                }
+                S2C::CartographyMap { generator, x, z }
+            }
             id::S2C_INVENTORY => {
                 let selected = r.u8()?;
                 let n = r.u8()?;
@@ -1353,7 +1616,7 @@ impl S2C {
                     *slot = read_stack(&mut r)?;
                 }
                 let screen = r.u8()?;
-                if screen > 3 {
+                if screen > SCREEN_TRADING {
                     return Err(DecodeError);
                 }
                 let mut table = [None; 9];
@@ -1364,11 +1627,18 @@ impl S2C {
                 let burn = r.u16()?;
                 let total = r.u16()?;
                 let progress = r.u16()?;
+                let smelt_ticks = match screen {
+                    2 => world::smelting::SMELT_TICKS,
+                    SCREEN_BLAST_FURNACE | SCREEN_SMOKER => world::smelting::FAST_SMELT_TICKS,
+                    _ => 0,
+                };
                 if burn > total
                     || total > MAX_FURNACE_DISPLAY_TICKS
-                    || progress >= world::smelting::SMELT_TICKS
-                    || (screen != 2
-                        && (furnace != [None; 3] || burn != 0 || total != 0 || progress != 0))
+                    || if smelt_ticks == 0 {
+                        furnace != [None; 3] || burn != 0 || total != 0 || progress != 0
+                    } else {
+                        progress >= smelt_ticks
+                    }
                 {
                     return Err(DecodeError);
                 }
@@ -1376,7 +1646,7 @@ impl S2C {
                 for slot in chest.iter_mut() {
                     *slot = read_stack(&mut r)?;
                 }
-                if screen != 3 && chest.iter().any(Option::is_some) {
+                if !matches!(screen, 3 | SCREEN_BARREL) && chest.iter().any(Option::is_some) {
                     return Err(DecodeError);
                 }
                 let mut armor = [None; ARMOR_SLOT_COUNT];
@@ -1532,10 +1802,9 @@ fn read_stack(r: &mut Reader<'_>) -> Result<Option<ItemStack>, DecodeError> {
     if (item, count, damage) == (0, 0, 0) {
         return Ok(None);
     }
-    if !world::items::info(item).is_some_and(|info| {
-        (1..=info.max_stack).contains(&count)
-            && info.durability.map_or(damage == 0, |max| damage < max)
-    }) {
+    if !world::items::info(item)
+        .is_some_and(|info| (1..=info.max_stack).contains(&count) && info.accepts_damage(damage))
+    {
         return Err(DecodeError);
     }
     Ok(Some((item, count, damage)))
@@ -1746,7 +2015,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2003,7 +2272,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2022,7 +2291,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2057,7 +2326,7 @@ mod tests {
             if tag == 0x0d {
                 assert_eq!(bytes[5], 0);
                 let mut bad = bytes.clone();
-                bad[5] = 10;
+                bad[5] = 11;
                 assert!(S2C::decode(&bad).is_err());
             }
             let mut trailing = bytes;
@@ -2124,7 +2393,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 4));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        bytes[5] = 10;
+        bytes[5] = 11;
         assert!(S2C::decode(&bytes).is_err());
     }
 
@@ -2219,7 +2488,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 6));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        bytes[5] = 10;
+        bytes[5] = 11;
         assert!(S2C::decode(&bytes).is_err());
 
         for ticks in [0, 1, 30] {
@@ -2252,7 +2521,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2268,7 +2537,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2283,8 +2552,155 @@ mod tests {
     }
 
     #[test]
+    fn trading_offers_round_trip_and_reject_invalid_payloads() {
+        let emerald = world::items::by_name("emerald").unwrap();
+        let feather = world::items::by_name("feather").unwrap();
+        let arrow = world::items::by_name("arrow").unwrap();
+        let packet = S2C::TradeOffers {
+            stage: 3,
+            selected: Some(0),
+            offers: vec![TradeOffer {
+                payment: [Some((emerald, 2, 0)), Some((feather, 4, 0))],
+                result: (arrow, 32, 0),
+                remaining: 0,
+            }],
+        };
+        let bytes = packet.encode();
+        assert_eq!(bytes[0], 0x24);
+        assert_eq!(S2C::decode(&bytes), Ok(packet));
+        for end in 0..bytes.len() {
+            assert!(S2C::decode(&bytes[..end]).is_err());
+        }
+        for (offset, value) in [(1, 0), (1, 4), (2, 1), (3, 0), (3, 6), (6, 0), (16, 65)] {
+            let mut corrupt = bytes.clone();
+            corrupt[offset] = value;
+            assert!(S2C::decode(&corrupt).is_err());
+        }
+    }
+
+    #[test]
+    fn map_data_round_trips_full_and_partial_updates() {
+        for (x0, z0, w, h) in [(0, 0, 128, 128), (120, 124, 8, 4), (127, 127, 1, 1)] {
+            let packet = S2C::MapData {
+                number: u16::MAX,
+                ax: i32::MIN,
+                az: i32::MAX,
+                x0,
+                z0,
+                w,
+                h,
+                pixels: (0..usize::from(w) * usize::from(h))
+                    .map(|i| i as u8)
+                    .collect(),
+            };
+            let bytes = packet.encode();
+            assert_eq!(bytes[0], 0x26);
+            assert_eq!(S2C::decode(&bytes), Ok(packet));
+        }
+    }
+
+    #[test]
+    fn map_data_rejects_invalid_rectangles_and_payload_lengths() {
+        let bytes = S2C::MapData {
+            number: 1,
+            ax: -2,
+            az: 3,
+            x0: 120,
+            z0: 120,
+            w: 8,
+            h: 8,
+            pixels: vec![26; 64],
+        }
+        .encode();
+        for (offset, value) in [
+            (2, 0),
+            (11, 121),
+            (12, 121),
+            (11, 255),
+            (13, 0),
+            (14, 0),
+            (13, 129),
+            (14, 129),
+        ] {
+            let mut invalid = bytes.clone();
+            invalid[offset] = value;
+            assert!(
+                S2C::decode(&invalid).is_err(),
+                "byte {offset} value {value}"
+            );
+        }
+        for len in 0..bytes.len() {
+            assert!(S2C::decode(&bytes[..len]).is_err());
+        }
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert!(S2C::decode(&trailing).is_err());
+    }
+
+    #[test]
+    fn dropped_map_stacks_keep_the_full_damage_range_on_the_wire() {
+        for damage in [0, 1, u16::MAX] {
+            let packet = S2C::EntitySpawn {
+                id: 1,
+                kind: 0,
+                item: world::items::FILLED_MAP,
+                count: 64,
+                damage,
+                x: 0.5,
+                y: 0.0,
+                z: 0.5,
+            };
+            assert_eq!(S2C::decode(&packet.encode()), Ok(packet));
+        }
+    }
+
+    #[test]
+    fn protocol_44_villager_spawn_and_appearance_round_trip() {
+        assert_eq!(PROTOCOL_VERSION, 45);
+        let spawn = S2C::MobSpawn {
+            id: 12,
+            kind: MobKind::Villager,
+            x: 4.5,
+            y: -60.0,
+            z: 8.5,
+            yaw: 180.0,
+        };
+        let bytes = spawn.encode();
+        assert_eq!((bytes.len(), bytes[5]), (34, 10));
+        assert_eq!(S2C::decode(&bytes), Ok(spawn));
+        for profession in 0..=13 {
+            for biome in 0..=6 {
+                for baby in [false, true] {
+                    let packet = S2C::VillagerAppearance {
+                        id: 12,
+                        profession: VillagerProfession::from_wire_id(profession).unwrap(),
+                        biome: VillagerBiome::from_wire_id(biome).unwrap(),
+                        baby,
+                    };
+                    let bytes = [0x23, 0, 0, 0, 12, profession, biome, u8::from(baby)];
+                    assert_eq!(packet.encode(), bytes);
+                    assert_eq!(S2C::decode(&bytes), Ok(packet));
+                }
+            }
+        }
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 14, 0, 0]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 7, 0]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 0, 2]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn villager_hearts_round_trip_and_validate_id() {
+        let packet = S2C::VillagerHearts { id: 0x89ab_cdef };
+        let bytes = [0x25, 0x89, 0xab, 0xcd, 0xef];
+        assert_eq!(packet.encode(), bytes);
+        assert_eq!(S2C::decode(&bytes), Ok(packet));
+        assert!(S2C::decode(&[0x25, 0, 0, 0, 0]).is_err());
+    }
+
+    #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2296,7 +2712,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 7));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        for invalid in [10, u8::MAX] {
+        for invalid in [11, u8::MAX] {
             bytes[5] = invalid;
             assert!(S2C::decode(&bytes).is_err());
         }
@@ -2319,7 +2735,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2357,7 +2773,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2381,7 +2797,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2473,7 +2889,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2487,7 +2903,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -2605,6 +3021,35 @@ mod tests {
     }
 
     #[test]
+    fn cartography_map_coordinates_round_trip_and_validate() {
+        let packet = S2C::CartographyMap {
+            generator: 3,
+            x: -412,
+            z: 87,
+        };
+        let bytes = packet.encode();
+        assert_eq!(bytes[0], id::S2C_CARTOGRAPHY_MAP);
+        assert_eq!(S2C::decode(&bytes), Ok(packet));
+        for end in 0..bytes.len() {
+            assert!(S2C::decode(&bytes[..end]).is_err());
+        }
+        for generator in [4, 5] {
+            let village = S2C::CartographyMap {
+                generator,
+                x: -412,
+                z: 87,
+            };
+            assert_eq!(S2C::decode(&village.encode()), Ok(village));
+        }
+        let mut bad = bytes;
+        bad[1] = MAX_GENERATOR_ID + 1;
+        assert!(S2C::decode(&bad).is_err());
+        bad[1] = 0;
+        bad[2..6].copy_from_slice(&i32::MIN.to_be_bytes());
+        assert!(S2C::decode(&bad).is_err());
+    }
+
+    #[test]
     fn table_packets_validate_screen_stacks_and_exact_lengths() {
         let use_block = C2S::UseBlock {
             x: i32::MIN,
@@ -2644,7 +3089,7 @@ mod tests {
         };
         let bytes = p.encode();
         assert_eq!(S2C::decode(&bytes), Ok(p));
-        for screen in 4..=255 {
+        for screen in SCREEN_TRADING + 1..=u8::MAX {
             let mut bad = bytes.clone();
             bad[213] = screen;
             assert!(S2C::decode(&bad).is_err());
@@ -2690,6 +3135,15 @@ mod tests {
         }
         let bytes = p.encode();
         assert_eq!(S2C::decode(&bytes), Ok(p));
+        for screen in [SCREEN_BLAST_FURNACE, SCREEN_SMOKER] {
+            let mut fast = bytes.clone();
+            fast[213] = screen;
+            assert!(
+                matches!(S2C::decode(&fast), Ok(S2C::Inventory { screen: actual, .. }) if actual == screen)
+            );
+            fast[278..280].copy_from_slice(&world::smelting::FAST_SMELT_TICKS.to_be_bytes());
+            assert!(S2C::decode(&fast).is_err());
+        }
         for (offset, value) in [
             (213, 0),
             (259, 255),
@@ -2798,6 +3252,11 @@ mod tests {
         assert_eq!(&bytes[280..285], &[0, 1, 64, 0, 0]);
         assert_eq!(&bytes[413..415], &[0, 28]);
         assert_eq!(S2C::decode(&bytes), Ok(packet));
+        let mut barrel = bytes.clone();
+        barrel[213] = SCREEN_BARREL;
+        assert!(
+            matches!(S2C::decode(&barrel), Ok(S2C::Inventory { screen: SCREEN_BARREL, chest: actual, .. }) if *actual == chest)
+        );
         for (offset, value) in [(213, 0), (213, 1), (213, 2), (213, 4), (282, 65), (414, 48)] {
             let mut bad = bytes.clone();
             bad[offset] = value;
@@ -2879,7 +3338,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 39);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

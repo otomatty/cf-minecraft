@@ -986,3 +986,32 @@ result = { item = "black_dye", count = 1 }
 pattern = ["SS", "SS"]
 key = { S = "red_sand" }
 result = { item = "red_sandstone", count = 1 }
+
+# Stonecutter options in display order. Each operation consumes one input.
+[[stonecutting]]
+input = "cobblestone"
+results = [{ item = "cobblestone_stairs", count = 1 }, { item = "cobblestone_slab", count = 2 }]
+
+[[stonecutting]]
+input = "stone"
+results = [{ item = "stone_bricks", count = 1 }, { item = "smooth_stone", count = 1 }]
+
+[[stonecutting]]
+input = "stone_bricks"
+results = [{ item = "chiseled_stone_bricks", count = 1 }]
+
+[[stonecutting]]
+input = "andesite"
+results = [{ item = "polished_andesite", count = 1 }]
+
+[[stonecutting]]
+input = "diorite"
+results = [{ item = "polished_diorite", count = 1 }]
+
+[[stonecutting]]
+input = "granite"
+results = [{ item = "polished_granite", count = 1 }]
+
+[[recipes]]
+ingredients = ["wheat", "wheat", "wheat", "coal"]
+result = { item = "empty_map", count = 1 }

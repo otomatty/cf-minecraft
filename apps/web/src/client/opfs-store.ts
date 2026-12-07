@@ -1,6 +1,6 @@
-import { decodeArchive, encodeArchive, isRegionName, type ArchiveEntry, MAX_ARCHIVE_BYTES } from "../shared/world-archive.ts";
+import { decodeArchive, encodeArchive, isRegionName, mapFileNumber, type ArchiveEntry, MAX_ARCHIVE_BYTES } from "../shared/world-archive.ts";
 import { CorruptRegionError, RegionCodec } from "../shared/region-codec.ts";
-import { parseWeather } from "../shared/server-core.ts";
+import { parseWeather, type ServerCore } from "../shared/server-core.ts";
 
 export interface Meta {
 	gameMode?: "creative" | "survival";
@@ -242,7 +242,7 @@ export class OpfsStore {
 			const entries: ArchiveEntry[] = [];
 			let size = 12;
 			for await (const name of this.dir.keys()) {
-				if (name !== "meta.json" && name !== "player.dat" && !isRegionName(name)) continue;
+				if (name !== "meta.json" && name !== "player.dat" && !isRegionName(name) && mapFileNumber(name) === null) continue;
 				const file = await (await this.dir.getFileHandle(name)).getFile();
 				size += 10 + new TextEncoder().encode(name).length + file.size;
 				if (size > MAX_ARCHIVE_BYTES) throw new Error("アーカイブは 1 GiB 以下にしてください");
@@ -259,7 +259,7 @@ export class OpfsStore {
 		const entries = decodeArchive(bytes);
 		const meta = parseMeta(entries.find(entry => entry.name === "meta.json")!.data, true);
 		for (const { name, data } of entries) {
-			if (name === "meta.json" || name === "player.dat") continue;
+			if (!isRegionName(name)) continue;
 			const input = new Uint8Array(8 + 49152);
 			new DataView(input.buffer).setUint32(0, data.length, true);
 			input.set(data.subarray(0, 49152), 8);
@@ -313,6 +313,26 @@ export class OpfsStore {
 		return run;
 	}
 
+	async loadMaps(core: Pick<ServerCore, "loadMap">): Promise<void> {
+		const numbers: number[] = [];
+		for await (const name of this.dir.keys()) {
+			const number = mapFileNumber(name);
+			if (number !== null) numbers.push(number);
+		}
+		numbers.sort((a, b) => a - b);
+		for (const number of numbers) {
+			const name = `map.${number}.dat`;
+			const file = await (await this.dir.getFileHandle(name)).getFile();
+			if (!core.loadMap(number, new Uint8Array(await file.arrayBuffer()))) console.warn(`Corrupt OPFS map ${name}; skipping`);
+		}
+	}
+
+	writeMap(number: number, data: Uint8Array): Promise<void> {
+		const run = this.queue.then(() => this.writeFile(`map.${number}.dat`, data));
+		this.queue = run.catch(() => {});
+		return run;
+	}
+
 	writeMeta(meta: Meta): Promise<void> {
 		const run = this.queue.then(() => this.writeFile("meta.json", new TextEncoder().encode(JSON.stringify(meta))));
 		this.queue = run.catch(() => {});
@@ -350,10 +370,16 @@ interface PendingChunk {
 	data: Uint8Array;
 }
 
+interface PendingMap {
+	number: number;
+	data: Uint8Array;
+}
+
 /** Keeps drained worker snapshots readable and retryable until their writes succeed. */
 export class PendingChunkSaves {
 	private readonly store: OpfsStore;
 	private readonly pending = new Map<string, PendingChunk>();
+	private readonly pendingMaps = new Map<number, PendingMap>();
 	private saving: Promise<void> = Promise.resolve();
 	retrying = false;
 
@@ -366,20 +392,25 @@ export class PendingChunkSaves {
 		return chunk ? Promise.resolve(chunk.data) : this.store.readChunk(cx, cz);
 	}
 
-	save(chunks: PendingChunk[], meta: Meta, player?: Uint8Array): Promise<void> {
+	save(chunks: PendingChunk[], meta: Meta, player?: Uint8Array, maps: PendingMap[] = []): Promise<void> {
 		for (const chunk of chunks) this.pending.set(`${chunk.cx},${chunk.cz}`, chunk);
+		for (const map of maps) this.pendingMaps.set(map.number, map);
 		this.saving = this.saving.then(async () => {
 			for (const [key, chunk] of this.pending) {
 				await this.store.writeChunk(chunk.cx, chunk.cz, chunk.data);
 				// A newer snapshot may have arrived while this write was in progress.
 				if (this.pending.get(key) === chunk) this.pending.delete(key);
 			}
+			for (const [number, map] of this.pendingMaps) {
+				await this.store.writeMap(number, map.data);
+				if (this.pendingMaps.get(number) === map) this.pendingMaps.delete(number);
+			}
 			if (player) await this.store.writePlayer(player);
 			await this.store.writeMeta(meta);
 			this.retrying = false;
 		}).catch((error) => {
 			this.retrying = true;
-			console.warn("Failed to save OPFS chunks; will retry on next save", error);
+			console.warn("Failed to save OPFS world state; will retry on next save", error);
 		});
 		return this.saving;
 	}
@@ -394,7 +425,8 @@ interface ChunkReadTarget {
 export class PendingChunkReads {
 	private readonly read: (cx: number, cz: number) => Promise<Uint8Array | null>;
 	private readonly pending = new Map<string, readonly [number, number]>();
-	private readonly active = new Set<string>();
+	private readonly active = new Map<string, Promise<void>>();
+	private flushInProgress: Promise<void> | null = null;
 
 	constructor(read: (cx: number, cz: number) => Promise<Uint8Array | null>) {
 		this.read = read;
@@ -404,33 +436,60 @@ export class PendingChunkReads {
 		return this.pending.size > 0;
 	}
 
+	get flushing(): boolean {
+		return this.flushInProgress !== null;
+	}
+
+	/** Resolve reads that may apply deferred chunk edits before the save snapshot. */
+	flush(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
+		return this.flushInProgress ??= this.flushReads(target).finally(() => { this.flushInProgress = null; });
+	}
+
+	private async flushReads(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
+		let retried = false;
+		while (true) {
+			if (this.active.size) {
+				await Promise.all(this.active.values());
+				continue;
+			}
+			if (retried && this.retrying) throw new Error("チャンクを読み込めないため保存できません。もう一度お試しください");
+			const requests = target.takeRequests();
+			if (!requests.length && !this.retrying) return;
+			retried ||= this.retrying;
+			await this.serve(requests, target, true);
+		}
+	}
+
 	async serve(requests: Array<readonly [number, number]>, target: ChunkReadTarget, retryPending = false): Promise<void> {
 		const coords = retryPending ? [...this.pending.values(), ...requests] : requests;
-		await Promise.all(coords.map(async ([cx, cz]) => {
+		const reads: Promise<void>[] = [];
+		for (const [cx, cz] of coords) {
 			const key = `${cx},${cz}`;
-			if (this.active.has(key)) return;
-			this.active.add(key);
-			try {
-				let data: Uint8Array | null;
-				try {
-					data = await this.read(cx, cz);
-				} catch (error) {
-					if (error instanceof CorruptRegionError) {
-						console.warn(`Corrupt OPFS chunk (${cx}, ${cz}); regenerating`, error);
-						this.pending.delete(key);
-						target.chunkMissing(cx, cz);
-					} else {
-						console.warn(`Failed to read OPFS chunk (${cx}, ${cz}); will retry`, error);
-						this.pending.set(key, [cx, cz]);
-					}
-					return;
-				}
+			if (this.active.has(key)) continue;
+			const read = this.load(cx, cz, key, target).finally(() => { this.active.delete(key); });
+			this.active.set(key, read);
+			reads.push(read);
+		}
+		await Promise.all(reads);
+	}
+
+	private async load(cx: number, cz: number, key: string, target: ChunkReadTarget): Promise<void> {
+		let data: Uint8Array | null;
+		try {
+			data = await this.read(cx, cz);
+		} catch (error) {
+			if (error instanceof CorruptRegionError) {
+				console.warn(`Corrupt OPFS chunk (${cx}, ${cz}); regenerating`, error);
 				this.pending.delete(key);
-				if (data === null) target.chunkMissing(cx, cz);
-				else target.loadChunk(cx, cz, data);
-			} finally {
-				this.active.delete(key);
+				target.chunkMissing(cx, cz);
+			} else {
+				console.warn(`Failed to read OPFS chunk (${cx}, ${cz}); will retry`, error);
+				this.pending.set(key, [cx, cz]);
 			}
-		}));
+			return;
+		}
+		this.pending.delete(key);
+		if (data === null) target.chunkMissing(cx, cz);
+		else target.loadChunk(cx, cz, data);
 	}
 }

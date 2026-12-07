@@ -1,4 +1,5 @@
 //! Deterministic player inventory. Slot order is also insertion order.
+use crate::job_screens::JobSite;
 use protocol::{
     PlayerVitals, ARMOR_SLOT_COUNT, ARMOR_SLOT_START, CHEST_SLOT_COUNT, CHEST_SLOT_START,
 };
@@ -70,6 +71,9 @@ impl Stack {
 }
 
 pub(crate) fn normalize_damage(item: u16, damage: u16) -> u16 {
+    if item == items::FILLED_MAP {
+        return damage;
+    }
     items::info(item)
         .and_then(|i| i.durability)
         .map_or(0, |max| damage.min(max - 1))
@@ -88,6 +92,15 @@ pub enum Screen {
     Chest {
         pos: [i32; 3],
     },
+    Trading {
+        mob: u32,
+        profession: protocol::VillagerProfession,
+        selected: Option<u8>,
+    },
+    JobSite {
+        pos: [i32; 3],
+        kind: JobSite,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inventory {
@@ -98,6 +111,8 @@ pub struct Inventory {
     pub cursor: Option<Stack>,
     pub table: [Option<Stack>; 9],
     pub screen: Screen,
+    pub(crate) stonecutting_choice: Option<usize>,
+    pub(crate) lectern_last_use: Option<i64>,
 }
 impl Default for Inventory {
     fn default() -> Self {
@@ -109,6 +124,8 @@ impl Default for Inventory {
             cursor: None,
             table: [None; 9],
             screen: Screen::None,
+            stonecutting_choice: None,
+            lectern_last_use: None,
         }
     }
 }
@@ -268,7 +285,7 @@ impl Inventory {
     }
 
     pub fn result(&self) -> Option<Stack> {
-        if matches!(self.screen, Screen::Furnace { .. } | Screen::Chest { .. }) {
+        if !matches!(self.screen, Screen::None | Screen::CraftingTable { .. }) {
             return None;
         }
         matching_recipe(
@@ -310,13 +327,13 @@ impl Inventory {
         }
     }
     pub fn click(&mut self, slot: u8, button: u8, shift: bool) -> Result<(), DecodeError> {
-        if matches!(self.screen, Screen::Furnace { .. } | Screen::Chest { .. }) {
+        if !matches!(self.screen, Screen::None | Screen::CraftingTable { .. }) {
             return Err(DecodeError);
         }
         self.click_slots(slot, button, shift, self.screen == Screen::None)
     }
 
-    fn click_slots(
+    pub(crate) fn click_slots(
         &mut self,
         slot: u8,
         button: u8,
@@ -338,24 +355,8 @@ impl Inventory {
         }
         if slot == result_slot {
             while let Some(result) = self.result() {
-                if shift {
-                    let mut next = self.clone();
-                    if next.add_stack(result) != 0 {
-                        break;
-                    }
-                    self.slots = next.slots;
-                } else {
-                    if self.cursor.is_some_and(|s| {
-                        !s.matches_item_and_damage(result.item, result.damage)
-                            || u16::from(s.count) + u16::from(result.count)
-                                > u16::from(items::info(s.item).unwrap().max_stack)
-                    }) {
-                        break;
-                    }
-                    self.cursor = Some(Stack {
-                        count: self.cursor.map_or(0, |s| s.count) + result.count,
-                        ..result
-                    });
+                if !self.take_result(result, shift) {
+                    break;
                 }
                 self.consume();
                 if !shift {
@@ -411,6 +412,30 @@ impl Inventory {
             Self::click_stack(&mut self.cursor, target, button);
         }
         Ok(())
+    }
+
+    /// Move the whole result before the caller consumes any ingredients.
+    pub(crate) fn take_result(&mut self, result: Stack, shift: bool) -> bool {
+        if shift {
+            let mut next = self.clone();
+            if next.add_stack(result) != 0 {
+                return false;
+            }
+            self.slots = next.slots;
+        } else {
+            if self.cursor.is_some_and(|s| {
+                !s.matches_item_and_damage(result.item, result.damage)
+                    || u16::from(s.count) + u16::from(result.count)
+                        > u16::from(items::info(s.item).unwrap().max_stack)
+            }) {
+                return false;
+            }
+            self.cursor = Some(Stack {
+                count: self.cursor.map_or(0, |s| s.count) + result.count,
+                ..result
+            });
+        }
+        true
     }
 
     fn click_stack(cursor: &mut Option<Stack>, target: &mut Option<Stack>, button: u8) {
@@ -489,7 +514,7 @@ impl Inventory {
         if shift {
             if slot < 36 {
                 if let Some(s) = self.slots[slot as usize] {
-                    let target = if world::smelting::output(s.item).is_some() {
+                    let target = if f.kind.output(s.item).is_some() {
                         Some(0)
                     } else if items::info(s.item).unwrap().fuel.is_some() {
                         Some(1)
@@ -566,6 +591,7 @@ impl Inventory {
         stacks.push(self.cursor);
         self.table = [None; 9];
         self.screen = Screen::None;
+        self.stonecutting_choice = None;
         self.crafting = [None; 4];
         self.cursor = None;
         for stack in stacks.into_iter().flatten() {
@@ -579,6 +605,7 @@ impl Inventory {
     /// Empty the carried slots in inventory, 2×2, 3×3, cursor, then armor order.
     pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Stack> {
         self.screen = Screen::None;
+        self.stonecutting_choice = None;
         std::mem::replace(&mut self.slots, [None; SLOT_COUNT])
             .into_iter()
             .chain(std::mem::take(&mut self.crafting))
@@ -590,7 +617,7 @@ impl Inventory {
 
     pub fn to_bytes(&self, vitals: PlayerVitals, respawn: Option<[i32; 3]>) -> Vec<u8> {
         let mut w = Writer::new();
-        w.u8(8);
+        w.u8(9);
         w.u8(self.selected);
         for slot in self
             .slots
@@ -614,12 +641,19 @@ impl Inventory {
         for slot in self.armor {
             Stack::write_slot(slot, &mut w, true);
         }
+        match self.lectern_last_use {
+            None => w.u8(0),
+            Some(tick) => {
+                w.u8(1);
+                w.i64(tick);
+            }
+        }
         w.finish()
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<(Self, PlayerVitals, Option<[i32; 3]>), DecodeError> {
         let mut r = Reader::new(bytes);
         let version = r.u8()?;
-        if !matches!(version, 1..=8) {
+        if !matches!(version, 1..=9) {
             return Err(DecodeError);
         }
         let mut result = Self::default();
@@ -637,7 +671,7 @@ impl Inventory {
             *slot = Stack::read_slot(&mut r, version >= 6)?;
         }
         let vitals = match version {
-            5..=8 => PlayerVitals::read(&mut r)?,
+            5..=9 => PlayerVitals::read(&mut r)?,
             4 => PlayerVitals::read_v4(&mut r)?,
             _ => PlayerVitals::default(),
         };
@@ -655,6 +689,13 @@ impl Inventory {
                 *slot = Stack::read_slot_for(&mut r, true, Some(part))?;
             }
         }
+        if version >= 9 {
+            result.lectern_last_use = match r.u8()? {
+                0 => None,
+                1 => Some(r.i64()?),
+                _ => return Err(DecodeError),
+            };
+        }
         if r.remaining() != 0 {
             return Err(DecodeError);
         }
@@ -662,10 +703,8 @@ impl Inventory {
     }
 }
 pub(crate) fn valid(s: Stack) -> bool {
-    items::info(s.item).is_some_and(|i| {
-        (1..=i.max_stack).contains(&s.count)
-            && i.durability.map_or(s.damage == 0, |max| s.damage < max)
-    })
+    items::info(s.item)
+        .is_some_and(|i| (1..=i.max_stack).contains(&s.count) && i.accepts_damage(s.damage))
 }
 #[cfg(test)]
 mod tests {
@@ -740,8 +779,8 @@ mod tests {
         });
         let vitals = PlayerVitals::default();
         let bytes = inv.to_bytes(vitals, None);
-        assert_eq!(bytes.len(), 279);
-        assert_eq!(bytes[0], 8);
+        assert_eq!(bytes.len(), 280);
+        assert_eq!(bytes[0], 9);
         assert_eq!(
             Inventory::from_bytes(&bytes),
             Ok((inv.clone(), vitals, None))
@@ -818,7 +857,7 @@ mod tests {
         for cause in [DeathCause::Starvation, DeathCause::Player] {
             let vitals = PlayerVitals { cause, ..vitals };
             let bytes = inv.to_bytes(vitals, None);
-            assert_eq!(bytes[0], 8);
+            assert_eq!(bytes[0], 9);
             assert_eq!(bytes[256], cause as u8);
             assert_eq!(
                 Inventory::from_bytes(&bytes),
@@ -1021,7 +1060,7 @@ mod tests {
         let vitals = PlayerVitals::default();
         let bytes = inv.to_bytes(vitals, None);
         assert_eq!(Inventory::from_bytes(&bytes), Ok((inv, vitals, None)));
-        for (at, value) in [(0, 9), (1, 9), (2, 255), (4, 0), (4, 65), (3, 0)] {
+        for (at, value) in [(0, 10), (1, 9), (2, 255), (4, 0), (4, 65), (3, 0)] {
             let mut bad = bytes.clone();
             bad[at] = value;
             assert!(Inventory::from_bytes(&bad).is_err(), "{at} {value}");
@@ -1088,7 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn persistence_v8_appends_armor_to_v7_and_validates_it() {
+    fn persistence_loads_v7_and_v8_and_validates_armor() {
         let inv = Inventory {
             armor: ArmorSlot::ALL.map(|part| {
                 Some(Stack {
@@ -1102,13 +1141,19 @@ mod tests {
         let vitals = PlayerVitals::default();
         for (respawn, offset) in [(None, 259), (Some([13, -63, 12]), 271)] {
             let bytes = inv.to_bytes(vitals, respawn);
-            assert_eq!(bytes.len(), offset + 20);
+            assert_eq!(bytes.len(), offset + 21);
             assert_eq!(&bytes[offset..offset + 5], &[0, 210, 1, 0, 9]);
             assert_eq!(
                 Inventory::from_bytes(&bytes),
                 Ok((inv.clone(), vitals, respawn))
             );
-            let mut legacy = bytes[..offset].to_vec();
+            let mut legacy = bytes[..offset + 20].to_vec();
+            legacy[0] = 8;
+            assert_eq!(
+                Inventory::from_bytes(&legacy),
+                Ok((inv.clone(), vitals, respawn))
+            );
+            legacy.truncate(offset);
             legacy[0] = 7;
             assert_eq!(
                 Inventory::from_bytes(&legacy),
@@ -1138,18 +1183,18 @@ mod tests {
     }
 
     #[test]
-    fn persistence_v8_stores_respawn_and_v6_has_none() {
+    fn persistence_stores_respawn_and_v6_has_none() {
         let inv = Inventory::default();
         let vitals = PlayerVitals::default();
         let none = inv.to_bytes(vitals, None);
-        assert_eq!((none.len(), none[0], none[258]), (279, 8, 0));
+        assert_eq!((none.len(), none[0], none[258]), (280, 9, 0));
         assert_eq!(
             Inventory::from_bytes(&none),
             Ok((inv.clone(), vitals, None))
         );
         let point = [-3, -64, 12];
         let some = inv.to_bytes(vitals, Some(point));
-        assert_eq!(some.len(), 291);
+        assert_eq!(some.len(), 292);
         assert_eq!(some[258], 1);
         assert_eq!(
             Inventory::from_bytes(&some),

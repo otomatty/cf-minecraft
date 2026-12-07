@@ -67,6 +67,29 @@ textures = [
   "mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
   "mushroom_block_skin_stem",
   "sunflower_front", "sunflower_back",
+  "grass_path_top", "grass_path_side", "bookshelf",
+  "door_wood_lower", "door_wood_upper",
+  "door_spruce_lower", "door_spruce_upper",
+  "door_birch_lower", "door_birch_upper",
+  "door_jungle_lower", "door_jungle_upper",
+  "door_acacia_lower", "door_acacia_upper",
+  "door_dark_oak_lower", "door_dark_oak_upper",
+  "cherry_door_bottom", "cherry_door_top",
+  "mangrove_door_bottom", "mangrove_door_top",
+  "lantern", "anvil_base", "anvil_top_damaged_0", "bell_top", "bell_side", "bell_bottom", "ladder",
+  "blast_furnace_front_off", "blast_furnace_front_on", "blast_furnace_side", "blast_furnace_top",
+  "smoker_front_off", "smoker_front_on", "smoker_side", "smoker_top", "smoker_bottom",
+  "grindstone_pivot", "grindstone_round", "grindstone_side",
+  "smithing_table_front", "smithing_table_side", "smithing_table_top", "smithing_table_bottom",
+  "stonecutter2_top", "stonecutter2_side", "stonecutter2_bottom", "stonecutter2_saw",
+  "loom_front", "loom_side", "loom_top", "loom_bottom",
+  "fletcher_table_top", "fletcher_table_side1", "fletcher_table_side2",
+  "cartography_table_top", "cartography_table_side1", "cartography_table_side2", "cartography_table_side3",
+  "lectern_base", "lectern_front", "lectern_sides", "lectern_top",
+  "cauldron_side", "cauldron_top", "cauldron_bottom", "cauldron_inner", "cauldron_water",
+  "brewing_stand", "brewing_stand_base",
+  "composter_side", "composter_top", "composter_bottom", "compost", "compost_ready",
+  "barrel_top", "barrel_top_open", "barrel_side", "barrel_bottom",
 ]
 legacy_count = 14
 
@@ -2143,3 +2166,771 @@ texture = "mushroom_block_skin_stem"
 tool = "axe"
 min_tier = 0
 dig_ticks = 12
+
+[[blocks]]
+name = "spruce_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 299
+model = "stairs"
+texture = "spruce_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "birch_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 307
+model = "stairs"
+texture = "birch_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "jungle_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 315
+model = "stairs"
+texture = "jungle_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "acacia_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 323
+model = "stairs"
+texture = "acacia_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "dark_oak_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 331
+model = "stairs"
+texture = "dark_oak_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "cherry_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 339
+model = "stairs"
+texture = "cherry_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "mangrove_stairs"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 347
+model = "stairs"
+texture = "mangrove_planks"
+states = [
+  { properties = [["facing", "north"], ["half", "bottom"]] },
+  { properties = [["facing", "north"], ["half", "top"]] },
+  { properties = [["facing", "south"], ["half", "bottom"]] },
+  { properties = [["facing", "south"], ["half", "top"]] },
+  { properties = [["facing", "west"], ["half", "bottom"]] },
+  { properties = [["facing", "west"], ["half", "top"]] },
+  { properties = [["facing", "east"], ["half", "bottom"]] },
+  { properties = [["facing", "east"], ["half", "top"]] },
+]
+
+[[blocks]]
+name = "spruce_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 355
+texture = "spruce_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "birch_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 358
+texture = "birch_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "jungle_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 361
+texture = "jungle_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "acacia_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 364
+texture = "acacia_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "dark_oak_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 367
+texture = "dark_oak_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "cherry_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 370
+texture = "cherry_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "mangrove_slab"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+id = 373
+texture = "mangrove_planks"
+states = [
+  { properties = [["type", "bottom"]], model = "bottom_slab" },
+  { properties = [["type", "top"]], model = "top_slab" },
+  { properties = [["type", "double"]], model = "cube" },
+]
+
+[[blocks]]
+name = "dirt_path"
+id = 376
+top = "grass_path_top"
+side = "grass_path_side"
+bottom = "dirt"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+drop = "dirt"
+
+[[blocks]]
+name = "bookshelf"
+id = 377
+texture = "oak_planks"
+side = "bookshelf"
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+
+[[blocks]]
+name = "oak_door"
+id = 378
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_wood_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_wood_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_wood_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_wood_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_wood_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_wood_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_wood_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_wood_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_wood_upper" },
+]
+
+[[blocks]]
+name = "spruce_door"
+id = 394
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_spruce_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_spruce_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_spruce_upper" },
+]
+
+[[blocks]]
+name = "birch_door"
+id = 410
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_birch_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_birch_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_birch_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_birch_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_birch_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_birch_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_birch_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_birch_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_birch_upper" },
+]
+
+[[blocks]]
+name = "jungle_door"
+id = 426
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_jungle_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_jungle_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_jungle_upper" },
+]
+
+[[blocks]]
+name = "acacia_door"
+id = 442
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_acacia_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_acacia_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_acacia_upper" },
+]
+
+[[blocks]]
+name = "dark_oak_door"
+id = 458
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "door_dark_oak_lower"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "door_dark_oak_upper" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "door_dark_oak_upper" },
+]
+
+[[blocks]]
+name = "cherry_door"
+id = 474
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "cherry_door_bottom"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "cherry_door_top" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "cherry_door_top" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "cherry_door_top" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "cherry_door_top" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "cherry_door_top" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "cherry_door_top" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "cherry_door_top" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "cherry_door_top" },
+]
+
+[[blocks]]
+name = "mangrove_door"
+id = 490
+tool = "axe"
+dig_ticks = 40
+model = "door"
+layer = "cutout"
+occludes = false
+solid = true
+opacity = 0
+texture = "mangrove_door_bottom"
+states = [
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "north"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "false"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "north"], ["half", "upper"], ["open", "true"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "south"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "false"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "south"], ["half", "upper"], ["open", "true"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "west"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "false"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "west"], ["half", "upper"], ["open", "true"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "false"]] },
+  { properties = [["facing", "east"], ["half", "lower"], ["open", "true"]] },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "false"]], texture = "mangrove_door_top" },
+  { properties = [["facing", "east"], ["half", "upper"], ["open", "true"]], texture = "mangrove_door_top" },
+]
+
+[[blocks]]
+name = "lantern"
+id = 506
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+model = "lantern"
+layer = "cutout"
+occludes = false
+opacity = 0
+emission = 15
+texture = "lantern"
+states = [
+  { properties = [["hanging", "false"]] },
+  { properties = [["hanging", "true"]] },
+]
+
+[[blocks]]
+name = "anvil"
+id = 508
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+model = "anvil"
+occludes = false
+opacity = 0
+texture = "anvil_base"
+top = "anvil_top_damaged_0"
+states = [
+  { properties = [["axis", "x"]] },
+  { properties = [["axis", "z"]] },
+]
+
+[[blocks]]
+name = "bell"
+id = 510
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 100
+model = "bell"
+occludes = false
+opacity = 0
+texture = "bell_side"
+top = "bell_top"
+bottom = "bell_bottom"
+states = [
+  { properties = [["axis", "x"]] },
+  { properties = [["axis", "z"]] },
+]
+
+[[blocks]]
+name = "ladder"
+id = 512
+tool = "axe"
+dig_ticks = 40
+model = "ladder"
+layer = "cutout"
+occludes = false
+opacity = 0
+texture = "ladder"
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]
+
+[[blocks]]
+name = "blast_furnace"
+id = 516
+tool = "pickaxe"
+dig_ticks = 70
+min_tier = 1
+side = "blast_furnace_side"
+top = "blast_furnace_top"
+bottom = "blast_furnace_top"
+states = [
+  { properties = [["facing", "north"], ["lit", "false"]], north = "blast_furnace_front_off" },
+  { properties = [["facing", "north"], ["lit", "true"]], north = "blast_furnace_front_on", emission = 13 },
+  { properties = [["facing", "south"], ["lit", "false"]], south = "blast_furnace_front_off" },
+  { properties = [["facing", "south"], ["lit", "true"]], south = "blast_furnace_front_on", emission = 13 },
+  { properties = [["facing", "west"], ["lit", "false"]], west = "blast_furnace_front_off" },
+  { properties = [["facing", "west"], ["lit", "true"]], west = "blast_furnace_front_on", emission = 13 },
+  { properties = [["facing", "east"], ["lit", "false"]], east = "blast_furnace_front_off" },
+  { properties = [["facing", "east"], ["lit", "true"]], east = "blast_furnace_front_on", emission = 13 },
+]
+
+[[blocks]]
+name = "smoker"
+id = 524
+tool = "pickaxe"
+dig_ticks = 70
+min_tier = 1
+side = "smoker_side"
+top = "smoker_top"
+bottom = "smoker_bottom"
+states = [
+  { properties = [["facing", "north"], ["lit", "false"]], north = "smoker_front_off" },
+  { properties = [["facing", "north"], ["lit", "true"]], north = "smoker_front_on", emission = 13 },
+  { properties = [["facing", "south"], ["lit", "false"]], south = "smoker_front_off" },
+  { properties = [["facing", "south"], ["lit", "true"]], south = "smoker_front_on", emission = 13 },
+  { properties = [["facing", "west"], ["lit", "false"]], west = "smoker_front_off" },
+  { properties = [["facing", "west"], ["lit", "true"]], west = "smoker_front_on", emission = 13 },
+  { properties = [["facing", "east"], ["lit", "false"]], east = "smoker_front_off" },
+  { properties = [["facing", "east"], ["lit", "true"]], east = "smoker_front_on", emission = 13 },
+]
+
+[[blocks]]
+name = "grindstone"
+id = 532
+tool = "pickaxe"
+dig_ticks = 70
+min_tier = 1
+model = "grindstone"
+layer = "cutout"
+texture = "dark_oak_log_side"
+top = "grindstone_round"
+north = "grindstone_pivot"
+east = "grindstone_side"
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]
+
+[[blocks]]
+name = "smithing_table"
+id = 536
+tool = "axe"
+dig_ticks = 50
+side = "smithing_table_side"
+north = "smithing_table_front"
+south = "smithing_table_front"
+top = "smithing_table_top"
+bottom = "smithing_table_bottom"
+
+[[blocks]]
+name = "stonecutter"
+id = 537
+tool = "pickaxe"
+dig_ticks = 70
+min_tier = 1
+model = "stonecutter"
+layer = "cutout"
+side = "stonecutter2_side"
+top = "stonecutter2_top"
+bottom = "stonecutter2_bottom"
+detail = "stonecutter2_saw"
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]
+
+[[blocks]]
+name = "loom"
+id = 541
+tool = "axe"
+dig_ticks = 50
+side = "loom_side"
+top = "loom_top"
+bottom = "loom_bottom"
+states = [
+  { properties = [["facing", "north"]], north = "loom_front" },
+  { properties = [["facing", "south"]], south = "loom_front" },
+  { properties = [["facing", "west"]], west = "loom_front" },
+  { properties = [["facing", "east"]], east = "loom_front" },
+]
+
+[[blocks]]
+name = "fletching_table"
+id = 545
+tool = "axe"
+dig_ticks = 50
+side = "fletcher_table_side1"
+west = "fletcher_table_side2"
+east = "fletcher_table_side2"
+top = "fletcher_table_top"
+bottom = "birch_planks"
+
+[[blocks]]
+name = "cartography_table"
+id = 546
+tool = "axe"
+dig_ticks = 50
+side = "cartography_table_side2"
+north = "cartography_table_side3"
+south = "cartography_table_side1"
+east = "cartography_table_side3"
+top = "cartography_table_top"
+bottom = "dark_oak_planks"
+
+[[blocks]]
+name = "lectern"
+id = 547
+tool = "axe"
+dig_ticks = 50
+model = "lectern"
+texture = "lectern_sides"
+north = "lectern_front"
+top = "lectern_top"
+bottom = "lectern_base"
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]
+
+[[blocks]]
+name = "cauldron"
+id = 551
+tool = "pickaxe"
+dig_ticks = 70
+min_tier = 1
+model = "cauldron"
+layer = "cutout"
+side = "cauldron_side"
+top = "cauldron_top"
+bottom = "cauldron_bottom"
+detail = "cauldron_inner"
+states = [
+  { properties = [["level", "0"]] },
+  { properties = [["level", "1"]], surface = "cauldron_water" },
+  { properties = [["level", "2"]], surface = "cauldron_water" },
+  { properties = [["level", "3"]], surface = "cauldron_water" },
+]
+
+[[blocks]]
+name = "brewing_stand"
+id = 555
+tool = "pickaxe"
+dig_ticks = 40
+min_tier = 1
+model = "brewing_stand"
+layer = "cutout"
+texture = "brewing_stand_base"
+detail = "brewing_stand"
+
+[[blocks]]
+name = "composter"
+id = 556
+tool = "axe"
+dig_ticks = 40
+model = "composter"
+layer = "cutout"
+side = "composter_side"
+top = "composter_top"
+bottom = "composter_bottom"
+states = [
+  { properties = [["level", "0"]] },
+  { properties = [["level", "1"]], surface = "compost" },
+  { properties = [["level", "2"]], surface = "compost" },
+  { properties = [["level", "3"]], surface = "compost" },
+  { properties = [["level", "4"]], surface = "compost" },
+  { properties = [["level", "5"]], surface = "compost" },
+  { properties = [["level", "6"]], surface = "compost" },
+  { properties = [["level", "7"]], surface = "compost" },
+  { properties = [["level", "8"]], surface = "compost_ready" },
+]
+
+[[blocks]]
+name = "barrel"
+id = 565
+tool = "axe"
+dig_ticks = 50
+texture = "barrel_side"
+states = [
+  { properties = [["facing", "up"], ["open", "false"]], top = "barrel_top", bottom = "barrel_bottom" },
+  { properties = [["facing", "up"], ["open", "true"]], top = "barrel_top_open", bottom = "barrel_bottom" },
+  { properties = [["facing", "down"], ["open", "false"]], bottom = "barrel_top", top = "barrel_bottom" },
+  { properties = [["facing", "down"], ["open", "true"]], bottom = "barrel_top_open", top = "barrel_bottom" },
+  { properties = [["facing", "north"], ["open", "false"]], north = "barrel_top", south = "barrel_bottom" },
+  { properties = [["facing", "north"], ["open", "true"]], north = "barrel_top_open", south = "barrel_bottom" },
+  { properties = [["facing", "south"], ["open", "false"]], south = "barrel_top", north = "barrel_bottom" },
+  { properties = [["facing", "south"], ["open", "true"]], south = "barrel_top_open", north = "barrel_bottom" },
+  { properties = [["facing", "west"], ["open", "false"]], west = "barrel_top", east = "barrel_bottom" },
+  { properties = [["facing", "west"], ["open", "true"]], west = "barrel_top_open", east = "barrel_bottom" },
+  { properties = [["facing", "east"], ["open", "false"]], east = "barrel_top", west = "barrel_bottom" },
+  { properties = [["facing", "east"], ["open", "true"]], east = "barrel_top_open", west = "barrel_bottom" },
+]
