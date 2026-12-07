@@ -1202,10 +1202,6 @@ async function main(): Promise<void> {
 	}
 	function paintInventoryScreen(): void {
 		const active = visibleInventory() ?? inventoryViews[0];
-		if (active.kind === CARTOGRAPHY_SCREEN) {
-			cursorIcon.hidden = true;
-			return;
-		}
 		const slots = core.inventorySlots;
 		const display = inventoryDisplay(slots, active.kind);
 		for (const group of display.groups) for (const {slot,stack} of group) {
