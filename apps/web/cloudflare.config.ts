@@ -3,7 +3,7 @@ import * as entrypoint from "./src/edge/index.ts" with { type: "cf-worker" };
 
 export default defineConfig(({ mode }) => ({
 	worker: {
-		name: "minecraft",
+		name: "edgeblocks",
 		compatibilityDate: "2026-11-04",
 		entrypoint,
 		// Everything else is a static asset (the game client).
