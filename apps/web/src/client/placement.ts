@@ -7,7 +7,7 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch";
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "lily_pad" | "vine";
 	occludes: boolean;
 	washesAway: boolean;
 	waterlogged?: boolean;
@@ -79,6 +79,20 @@ export function placementState(
 	const [x, y, z] = [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
 	const current = getBlock(x, y, z);
 	const currentName = registry[current]?.name;
+	if (block.name === "lily_pad" || block.name === "vine") {
+		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;
+		if (block.name === "lily_pad") {
+			return registry[getBlock(x, y - 1, z)]?.name === "water" ? { x, y, z, state: block.first } : null;
+		}
+		const support = registry[target];
+		if (hit.face >= 2 && (support?.occludes || support?.name.endsWith("_leaves"))) {
+			// The vine faces the clicked block, opposite the hit face normal.
+			return { x, y, z, state: block.first + ((hit.face ^ 1) - 2) };
+		}
+		const above = getBlock(x, y + 1, z);
+		if (registry[above]?.name === "vine") return { x, y, z, state: above };
+		return null;
+	}
 	if (block.waterlogged) {
 		if (currentName !== "water" || y < MIN_Y || y > maxBuildY || block.name === "kelp_plant") return null;
 		const below = registry[getBlock(x, y - 1, z)];
@@ -137,7 +151,7 @@ export function canFertilize(heldName: string | undefined, blockName: string | u
 }
 
 export function usesFluidSourceRay(heldName: string | undefined): boolean {
-	return heldName === "bucket";
+	return heldName === "bucket" || heldName === "lily_pad";
 }
 
 /** Empty buckets use a fluid-source-inclusive hit. Filled buckets use a normal hit. */

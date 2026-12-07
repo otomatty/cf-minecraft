@@ -99,3 +99,9 @@ block = "seagrass"
 item = "seagrass"
 min = 0
 max = 0
+
+[[loot]]
+block = "vine"
+item = "vine"
+min = 0
+max = 0

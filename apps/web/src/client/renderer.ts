@@ -16,7 +16,7 @@ import { digVertices, type RenderDig } from "./dig.ts";
 import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
-import { leafTextures, tintedLeafTextures, vineTint } from "./block-tints.ts";
+import { fixedBlockTint, leafTextures, tintedLeafTextures } from "./block-tints.ts";
 import { flowerNames, isSapling } from "./placement.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
@@ -176,7 +176,7 @@ fn vs(@location(0) a: vec2<u32>, @builtin(instance_index) section: u32) -> VOut 
 	out.tintColor = vec3<f32>(1.0);
 	if (((a.y >> 12u) & 1u) == 1u && out.layer == layer) {
 		switch out.layer {
-			__VINE_TINT_CASES__
+			__FIXED_TINT_CASES__
 			default: {
 				var tintLayer = 0;
 				if (__LEAVES_LAYERS__) { tintLayer = 1; }
@@ -299,8 +299,8 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 	// Bedrock's blocks.json marks these cube faces as isotropic.
 	const allFaces = matches(["dirt", "coarse_dirt", "sand", "snow_block"]);
 	const caps = matches(["grass_block_top", "sandstone_top", "sandstone_bottom", ...leafTextures]);
-	const vineCases = textureNames.flatMap((name, layer) => {
-		const tint = vineTint(name);
+	const fixedTintCases = textureNames.flatMap((name, layer) => {
+		const tint = fixedBlockTint(name);
 		if (!tint) return [];
 		const rgb = tint.map(channel => (channel / 255).toFixed(6)).join(", ");
 		return [`case ${layer}u: { out.tintColor = vec3<f32>(${rgb}); }`];
@@ -310,8 +310,8 @@ export function terrainShader({ names: textureNames, spriteStart }: TextureLayou
 		.replace("__ISOTROPIC_FACE__", `${allFaces} || (face <= 1u && (${caps}))`)
 		.replace("__GRASS_SIDE_LAYER__", String(textureNames.indexOf("grass_block_side") >>> 0))
 		.replace("__DROP_ALPHA_TEST__", dropAlphaTest({ names: textureNames, spriteStart }))
-		.replace("__LEAVES_LAYERS__", matches(tintedLeafTextures))
-		.replace("__VINE_TINT_CASES__", vineCases)
+		.replace("__LEAVES_LAYERS__", matches([...tintedLeafTextures, "vine"]))
+		.replace("__FIXED_TINT_CASES__", fixedTintCases)
 		.replaceAll("__FLOW_LAYER__", String(textureNames.indexOf("water_flow") >>> 0))
 		.replace("__WATER_LAYER__", String(textureNames.indexOf("water") >>> 0));
 }
@@ -321,7 +321,7 @@ const cutoutBlockTextures = new Set([
 	"fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
 	"sunflower_bottom", "sunflower_top", "sunflower_front", "sunflower_back", "tall_grass_bottom", "tall_grass_top",
 	"large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
-	"seagrass_short", "kelp_top", "kelp_a",
+	"seagrass_short", "kelp_top", "kelp_a", "waterlily", "vine",
 	"tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 ]);

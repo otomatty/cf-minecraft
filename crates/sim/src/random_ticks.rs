@@ -146,7 +146,8 @@ impl Server {
 
     pub(super) fn check_plant_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         if let Some(plant) = self.world.get_block(x, y + 1, z).filter(|&plant| {
-            (blocks::is_crop(plant) && !blocks::is_farmland(state))
+            (plant == blocks::LILY_PAD && state != blocks::WATER)
+                || (blocks::is_crop(plant) && !blocks::is_farmland(state))
                 || (blocks::is_sapling(plant) && !blocks::supports_sapling(state))
                 || (blocks::info(plant).waterlogged
                     && !blocks::supports_waterlogged_plant(plant, state))

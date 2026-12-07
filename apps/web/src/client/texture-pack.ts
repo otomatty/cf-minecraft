@@ -579,7 +579,11 @@ export async function importTexturePack(
 		for (const name of wanted) {
 			if (bedFaces.some(([faceName]) => faceName === name)) continue;
 			const item = sprites.has(name);
-			const path = imagePath(name, item ? items : terrain, item);
+			// These carried sprites are catalogued in Bedrock's terrain atlas.
+			const carriedBlockSprite = item && (name === "waterlily_carried" || name === "vine_carried");
+			const path = carriedBlockSprite && Object.hasOwn(terrain, name)
+				? imagePath(name, terrain, false)
+				: imagePath(name, item ? items : terrain, item);
 			const entry = path && (files.get(resource + path + ".png") ?? files.get(resource + path + ".tga"));
 			if (!entry) continue;
 			const aliases = images.get(entry);

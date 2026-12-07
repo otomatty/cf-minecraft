@@ -48,6 +48,8 @@ pub enum Model {
     Stairs,
     Fence,
     Torch,
+    LilyPad,
+    Vine,
 }
 
 impl Model {
@@ -116,6 +118,14 @@ pub fn is_full_opaque_cube(state: BlockState) -> bool {
 
 pub fn is_oak_leaves(state: BlockState) -> bool {
     matches!(state, OAK_LEAVES | PLACED_OAK_LEAVES)
+}
+
+pub fn is_leaves(state: BlockState) -> bool {
+    backed_leaf_texture(state).is_some()
+}
+
+pub fn supports_vine(state: BlockState) -> bool {
+    occludes(state) || is_leaves(state)
 }
 
 pub fn is_flower(state: BlockState) -> bool {
@@ -292,6 +302,17 @@ pub enum ShapePurpose {
 // Rules: https://minecraft.wiki/w/Stairs and https://minecraft.wiki/w/Fence
 const CARDINAL: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 
+/// Face index of the attachment, in down, up, north, south, west, east order.
+pub fn vine_face(state: BlockState) -> Option<usize> {
+    (VINE..VINE + 4)
+        .contains(&state)
+        .then(|| usize::from(state - VINE) + 2)
+}
+
+pub fn vine_state(face: usize) -> BlockState {
+    VINE + (face - 2) as BlockState
+}
+
 pub fn is_bed(state: BlockState) -> bool {
     bed_offset(state).is_some()
 }
@@ -427,6 +448,21 @@ pub fn shape_boxes(
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
         Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
+        Model::LilyPad => visit(Box16 {
+            min: [0; 3],
+            max: [16, 1, 16],
+        }),
+        Model::Vine => {
+            let face = vine_face(state).unwrap();
+            let axis = if face < 4 { 2 } else { 0 };
+            let mut bounds = FULL_BOX;
+            if face.is_multiple_of(2) {
+                bounds.max[axis] = 1;
+            } else {
+                bounds.min[axis] = 15;
+            }
+            visit(bounds);
+        }
         Model::Torch => {
             let mut bounds = TORCH_BOX;
             if purpose == ShapePurpose::Selection {
@@ -557,6 +593,9 @@ pub fn collision_boxes(
 }
 /// Server placement policy for block states and plant supports.
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if new == LILY_PAD {
+        return old == AIR && below == WATER;
+    }
     if info(new).waterlogged {
         return new != KELP_PLANT && old == WATER && supports_waterlogged_plant(new, below);
     }
@@ -670,7 +709,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 312));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 317));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -708,7 +747,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 312));
+        assert_eq!((BED, COUNT), (86, 317));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

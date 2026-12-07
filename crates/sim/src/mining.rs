@@ -93,7 +93,9 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     assert_eq!(drop.count, count);
                 }
             }
-            blocks::SEAGRASS => assert!(s.entities.is_empty()),
+            state if state == blocks::SEAGRASS || blocks::vine_face(state).is_some() => {
+                assert!(s.entities.is_empty());
+            }
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
                 assert_produce_drops(&s, state);

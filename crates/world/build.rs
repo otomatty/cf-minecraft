@@ -211,6 +211,8 @@ struct Biome {
     water_plants: Vec<BiomePlant>,
     #[serde(default)]
     kelp: Option<BiomeKelp>,
+    lily_pads: Option<f64>,
+    vines: Option<f64>,
     #[serde(default)]
     pillars: Option<BiomePillars>,
     #[serde(default)]
@@ -416,6 +418,8 @@ fn model(s: &str) -> &'static str {
         "stairs" => "Model::Stairs",
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
+        "lily_pad" => "Model::LilyPad",
+        "vine" => "Model::Vine",
         "bed" => "Model::Boxes(&BED_BOX)",
         _ => panic!("blocks.toml: unknown model {s:?}"),
     }
@@ -650,6 +654,20 @@ fn generate(root: &Path, dest: &Path) {
                                 ("half".into(), ["bottom", "top"][i % 2].into())
                             ],
                     "blocks.toml: {}: stairs require 8 ordered facing/half states",
+                    b.name
+                );
+            }
+            if b.model == "vine" {
+                let i = count - b.id as usize;
+                assert!(
+                    m == "vine"
+                        && states.len() == 4
+                        && s.properties
+                            == [(
+                                "facing".into(),
+                                ["north", "south", "west", "east"][i].into()
+                            )],
+                    "blocks.toml: {}: vine requires 4 ordered facing states",
                     b.name
                 );
             }
@@ -933,6 +951,8 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
                 && b.plants.is_empty()
                 && b.water_plants.is_empty()
                 && b.kelp.is_none()
+                && b.lily_pads.is_none()
+                && b.vines.is_none()
                 && b.pillars.is_none()
                 && b.huge_mushrooms.is_none()
                 && b.climate_select),
@@ -1019,6 +1039,15 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
         block.id
     });
 
+    for (field, chance) in [("lily_pads", b.lily_pads), ("vines", b.vines)] {
+        let chance = chance.unwrap_or(0.0);
+        assert!(
+            (0.0..=1.0).contains(&chance),
+            "biomes.toml: {}: {field} chance must be in 0..=1",
+            b.name
+        );
+        writeln!(out, "{field}: {chance:?},").unwrap();
+    }
     if let Some(kelp) = &b.kelp {
         let name = &b.name;
         let [min, max] = kelp.height;

@@ -70,6 +70,7 @@ textures = [
   "tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block",
   "tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
   "sunflower_front", "sunflower_back",
+  "waterlily", "vine",
 ]
 legacy_count = 14
 
@@ -2259,3 +2260,28 @@ model = "cross"
 layer = "cutout"
 waterlogged = true
 dig_ticks = 0
+
+[[blocks]]
+name = "lily_pad"
+id = 312
+texture = "waterlily"
+model = "lily_pad"
+layer = "cutout"
+tint = true
+dig_ticks = 0
+
+[[blocks]]
+name = "vine"
+id = 313
+texture = "vine"
+model = "vine"
+layer = "cutout"
+solid = false
+tint = true
+dig_ticks = 0
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]

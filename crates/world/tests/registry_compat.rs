@@ -165,7 +165,6 @@ fn registry_matches_pre_generation_snapshot() {
             BUBBLE_CORAL,
             FIRE_CORAL,
             HORN_CORAL,
-            COUNT,
             LEGACY_COUNT
         ],
         [
@@ -176,7 +175,7 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
-            298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 14
+            298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 14
         ]
     );
     for state in 0..COUNT {
@@ -1046,5 +1045,39 @@ fn bed_is_appended_with_mining_stack_and_table_recipe() {
             panic!("expected a plank group");
         };
         assert_eq!(*members, [planks, 121, 125, 129, 133, 137, 141, 145, 149]);
+    }
+}
+
+#[test]
+fn wetland_plants_resolve_states_and_items_by_name() {
+    use world::items;
+
+    let pad = parse_state("lily_pad").unwrap();
+    let lily_item = items::by_name("lily_pad").unwrap();
+    assert_eq!(block(pad).unwrap().count, 1);
+    assert_eq!(info(pad).model, Model::LilyPad);
+    assert!(is_solid(pad));
+    assert!(!info(pad).washes_away);
+    assert_eq!(
+        items::info(lily_item).unwrap().texture,
+        Some("waterlily_carried")
+    );
+    assert_eq!(items::mining_drop(pad), Some(lily_item));
+
+    let vine_item = items::by_name("vine").unwrap();
+    assert_eq!(
+        items::info(vine_item).unwrap().texture,
+        Some("vine_carried")
+    );
+    for (offset, facing) in ["north", "south", "west", "east"].into_iter().enumerate() {
+        let name = format!("vine[facing={facing}]");
+        let vine = parse_state(&name).unwrap();
+        assert_eq!(state_name(vine), name);
+        assert_eq!(block(vine).unwrap().count, 4);
+        assert_eq!(info(vine).model, Model::Vine);
+        assert_eq!(vine_face(vine), Some(offset + 2));
+        assert_eq!(items::for_block(vine), Some(vine_item));
+        assert_eq!(items::mining_drop(vine), None);
+        assert!(!is_solid(vine));
     }
 }

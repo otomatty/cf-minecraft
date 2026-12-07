@@ -107,6 +107,8 @@ pub struct Biome {
     pub plants: &'static [Plant],
     pub water_plants: &'static [Plant],
     pub kelp: Option<Kelp>,
+    pub lily_pads: f64,
+    pub vines: f64,
     pub pillars: Option<Pillars>,
     pub huge_mushrooms: Option<HugeMushrooms>,
 }
@@ -168,9 +170,9 @@ mod tests {
             "bare_ridge",
             "white_crest",
         ];
-        assert_eq!(BIOMES.len(), 54);
+        assert_eq!(BIOMES.len(), 56);
         assert_eq!(iter_for(2).len(), 13);
-        assert_eq!(iter_for(3).len(), 41);
+        assert_eq!(iter_for(3).len(), 43);
         for (b, name) in BIOMES.iter().zip(original_names) {
             assert_eq!(b.name, name);
             assert_eq!(b.generator, 2);

@@ -1650,6 +1650,8 @@ pub extern "C" fn client_block_registry() -> usize {
             blocks::Model::Stairs => "stairs",
             blocks::Model::Fence => "fence",
             blocks::Model::Torch => "torch",
+            blocks::Model::LilyPad => "lily_pad",
+            blocks::Model::Vine => "vine",
         };
         let faces = info.tex.map(|id| blocks::TEXTURES[id as usize]);
         let boxes = if info.model == blocks::Model::Fence {

@@ -233,6 +233,16 @@ fn biome_generators_and_surface_recipes_are_validated() {
         ),
         ("chance = 0.18", "chances = 0.18", "unknown field `chances`"),
         (
+            "lily_pads = 0.12",
+            "lily_pads = 1.01",
+            "lily_pads chance must be in 0..=1",
+        ),
+        (
+            "vines = 0.30",
+            "vines = -0.1",
+            "vines chance must be in 0..=1",
+        ),
+        (
             "water_plants = [{ block = \"seagrass\", chance = 0.15 }]",
             "water_plants = [{ flowers = [\"tube_coral\", \"short_grass\"], chance = 0.15 }]",
             "water_plants block short_grass must be waterlogged",

@@ -40,6 +40,7 @@
 | sunflower, tall_grass, large_fern, rose_bush | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | 12 |
 | seagrass, kelp, kelp_plant, 各色の coral | 0 |
+| lily_pad, vine | 0 |
 | 各色の coral_block | 16 |
 | coal_ore | 90 |
 | copper_ore | 90 |
@@ -70,6 +71,8 @@ DigStart は前の採掘を中断し、参加済み、送信済みチャンク�
 クライアントID順の状態に対象位置、開始時のブロック状態、開始tick、必要tick、ドロップ可否、最後の通知段階を保存する。パケット処理後に毎tick確認する。対象状態が変化した場合、届かなくなった場合、チャンクが対象外になった場合は中断する。DigAbort、新しいDigStart、切断でも中断する。
 
 開始tickでは経過0。`経過 = 現在tick - 開始tick` が必要tick以上になるtickで破壊する。必要0なら開始を処理したtickで破壊する。ブロック変更、アイテム1個の生成、BlockUpdate、統計は従来の Survival の破壊処理を共有する。移動・拾得待ち・拾得は [entities.md](entities.md) の規則に従う。ドロップ可否は開始時の道具で決め、下記の段階条件に従う。
+
+スイレンの葉とツタは素手で即座に壊れる。サバイバルではスイレンの葉だけが自身を落とす。直下の水源が消えるとスイレンの葉も壊れる。ツタは貼り付く先の遮蔽ブロック・葉と、真上の同じ向きのツタのいずれからも支えられなくなると壊れる。下に続くツタも同じ条件で順に壊れる。
 
 ## プロトコル5
 

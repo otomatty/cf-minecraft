@@ -242,6 +242,11 @@ pub fn mesh_section_layers(
                 let info = blocks::info(state);
                 let bed = blocks::bed_facing_part(state);
                 let torch = info.model == blocks::Model::Torch;
+                let plate_face = if info.model == blocks::Model::LilyPad {
+                    Some(UP)
+                } else {
+                    blocks::vine_face(state)
+                };
                 let backed_leaf_tex = if info.model == blocks::Model::Cube {
                     blocks::backed_leaf_texture(state)
                 } else {
@@ -259,6 +264,9 @@ pub fn mesh_section_layers(
                 );
                 for bounds in &boxes {
                     for (f, face) in FACES.iter().enumerate() {
+                        if plate_face.is_some_and(|plate| plate / 2 != f / 2) {
+                            continue;
+                        }
                         let n = face.normal;
                         let (ax, ay, az) = (x + n[0], y + n[1], z + n[2]);
                         let neighbor = padded[padded_index(ax, ay, az)];
@@ -280,7 +288,8 @@ pub fn mesh_section_layers(
                             bounds.min[axis] == 0
                         } else {
                             bounds.max[axis] == 16
-                        }) && !(torch && state != blocks::TORCH)
+                        }) && plate_face.is_none()
+                            && !(torch && state != blocks::TORCH)
                             && !(f == UP && fluid_top.is_some_and(|top| top.height() < 144));
                         let same = state == neighbor
                             || joins_fluid
@@ -472,6 +481,49 @@ mod tests {
 
     fn position(v: &[u32]) -> [u32; 3] {
         [v[0] & 511, (v[0] >> 9) & 511, (v[0] >> 18) & 511]
+    }
+
+    #[test]
+    fn lily_pads_and_vines_render_both_faces_of_their_thin_plates() {
+        let pad = blocks::parse_state("lily_pad").unwrap();
+        let vines = ["north", "south", "west", "east"]
+            .map(|facing| blocks::parse_state(&format!("vine[facing={facing}]")).unwrap());
+        for (state, axis, face, low) in [
+            (pad, 1, DOWN, 0),
+            (vines[0], 2, NORTH, 0),
+            (vines[1], 2, NORTH, 15),
+            (vines[2], 0, WEST, 0),
+            (vines[3], 0, WEST, 15),
+        ] {
+            let mut padded = empty();
+            padded[padded_index(0, 0, 0)] = state;
+            // Check that the backing block leaves both quads in the mesh.
+            if let Some(support) = blocks::vine_face(state) {
+                let [dx, dy, dz] = blocks::FACE_NORMALS[support];
+                padded[padded_index(dx, dy, dz)] = blocks::STONE;
+            }
+            let mut out = Vec::new();
+            let [opaque, cutout, translucent] = mesh_section_layers(&padded, None, &mut out);
+            assert_eq!((cutout, translucent), (2, 0));
+            for (i, quad) in out.as_chunks::<WORDS_PER_QUAD>().0[opaque as usize..]
+                .iter()
+                .enumerate()
+            {
+                let vertices = quad.as_chunks::<2>().0;
+                for (j, vertex) in vertices.iter().enumerate() {
+                    assert_eq!((vertex[0] >> 27) & 7, (face + i) as u32);
+                    assert_eq!(
+                        vertex[1] & 4095,
+                        u32::from(blocks::info(state).tex[face + i])
+                    );
+                    assert_ne!(vertex[1] & (1 << 12), 0);
+                    assert_eq!(position(vertex)[axis], low + i as u32);
+                    for other in (0..3).filter(|&other| other != axis) {
+                        assert!([0, 16].contains(&position(vertex)[other]), "vertex {j}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

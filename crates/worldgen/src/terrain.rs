@@ -45,6 +45,8 @@ const SPAWN_STEP: i32 = 16;
 const PLANT_SALT: u64 = 0x42b7_e2d6_5973_9b41;
 const FLOWER_SALT: u64 = 0x9860_fdb5_73a1_2c4e;
 const WATER_PLANT_SALT: u64 = 0xfb46_0a85_79e3_d2bc;
+const LILY_PAD_SALT: u64 = 0x82ab_e97f_4106_c5d3;
+const VINE_SALT: u64 = 0x5b84_c1ed_0693_7af2;
 const KELP_SALT: u64 = 0x16cd_883a_5fb0_4e27;
 const KELP_HEIGHT_SALT: u64 = 0xb053_f8d1_4c62_9a7e;
 const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
@@ -1075,6 +1077,7 @@ impl TerrainGenerator {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
             self.plant_underwater(&mut chunk, &heights, &biomes);
+            self.hang_vines(&mut chunk, &biomes);
         }
         if structures {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
@@ -1408,14 +1411,22 @@ impl TerrainGenerator {
                 let top = heights[z + 1][x + 1];
                 let b = &BIOMES[biome as usize];
                 let root = top + 1;
+                let wx = i64::from(chunk.cx) * 16 + x as i64;
+                let wz = i64::from(chunk.cz) * 16 + z as i64;
+                if b.lily_pads > 0.0
+                    && top < SEA_LEVEL
+                    && chunk.get(x, SEA_LEVEL, z) == WATER
+                    && chunk.get(x, SEA_LEVEL + 1, z) == blocks::AIR
+                    && lattice(self.seed, wx, wz, LILY_PAD_SALT) < b.lily_pads
+                {
+                    chunk.set(x, SEA_LEVEL + 1, z, blocks::LILY_PAD);
+                }
                 if (b.kelp.is_none() && b.water_plants.is_empty())
                     || root >= SEA_LEVEL
                     || chunk.get(x, root, z) != WATER
                 {
                     continue;
                 }
-                let wx = i64::from(chunk.cx) * 16 + x as i64;
-                let wz = i64::from(chunk.cz) * 16 + z as i64;
                 let below = chunk.get(x, top, z);
                 if let Some(kelp) = b.kelp {
                     if root <= SEA_LEVEL - 2
@@ -1441,6 +1452,55 @@ impl TerrainGenerator {
                     if let Some(state) = self.pick_plant(b.water_plants, wx, wz, WATER_PLANT_SALT) {
                         if supports_water_plant(below, state) {
                             chunk.set(x, root, z, state);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn hang_vines(&self, chunk: &mut Chunk, biomes: &[[BiomeId; 16]; 16]) {
+        let chances = biomes.map(|row| row.map(|biome| BIOMES[biome as usize].vines));
+        if !chances.iter().flatten().any(|&chance| chance > 0.0) {
+            return;
+        }
+        // Consider higher leaves first, so their drapes can use the air below.
+        for section in (0..chunk.sections.len()).rev() {
+            if chunk.sections[section].states.uniform().is_some() {
+                continue;
+            }
+            let base = MIN_Y + section as i32 * 16;
+            for y in (base..base + 16).rev() {
+                for (z, row) in chances.iter().enumerate() {
+                    for (x, &chance) in row.iter().enumerate() {
+                        if chance == 0.0 || !blocks::is_leaves(chunk.get(x, y, z)) {
+                            continue;
+                        }
+                        for (face, [dx, _, dz]) in
+                            blocks::FACE_NORMALS.iter().copied().enumerate().skip(2)
+                        {
+                            let (nx, nz) = (x as i32 - dx, z as i32 - dz);
+                            if !(0..16).contains(&nx) || !(0..16).contains(&nz) {
+                                continue;
+                            }
+                            let (nx, nz) = (nx as usize, nz as usize);
+                            if chunk.get(nx, y, nz) != blocks::AIR {
+                                continue;
+                            }
+                            let wx = i64::from(chunk.cx) * 16 + nx as i64;
+                            let wz = i64::from(chunk.cz) * 16 + nz as i64;
+                            let salt = VINE_SALT ^ (y as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            let hash = column_hash(self.seed, wx, wz, salt);
+                            let roll = (hash >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+                            if roll < chance {
+                                let state = blocks::vine_state(face);
+                                for vy in ((y - 1 - (hash & 3) as i32).max(MIN_Y)..=y).rev() {
+                                    if chunk.get(nx, vy, nz) != blocks::AIR {
+                                        break;
+                                    }
+                                    chunk.set(nx, vy, nz, state);
+                                }
+                            }
                         }
                     }
                 }
@@ -2529,6 +2589,68 @@ mod tests {
             .collect();
         for chunk in chunks.into_iter().rev() {
             assert_eq!(chunk, t.generate(chunk.cx, chunk.cz));
+        }
+    }
+
+    #[test]
+    fn terrain2_wetland_plants_have_local_support_and_are_order_independent() {
+        let t = terrain2(0);
+        let pad = blocks::parse_state("lily_pad").unwrap();
+        // The centers sample both new water biomes and a mangrove wetland.
+        for (cx, cz, expected_biome) in [
+            (-420, -512, "mire_channel"),
+            (148, -502, "mire_shallows"),
+            (200, -512, "mire_flats"),
+        ] {
+            let chunks: Vec<_> = (cz - 1..=cz + 1)
+                .flat_map(|z| (cx - 1..=cx + 1).map(move |x| (x, z)))
+                .map(|(x, z)| t.generate(x, z))
+                .collect();
+            let (mut pads, mut attached, mut hanging) = (0, 0, 0);
+            for chunk in chunks.into_iter().rev() {
+                assert_eq!(chunk, t.generate(chunk.cx, chunk.cz));
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let wx = chunk.cx * 16 + x as i32;
+                        let wz = chunk.cz * 16 + z as i32;
+                        for y in MIN_Y..MIN_Y + world::HEIGHT {
+                            let state = chunk.get(x, y, z);
+                            if state == pad {
+                                assert_eq!(y, SEA_LEVEL + 1);
+                                assert_eq!(chunk.get(x, y - 1, z), blocks::WATER);
+                                let col = t.column_info(wx, wz);
+                                assert!(col.surface_y < SEA_LEVEL);
+                                pads +=
+                                    usize::from(BIOMES[col.biome as usize].name == expected_biome);
+                            }
+                            if let Some(face) = blocks::vine_face(state) {
+                                let [dx, _, dz] = blocks::FACE_NORMALS[face];
+                                let (nx, nz) = (x as i32 + dx, z as i32 + dz);
+                                assert!((0..16).contains(&nx) && (0..16).contains(&nz));
+                                let (nx, nz) = (nx as usize, nz as usize);
+                                if blocks::is_leaves(chunk.get(nx, y, nz)) {
+                                    attached += 1;
+                                    assert!(
+                                        BIOMES[t.biome_at(wx + dx, wz + dz) as usize].vines > 0.0
+                                    );
+                                } else {
+                                    hanging += 1;
+                                    assert_eq!(chunk.get(x, y + 1, z), state);
+                                    assert!((y + 1..=y + 4).any(|vy| {
+                                        chunk.get(x, vy, z) == state
+                                            && blocks::is_leaves(chunk.get(nx, vy, nz))
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if expected_biome == "mire_flats" {
+                assert!(attached > 0 && hanging > 0);
+            } else {
+                assert!(pads > 0, "{expected_biome}");
+            }
         }
     }
 

@@ -20,6 +20,10 @@ export function vineTint(texture: string): readonly number[] | undefined {
 	return age === undefined ? undefined : vineColors[Number(age)];
 }
 
+export function fixedBlockTint(texture: string): readonly number[] | undefined {
+	return texture === "waterlily" ? [0x20, 0x80, 0x30] : vineTint(texture);
+}
+
 // The carried grass side uses Bedrock's overlay colour. The other multipliers
 // fit the average colours of the corresponding carried and untinted textures.
 export const CARRIED_GRASS_SIDE_TINT = [121, 192, 90] as const;
@@ -40,6 +44,7 @@ export function blockItemTint(name: string, tint?: BlockItemTint | null): readon
 		case "large_fern_bottom":
 		case "large_fern_top":
 		case "fern": return tint?.grass ?? CARRIED_SHORT_GRASS_TINT;
-		default: return tintedLeafTextures.includes(name) ? tint?.leaves ?? CARRIED_LEAVES_TINT : vineTint(name);
+		case "vine": return tint?.leaves ?? CARRIED_LEAVES_TINT;
+		default: return tintedLeafTextures.includes(name) ? tint?.leaves ?? CARRIED_LEAVES_TINT : fixedBlockTint(name);
 	}
 }

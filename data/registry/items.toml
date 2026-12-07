@@ -1859,3 +1859,15 @@ name = "horn_coral"
 id = 536
 block = "horn_coral"
 texture = "horn_coral"
+
+[[items]]
+name = "lily_pad"
+id = 537
+block = "lily_pad"
+texture = "waterlily_carried"
+
+[[items]]
+name = "vine"
+id = 538
+block = "vine[facing=north]"
+texture = "vine_carried"
