@@ -470,7 +470,7 @@ impl Server {
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
-                let weights = if self.generator == worldgen::Generator::Terrain2Villages {
+                let weights = if self.generator == worldgen::Generator::Terrain2VillagesV2 {
                     let biome = Self::biome_id_at_position(
                         self.terrain.as_ref(),
                         self.generator,
@@ -807,7 +807,7 @@ mod tests {
     #[test]
     fn generated_residents_spawn_once_restore_their_plaza_and_take_jobs() {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2Villages);
+        let mut server = Server::new(seed, Generator::Terrain2VillagesV2);
         let [x, _, z] = [-848_i32, 61, -807_i32];
         let extent = 40;
         let chunks: Vec<_> = ((z - extent) >> 4..=(z + extent) >> 4)
@@ -837,23 +837,27 @@ mod tests {
         check_residents(&server);
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut terrain2 = Server::new(seed, Generator::Terrain2);
-        terrain2.generate_now(cx, cz);
-        assert!(terrain2.mobs.is_empty());
-        assert!(terrain2
-            .terrain
-            .as_ref()
-            .unwrap()
-            .village_villagers(cx, cz)
-            .is_empty());
-        let mut terrain2_worker = Server::new(seed, Generator::Terrain2);
-        terrain2_worker.set_external_generation(1);
-        assert!(!terrain2_worker.ensure_chunk((cx, cz)));
-        assert_eq!(terrain2_worker.take_generation_requests(), [(cx, cz)]);
-        assert!(terrain2_worker.deliver_generated(cx, cz, &raw));
-        assert!(terrain2_worker.mobs.is_empty());
+        for generator in [Generator::Terrain2, Generator::Terrain2Villages] {
+            let mut older = Server::new(seed, generator);
+            older.generate_now(cx, cz);
+            assert!(older.mobs.is_empty());
+            assert!(older
+                .terrain
+                .as_ref()
+                .unwrap()
+                .village_villagers(cx, cz)
+                .is_empty());
 
-        let mut worker = Server::new(seed, Generator::Terrain2Villages);
+            let mut worker = Server::new(seed, generator);
+            worker.set_external_generation(1);
+            assert!(!worker.ensure_chunk((cx, cz)));
+            assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
+            // A worker payload from the redesigned village does not spawn residents here.
+            assert!(worker.deliver_generated(cx, cz, &raw));
+            assert!(worker.mobs.is_empty());
+        }
+
+        let mut worker = Server::new(seed, Generator::Terrain2VillagesV2);
         worker.set_external_generation(1);
         assert!(!worker.ensure_chunk((cx, cz)));
         assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
@@ -863,11 +867,11 @@ mod tests {
 
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2Villages);
+        let mut restored = Server::new(seed, Generator::Terrain2VillagesV2);
         assert!(restored.load_chunk(cx, cz, &saved));
         restored.generate_now(cx, cz);
         check_residents(&restored);
-        let mut without_residents = Server::new(seed, Generator::Terrain2Villages);
+        let mut without_residents = Server::new(seed, Generator::Terrain2VillagesV2);
         assert!(without_residents.load_chunk(cx, cz, &raw));
         assert!(without_residents.mobs.is_empty());
 
@@ -950,7 +954,7 @@ mod tests {
 
     /// A desert column near the origin, where stonemasons outweigh fishermen nine to one.
     fn desert_column() -> [i32; 2] {
-        let probe = Server::new(2026, Generator::Terrain2Villages);
+        let probe = Server::new(2026, Generator::Terrain2VillagesV2);
         (0..64)
             .flat_map(|i| (0..64).map(move |j| [i * 64 - 2048, j * 64 - 2048]))
             .find(|&[x, z]| {
@@ -977,7 +981,8 @@ mod tests {
         let near = [x + 1, 280, z];
         let far = [x + 2, 280, z];
         for (generator, expected) in [
-            (Generator::Terrain2Villages, far),
+            (Generator::Terrain2VillagesV2, far),
+            (Generator::Terrain2Villages, near),
             (Generator::Terrain2, near),
             (Generator::Flat, near),
         ] {
@@ -997,7 +1002,7 @@ mod tests {
     fn grown_children_choose_workplaces_by_the_same_weights() {
         let [x, z] = desert_column();
         let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
-        let mut server = desert_workplaces(Generator::Terrain2Villages, [x, z]);
+        let mut server = desert_workplaces(Generator::Terrain2VillagesV2, [x, z]);
         let id = server.spawn_child_villager(pos, pos, None).unwrap();
         tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
         assert!(villager(&server, id).workplace.is_none());

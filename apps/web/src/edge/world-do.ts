@@ -1006,7 +1006,7 @@ export class WorldDO extends DurableObject<Env> {
 	}
 
 	/** RPC (debug): the determinism scenario, run inside this runtime. */
-	scenario(seed: string, ticks: number): { host: string; seed: string; ticks: number; hash: string; noise: string; terrain: string; terrain2: string; villages: string } {
+	scenario(seed: string, ticks: number): { host: string; seed: string; ticks: number; hash: string; noise: string; terrain: string; terrain2: string; villages: string; villages2: string } {
 		const core = ServerCore.fromModule(serverWasm);
 		const worldSeed = BigInt(seed);
 		return {
@@ -1016,6 +1016,7 @@ export class WorldDO extends DurableObject<Env> {
 			terrain: core.terrainFingerprint(worldSeed),
 			terrain2: core.terrain2Fingerprint(worldSeed),
 			villages: core.villagesFingerprint(worldSeed),
+			villages2: core.villages2Fingerprint(worldSeed),
 		};
 	}
 }

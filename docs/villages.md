@@ -1,9 +1,11 @@
-# 村の生成 v3 (生成方式 4)
+# 村の生成 v3 (生成方式 5)
 
 設計は [villages-v3.md](villages-v3.md)。
 職の偏りの設計は [village-professions.md](village-professions.md)。
 
-村の配置と描画は `crates/worldgen/src/village.rs` と `village/`、チャンク生成への組み込みは `crates/worldgen/src/structures.rs` にある。使用ブロックは [村のブロック](worldgen.md#村のブロック)を参照。
+方式 5 の村の配置と描画は `crates/worldgen/src/village.rs` と `village/`、チャンク生成への組み込みは `crates/worldgen/src/structures.rs` にある。使用ブロックは [村のブロック](worldgen.md#村のブロック)を参照。
+
+方式 4 の村は #150 (36e0c22) の配置、地表の参照、植生の除外、チェストの抽選を引き継ぐ。配置と抽選は `crates/worldgen/src/village_v1.rs` に固定した。方式 4 で村人は自動出現しない。以下の配置と建物の仕様は方式 5 に適用する。
 
 ## 生成方式の番号
 
@@ -13,14 +15,15 @@
 | 1 | DebugHills | 従来の丘陵、決定性の台本。村は出ない |
 | 2 | Terrain | 旧ワールドの地形。村は出ない |
 | 3 | Terrain2 | #149 で公開した村なしの Terrain2。既存のワールドのために出力を固定 |
-| 4 | Terrain2+Villages | 地形生成 v2 + 村。新規ワールドの既定 |
+| 4 | Terrain2+Villages | #150 で公開した村。出力を固定 |
+| 5 | Terrain2+Villages2 | 村 v3。新規ワールドの既定 |
 
 未知の番号は DebugHills になる。
 
-ローカルでは `?gen=flat|hills|terrain|terrain2|villages` で選ぶ。`terrain2` は 3、`villages` は 4。指定なし・不明な名前は Terrain2+Villages。保存済みの seed と generator は URL より優先される。
-DO では seed が既にあれば保存値を使い、generator だけなければ 1 を補う。seed がなければ新規ワールドとして 4 を保存する(古い generator だけが残っていても 4 を優先する)。
-保存済みの 0〜4 は同じ生成方式で読み込み、未生成のチャンクにも同じ方式を使う。
-F3 の方式 4 の表示名は `Terrain2+Villages`。タイトル画面の背景には 2 を使う。サーバーは 2〜4 で、バイオーム名・降水・水の凍結にその生成方式の地形を使う。
+ローカルでは `?gen=flat|hills|terrain|terrain2|villages|villages2` で選ぶ。`terrain2` は 3、`villages` は 4、`villages2` は 5。指定なし・不明な名前は Terrain2+Villages2。保存済みの seed と generator は URL より優先される。
+DO では seed が既にあれば保存値を使い、generator だけなければ 1 を補う。seed がなければ新規ワールドとして 5 を保存する(古い generator だけが残っていても 5 を優先する)。
+保存済みの 0〜5 は同じ生成方式で読み込み、未生成のチャンクにも同じ方式を使う。
+F3 は方式 4 を `Terrain2+Villages`、方式 5 を `Terrain2+Villages2` と表示する。タイトル画面の背景には 2 を使う。サーバーは 2〜5 で、バイオーム名・降水・水の凍結にその生成方式の地形を使う。
 
 ## 配置
 
@@ -147,7 +150,7 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 
 ## 村人の配置
 
-方式 4 の新規チャンクでは、住居ごとのベッド 1 台につき村人を 1 体置く。扉の下の段を含むチャンクが新規生成されるときに 1 回だけ出現させる。住居の候補を選ぶときに、すべての出現位置が扉と同じチャンクに収まることを確かめる。出現位置はベッドと同じ階の室内の空きマスで、足元の XZ はそのマスの中央。村人には広場の中心座標と、住居のベッドの頭側の座標を持たせる。昼は広場、夜はベッドの頭側の XZ を目標にする。
+方式 5 の新規チャンクでは、住居ごとのベッド 1 台につき村人を 1 体置く。扉の下の段を含むチャンクが新規生成されるときに 1 回だけ出現させる。住居の候補を選ぶときに、すべての出現位置が扉と同じチャンクに収まることを確かめる。出現位置はベッドと同じ階の室内の空きマスで、足元の XZ はそのマスの中央。村人には広場の中心座標と、住居のベッドの頭側の座標を持たせる。昼は広場、夜はベッドの頭側の XZ を目標にする。召喚、職、取引、繁殖はすべての生成方式で使える。
 
 同期生成と生成ワーカーの両方で同じ配置を使う。保存済みチャンクを読み込むときは、記録された村人を復元する。[村人](mobs.md#村人)
 
@@ -180,14 +183,14 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 | 倉庫 | `coal` (3〜10 / 6)、`stick` (4〜12 / 6)、`bread` (2〜6 / 5)、`string` (2〜6 / 4)、`iron_ingot` (1〜4 / 2)、`leather` (2〜5 / 3) |
 | 市場の屋台 | `bread` (1〜5 / 6)、`apple` (2〜6 / 5)、`carrot` (2〜6 / 5)、`string` (1〜4 / 4)、`lantern` (1 / 2) |
 
-サーバーの `fill_generated_chests` は方式 4 の新規チャンクに同期生成・生成ワーカーの両方で初期の中身を入れる。チャンクを再生成しても中身は同じになる。チェストの中身を変えるとチャンクが保存対象になる。保存済みチャンクは記録された中身を復元する。
+サーバーの `fill_generated_chests` は方式 4 と 5 の新規チャンクに同期生成・生成ワーカーの両方で初期の中身を入れる。方式 4 は #150 の共通表、方式 5 は建物ごとの表を使う。チャンクを再生成しても中身は同じになる。チェストの中身を変えるとチャンクが保存対象になる。保存済みチャンクは記録された中身を復元する。
 
 ## チャンクへの組み込みと地表の高さ
 
-- 洞窟と鉱石の後、木を植える前に `structures::plan` を呼ぶ。チャンクを `EXTENTS[2] + 2 * MAX_CROWN_RADIUS` (78) 広げて区域を探し、各候補の半幅に `2 * MAX_CROWN_RADIUS` (6) を足した距離内の中心を調べる。
+- 洞窟と鉱石の後、木を植える前に `VillagePlan::for_chunk` を呼ぶ。チャンクを `EXTENTS[2] + 2 * MAX_CROWN_RADIUS` (78) 広げて区域を探し、各候補の半幅に `2 * MAX_CROWN_RADIUS` (6) を足した距離内の中心を調べる。
 - 岩柱・氷柱は、基部の外接矩形が村の範囲に触れた場合に柱全体を省く。
 - `plant_trees` の `skip_root` は、中心から X・Z とも `extent + MAX_CROWN_RADIUS` 以内に根元がある木を除く。`MAX_CROWN_RADIUS = 3` は樹冠の到達距離で、チャンク外の根元も対象にする。
-- 木と草花の後に `structures::place` を呼ぶ。チャンクから各軸 `extent` 以内に中心がある村を描き、チャンク内だけに書く。村のブロックと空気は草花を上書きする。`generate_without_structures` は村の計画・配置を省き、柱と植生までを生成する。
+- 木と草花の後に `VillagePlan::place` を呼ぶ。チャンクから各軸 `extent` 以内に中心がある村を描き、チャンク内だけに書く。村のブロックと空気は草花を上書きする。`generate_without_structures` は村の計画・配置を省き、柱と植生までを生成する。
 
 地表の高さは植生や海面の氷などを含まない地質の地表 (`surface_y`)。チャンク生成中のサンプラは周囲 1 列込みの 18×18 列で計算済みの高さを優先し、再計算した高さも列ごとにキャッシュする。
 
@@ -202,9 +205,9 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 
 区域・配置・様式は seed とワールド座標で再現し、村の採否は同じ地質の地表と入口判定を使い、建物の採否は地質の地表を使う。チャンクの生成順によらず同じブロックになる。
 
-方式 3 の `terrain2_fingerprint` は原点の 5×5 チャンク、間隔 32 の同じ格子 24 チャンク (原点を除く)、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) を順に調べる。方式 4 の `villages_fingerprint` はそこに最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを重複なく追加する。最近傍の村は XZ 各 ±`CENTER_SEARCH` (4096) から X²+Z²、同値なら Z、X の順で選ぶ。各チャンクは 256 列のバイオーム ID に続けて Y = −64〜319 のブロック状態 ID を FNV-1a に入れる。
+方式 3 の `terrain2_fingerprint` は原点の 5×5 チャンク、間隔 32 の同じ格子 24 チャンク (原点を除く)、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) を順に調べる。方式 4 の `villages_fingerprint` と方式 5 の `villages2_fingerprint` は、それぞれの最近傍の村の中心チャンクから XZ のマンハッタン距離 2 以下の 13 チャンクを方式 3 の走査範囲に重複なく追加する。最近傍の村は XZ 各 ±`CENTER_SEARCH` (4096) から X²+Z²、同値なら Z、X の順で選ぶ。各チャンクは 256 列のバイオーム ID に続けて Y = −64〜319 のブロック状態 ID を FNV-1a に入れる。
 
-`native-server terrain2 [seed]` と `native-server villages [seed]` でそれぞれの値を取得できる。サーバー WASM の ABI 13 では `server_terrain2_fingerprint` と `server_villages_fingerprint` を使う。
+`native-server terrain2 [seed]`、`native-server villages [seed]`、`native-server villages2 [seed]` で各方式の値を取得できる。サーバー WASM の ABI 14 では `server_terrain2_fingerprint`、`server_villages_fingerprint`、`server_villages2_fingerprint` を使う。
 
 `pnpm check:determinism` の seed 2026 の結果。native と Node の WASM で一致した。
 
@@ -214,21 +217,22 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 | ノイズ | `d5166400c68a1c45` |
 | 地形 (生成方式 2) | `d8a5af4b4cc23828` |
 | terrain2 (生成方式 3) | `02aeef975cb69b49` |
-| villages (生成方式 4) | `cdaf8107df3fdb80` |
+| villages (生成方式 4) | `fe2a16c472f239fe` |
+| villages2 (生成方式 5) | `cdaf8107df3fdb80` |
 
 ## テスト
 
 | テスト | 確認内容 |
 | --- | --- |
-| `blocks_match_across_chunk_borders_and_keep_their_bounds` | seed 2026・0・−71 で各規模の村を調べ、参照配置とチャンク境界をまたぐブロック、生成順を逆にしたチャンク全体を比較する。外形と範囲、幹線の本数、区画数の上限、地形条件、扉の上下の対を検査し、方式 4 が村の範囲から除く原木が方式 3 には残ることを確認する |
+| `blocks_match_across_chunk_borders_and_keep_their_bounds` | seed 2026・0・−71 で各規模の村を調べ、参照配置とチャンク境界をまたぐブロック、生成順を逆にしたチャンク全体を比較する。外形と範囲、幹線の本数、区画数の上限、地形条件、扉の上下の対を検査し、方式 5 が村の範囲から除く原木が方式 3 には残ることを確認する |
 | `village_rejects_passage_with_root_outside_its_bounds` | seed 2026 の候補 `(629, 65, -658)` を、範囲外に根元があり範囲内を掘る入口によって除外することを確認する |
 | `buildings_and_loot_appear_in_generated_villages` | 同じ 3 seed の最近傍 6 村ずつで 26 種の建物と目印のブロックを確認し、生成位置のチェストの中身を種類別の抽選と比較する |
 | `villager_spawns_match_beds_and_belong_to_the_lower_door_chunk` | ベッドと初期住民が 1 対 1 で対応し、扉の下段のチャンクに重複せず出現することを確認する |
 | `loot_uses_distinct_slots_and_registered_items` | 中身の決定性、枠と品目の重複、登録済みアイテムと個数を検査する |
 | `village_surface_sampler_matches_geological_height`、`village_chunk_surface_sampler_matches_geological_queries` | 地表サンプラの高さを `surface_y` と比較する |
-| `nearest_villages_for_seed_2026`、`terrain2_reference_fingerprint`、`villages_reference_fingerprint` | 最近傍 3 村の座標・規模・バイオーム、最寄りの村の目印、生成方式 0〜3 での村のブロックの不在、方式 3 と 4 の指紋を確認する |
-| `village_chests_are_filled_on_generation_and_restored_from_storage` (sim) | 同期生成と生成ワーカーでの初期の中身、保存と復元、初期の中身の再補充がないこと、生成方式 2 と 3 で村のチェストと初期の中身が生成されないことを確認する |
-| `generated_residents_spawn_once_restore_their_plaza_and_take_jobs` (sim) | 方式 4 で初期住民の出現・復元・就職を検査し、方式 3 では同期生成と生成ワーカーのどちらでも初期住民が出現しないことを確認する |
+| `nearest_villages_for_seed_2026`、`terrain2_reference_fingerprint`、`villages_reference_fingerprint`、`villages2_reference_fingerprint` | 最近傍の村の座標・規模・バイオーム、最寄りの村の目印、生成方式 0〜3 での村のブロックの不在、方式 3〜5 の指紋を確認する |
+| `village_chests_are_filled_on_generation_and_restored_from_storage` (sim) | 方式 4 と 5 の同期生成と生成ワーカーでの初期の中身、保存と復元、初期の中身の再補充がないこと、生成方式 2 と 3 で村のチェストと初期の中身が生成されないことを確認する |
+| `generated_residents_spawn_once_restore_their_plaza_and_take_jobs` (sim) | 方式 5 で初期住民の出現・復元・就職を検査し、方式 3 と 4 では同期生成と生成ワーカーのどちらでも初期住民が出現しないことを確認する |
 | `village_search_reserves_space_at_coordinate_limits` | 座標の上下限で村の検索範囲に余白を取ることを確認する |
 | `terrain2_omits_whole_pillars_that_overlap_villages`、`terrain2_omits_stage_two_decorations_that_overlap_villages` | 村に触れる岩柱・苔むした岩の塊・巨大キノコの全体と、2 段の草花の上下を省くことを確認する |
 
@@ -281,7 +285,7 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 
 ### E2E
 
-`tools/e2e.mjs` は seed 2026 の新規ワールド (既定の方式 4) で最寄りの村の中心 `(-848, 61, -807)` から 20 ブロック上にカメラを移し、XZ 各 ±40、Y ±36 の範囲を走査する。景色の追加を統合する前の 2026-12-06 の実行は全 440 件成功、16 分 58 秒。村人の子供と繁殖を加えた 2026-12-07 の実行は全 459 件成功、18 分 2 秒。当時の最寄りの村でチェスト 9、ベッド 2、扉 16、灯り 43、村人 1 体以上を確認した。ベッドと扉は各部を別ブロックとして数え、灯りはランタンと床・壁の松明を数える。
+`tools/e2e.mjs` は seed 2026 の新規ワールド (既定の方式 5) で最寄りの村の中心 `(-848, 61, -807)` から 20 ブロック上にカメラを移し、XZ 各 ±40、Y ±36 の範囲を走査する。景色の追加を統合する前の 2026-12-06 の実行は全 440 件成功、16 分 58 秒。村人の子供と繁殖を加えた 2026-12-07 の実行は全 459 件成功、18 分 2 秒。当時の最寄りの村でチェスト 9、ベッド 2、扉 16、灯り 43、村人 1 体以上を確認した。ベッドと扉は各部を別ブロックとして数え、灯りはランタンと床・壁の松明を数える。
 
 召喚した村人が溶鉱炉で防具鍛冶に就き、エメラルド 5 個で鉄のヘルメット 1 個を買えて在庫が減ることを確認した。樽を閉じて開き直しても中身が残ること、石切台で丸石 1 個から丸石の階段 1 個を作れること、扉の上下が同時に開閉すること、壁に置いた梯子を前進で上れることも確認した。
 
@@ -291,7 +295,7 @@ XZ の区域座標は `div_euclid(REGION)` で求める。seed・区域座標・
 
 段階 2 の統合前の 2026-12-06 の native x86-64 release で `cargo run --release -p worldgen --example terrain_bench` を実行した。seed 2026。原点周辺は原点チャンクから XZ 各 ±12、村の周辺は各中心チャンクから XZ 各 ±5。値は平均 ms/チャンク。
 
-| 範囲 | Terrain2 相当 (方式 3) | Terrain2+Villages 相当 (方式 4) |
+| 範囲 | Terrain2 相当 (方式 3) | Terrain2+Villages2 相当 (方式 5) |
 | --- | ---: | ---: |
 | 原点周辺 625 チャンク | 0.821 | 0.772 |
 | 最寄りの村 (-848, -807) の周辺 121 チャンク | 0.892 | 1.057 |
