@@ -55,6 +55,8 @@ const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
 const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
 const DEEPSLATE_SALT: u64 = 0x6f31_c8a4_29e7_5d0b;
 const CAVE_DECOR_SALT: u64 = 0xd58e_17a3_b04c_92f6;
+const BAMBOO_SALT: u64 = 0x1f6a_93d2_0b7e_c458;
+const BAMBOO_HEIGHT_SALT: u64 = 0x93c4_5e0a_d1b8_76f2;
 /// Stone below this height becomes deepslate; the next 8 layers blend.
 const DEEPSLATE_TOP: i32 = 0;
 const DEEPSLATE_BLEND: i32 = 8;
@@ -1179,6 +1181,9 @@ impl TerrainGenerator {
         }
         if v2 && decorate.enabled() {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
+            if self.wild {
+                self.grow_bamboo(&mut chunk, &heights, &biomes, &villages);
+            }
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
             if self.wild {
                 self.plant_underwater(&mut chunk, &heights, &biomes);
@@ -1579,6 +1584,62 @@ impl TerrainGenerator {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// Generator 5: bamboo stalks in clumps where the patch noise is high (the
+    /// same noise lays podzol). The top one or two segments carry leaves.
+    fn grow_bamboo(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+        villages: &[crate::village::Village],
+    ) {
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let (stalk, leafy) = (blocks::BAMBOO, blocks::BAMBOO + 1);
+        for (z, row) in biomes.iter().enumerate() {
+            for (x, &biome) in row.iter().enumerate() {
+                let Some(spec) = BIOMES[biome as usize].bamboo else {
+                    continue;
+                };
+                let top = heights[z + 1][x + 1];
+                let ground = chunk.get(x, top, z);
+                if top <= SEA_LEVEL
+                    || blocks::is_bamboo(ground)
+                    || !blocks::supports_bamboo(ground)
+                    || chunk.get(x, top + 1, z) != blocks::AIR
+                {
+                    continue;
+                }
+                let (wx, wz) = (chunk.cx * 16 + x as i32, chunk.cz * 16 + z as i32);
+                if villages.iter().any(|v| v.overlaps_decoration(wx, wz, 0)) {
+                    continue;
+                }
+                let clump = smooth((noise.patch_value(wx, wz) - 0.25) / 0.35);
+                let density = (spec.chance * clump * 1.6).min(1.0);
+                if lattice(self.seed, i64::from(wx), i64::from(wz), BAMBOO_SALT) >= density {
+                    continue;
+                }
+                let [min, max] = spec.height;
+                let hash = column_hash(self.seed, i64::from(wx), i64::from(wz), BAMBOO_HEIGHT_SALT);
+                let height = i32::from(min) + (hash % u64::from(max - min + 1)) as i32;
+                let mut placed = 0;
+                while placed < height {
+                    let y = top + 1 + placed;
+                    if y >= MIN_Y + HEIGHT - 1 || chunk.get(x, y, z) != blocks::AIR {
+                        break;
+                    }
+                    chunk.set(x, y, z, stalk);
+                    placed += 1;
+                }
+                let leaves = if placed >= 4 { 2 } else { 1 };
+                for y in (top + 1 + placed - leaves.min(placed))..=(top + placed) {
+                    chunk.set(x, y, z, leafy);
                 }
             }
         }
@@ -2151,6 +2212,28 @@ mod tests {
             }
         }
         let missing: Vec<_> = biomes::iter_for(3)
+            .filter_map(|(id, b)| (counts[id as usize] == 0).then_some(b.name))
+            .collect();
+        assert!(missing.is_empty(), "missing biomes: {missing:?}");
+    }
+
+    #[test]
+    fn wild_visits_its_own_biomes() {
+        // Generator 5 adds biomes on top of generator 3's; check the additions
+        // appear and nothing outside the two sets is chosen.
+        let mut counts = [0usize; BIOMES.len()];
+        for seed in V2_SEEDS {
+            let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, seed).unwrap();
+            for z in (-8192..8192).step_by(64) {
+                for x in (-8192..8192).step_by(64) {
+                    let id = t.biome_at(x, z) as usize;
+                    assert!(matches!(BIOMES[id].generator, 3 | 5));
+                    counts[id] += 1;
+                }
+            }
+        }
+        let missing: Vec<_> = biomes::iter_for(5)
+            .filter(|(_, b)| b.generator == 5)
             .filter_map(|(id, b)| (counts[id as usize] == 0).then_some(b.name))
             .collect();
         assert!(missing.is_empty(), "missing biomes: {missing:?}");
@@ -3036,8 +3119,50 @@ mod tests {
     }
 
     #[test]
+    fn wild_bamboo_stands_on_support_with_leaves_on_top() {
+        use blocks::*;
+
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let chunk = t.generate(20, 42);
+        assert_eq!(chunk, t.generate(20, 42));
+        let mut columns = 0;
+        for z in 0..16 {
+            for x in 0..16 {
+                let mut in_stalk = false;
+                for y in MIN_Y + 1..MIN_Y + world::HEIGHT - 1 {
+                    let state = chunk.get(x, y, z);
+                    if !is_bamboo(state) {
+                        in_stalk = false;
+                        continue;
+                    }
+                    let (below, above) = (chunk.get(x, y - 1, z), chunk.get(x, y + 1, z));
+                    assert!(supports_bamboo(below), "{x},{y},{z}");
+                    if !in_stalk {
+                        columns += 1;
+                        in_stalk = true;
+                    }
+                    if is_bamboo(above) {
+                        // Leaves only at the top: a leafy segment never has a bare one above.
+                        assert!(!(state == BAMBOO + 1 && above == BAMBOO), "{x},{y},{z}");
+                    } else {
+                        assert_eq!(state, BAMBOO + 1, "top segment {x},{y},{z}");
+                    }
+                }
+            }
+        }
+        assert!(columns > 20, "{columns}");
+        // Generator 4 has no bamboo here.
+        let villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, 0).unwrap();
+        assert!(villages
+            .generate(20, 42)
+            .sections
+            .iter()
+            .all(|s| s.states.count(is_bamboo) == 0));
+    }
+
+    #[test]
     fn wild_reference_fingerprint() {
-        assert_eq!(wild_fingerprint(2026), 0xd851_fd53_4390_2535);
+        assert_eq!(wild_fingerprint(2026), 0x5d18_9bba_9d42_4c86);
     }
 
     #[test]

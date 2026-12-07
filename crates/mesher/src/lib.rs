@@ -234,7 +234,8 @@ pub fn mesh_section_layers(
                             }
                         }
                     }
-                    if !info.waterlogged {
+                    // Waterlogged plants add their water and bamboo adds its pole.
+                    if !info.waterlogged && info.model != blocks::Model::BambooLeaves {
                         continue;
                     }
                 }

@@ -216,6 +216,9 @@ struct Biome {
     #[serde(default)]
     kelp: Option<BiomeKelp>,
     lily_pads: Option<f64>,
+    /// Bamboo stalks per column (generator 5): chance and height range.
+    #[serde(default)]
+    bamboo: Option<BiomeKelp>,
     vines: Option<f64>,
     #[serde(default)]
     pillars: Option<BiomePillars>,
@@ -425,6 +428,8 @@ fn model(s: &str) -> &'static str {
         "lily_pad" => "Model::LilyPad",
         "vine" => "Model::Vine",
         "bed" => "Model::Boxes(&BED_BOX)",
+        "bamboo" => "Model::Boxes(&BAMBOO_BOX)",
+        "bamboo_leaves" => "Model::BambooLeaves",
         _ => panic!("blocks.toml: unknown model {s:?}"),
     }
 }
@@ -967,6 +972,7 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
                 && b.reef.is_empty()
                 && b.kelp.is_none()
                 && b.lily_pads.is_none()
+                && b.bamboo.is_none()
                 && b.vines.is_none()
                 && b.pillars.is_none()
                 && b.huge_mushrooms.is_none()
@@ -1084,6 +1090,26 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
         .unwrap();
     } else {
         out.push_str("kelp: None,\n");
+    }
+    if let Some(bamboo) = &b.bamboo {
+        let name = &b.name;
+        let [min, max] = bamboo.height;
+        assert!(
+            (0.0..=1.0).contains(&bamboo.chance),
+            "biomes.toml: {name}: bamboo chance must be in 0..=1"
+        );
+        assert!(
+            3 <= min && min <= max && max <= 20,
+            "biomes.toml: {name}: bamboo height must satisfy 3 <= min <= max <= 20"
+        );
+        writeln!(
+            out,
+            "bamboo: Some(Kelp {{ chance: {:?}, height: {:?} }}),",
+            bamboo.chance, bamboo.height
+        )
+        .unwrap();
+    } else {
+        out.push_str("bamboo: None,\n");
     }
 
     match &b.pillars {

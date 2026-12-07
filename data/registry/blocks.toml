@@ -76,6 +76,7 @@ textures = [
   "deepslate_gold_ore", "deepslate_diamond_ore", "deepslate_emerald_ore",
   "dripstone_block", "pointed_dripstone_down_tip", "pointed_dripstone_up_tip",
   "cave_vines_body", "cave_vines_head_berries", "sculk",
+  "bamboo_stem", "bamboo_leaf",
 ]
 legacy_count = 14
 
@@ -2408,3 +2409,17 @@ texture = "sculk"
 tool = "hoe"
 min_tier = 0
 dig_ticks = 4
+
+[[blocks]]
+name = "bamboo"
+id = 332
+texture = "bamboo_stem"
+model = "bamboo"
+layer = "cutout"
+tool = "axe"
+min_tier = 0
+dig_ticks = 6
+states = [
+  { properties = [["leaves", "none"]] },
+  { properties = [["leaves", "yes"]], model = "bamboo_leaves", texture = "bamboo_leaf", top = "bamboo_stem", north = "bamboo_stem", south = "bamboo_stem", west = "bamboo_stem", east = "bamboo_stem" },
+]

@@ -1644,7 +1644,7 @@ pub extern "C" fn client_block_registry() -> usize {
         let block = blocks::block(state).unwrap();
         let model = match info.model {
             blocks::Model::Cube => "cube",
-            blocks::Model::Boxes(_) => "boxes",
+            blocks::Model::Boxes(_) | blocks::Model::BambooLeaves => "boxes",
             blocks::Model::Cross => "cross",
             blocks::Model::SunflowerTop { .. } => "sunflower_top",
             blocks::Model::Stairs => "stairs",

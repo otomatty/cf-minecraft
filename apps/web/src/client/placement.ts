@@ -28,6 +28,9 @@ export function isSapling(name: string): boolean {
 	return name.endsWith("_sapling") || name === "mangrove_propagule";
 }
 
+const bambooSupports = new Set([
+	"bamboo", "grass_block", "dirt", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "mud", "moss_block",
+]);
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
 const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
 const maxBuildY = MIN_Y + 384 - 1;
@@ -92,6 +95,12 @@ export function placementState(
 		const above = getBlock(x, y + 1, z);
 		if (registry[above]?.name === "vine") return { x, y, z, state: above };
 		return null;
+	}
+	if (block.name === "bamboo") {
+		// Mirrors blocks::supports_bamboo: bamboo, soil, sand and gravel.
+		if ((currentName !== "air" && currentName !== "short_grass") || y < MIN_Y || y > maxBuildY) return null;
+		const below = registry[getBlock(x, y - 1, z)]?.name;
+		return below !== undefined && bambooSupports.has(below) ? { x, y, z, state: block.first } : null;
 	}
 	if (block.name === "pointed_dripstone" || block.name === "moss_carpet" || block.name === "cave_vines") {
 		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;

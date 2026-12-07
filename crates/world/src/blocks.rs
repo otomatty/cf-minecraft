@@ -38,13 +38,23 @@ const BED_BOX: [Box16; 1] = [Box16 {
     min: [0, 0, 0],
     max: [16, 9, 16],
 }];
+/// A thin bamboo pole: 3/16 wide, full height.
+const BAMBOO_BOX: [Box16; 1] = [Box16 {
+    min: [6, 0, 6],
+    max: [9, 16, 9],
+}];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Model {
     Cube,
     Boxes(&'static [Box16]),
     Cross,
-    SunflowerTop { front: u16, back: u16 },
+    SunflowerTop {
+        front: u16,
+        back: u16,
+    },
+    /// A bamboo pole with crossed leaves; the leaves use the down-face texture.
+    BambooLeaves,
     Stairs,
     Fence,
     Torch,
@@ -54,7 +64,10 @@ pub enum Model {
 
 impl Model {
     pub const fn is_cross_plant(self) -> bool {
-        matches!(self, Self::Cross | Self::SunflowerTop { .. })
+        matches!(
+            self,
+            Self::Cross | Self::SunflowerTop { .. } | Self::BambooLeaves
+        )
     }
 }
 
@@ -488,6 +501,7 @@ pub fn shape_boxes(
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
         Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
+        Model::BambooLeaves => BAMBOO_BOX.iter().copied().for_each(visit),
         Model::LilyPad => visit(Box16 {
             min: [0; 3],
             max: [16, 1, 16],
@@ -632,7 +646,23 @@ pub fn collision_boxes(
     boxes
 }
 /// Server placement policy for block states and plant supports.
+pub fn is_bamboo(state: BlockState) -> bool {
+    (BAMBOO..BAMBOO + 2).contains(&state)
+}
+
+/// Bamboo stands on bamboo or on soil, sand and gravel.
+pub fn supports_bamboo(below: BlockState) -> bool {
+    is_bamboo(below)
+        || matches!(
+            below,
+            GRASS_BLOCK | DIRT | COARSE_DIRT | PODZOL | SAND | RED_SAND | GRAVEL | MUD | MOSS_BLOCK
+        )
+}
+
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if is_bamboo(new) {
+        return matches!(old, AIR | SHORT_GRASS) && supports_bamboo(below);
+    }
     if new == LILY_PAD {
         return old == AIR && below == WATER;
     }
@@ -759,7 +789,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 332));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 334));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -797,7 +827,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 332));
+        assert_eq!((BED, COUNT), (86, 334));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

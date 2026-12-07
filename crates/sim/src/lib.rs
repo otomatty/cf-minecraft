@@ -4397,6 +4397,52 @@ mod tests {
     }
 
     #[test]
+    fn bamboo_stands_on_soil_or_bamboo_and_falls_as_a_column() {
+        let stalk = blocks::parse_state("bamboo[leaves=none]").unwrap();
+        let leafy = blocks::parse_state("bamboo[leaves=yes]").unwrap();
+        let item = items::by_name("bamboo").unwrap();
+        assert_eq!(items::for_block(leafy), Some(item));
+        for (below, places) in [
+            (blocks::GRASS_BLOCK, true),
+            (blocks::SAND, true),
+            (stalk, true),
+            (blocks::STONE, false),
+            (blocks::WATER, false),
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 2, y + 1, z];
+            server.world.set_block(x + 2, y, z, below);
+            server.world.set_block(pos[0], pos[1], pos[2], blocks::AIR);
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 1);
+            edit(&mut server, pos, stalk);
+            server.tick();
+            let expected = if places { stalk } else { blocks::AIR };
+            assert_eq!(
+                server.get_block(pos[0], pos[1], pos[2]),
+                Some(expected),
+                "{below}"
+            );
+        }
+        // A column falls apart when its soil goes, dropping one item per segment.
+        let (mut server, [x, y, z]) = survival();
+        server.world.set_block(x + 2, y, z, blocks::DIRT);
+        for (dy, state) in [(1, stalk), (2, stalk), (3, leafy)] {
+            server.world.set_block(x + 2, y + dy, z, state);
+        }
+        let collisions = physics::BlockWorld(|x, y, z| server.get_block(x, y, z));
+        // The pole is thin: a player beside its center does not touch it.
+        let player = physics::Player::new([x as f64 + 2.5, y as f64 + 1.0, z as f64 + 1.3]);
+        assert!(player.is_clear(&collisions));
+        server.change_block_naturally([x + 2, y, z], blocks::AIR);
+        for dy in 1..=3 {
+            assert_eq!(server.get_block(x + 2, y + dy, z), Some(blocks::AIR));
+        }
+        let drops: u32 = server.entities.values().map(|e| u32::from(e.count)).sum();
+        assert_eq!(drops, 3);
+        assert!(server.entities.values().all(|e| e.item == item));
+    }
+
+    #[test]
     fn vines_hang_from_matching_vines_and_fall_when_their_support_is_gone() {
         let north = blocks::parse_state("vine[facing=north]").unwrap();
         let south = blocks::parse_state("vine[facing=south]").unwrap();

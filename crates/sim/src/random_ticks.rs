@@ -152,6 +152,7 @@ impl Server {
                 || (blocks::info(plant).waterlogged
                     && !blocks::supports_waterlogged_plant(plant, state))
                 || (plant == blocks::MOSS_CARPET && !blocks::occludes(state))
+                || (blocks::is_bamboo(plant) && !blocks::supports_bamboo(state))
                 || (plant == blocks::pointed_dripstone_up()
                     && !blocks::pointed_dripstone_supported(plant, state))
         }) {

@@ -110,6 +110,8 @@ pub struct Biome {
     pub water_plants: &'static [Plant],
     pub kelp: Option<Kelp>,
     pub lily_pads: f64,
+    /// Bamboo stalks per column (generator 5); same shape as kelp.
+    pub bamboo: Option<Kelp>,
     pub vines: f64,
     pub pillars: Option<Pillars>,
     pub huge_mushrooms: Option<HugeMushrooms>,
@@ -173,10 +175,10 @@ mod tests {
             "bare_ridge",
             "white_crest",
         ];
-        assert_eq!(BIOMES.len(), 56);
+        assert_eq!(BIOMES.len(), 57);
         assert_eq!(iter_for(2).len(), 13);
         assert_eq!(iter_for(3).len(), 41);
-        assert_eq!(iter_for(5).len(), 43);
+        assert_eq!(iter_for(5).len(), 44);
         // Generator 5 extends generator 3 and keeps its order.
         assert!(iter_for(3).all(|(id, _)| iter_for(5).any(|(other, _)| other == id)));
         for (b, name) in BIOMES.iter().zip(original_names) {

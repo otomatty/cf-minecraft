@@ -1926,3 +1926,8 @@ block = "pointed_dripstone"
 name = "moss_carpet"
 id = 549
 block = "moss_carpet"
+
+[[items]]
+name = "bamboo"
+id = 580
+block = "bamboo"

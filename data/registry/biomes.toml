@@ -1384,3 +1384,34 @@ humidity = [0.85, 0.95]
 patches = [{ block = "clay", min = 0.80 }]
 water_plants = [{ block = "seagrass", chance = 0.08 }]
 lily_pads = 0.10
+
+[[biomes]]
+name = "bamboo_grove"
+generator = 5
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.04
+tree_shape = "round"
+tree_height = [6, 10]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [92, 178, 60]
+leaves_color = [66, 150, 48]
+water_color = [52, 138, 156]
+temperature = [0.87, 0.95]
+humidity = [0.89, 0.97]
+patches = [
+  { block = "podzol", min = 0.55 },
+]
+trees = [
+  { wood = "jungle", shape = "round", height = [6, 10], weight = 1 },
+]
+plants = [
+  { block = "fern", chance = 0.10 },
+  { block = "large_fern", chance = 0.04 },
+  { block = "short_grass", chance = 0.10 },
+]
+bamboo = { chance = 0.30, height = [6, 16] }
