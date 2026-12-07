@@ -27,6 +27,7 @@ pub mod furnace;
 mod health;
 pub mod inventory;
 mod job_screens;
+mod maps;
 pub mod mob;
 mod random_ticks;
 mod saplings;
@@ -214,6 +215,7 @@ struct Client {
     inventory_dirty: bool,
     lectern_preview: Option<Stack>,
     cartography_sent: bool,
+    map_view: maps::MapView,
     joined: bool,
     view: i32,
     pos: [f64; 3],
@@ -377,6 +379,7 @@ pub struct Server {
     /// Consecutive ticks in which every joined living player is asleep.
     sleep_ticks: u32,
     world: World,
+    maps: maps::Maps,
     clients: BTreeMap<u32, Client>,
     pending: Vec<(u32, C2S)>,
     outbox: Vec<(u32, Vec<u8>)>,
@@ -445,6 +448,7 @@ impl Server {
             sleep_ticks: 0,
             // The simulation does not use lighting.
             world: World::with_lighting(false),
+            maps: maps::Maps::default(),
             clients: BTreeMap::new(),
             pending: Vec::new(),
             outbox: Vec::new(),
@@ -957,6 +961,7 @@ impl Server {
                 inventory_dirty: false,
                 lectern_preview: None,
                 cartography_sent: false,
+                map_view: maps::MapView::default(),
                 joined: false,
                 view: DEFAULT_VIEW_DISTANCE,
                 pos,
@@ -1459,6 +1464,7 @@ impl Server {
         for id in changed {
             self.send_inventory(id);
         }
+        self.tick_maps();
         self.tick_sleep();
     }
 
@@ -1504,6 +1510,7 @@ impl Server {
         }
         {
             let client = self.clients.get_mut(&id).unwrap();
+            client.update_held_map();
             if before != after || client.inventory.screen != inventory::Screen::None {
                 client.health.bow = None;
             }
@@ -1515,7 +1522,11 @@ impl Server {
         match packet {
             C2S::Chat { .. } => unreachable!("chat is handled before gameplay"),
             C2S::Respawn => self.respawn(id),
-            C2S::UseItem => self.use_item(id),
+            C2S::UseItem => {
+                if !self.use_map(id) {
+                    self.use_item(id);
+                }
+            }
             C2S::StopUsingItem => self.stop_using_item(id),
             C2S::CancelUsingItem => self
                 .clients
@@ -3318,6 +3329,7 @@ impl Server {
         self.hash_arrows(&mut h);
         self.hash_eggs(&mut h);
         self.world.hash_into(&mut h);
+        self.maps.hash_into(&mut h);
         h.finish()
     }
 }

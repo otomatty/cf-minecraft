@@ -528,9 +528,12 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount([]), 11);
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
-	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 546);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 34], requiredLimit: undefined });
+	const { names } = gameTextureLayout(core);
+	const maps = new Set(["map_empty", "map_filled"]);
+	const count = textureArrayLayerCount(names);
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 546);
+	assert.equal(count, 548);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 36], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

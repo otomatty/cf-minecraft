@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 /// Maximum generator ID accepted by the cartography map packet.
 pub const MAX_GENERATOR_ID: u8 = 5;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
@@ -28,7 +28,7 @@ pub const TRADE_CHOICE_START: u8 = 43;
 /// Stonecutter choices are virtual slots in the workstation's table payload.
 pub const STONECUTTER_CHOICE_START: u8 = 43;
 pub const STONECUTTER_CHOICE_COUNT: usize = 7;
-/// Item ID, count, and accumulated damage.
+/// Item ID, count, and accumulated damage or map number.
 pub type ItemStack = (u16, u8, u16);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -650,6 +650,16 @@ pub enum S2C {
         selected: Option<u8>,
         offers: Vec<TradeOffer>,
     },
+    MapData {
+        number: u16,
+        ax: i32,
+        az: i32,
+        x0: u8,
+        z0: u8,
+        w: u8,
+        h: u8,
+        pixels: Vec<u8>,
+    },
     CartographyMap {
         generator: u8,
         x: i32,
@@ -762,6 +772,7 @@ pub mod id {
     pub const S2C_VILLAGER_APPEARANCE: u8 = 0x23;
     pub const S2C_TRADE_OFFERS: u8 = 0x24;
     pub const S2C_VILLAGER_HEARTS: u8 = 0x25;
+    pub const S2C_MAP_DATA: u8 = 0x26;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1210,6 +1221,25 @@ impl S2C {
                     w.u8(offer.remaining);
                 }
             }
+            S2C::MapData {
+                number,
+                ax,
+                az,
+                x0,
+                z0,
+                w: width,
+                h,
+                pixels,
+            } => {
+                w.u8(id::S2C_MAP_DATA);
+                w.u16(*number);
+                w.i32(*ax);
+                w.i32(*az);
+                for field in [x0, z0, width, h] {
+                    w.u8(*field);
+                }
+                w.raw(pixels);
+            }
             S2C::CartographyMap { generator, x, z } => {
                 w.u8(id::S2C_CARTOGRAPHY_MAP);
                 w.u8(*generator);
@@ -1539,6 +1569,29 @@ impl S2C {
                     offers,
                 }
             }
+            id::S2C_MAP_DATA => {
+                let (number, ax, az) = (r.u16()?, r.i32()?, r.i32()?);
+                let (x0, z0, w, h) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+                if number == 0
+                    || w == 0
+                    || h == 0
+                    || u16::from(x0) + u16::from(w) > 128
+                    || u16::from(z0) + u16::from(h) > 128
+                    || r.remaining() != usize::from(w) * usize::from(h)
+                {
+                    return Err(DecodeError);
+                }
+                S2C::MapData {
+                    number,
+                    ax,
+                    az,
+                    x0,
+                    z0,
+                    w,
+                    h,
+                    pixels: r.rest().to_vec(),
+                }
+            }
             id::S2C_CARTOGRAPHY_MAP => {
                 let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
                 if generator > MAX_GENERATOR_ID
@@ -1749,10 +1802,9 @@ fn read_stack(r: &mut Reader<'_>) -> Result<Option<ItemStack>, DecodeError> {
     if (item, count, damage) == (0, 0, 0) {
         return Ok(None);
     }
-    if !world::items::info(item).is_some_and(|info| {
-        (1..=info.max_stack).contains(&count)
-            && info.durability.map_or(damage == 0, |max| damage < max)
-    }) {
+    if !world::items::info(item)
+        .is_some_and(|info| (1..=info.max_stack).contains(&count) && info.accepts_damage(damage))
+    {
         return Err(DecodeError);
     }
     Ok(Some((item, count, damage)))
@@ -1963,7 +2015,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2220,7 +2272,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2239,7 +2291,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2469,7 +2521,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2485,7 +2537,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2527,8 +2579,84 @@ mod tests {
     }
 
     #[test]
+    fn map_data_round_trips_full_and_partial_updates() {
+        for (x0, z0, w, h) in [(0, 0, 128, 128), (120, 124, 8, 4), (127, 127, 1, 1)] {
+            let packet = S2C::MapData {
+                number: u16::MAX,
+                ax: i32::MIN,
+                az: i32::MAX,
+                x0,
+                z0,
+                w,
+                h,
+                pixels: (0..usize::from(w) * usize::from(h))
+                    .map(|i| i as u8)
+                    .collect(),
+            };
+            let bytes = packet.encode();
+            assert_eq!(bytes[0], 0x26);
+            assert_eq!(S2C::decode(&bytes), Ok(packet));
+        }
+    }
+
+    #[test]
+    fn map_data_rejects_invalid_rectangles_and_payload_lengths() {
+        let bytes = S2C::MapData {
+            number: 1,
+            ax: -2,
+            az: 3,
+            x0: 120,
+            z0: 120,
+            w: 8,
+            h: 8,
+            pixels: vec![26; 64],
+        }
+        .encode();
+        for (offset, value) in [
+            (2, 0),
+            (11, 121),
+            (12, 121),
+            (11, 255),
+            (13, 0),
+            (14, 0),
+            (13, 129),
+            (14, 129),
+        ] {
+            let mut invalid = bytes.clone();
+            invalid[offset] = value;
+            assert!(
+                S2C::decode(&invalid).is_err(),
+                "byte {offset} value {value}"
+            );
+        }
+        for len in 0..bytes.len() {
+            assert!(S2C::decode(&bytes[..len]).is_err());
+        }
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert!(S2C::decode(&trailing).is_err());
+    }
+
+    #[test]
+    fn dropped_map_stacks_keep_the_full_damage_range_on_the_wire() {
+        for damage in [0, 1, u16::MAX] {
+            let packet = S2C::EntitySpawn {
+                id: 1,
+                kind: 0,
+                item: world::items::FILLED_MAP,
+                count: 64,
+                damage,
+                x: 0.5,
+                y: 0.0,
+                z: 0.5,
+            };
+            assert_eq!(S2C::decode(&packet.encode()), Ok(packet));
+        }
+    }
+
+    #[test]
     fn protocol_44_villager_spawn_and_appearance_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2572,7 +2700,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2607,7 +2735,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2645,7 +2773,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2669,7 +2797,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2761,7 +2889,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2775,7 +2903,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -3210,7 +3338,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 44);
+        assert_eq!(PROTOCOL_VERSION, 45);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

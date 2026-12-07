@@ -26,7 +26,7 @@ export const JOB_SITE_SCREENS = {
     10: { block: "loom", title: "機織り機", inputs: ["白い羊毛", "染料"] },
     11: { block: "fletching_table", title: "矢細工台", inputs: ["棒", "羽根"] },
     12: { block: "brewing_stand", title: "醸造台", inputs: ["果物", "小麦"] },
-    13: { block: "cartography_table", title: "製図台", inputs: [] },
+    13: { block: "cartography_table", title: "製図台", inputs: ["地図", "白紙の地図"] },
     14: { block: "lectern", title: "書見台", inputs: ["道具"] },
 } as const;
 type JobSiteKind = keyof typeof JOB_SITE_SCREENS;
@@ -42,7 +42,7 @@ const TWO_INPUTS = forJobSite([41, 42]);
 export const SCREEN_ROWS = {
     0: INVENTORY_ROWS, 1: TABLE_ROWS, 2: FURNACE_ROWS, 3: CHEST_ROWS,
     7: TWO_INPUTS, 8: TWO_INPUTS, 9: forJobSite([41], STONECUTTER_CHOICES),
-    10: TWO_INPUTS, 11: TWO_INPUTS, 12: TWO_INPUTS, 13: [], 14: forJobSite([41]), 15: TWO_INPUTS,
+    10: TWO_INPUTS, 11: TWO_INPUTS, 12: TWO_INPUTS, 13: TWO_INPUTS, 14: forJobSite([41]), 15: TWO_INPUTS,
 } as const;
 
 /** Table and job-site slots skip cursor 41, and share the result display index. */

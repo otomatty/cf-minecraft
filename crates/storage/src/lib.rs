@@ -180,12 +180,39 @@ pub struct Write {
     pub bytes: Vec<u8>,
 }
 
+/// Compresses a world record with the same zlib settings as region chunks.
+pub fn compress_record(data: &[u8]) -> Vec<u8> {
+    compress_to_vec_zlib(data, 6)
+}
+
+/// Reads one complete zlib record of the expected uncompressed size.
+pub fn decompress_record(compressed: &[u8], data: &mut [u8]) -> Result<()> {
+    use miniz_oxide::inflate::{
+        core::{decompress, inflate_flags, DecompressorOxide},
+        TINFLStatus,
+    };
+
+    let (status, consumed, written) = decompress(
+        &mut DecompressorOxide::new(),
+        compressed,
+        data,
+        0,
+        inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
+            | inflate_flags::TINFL_FLAG_COMPUTE_ADLER32
+            | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+    );
+    if status != TINFLStatus::Done || consumed != compressed.len() || written != data.len() {
+        return Err(Error);
+    }
+    Ok(())
+}
+
 /// Encodes one chunk using the region payload format, without sector padding.
 pub fn encode(data: &[u8]) -> Result<Vec<u8>> {
     if data.len() > MAX_CHUNK {
         return Err(Error);
     }
-    let compressed = compress_to_vec_zlib(data, 6);
+    let compressed = compress_record(data);
     let mut payload = Vec::with_capacity(compressed.len() + 9);
     payload.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
     payload.push(1); // zlib

@@ -71,6 +71,9 @@ impl Stack {
 }
 
 pub(crate) fn normalize_damage(item: u16, damage: u16) -> u16 {
+    if item == items::FILLED_MAP {
+        return damage;
+    }
     items::info(item)
         .and_then(|i| i.durability)
         .map_or(0, |max| damage.min(max - 1))
@@ -700,10 +703,8 @@ impl Inventory {
     }
 }
 pub(crate) fn valid(s: Stack) -> bool {
-    items::info(s.item).is_some_and(|i| {
-        (1..=i.max_stack).contains(&s.count)
-            && i.durability.map_or(s.damage == 0, |max| s.damage < max)
-    })
+    items::info(s.item)
+        .is_some_and(|i| (1..=i.max_stack).contains(&s.count) && i.accepts_damage(s.damage))
 }
 #[cfg(test)]
 mod tests {

@@ -138,6 +138,7 @@ export interface ClientExports {
 	client_enc_pos(x: number, y: number, z: number, yaw: number, pitch: number): number;
 	client_enc_set_block(x: number, y: number, z: number, block: number): number;
 	client_biome_colors(): number;
+	client_map_palette(): number;
 	client_biome_precipitation(): number;
 	tint_biome_cells(seed: bigint, generator: number, cx: number, cz: number): number;
 	tint_out_ptr(): number;
@@ -148,7 +149,7 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36, VillagerHearts: 37 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36, VillagerHearts: 37, MapData: 38 } as const;
 
 export const CLIENT_ABI_VERSION = 1;
 export const WORDS_PER_QUAD = 8;
@@ -614,6 +615,10 @@ export class ClientCore {
 	encodeDigAbort(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_dig_abort()); }
 	encodeSetBlock(x: number, y: number, z: number, block: number): Uint8Array<ArrayBuffer> {
 		return this.out(this.x.client_enc_set_block(x, y, z, block));
+	}
+
+	mapPalette(): Uint8Array<ArrayBuffer> {
+		return this.out(this.x.client_map_palette());
 	}
 
 	biomeColors(): Uint8Array<ArrayBuffer> {

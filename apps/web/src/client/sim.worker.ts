@@ -130,11 +130,12 @@ function save(includeEntityChanges = true): Promise<void> {
 		// Drain synchronously so the snapshot is consistent, then write in order.
 		const chunks: DirtyChunk[] = [];
 		for (let d = c.takeDirty(); d !== null; d = c.takeDirty()) chunks.push(d);
+		const maps = c.takeDirtyMaps();
 		const meta: Meta = {
 			gameMode, generator, seed: seed.toString(),
 			gameTime: c.gameTime.toString(), dayTime: c.dayTime.toString(), weather: c.weather.toString(),
 		};
-		return s.save(chunks, meta, c.inventoryData(CLIENT));
+		return s.save(chunks, meta, c.inventoryData(CLIENT), maps);
 	})();
 	saving = pending;
 	return pending.finally(() => {
@@ -178,7 +179,11 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 	if (meta) c.setTime(BigInt(meta.gameTime), BigInt(meta.dayTime));
 	if (meta?.weather !== undefined) c.setWeather(BigInt(meta.weather));
 	if (msg.startTime !== null) c.setTime(c.gameTime, BigInt(msg.startTime));
-	if (store) c.setStored(await store.list());
+	if (openedStore) {
+		c.setStored(await openedStore.list());
+		if (epoch !== initEpoch) return;
+		await openedStore.loadMaps(c);
+	}
 	if (epoch !== initEpoch) return;
 	// Read failures must reach the init error handler before connecting or starting workers.
 	const player = store ? await store.readPlayer() : null;

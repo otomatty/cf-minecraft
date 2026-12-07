@@ -19,7 +19,7 @@ import serverWasm from "../wasm/server.wasm";
 //
 // While players are connected the object stays in memory and runs the core at
 // 20 ticks per second from a timer. All game state lives in the WebAssembly
-// instance; SQLite holds edited chunks, the clock, and player snapshots.
+// instance; SQLite holds edited chunks, maps, the clock, and player snapshots.
 //
 // Durability: snapshots are written every AUTOSAVE_TICKS, and when
 // the last player leaves. If the object is evicted or redeployed in between,
@@ -100,6 +100,7 @@ export class WorldDO extends DurableObject<Env> {
 	private generationFailed = false;
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
+	private readonly pendingMaps = new Map<number, Uint8Array>();
 	private pendingClock: { gameTime: bigint; dayTime: bigint; weather: bigint } | null = null;
 	private backingUp = false;
 	private storageEpoch = 0;
@@ -140,6 +141,11 @@ export class WorldDO extends DurableObject<Env> {
 				format INTEGER NOT NULL DEFAULT 0,
 				PRIMARY KEY (cx, cz)
 			) WITHOUT ROWID;
+			CREATE TABLE IF NOT EXISTS maps (
+				number INTEGER PRIMARY KEY,
+				data BLOB NOT NULL,
+				saved_at INTEGER NOT NULL
+			);
 			CREATE TABLE IF NOT EXISTS revocations (
 				user_id TEXT PRIMARY KEY,
 				at INTEGER NOT NULL
@@ -200,6 +206,7 @@ export class WorldDO extends DurableObject<Env> {
 		const core = new ServerCore(instance);
 		this.codec = new RegionCodec(instance);
 		core.start(this.seed, this.generator);
+		this.loadStoredMaps(core);
 		const gameMode = this.meta("gamemode") ?? "creative";
 		this.setMeta("gamemode", gameMode);
 		core.setGameMode(gameMode === "survival" ? "survival" : "creative");
@@ -236,6 +243,27 @@ export class WorldDO extends DurableObject<Env> {
 			} catch (error) { console.warn("Generation offload unavailable", error); }
 		}
 		return core;
+	}
+
+	private loadStoredMaps(core: ServerCore): void {
+		const load = (number: number, data: Uint8Array) => {
+			if (!core.loadMap(data)) console.warn("Corrupt stored map; skipping", this.worldName, number);
+		};
+		// After a failed eviction save, a pending record takes precedence over SQLite.
+		const pending = [...this.pendingMaps].sort(([a], [b]) => a - b).values();
+		let next = pending.next();
+		const rows = this.ctx.storage.sql.exec<{ number: number; data: ArrayBuffer }>("SELECT number, data FROM maps ORDER BY number");
+		for (const { number, data } of rows) {
+			while (!next.done && next.value[0] < number) {
+				load(...next.value);
+				next = pending.next();
+			}
+			if (!this.pendingMaps.has(number)) load(number, new Uint8Array(data));
+		}
+		while (!next.done) {
+			load(...next.value);
+			next = pending.next();
+		}
 	}
 
 	override async fetch(request: Request): Promise<Response> {
@@ -463,6 +491,7 @@ export class WorldDO extends DurableObject<Env> {
 				user: string; x: number; y: number; z: number; savedAt: number; inventory: ArrayBuffer | null;
 			}>("SELECT user_id AS user, x, y, z, saved_at AS savedAt, inventory FROM players").toArray();
 			const chunks = sql.exec<{ cx: number; cz: number }>("SELECT cx, cz FROM chunks").toArray();
+			const maps = sql.exec<{ number: number }>("SELECT number FROM maps ORDER BY number").toArray();
 			const playerData = encodePlayers(players.map(({ inventory, ...player }) => ({
 				...player, inventory: inventory === null ? null : new Uint8Array(inventory),
 			})));
@@ -473,6 +502,12 @@ export class WorldDO extends DurableObject<Env> {
 			const { size, skipped } = await writeWorldArchive({
 				meta,
 				chunks: chunks.map(({ cx, cz }) => [cx, cz]),
+				maps: maps.map(({ number }) => number),
+				readMap: number => {
+					checkStorageEpoch();
+					const { data } = sql.exec<{ data: ArrayBuffer }>("SELECT data FROM maps WHERE number = ?", number).one();
+					return new Uint8Array(data);
+				},
 				readRegion: (rx, rz) => {
 					checkStorageEpoch();
 					const bounds = [rx * 32, (rx + 1) * 32, rz * 32, (rz + 1) * 32];
@@ -712,6 +747,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.disconnectAll(WORLD_DELETED, "world deleted");
 		this.resetCore();
 		this.pendingChunks.clear();
+		this.pendingMaps.clear();
 		this.pendingClock = null;
 		this.pendingPlayers.clear();
 		this.savedPlayers.clear();
@@ -915,6 +951,7 @@ export class WorldDO extends DurableObject<Env> {
 			for (let chunk = core.takeDirty(); chunk !== null; chunk = core.takeDirty()) {
 				this.pendingChunks.set(`${chunk.cx},${chunk.cz}`, chunk);
 			}
+			for (const { number, data } of core.takeDirtyMaps()) this.pendingMaps.set(number, data);
 			const clock = { gameTime: core.gameTime, dayTime: core.dayTime, weather: core.weather };
 			this.pendingClock = clock;
 			// The backup reads SQLite between awaits. Keep any newer changes for the next save.
@@ -938,6 +975,10 @@ export class WorldDO extends DurableObject<Env> {
 						chunk.cz,
 						blob,
 					);
+				}
+				for (const [number, data] of this.pendingMaps) {
+					const blob = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+					this.ctx.storage.sql.exec("INSERT OR REPLACE INTO maps (number, data, saved_at) VALUES (?, ?, ?)", number, blob, savedAt);
 				}
 				this.setMeta("gameTime", clock.gameTime.toString());
 				this.setMeta("dayTime", clock.dayTime.toString());
@@ -968,6 +1009,7 @@ export class WorldDO extends DurableObject<Env> {
 			});
 			const saved = this.pendingChunks.size;
 			this.pendingChunks.clear();
+			this.pendingMaps.clear();
 			this.pendingClock = null;
 			this.pendingPlayers.clear();
 			for (const [user, player] of writtenPlayers) this.savedPlayers.set(user, player);

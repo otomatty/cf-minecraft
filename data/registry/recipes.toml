@@ -1011,3 +1011,7 @@ results = [{ item = "polished_diorite", count = 1 }]
 [[stonecutting]]
 input = "granite"
 results = [{ item = "polished_granite", count = 1 }]
+
+[[recipes]]
+ingredients = ["wheat", "wheat", "wheat", "coal"]
+result = { item = "empty_map", count = 1 }

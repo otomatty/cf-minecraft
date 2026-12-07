@@ -37,6 +37,7 @@ export const packArtDimensions: ReadonlyMap<string, readonly [number, number]> =
 	["environment/sun", [32, 32]], ["environment/moon_phases", [128, 64]], ["environment/clouds", [256, 256]],
 	...hudImages.map(name => ["ui/" + name, [9, 9]] as const),
 	["gui/icons", [256, 256]],
+	["map/map_background", [64, 64]], ["map/map_icons", [64, 64]],
 	...hotbarSlotPaths.map(path => [path, [20, 22]] as const),
 	["ui/hotbar_start_cap", [1, 22]], ["ui/hotbar_end_cap", [1, 22]],
 	["ui/selected_hotbar_slot", [24, 24]],

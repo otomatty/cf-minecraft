@@ -153,6 +153,15 @@ pub extern "C" fn client_biome_colors() -> usize {
     out.len()
 }
 
+/// Writes the RGBA bytes for all 256 map pixel values to client_out_ptr.
+#[no_mangle]
+pub extern "C" fn client_map_palette() -> usize {
+    let out = &mut state().out;
+    out.clear();
+    out.extend((0..=u8::MAX).flat_map(world::maps::map_pixel_rgba));
+    out.len()
+}
+
 /// The version of the client exports used by the browser.
 #[no_mangle]
 pub extern "C" fn client_abi_version() -> u32 {
@@ -645,7 +654,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.slots = slots;
         }
         // The browser renders the map when the matching dialog is visible.
-        S2C::CartographyMap { .. } | S2C::TradeOffers { .. } => {}
+        S2C::CartographyMap { .. } | S2C::TradeOffers { .. } | S2C::MapData { .. } => {}
         S2C::Weather { raining } => st.raining = raining,
         S2C::Sleeping { sleeping } => {
             st.sleeping = sleeping;

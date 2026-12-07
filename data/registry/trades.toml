@@ -30,7 +30,7 @@ butcher = [
 
 cartographer = [
   { stage = 1, payment = [{ item = "glass", count = 16 }], result = { item = "emerald", count = 1 }, max_uses = 12 },
-  { stage = 1, payment = [{ item = "emerald", count = 2 }], result = { item = "blue_wool", count = 8 }, max_uses = 8 },
+  { stage = 1, payment = [{ item = "emerald", count = 1 }], result = { item = "empty_map", count = 3 }, max_uses = 8 },
   { stage = 2, payment = [{ item = "emerald", count = 2 }], result = { item = "white_stained_glass", count = 12 }, max_uses = 6 },
   { stage = 3, payment = [{ item = "emerald", count = 3 }], result = { item = "cyan_stained_glass", count = 16 }, max_uses = 3 },
 ]

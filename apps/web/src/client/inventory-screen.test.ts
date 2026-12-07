@@ -221,16 +221,13 @@ test("durability bars hide on new items and use the remaining fraction for width
 test("job-site layouts expose only their input, result and choice slots", async () => {
     const { blockInteraction } = await import("./placement.ts");
     const slots = Array.from({ length: 85 }, (_, i) => ({ item: i + 1, count: 1, damage: 0 }));
+    assert.deepEqual(JOB_SITE_SCREENS[CARTOGRAPHY_SCREEN].inputs, ["地図", "白紙の地図"]);
     for (const key of Object.keys(JOB_SITE_SCREENS)) {
         const kind = Number(key) as keyof typeof JOB_SITE_SCREENS;
         const site = JOB_SITE_SCREENS[kind];
         assert.equal(blockInteraction(site.block, false), "open");
         assert.equal(blockInteraction(site.block, true), "place");
         const view = inventoryDisplay(slots, kind);
-        if (kind === CARTOGRAPHY_SCREEN) {
-            assert.deepEqual(view.groups, []);
-            continue;
-        }
         assert.deepEqual(view.groups[2], site.inputs.map((_, i) => ({ slot: 41 + i, stack: slots[42 + i] })));
         assert.deepEqual(view.groups[3], [{ slot: 50, stack: slots[40] }]);
         assert.deepEqual(view.groups[4], kind === STONECUTTER_SCREEN
@@ -239,7 +236,7 @@ test("job-site layouts expose only their input, result and choice slots", async 
     }
 });
 
-test("WASM job-site screens carry stonecutter selection and the cartography center", async () => {
+test("WASM job-site screens carry stonecutter selection, the cartography center and map copies", async () => {
     const { readFileSync } = await import("node:fs");
     const { ClientCore, S2C } = await import("./client-core.ts");
     const { ServerCore, Generator } = await import("../shared/server-core.ts");
@@ -280,6 +277,13 @@ test("WASM job-site screens carry stonecutter selection and the cartography cent
     assert.equal(client.screen, 0);
     assert.ok(client.inventory.some(slot => slot?.item === item.get("cobblestone") && slot.count === 1));
 
+    const filledMap = item.get("filled_map")!;
+    const blankMap = item.get("empty_map")!;
+    send(client.encodeCreativeSetSlot(0, filledMap, 1), client.encodeUseItem(),
+        client.encodeCreativeSetSlot(1, blankMap, 1));
+    const original = client.inventory[0]!;
+    assert.equal(original.item, filledMap);
+    assert.ok(original.damage > 0);
     const map = send(client.encodeSetBlock(...pos, 0), client.encodeSetBlock(...pos, tables.get("cartography_table")!),
         client.encodeUseBlock(...pos)).find(packet => packet[0] === S2C.CartographyMap);
     assert.equal(client.screen, CARTOGRAPHY_SCREEN);
@@ -301,6 +305,13 @@ test("WASM job-site screens carry stonecutter selection and the cartography cent
         assert.equal(unloaded.packet(villageMap), S2C.CartographyMap);
         assert.equal(unloaded.cartographyMap(villageMap).length, 64 * 64 * 4);
     }
+
+    send(cut(0), cut(41), cut(1), cut(42));
+    const copies = { ...original, count: 2 };
+    assert.deepEqual(client.craftingResult, copies);
+    send(cut(50));
+    assert.deepEqual(client.table.slice(0, 2), [null, null]);
+    assert.deepEqual(client.inventorySlots[41], copies);
     send(client.encodeCloseInventory());
     assert.equal(client.screen, 0);
 });

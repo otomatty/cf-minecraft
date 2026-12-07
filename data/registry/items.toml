@@ -2064,3 +2064,15 @@ id = 592
 texture = "honey_bottle"
 food = 6
 food_healing = 2
+
+[[items]]
+name = "empty_map"
+id = 610
+texture = "map_empty"
+max_stack = 64
+
+[[items]]
+name = "filled_map"
+id = 611
+texture = "map_filled"
+max_stack = 64

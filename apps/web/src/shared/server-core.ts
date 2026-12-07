@@ -35,6 +35,8 @@ interface ServerExports {
 	server_load_chunk(cx: number, cz: number, ptr: number, len: number): number;
 	server_chunk_missing(cx: number, cz: number): void;
 	server_take_dirty(): number;
+	server_take_dirty_maps(): number;
+	server_load_map(ptr: number, len: number): number;
 	server_set_entity_persistence(enabled: number): void;
 	server_flush_entity_changes(): void;
 	server_dirty_chunks(): number;
@@ -52,7 +54,7 @@ interface ServerExports {
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
-export const SERVER_ABI_VERSION = 14;
+export const SERVER_ABI_VERSION = 15;
 
 // Matches MAX_SAVED_TICKS in crates/sim/src/weather.rs.
 const MAX_SAVED_WEATHER_TICKS = 20_000_000n;
@@ -306,6 +308,26 @@ export class ServerCore {
 		const buf = this.output(len);
 		const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 		return { cx: view.getInt32(0, true), cz: view.getInt32(4, true), data: buf.subarray(8) };
+	}
+
+	takeDirtyMaps(): { number: number; data: Uint8Array }[] {
+		const buf = this.output(this.x.server_take_dirty_maps());
+		const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+		const count = view.getUint32(0, true);
+		const maps: { number: number; data: Uint8Array }[] = [];
+		let at = 4;
+		for (let i = 0; i < count; i++) {
+			const number = view.getUint16(at, true);
+			const length = view.getUint32(at + 2, true);
+			at += 6;
+			maps.push({ number, data: buf.subarray(at, at + length) });
+			at += length;
+		}
+		return maps;
+	}
+
+	loadMap(data: Uint8Array): boolean {
+		return this.withInput(data, (ptr, len) => this.x.server_load_map(ptr, len)) === 1;
 	}
 
 	get dirtyChunks(): number {

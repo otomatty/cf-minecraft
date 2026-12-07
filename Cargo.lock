@@ -153,6 +153,7 @@ dependencies = [
  "jmath",
  "physics",
  "protocol",
+ "storage",
  "world",
  "worldgen",
 ]

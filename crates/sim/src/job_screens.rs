@@ -37,13 +37,12 @@ impl JobSite {
 
     fn inputs(self) -> u8 {
         match self {
-            Self::CartographyTable => 0,
             Self::Stonecutter | Self::Lectern => 1,
             _ => 2,
         }
     }
 
-    fn accepts(self, index: u8, item: u16) -> bool {
+    fn accepts(self, index: u8, Stack { item, damage, .. }: Stack) -> bool {
         let info = items::info(item).unwrap();
         match (self, index) {
             (Self::Grindstone | Self::Lectern, _) => info.durability.is_some(),
@@ -64,7 +63,8 @@ impl JobSite {
                 matches!(info.name, "apple" | "melon_slice" | "carrot" | "beetroot")
             }
             (Self::BrewingStand, _) => info.name == "wheat",
-            (Self::CartographyTable, _) => false,
+            (Self::CartographyTable, 0) => item == items::FILLED_MAP && damage > 0,
+            (Self::CartographyTable, _) => item == items::EMPTY_MAP,
         }
     }
 }
@@ -130,7 +130,7 @@ impl Inventory {
 
     pub(crate) fn job_result(&self, kind: JobSite, now: i64, bookshelves: u16) -> Option<Stack> {
         let first = self.table[0]?;
-        if !kind.accepts(0, first.item) {
+        if !kind.accepts(0, first) {
             return None;
         }
         match kind {
@@ -150,7 +150,7 @@ impl Inventory {
             _ => {}
         }
         let second = self.table[1]?;
-        if !kind.accepts(1, second.item) {
+        if !kind.accepts(1, second) {
             return None;
         }
         let info = items::info(second.item)?;
@@ -173,6 +173,7 @@ impl Inventory {
             }
             JobSite::FletchingTable => Some(stack(items::by_name("arrow")?, 4)),
             JobSite::BrewingStand => Some(stack(items::by_name("drink")?, 1)),
+            JobSite::CartographyTable => Some(Stack { count: 2, ..first }),
             _ => None,
         }
     }
@@ -188,7 +189,7 @@ impl Inventory {
         let Screen::JobSite { kind, .. } = self.screen else {
             return Err(DecodeError);
         };
-        if button > 1 || kind == JobSite::CartographyTable {
+        if button > 1 {
             return Err(DecodeError);
         }
         if kind == JobSite::Stonecutter {
@@ -233,7 +234,7 @@ impl Inventory {
             if !shift
                 && self
                     .cursor
-                    .is_some_and(|cursor| !kind.accepts(index, cursor.item))
+                    .is_some_and(|cursor| !kind.accepts(index, cursor))
             {
                 return Err(DecodeError);
             }
@@ -374,6 +375,13 @@ mod tests {
                 worn("beetroot", 2, 0),
                 worn("wheat", 2, 0),
                 worn("drink", 1, 0),
+            ),
+            (
+                blocks::CARTOGRAPHY_TABLE,
+                JobSite::CartographyTable,
+                worn("filled_map", 1, 17),
+                worn("empty_map", 1, 0),
+                worn("filled_map", 2, 17),
             ),
         ];
         for (block, kind, first, second, result) in cases {
@@ -706,7 +714,7 @@ mod tests {
     }
 
     #[test]
-    fn cartography_sends_block_center_and_has_no_item_operations() {
+    fn cartography_sends_block_center_and_validates_map_inputs() {
         let mut server = server(blocks::CARTOGRAPHY_TABLE);
         let responses = open(&mut server, JobSite::CartographyTable);
         let inventory_packet = responses
@@ -721,26 +729,53 @@ mod tests {
                 z: POS[2]
             }
         );
-        let stone = worn("stone", 1, 0);
-        server
-            .clients
-            .get_mut(&1)
-            .unwrap()
-            .inventory
-            .set(0, Some(stone))
-            .unwrap();
         let rejected = server.stats.packets_rejected;
-        for slot in [0, 41, 50] {
-            let responses = send(&mut server, 1, click(slot));
-            assert!(!responses
-                .iter()
-                .any(|packet| matches!(packet, S2C::CartographyMap { .. })));
+        let map = worn("filled_map", 3, 17);
+        let blank = worn("empty_map", 2, 0);
+        for (slot, invalid) in [(41, worn("filled_map", 1, 0)), (41, blank), (42, map)] {
+            put(&mut server, 0, slot, invalid);
+            assert_eq!(inv(&server).cursor, Some(invalid));
+            send(&mut server, 1, click(0));
         }
         assert_eq!(server.stats.packets_rejected, rejected + 3);
-        assert_eq!(inv(&server).slots()[0], Some(stone));
+        assert_eq!(inv(&server).table, [None; 9]);
+
+        put(&mut server, 0, 42, blank);
+        check_preview(&send(&mut server, 1, click(50)), None);
+        send(&mut server, 1, click(42));
+        send(&mut server, 1, click(0));
+        put(&mut server, 1, 41, map);
+        check_preview(&send(&mut server, 1, click(50)), None);
+        send(&mut server, 1, click(0));
+        let responses = send(&mut server, 1, click(42));
+        check_preview(&responses, Some(worn("filled_map", 2, 17)));
+        assert!(!responses
+            .iter()
+            .any(|packet| matches!(packet, S2C::CartographyMap { .. })));
+
+        let responses = send(
+            &mut server,
+            1,
+            C2S::ClickSlot {
+                slot: 50,
+                button: 0,
+                shift: true,
+            },
+        );
+        check_preview(&responses, None);
+        assert_eq!(
+            inv(&server).table[..2],
+            [Some(worn("filled_map", 1, 17)), None]
+        );
         assert_eq!(inv(&server).cursor, None);
+        assert!(inv(&server)
+            .slots()
+            .contains(&Some(worn("filled_map", 4, 17))));
         send(&mut server, 1, C2S::CloseInventory);
         assert_eq!(inv(&server).screen, Screen::None);
+        assert!(inv(&server)
+            .slots()
+            .contains(&Some(worn("filled_map", 5, 17))));
         assert!(open(&mut server, JobSite::CartographyTable)
             .iter()
             .any(|packet| matches!(packet, S2C::CartographyMap { .. })));
