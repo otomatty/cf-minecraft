@@ -208,6 +208,10 @@ struct Biome {
     #[serde(default)]
     plants: Vec<BiomePlant>,
     #[serde(default)]
+    water_plants: Vec<BiomePlant>,
+    #[serde(default)]
+    kelp: Option<BiomeKelp>,
+    #[serde(default)]
     pillars: Option<BiomePillars>,
     #[serde(default)]
     huge_mushrooms: Option<BiomeHugeMushrooms>,
@@ -257,6 +261,13 @@ struct BiomePlant {
     block: Option<String>,
     flowers: Option<Vec<String>>,
     chance: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeKelp {
+    chance: f64,
+    height: [u8; 2],
 }
 
 fn default_biome_generator() -> u8 {
@@ -857,14 +868,14 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             "biomes.toml: duplicate biome {}",
             b.name
         );
-        let resolve = |name: &str| {
+        let find_block = |name: &str| {
             registry
                 .blocks
                 .iter()
                 .find(|b| b.name == name)
                 .unwrap_or_else(|| panic!("biomes.toml: {}: unknown block {name}", b.name))
-                .id
         };
+        let resolve = |name: &str| find_block(name).id;
         for range in [b.temperature, b.humidity] {
             assert!(
                 range[0].is_finite()
@@ -878,7 +889,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         }
         writeln!(out, "Biome {{ generator: {}, precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{tree_shape}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?},", b.generator, b.tree_density, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
         writeln!(out, "climate_select: {},", b.climate_select).unwrap();
-        generate_biome_recipes(&mut out, b, resolve);
+        generate_biome_recipes(&mut out, b, find_block);
         out.push_str("},\n");
     }
     out.push_str("];\n");
@@ -911,7 +922,8 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
     fs::write(dest.join("biomes.rs"), out).unwrap();
 }
 
-fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) -> u16) {
+fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&str) -> &'a Block) {
+    let resolve = |name: &str| find_block(name).id;
     assert!(
         b.generator == 3
             || (b.patches.is_empty()
@@ -919,6 +931,8 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
                 && !b.ice_floes
                 && b.trees.is_empty()
                 && b.plants.is_empty()
+                && b.water_plants.is_empty()
+                && b.kelp.is_none()
                 && b.pillars.is_none()
                 && b.huge_mushrooms.is_none()
                 && b.climate_select),
@@ -994,38 +1008,37 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
     }
     out.push_str("],\n");
 
-    out.push_str("plants: &[\n");
-    let mut total_chance = 0.0;
-    for plant in &b.plants {
-        let blocks = match (&plant.block, &plant.flowers) {
-            (Some(name), None) => vec![resolve(name)],
-            (None, Some(names)) if !names.is_empty() => {
-                names.iter().map(|name| resolve(name)).collect()
-            }
-            _ => panic!(
-                "biomes.toml: {}: plant requires either block or nonempty flowers",
-                b.name
-            ),
-        };
+    generate_biome_plants(out, &b.name, "plants", &b.plants, resolve);
+    generate_biome_plants(out, &b.name, "water_plants", &b.water_plants, |name| {
+        let block = find_block(name);
         assert!(
-            (0.0..=1.0).contains(&plant.chance),
-            "biomes.toml: {}: plant chance must be in 0..=1",
+            block.waterlogged,
+            "biomes.toml: {}: water_plants block {name} must be waterlogged",
             b.name
         );
-        total_chance += plant.chance;
+        block.id
+    });
+
+    if let Some(kelp) = &b.kelp {
+        let name = &b.name;
+        let [min, max] = kelp.height;
+        assert!(
+            (0.0..=1.0).contains(&kelp.chance),
+            "biomes.toml: {name}: kelp chance must be in 0..=1"
+        );
+        assert!(
+            3 <= min && min <= max && max <= 24,
+            "biomes.toml: {name}: kelp height must satisfy 3 <= min <= max <= 24"
+        );
         writeln!(
             out,
-            "Plant {{ blocks: &{blocks:?}, chance: {:?} }},",
-            plant.chance
+            "kelp: Some(Kelp {{ chance: {:?}, height: {:?} }}),",
+            kelp.chance, kelp.height
         )
         .unwrap();
+    } else {
+        out.push_str("kelp: None,\n");
     }
-    assert!(
-        total_chance <= 1.0,
-        "biomes.toml: {}: total plant chance must be <= 1",
-        b.name
-    );
-    out.push_str("],\n");
 
     match &b.pillars {
         None => out.push_str("pillars: None,\n"),
@@ -1051,8 +1064,8 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
                 p.accent.is_some() || p.accent_chance == 0.0,
                 "biomes.toml: {name}: accent_chance requires accent"
             );
-            let block = p.block.as_deref().map(&resolve);
-            let accent = p.accent.as_deref().map(&resolve).unwrap_or(0);
+            let block = p.block.as_deref().map(resolve);
+            let accent = p.accent.as_deref().map(resolve).unwrap_or(0);
             writeln!(
                 out,
                 "pillars: Some(Pillars {{ block: {block:?}, accent: {accent}, accent_chance: {:?}, chance: {:?}, height: {:?}, radius: {:?} }}),",
@@ -1081,6 +1094,44 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
             .unwrap();
         }
     }
+}
+
+fn generate_biome_plants(
+    out: &mut String,
+    biome: &str,
+    field: &str,
+    plants: &[BiomePlant],
+    resolve: impl Fn(&str) -> u16,
+) {
+    writeln!(out, "{field}: &[").unwrap();
+    let mut total_chance = 0.0;
+    for plant in plants {
+        let blocks = match (&plant.block, &plant.flowers) {
+            (Some(name), None) => vec![resolve(name)],
+            (None, Some(names)) if !names.is_empty() => {
+                names.iter().map(|name| resolve(name)).collect()
+            }
+            _ => panic!(
+                "biomes.toml: {biome}: {field}: plant requires either block or nonempty flowers"
+            ),
+        };
+        assert!(
+            (0.0..=1.0).contains(&plant.chance),
+            "biomes.toml: {biome}: {field}: plant chance must be in 0..=1"
+        );
+        total_chance += plant.chance;
+        writeln!(
+            out,
+            "Plant {{ blocks: &{blocks:?}, chance: {:?} }},",
+            plant.chance
+        )
+        .unwrap();
+    }
+    assert!(
+        total_chance <= 1.0,
+        "biomes.toml: {biome}: {field}: total plant chance must be <= 1"
+    );
+    out.push_str("],\n");
 }
 
 #[derive(Deserialize)]

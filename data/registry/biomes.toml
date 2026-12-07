@@ -266,6 +266,7 @@ humidity = [0.45, 0.55]
 patches = [
   { block = "clay", min = 0.70 },
 ]
+kelp = { chance = 0.05, height = [6, 18] }
 
 [[biomes]]
 name = "ice_basin"
@@ -309,6 +310,8 @@ patches = [
   { block = "gravel", min = 0.62 },
   { block = "clay", min = 0.80 },
 ]
+water_plants = [{ block = "seagrass", chance = 0.15 }]
+kelp = { chance = 0.06, height = [5, 14] }
 
 [[biomes]]
 name = "floe_sea"
@@ -350,7 +353,15 @@ water_color = [54, 163, 191]
 temperature = [0.83, 0.93]
 humidity = [0.45, 0.55]
 patches = [
-  { block = "clay", min = 0.78 },
+  { block = "tube_coral_block", min = 0.50 },
+  { block = "brain_coral_block", min = 0.60 },
+  { block = "bubble_coral_block", min = 0.70 },
+  { block = "fire_coral_block", min = 0.80 },
+  { block = "horn_coral_block", min = 0.90 },
+]
+water_plants = [
+  { flowers = ["tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral"], chance = 0.30 },
+  { block = "seagrass", chance = 0.10 },
 ]
 
 [[biomes]]
@@ -371,6 +382,15 @@ leaves_color = [97, 158, 76]
 water_color = [75, 180, 207]
 temperature = [0.65, 0.75]
 humidity = [0.45, 0.55]
+patches = [
+  { block = "brain_coral_block", min = 0.62 },
+  { block = "tube_coral_block", min = 0.76 },
+  { block = "horn_coral_block", min = 0.88 },
+]
+water_plants = [
+  { block = "seagrass", chance = 0.20 },
+  { flowers = ["brain_coral", "tube_coral", "horn_coral"], chance = 0.10 },
+]
 
 [[biomes]]
 name = "golden_shore"
@@ -432,6 +452,7 @@ patches = [
   { block = "gravel", min = 0.60 },
   { block = "clay", min = 0.78 },
 ]
+water_plants = [{ block = "seagrass", chance = 0.12 }]
 
 [[biomes]]
 name = "ice_river"

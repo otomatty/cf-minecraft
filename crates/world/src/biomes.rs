@@ -52,6 +52,12 @@ pub struct Plant {
     pub chance: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Kelp {
+    pub chance: f64,
+    pub height: [u8; 2],
+}
+
 /// Free-standing columns rising from the surface (ice spikes, rock spires).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pillars {
@@ -99,6 +105,8 @@ pub struct Biome {
     pub ice_floes: bool,
     pub trees: &'static [TreeKind],
     pub plants: &'static [Plant],
+    pub water_plants: &'static [Plant],
+    pub kelp: Option<Kelp>,
     pub pillars: Option<Pillars>,
     pub huge_mushrooms: Option<HugeMushrooms>,
 }

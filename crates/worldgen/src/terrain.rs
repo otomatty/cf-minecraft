@@ -44,6 +44,9 @@ const SPAWN_RADIUS: i32 = 512;
 const SPAWN_STEP: i32 = 16;
 const PLANT_SALT: u64 = 0x42b7_e2d6_5973_9b41;
 const FLOWER_SALT: u64 = 0x9860_fdb5_73a1_2c4e;
+const WATER_PLANT_SALT: u64 = 0xfb46_0a85_79e3_d2bc;
+const KELP_SALT: u64 = 0x16cd_883a_5fb0_4e27;
+const KELP_HEIGHT_SALT: u64 = 0xb053_f8d1_4c62_9a7e;
 const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
 const PILLAR_BLOCK_SALT: u64 = 0xe61f_2b48_93ac_d705;
 const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
@@ -517,6 +520,23 @@ fn supports_plant(below: BlockState, plant: BlockState) -> bool {
         SHORT_GRASS | FERN | BROWN_MUSHROOM | RED_MUSHROOM | SUNFLOWER | TALL_GRASS
         | LARGE_FERN | ROSE_BUSH => soil,
         _ => soil && is_flower(plant),
+    }
+}
+
+fn supports_water_plant(below: BlockState, plant: BlockState) -> bool {
+    use blocks::*;
+
+    match plant {
+        SEAGRASS => matches!(below, SAND | GRAVEL | CLAY | DIRT | MUD),
+        TUBE_CORAL | BRAIN_CORAL | BUBBLE_CORAL | FIRE_CORAL | HORN_CORAL => matches!(
+            below,
+            SAND | TUBE_CORAL_BLOCK
+                | BRAIN_CORAL_BLOCK
+                | BUBBLE_CORAL_BLOCK
+                | FIRE_CORAL_BLOCK
+                | HORN_CORAL_BLOCK
+        ),
+        _ => supports_waterlogged_plant(plant, below),
     }
 }
 
@@ -1054,6 +1074,7 @@ impl TerrainGenerator {
         if v2 && decorate.enabled() {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
+            self.plant_underwater(&mut chunk, &heights, &biomes);
         }
         if structures {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
@@ -1329,37 +1350,98 @@ impl TerrainGenerator {
                 }
                 let wx = i64::from(chunk.cx) * 16 + x as i64;
                 let wz = i64::from(chunk.cz) * 16 + z as i64;
-                let roll = lattice(self.seed, wx, wz, PLANT_SALT);
-                let mut cumulative = 0.0;
-                for plant in plants {
-                    cumulative += plant.chance;
-                    if roll < cumulative {
-                        let state = if let [state] = plant.blocks {
-                            *state
-                        } else {
-                            let hash = column_hash(
-                                self.seed,
-                                wx.div_euclid(8),
-                                wz.div_euclid(8),
-                                FLOWER_SALT,
-                            );
-                            plant.blocks[(hash % plant.blocks.len() as u64) as usize]
-                        };
-                        if supports_plant(chunk.get(x, top, z), state) {
-                            if blocks::tall_plant_is_upper(state) == Some(false) {
-                                if top + 2 >= MIN_Y + HEIGHT
-                                    || chunk.get(x, top + 2, z) != blocks::AIR
-                                    || villages
-                                        .iter()
-                                        .any(|v| v.overlaps_decoration(wx as i32, wz as i32, 0))
-                                {
-                                    break;
-                                }
-                                chunk.set(x, top + 2, z, state + 1);
-                            }
-                            chunk.set(x, top + 1, z, state);
+                if let Some(state) = self.pick_plant(plants, wx, wz, PLANT_SALT) {
+                    if !supports_plant(chunk.get(x, top, z), state) {
+                        continue;
+                    }
+                    if blocks::tall_plant_is_upper(state) == Some(false) {
+                        if top + 2 >= MIN_Y + HEIGHT
+                            || chunk.get(x, top + 2, z) != blocks::AIR
+                            || villages
+                                .iter()
+                                .any(|v| v.overlaps_decoration(wx as i32, wz as i32, 0))
+                        {
+                            continue;
                         }
-                        break;
+                        chunk.set(x, top + 2, z, state + 1);
+                    }
+                    chunk.set(x, top + 1, z, state);
+                }
+            }
+        }
+    }
+
+    fn pick_plant(
+        &self,
+        plants: &[biomes::Plant],
+        wx: i64,
+        wz: i64,
+        salt: u64,
+    ) -> Option<BlockState> {
+        let roll = lattice(self.seed, wx, wz, salt);
+        let mut cumulative = 0.0;
+        for plant in plants {
+            cumulative += plant.chance;
+            if roll < cumulative {
+                return Some(if let [state] = plant.blocks {
+                    *state
+                } else {
+                    let hash =
+                        column_hash(self.seed, wx.div_euclid(8), wz.div_euclid(8), FLOWER_SALT);
+                    plant.blocks[(hash % plant.blocks.len() as u64) as usize]
+                });
+            }
+        }
+        None
+    }
+
+    fn plant_underwater(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+    ) {
+        use blocks::{KELP, KELP_PLANT, WATER};
+
+        for (z, row) in biomes.iter().enumerate() {
+            for (x, &biome) in row.iter().enumerate() {
+                let top = heights[z + 1][x + 1];
+                let b = &BIOMES[biome as usize];
+                let root = top + 1;
+                if (b.kelp.is_none() && b.water_plants.is_empty())
+                    || root >= SEA_LEVEL
+                    || chunk.get(x, root, z) != WATER
+                {
+                    continue;
+                }
+                let wx = i64::from(chunk.cx) * 16 + x as i64;
+                let wz = i64::from(chunk.cz) * 16 + z as i64;
+                let below = chunk.get(x, top, z);
+                if let Some(kelp) = b.kelp {
+                    if root <= SEA_LEVEL - 2
+                        && blocks::supports_waterlogged_plant(KELP, below)
+                        && lattice(self.seed, wx, wz, KELP_SALT) < kelp.chance
+                    {
+                        let [min, max] = kelp.height;
+                        let hash = column_hash(self.seed, wx, wz, KELP_HEIGHT_SALT);
+                        let height = i32::from(min) + (hash % u64::from(max - min + 1)) as i32;
+                        let limit = (top + height).min(SEA_LEVEL - 2);
+                        let mut tip = root;
+                        while tip < limit && chunk.get(x, tip + 1, z) == WATER {
+                            tip += 1;
+                        }
+                        for y in root..tip {
+                            chunk.set(x, y, z, KELP_PLANT);
+                        }
+                        chunk.set(x, tip, z, KELP);
+                        continue;
+                    }
+                }
+                if !b.water_plants.is_empty() {
+                    if let Some(state) = self.pick_plant(b.water_plants, wx, wz, WATER_PLANT_SALT) {
+                        if supports_water_plant(below, state) {
+                            chunk.set(x, root, z, state);
+                        }
                     }
                 }
             }
@@ -2312,6 +2394,142 @@ mod tests {
             }
         }
         assert!(tall_plants > 0);
+    }
+
+    #[test]
+    fn terrain2_water_plants_grow_on_submerged_floors() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let mut seen_capped_kelp = false;
+        for (name, cx, cz, expected) in [
+            ("blue_reach", 88, -512, [true, true, false, false]),
+            ("deep_basin", 92, -512, [false, true, false, false]),
+            ("warm_lagoon", 148, -512, [true, false, true, true]),
+            ("sunlit_shoal", 84, -512, [true, false, true, true]),
+            ("floe_sea", -334, -514, [false; 4]),
+        ] {
+            let chunk = t.generate(cx, cz);
+            let geology = t.generate_geology(cx, cz);
+            let mut seen = [false; 4];
+            let mut sampled_biome = false;
+            for z in 0..16 {
+                for x in 0..16 {
+                    let col = t.column_info(cx * 16 + x as i32, cz * 16 + z as i32);
+                    if BIOMES[col.biome as usize].name != name {
+                        continue;
+                    }
+                    sampled_biome = true;
+                    let top = col.surface_y;
+                    let floor = chunk.get(x, top, z);
+                    if matches!(
+                        floor,
+                        TUBE_CORAL_BLOCK
+                            | BRAIN_CORAL_BLOCK
+                            | BUBBLE_CORAL_BLOCK
+                            | FIRE_CORAL_BLOCK
+                            | HORN_CORAL_BLOCK
+                    ) {
+                        assert!(contains_water(chunk.get(x, top + 1, z)));
+                        seen[3] = true;
+                    }
+                    for y in top + 1..=SEA_LEVEL {
+                        let state = chunk.get(x, y, z);
+                        if !info(state).waterlogged {
+                            continue;
+                        }
+                        assert_eq!(geology.get(x, y, z), WATER);
+                        assert!(contains_water(state));
+                        let above = chunk.get(x, y + 1, z);
+                        match state {
+                            KELP | KELP_PLANT => {
+                                assert!(y <= SEA_LEVEL - 2);
+                                if y == top + 1 {
+                                    assert!(occludes(floor));
+                                } else {
+                                    assert_eq!(chunk.get(x, y - 1, z), KELP_PLANT);
+                                }
+                                if state == KELP_PLANT {
+                                    assert!(matches!(above, KELP_PLANT | KELP));
+                                } else {
+                                    assert_eq!(above, WATER);
+                                    seen[1] = true;
+                                    seen_capped_kelp |= y == SEA_LEVEL - 2;
+                                }
+                            }
+                            _ => {
+                                assert_eq!(y, top + 1);
+                                assert!(contains_water(above));
+                                if state == SEAGRASS {
+                                    assert!(matches!(floor, SAND | GRAVEL | CLAY | DIRT | MUD));
+                                    seen[0] = true;
+                                } else {
+                                    assert!(matches!(
+                                        state,
+                                        TUBE_CORAL
+                                            | BRAIN_CORAL
+                                            | BUBBLE_CORAL
+                                            | FIRE_CORAL
+                                            | HORN_CORAL
+                                    ));
+                                    assert!(matches!(
+                                        floor,
+                                        SAND | TUBE_CORAL_BLOCK
+                                            | BRAIN_CORAL_BLOCK
+                                            | BUBBLE_CORAL_BLOCK
+                                            | FIRE_CORAL_BLOCK
+                                            | HORN_CORAL_BLOCK
+                                    ));
+                                    seen[2] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(sampled_biome, "{name}");
+            assert_eq!(seen, expected, "{name}");
+        }
+        assert!(seen_capped_kelp);
+    }
+
+    #[test]
+    fn terrain2_kelp_stops_at_the_first_cell_without_source_water() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let (biome, b) = biomes::iter_for(3)
+            .find(|(_, b)| b.name == "blue_reach")
+            .unwrap();
+        let chance = b.kelp.unwrap().chance;
+        let (x, z) = (0..16)
+            .flat_map(|z| (0..16).map(move |x| (x, z)))
+            .find(|&(x, z)| lattice(t.seed, x as i64, z as i64, KELP_SALT) < chance)
+            .unwrap();
+        let top = 40;
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(x, top, z, SAND);
+        chunk.set(x, top + 1, z, WATER);
+        chunk.set(x, top + 2, z, WATER);
+        chunk.set(x, top + 3, z, FLOWING_WATER);
+        chunk.set(x, top + 4, z, WATER);
+        t.plant_underwater(&mut chunk, &[[top; 18]; 18], &[[biome; 16]; 16]);
+        assert_eq!(chunk.get(x, top + 1, z), KELP_PLANT);
+        assert_eq!(chunk.get(x, top + 2, z), KELP);
+        assert_eq!(chunk.get(x, top + 3, z), FLOWING_WATER);
+        assert_eq!(chunk.get(x, top + 4, z), WATER);
+    }
+
+    #[test]
+    fn terrain2_water_plants_match_in_reverse_chunk_order() {
+        let t = terrain2(0);
+        let chunks: Vec<_> = (-513..=-511)
+            .flat_map(|cz| (147..=149).map(move |cx| (cx, cz)))
+            .map(|(cx, cz)| t.generate(cx, cz))
+            .collect();
+        for chunk in chunks.into_iter().rev() {
+            assert_eq!(chunk, t.generate(chunk.cx, chunk.cz));
+        }
     }
 
     #[test]

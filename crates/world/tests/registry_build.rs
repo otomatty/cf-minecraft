@@ -232,6 +232,11 @@ fn biome_generators_and_surface_recipes_are_validated() {
             "plant chance must be in 0..=1",
         ),
         ("chance = 0.18", "chances = 0.18", "unknown field `chances`"),
+        (
+            "water_plants = [{ block = \"seagrass\", chance = 0.15 }]",
+            "water_plants = [{ flowers = [\"tube_coral\", \"short_grass\"], chance = 0.15 }]",
+            "water_plants block short_grass must be waterlogged",
+        ),
     ] {
         assert!(BIOMES.contains(from));
         let error = generate_fixture(BLOCKS, &BIOMES.replacen(from, to, 1)).unwrap_err();
