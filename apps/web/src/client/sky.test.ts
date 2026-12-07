@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lightmap, celestialAngle, parseStartTime, partialDayTicks, skyState } from "./sky.ts";
+import { celestialAngle, lightCurve, lightmap, parseStartTime, partialDayTicks, skyState } from "./sky.ts";
 import { moonSheetOrder } from "./texture-pack.ts";
 import { preparePackTextures, terrainShader } from "./renderer.ts";
 import { decodedFixturePack, fixtureArtRGB } from "../../test/texture-pack-fixture.mjs";
@@ -139,6 +139,34 @@ test("pack sky art keeps native dimensions and orders all eight lunar phases", a
 		const offset = 4 * (y * 128 + x);
 		const expected = cell === 4 ? [0, 0, 0, 0] : [...fixtureArtRGB("environment/moon_phases", false, cell), 255];
 		assert.deepEqual([...moon!.subarray(offset, offset + 4)], expected);
+	}
+});
+
+test("light curves increase with light level and share the same endpoints", () => {
+	for (const brightness of [0, 50, 100]) {
+		assert.equal(lightCurve(0, brightness), 0);
+		assert.equal(lightCurve(15, brightness), 1);
+		for (let level = 1; level <= 15; level++) {
+			assert.ok(lightCurve(level, brightness) > lightCurve(level - 1, brightness));
+		}
+	}
+});
+
+test("zero brightness follows the original curve and higher settings lift intermediate levels", () => {
+	for (let level = 0; level <= 15; level++) {
+		const x = level / 15;
+		assert.equal(lightCurve(level, 0), x / (4 - 3 * x));
+	}
+	for (let level = 1; level < 15; level++) {
+		assert.ok(lightCurve(level, 0) < lightCurve(level, 50));
+		assert.ok(lightCurve(level, 50) < lightCurve(level, 100));
+		assert.equal(lightCurve(level), lightCurve(level, 50));
+	}
+});
+
+test("brightness preserves the lightmap texel with zero sky and block light", () => {
+	for (const brightness of [0, 50, 100]) {
+		assert.deepEqual([...lightmap(0, brightness).subarray(0, 4)], [10, 10, 10, 255]);
 	}
 });
 

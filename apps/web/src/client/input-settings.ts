@@ -1,5 +1,6 @@
 import { DEFAULT_VOLUMES, VOLUME_CONTROLS, type Volumes } from "./audio/events.ts";
 import { defaultGamepadSettings, validGamepadSettings, type GamepadSettings } from "./gamepad.ts";
+import { DEFAULT_BRIGHTNESS } from "./sky.ts";
 
 /** Input preferences and key policy, independent of browser/DOM globals. */
 export const ACTIONS = ["forward", "backward", "left", "right", "up", "down", "sprint", "fullscreen", "inventory", "drop", "chat", "camera"] as const;
@@ -8,6 +9,7 @@ export interface InputSettings {
 	keys: Record<Action, string>;
 	sensitivity: number; // Percent: 0..200, mapped to the game's 0..1 range.
 	fov: number;
+	brightness: number; // Percent: 0..100.
 	audio: Volumes;
 	gamepad: GamepadSettings;
 }
@@ -18,6 +20,7 @@ export function defaultSettings(): InputSettings {
 		keys: { forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD", up: "Space", down: "ShiftLeft", sprint: "KeyR", fullscreen: "KeyF", inventory: "KeyE", drop: "KeyQ", chat: "KeyT", camera: "KeyV" },
 		sensitivity: 100,
 		fov: 70,
+		brightness: DEFAULT_BRIGHTNESS,
 		audio: { ...DEFAULT_VOLUMES },
 		gamepad: defaultGamepadSettings(),
 	};
@@ -114,7 +117,8 @@ export function loadSettings(storage: StorageReader & StorageWriter & StorageRem
 		}
 		const missingGamepad = !Object.hasOwn(value, "gamepad");
 		const gamepad = validGamepadSettings(value.gamepad) ? value.gamepad : defaultGamepadSettings();
-		const settings: InputSettings = { keys: Object.fromEntries(ACTIONS.map(action => [action, value.keys[action]])) as Record<Action, string>, sensitivity: value.sensitivity, fov: value.fov, audio, gamepad };
+		const brightness = Number.isFinite(value.brightness) && value.brightness >= 0 && value.brightness <= 100 ? value.brightness : DEFAULT_BRIGHTNESS;
+		const settings: InputSettings = { keys: Object.fromEntries(ACTIONS.map(action => [action, value.keys[action]])) as Record<Action, string>, sensitivity: value.sensitivity, fov: value.fov, brightness, audio, gamepad };
 		if (current === null || missingInventory || missingDrop || missingChat || missingGamepad || missingCamera || migratedF3) {
 			try {
 				storage.setItem(SETTINGS_KEY, JSON.stringify(settings));

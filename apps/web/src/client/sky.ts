@@ -1,5 +1,7 @@
 // Presentation only; never used by the deterministic simulation. See docs/sky.md.
 export type SkyColor = readonly [number, number, number];
+export const DEFAULT_BRIGHTNESS = 50;
+export const BLOCK_LIGHT_TINT = [1, 0.9, 0.76] as const;
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const mod = (x: number, n: number) => ((x % n) + n) % n;
 
@@ -51,18 +53,25 @@ export function skyState(dayTime: number, viewDistance = 8, rain = 0) {
 }
 
 
+export function lightCurve(level: number, brightness = DEFAULT_BRIGHTNESS): number {
+	const x = level / 15;
+	const q = x / (4 - 3 * x);
+	const r = 1 - (1 - x) ** 3;
+	return q + (r - q) * clamp(brightness / 100);
+}
+
 /** RGBA8 lightmap: x = block light, y = sky light. See docs/lighting.md.
  * Curve and colour mixing are presentation only; stored light stays integer.
  */
-export function lightmap(skylight: number): Uint8Array<ArrayBuffer> {
+export function lightmap(skylight: number, brightness = DEFAULT_BRIGHTNESS): Uint8Array<ArrayBuffer> {
 	const pixels = new Uint8Array(16 * 16 * 4);
-	const curve = (level: number) => { const x = level / 15; return x / (4 - 3 * x); };
+	const curve = Array.from({ length: 16 }, (_, level) => lightCurve(level, brightness));
 	for (let sky = 0; sky < 16; sky++) {
+		const s = curve[sky] * clamp(skylight);
 		for (let block = 0; block < 16; block++) {
-			const s = curve(sky) * clamp(skylight);
-			const b = curve(block);
+			const b = curve[block];
 			for (let channel = 0; channel < 3; channel++) {
-				const warm = b * [1, 0.85, 0.65][channel];
+				const warm = b * BLOCK_LIGHT_TINT[channel];
 				const mixed = Math.max(s, warm) + 0.15 * Math.min(s, warm);
 				pixels[(sky * 16 + block) * 4 + channel] = Math.round(255 * (0.04 + 0.96 * clamp(mixed)));
 			}

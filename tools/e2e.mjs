@@ -358,6 +358,24 @@ async function undergroundLighting() {
 		check(placed===10,"lighting: lamp placement confirmed");
 		check(dark < surface*0.5,"lighting: underground darker than surface",`${dark.toFixed(1)} / ${surface.toFixed(1)}`);
 		check(lit > dark*2,"lighting: lamp brightens underground",`${lit.toFixed(1)} / ${dark.toFixed(1)}`);
+
+		const setBrightness = async value => {
+			await page.$eval("#brightness", (el, v) => {
+				el.value = String(v);
+				el.dispatchEvent(new Event("input", { bubbles: true }));
+			}, value);
+			await frames();
+		};
+		await setBrightness(0);
+		const bright0 = await distinctColours(page, join(shots, "lighting-brightness-0.png"), true);
+		await setBrightness(50);
+		const bright50 = await distinctColours(page, join(shots, "lighting-brightness-50.png"), true);
+		await setBrightness(100);
+		const bright100 = await distinctColours(page, join(shots, "lighting-brightness-100.png"), true);
+		check(bright100 > bright0 * 1.2, "lighting: brightness slider brightens the lamp-lit chamber", `${bright0.toFixed(1)} → ${bright100.toFixed(1)}`);
+		check(bright0 < bright50 && bright50 < bright100, "lighting: brightness 0 < 50 < 100", `${bright0.toFixed(1)} → ${bright50.toFixed(1)} → ${bright100.toFixed(1)}`);
+		await setBrightness(50);
+
 		check(errors.length===0,"lighting: no page errors",errors.slice(0,3).join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "lighting", err);
