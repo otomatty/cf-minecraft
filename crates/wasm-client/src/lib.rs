@@ -2762,6 +2762,7 @@ mod tests {
                     Generator::Terrain,
                     Generator::Terrain2,
                     Generator::Terrain2Villages,
+                    Generator::Terrain2Wild,
                 ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };

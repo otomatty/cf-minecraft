@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("terrain" | "2") => Generator::Terrain,
         Some("terrain2" | "3") => Generator::Terrain2,
         Some("villages" | "4") => Generator::Terrain2Villages,
+        Some("wild" | "5") => Generator::Terrain2Wild,
         _ => return Err("generator must be terrain, terrain2 or villages".into()),
     };
     let terrain = TerrainGenerator::for_generator(generator, seed).unwrap();

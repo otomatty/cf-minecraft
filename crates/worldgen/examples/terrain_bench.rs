@@ -23,6 +23,7 @@ fn main() {
     let terrain = TerrainGenerator::new(SEED);
     let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, SEED).unwrap();
     let with_villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, SEED).unwrap();
+    let wild = TerrainGenerator::for_generator(Generator::Terrain2Wild, SEED).unwrap();
     let [x, y, z] = village_centers(SEED, -4096, -4096, 4096, 4096)
         .into_iter()
         .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
@@ -40,6 +41,13 @@ fn main() {
             z,
             radius,
             |cx, cz| with_villages.generate(cx, cz),
+        );
+        measure(
+            &format!("Terrain2+Wild ({area})"),
+            x,
+            z,
+            radius,
+            |cx, cz| wild.generate(cx, cz),
         );
     }
 

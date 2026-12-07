@@ -80,6 +80,8 @@ pub struct TerrainGenerator {
     humidity: Fbm,
     version: Version,
     villages: bool,
+    /// Generator 5: stage 3 landscapes on top of villages.
+    wild: bool,
 }
 
 // Keep V1 inline so preparing a legacy generator does not add an allocation.
@@ -403,6 +405,7 @@ impl NoiseV2 {
         z: i32,
         top: i32,
         (temperature, humidity): (f64, f64),
+        generator: u8,
     ) -> BiomeId {
         let (x, z) = (x as f64, z as f64);
         let c = self.continentality(x, z);
@@ -421,7 +424,7 @@ impl NoiseV2 {
         } else {
             TerrainGenerator::v2_dry_kind(top).unwrap_or(TerrainKind::Mountain)
         };
-        biomes::select_for(3, temperature, humidity, kind)
+        biomes::select_for(generator, temperature, humidity, kind)
     }
 
     fn patch_value(&self, x: i32, z: i32) -> f64 {
@@ -430,8 +433,12 @@ impl NoiseV2 {
 }
 
 fn patched(b: &Biome, value: f64, fallback: BlockState) -> BlockState {
+    patched_from(b.patches, value, fallback)
+}
+
+fn patched_from(patches: &[biomes::Patch], value: f64, fallback: BlockState) -> BlockState {
     // The registry sorts thresholds in ascending order.
-    b.patches
+    patches
         .iter()
         .rev()
         .find(|p| p.min <= value)
@@ -448,16 +455,31 @@ struct SurfaceV2 {
 }
 
 impl SurfaceV2 {
-    fn new(noise: &NoiseV2, b: &Biome, x: i32, z: i32, top: i32, steep: bool) -> Self {
+    fn new(noise: &NoiseV2, b: &Biome, x: i32, z: i32, top: i32, steep: bool, wild: bool) -> Self {
         let underwater = top < SEA_LEVEL;
         let ice_floes = underwater && b.ice_floes;
-        let value = if ice_floes || (!b.patches.is_empty() && (underwater || !steep)) {
+        // Generator 5 replaces underwater patches with the biome's reef, if any.
+        let underwater_patches = if wild && !b.reef.is_empty() {
+            b.reef
+        } else {
+            b.patches
+        };
+        let patches = if underwater {
+            underwater_patches
+        } else {
+            b.patches
+        };
+        let value = if ice_floes || (!patches.is_empty() && (underwater || !steep)) {
             noise.patch_value(x, z)
         } else {
             0.0
         };
         let (top_block, below, bands) = if underwater {
-            (patched(b, value, b.underwater), b.underwater, &[][..])
+            (
+                patched_from(patches, value, b.underwater),
+                b.underwater,
+                &[][..],
+            )
         } else if steep {
             (b.slope, b.slope, b.bands)
         } else {
@@ -565,20 +587,24 @@ impl TerrainGenerator {
             humidity: field(seed, 0x732e_b190_4ac5_d86f, 3),
             version: Version::V1(NoiseV1::new(seed)),
             villages: false,
+            wild: false,
         }
     }
 
     pub fn for_generator(gen: Generator, seed: i64) -> Option<Self> {
         match gen {
             Generator::Terrain => Some(Self::new(seed)),
-            Generator::Terrain2 | Generator::Terrain2Villages => Some(Self {
-                seed,
-                caves: crate::caves::Caves::new(seed),
-                temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
-                humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
-                version: Version::V2(Box::new(NoiseV2::new(seed))),
-                villages: gen == Generator::Terrain2Villages,
-            }),
+            Generator::Terrain2 | Generator::Terrain2Villages | Generator::Terrain2Wild => {
+                Some(Self {
+                    seed,
+                    caves: crate::caves::Caves::new(seed),
+                    temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
+                    humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
+                    version: Version::V2(Box::new(NoiseV2::new(seed))),
+                    villages: gen.has_villages(),
+                    wild: gen == Generator::Terrain2Wild,
+                })
+            }
             _ => None,
         }
     }
@@ -586,6 +612,7 @@ impl TerrainGenerator {
     pub fn generator(&self) -> Generator {
         match self.version {
             Version::V1(_) => Generator::Terrain,
+            Version::V2(_) if self.wild => Generator::Terrain2Wild,
             Version::V2(_) if self.villages => Generator::Terrain2Villages,
             Version::V2(_) => Generator::Terrain2,
         }
@@ -594,6 +621,7 @@ impl TerrainGenerator {
     pub(crate) fn biome_generator(&self) -> u8 {
         match self.version {
             Version::V1(_) => 2,
+            Version::V2(_) if self.wild => 5,
             Version::V2(_) => 3,
         }
     }
@@ -830,7 +858,13 @@ impl TerrainGenerator {
         let noise = match &self.version {
             Version::V1(noise) => noise,
             Version::V2(noise) => {
-                return noise.biome_for_height(x, z, top, self.climate_v2(noise, x, z, top));
+                return noise.biome_for_height(
+                    x,
+                    z,
+                    top,
+                    self.climate_v2(noise, x, z, top),
+                    self.biome_generator(),
+                );
             }
         };
         let (temperature, humidity) = self.climate_v1(noise, x, z, top);
@@ -1076,8 +1110,10 @@ impl TerrainGenerator {
         if v2 && decorate.enabled() {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
-            self.plant_underwater(&mut chunk, &heights, &biomes);
-            self.hang_vines(&mut chunk, &biomes);
+            if self.wild {
+                self.plant_underwater(&mut chunk, &heights, &biomes);
+                self.hang_vines(&mut chunk, &biomes);
+            }
         }
         if structures {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
@@ -1533,7 +1569,7 @@ impl TerrainGenerator {
                 .iter()
                 .any(|&h| (h - top).abs() >= 3);
                 if let Version::V2(noise) = &self.version {
-                    let surface = SurfaceV2::new(noise, b, wx, wz, top, steep);
+                    let surface = SurfaceV2::new(noise, b, wx, wz, top, steep, self.wild);
                     Self::fill_column(chunk, (x, z), &line, top, filled_to, surface.ice, |y| {
                         surface.coating(b.depth, top, y, steep)
                     });
@@ -1632,6 +1668,11 @@ pub fn villages_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap())
 }
 
+/// FNV-1a of generator 5 over the same chunks as `villages_fingerprint`.
+pub fn wild_fingerprint(seed: i64) -> u64 {
+    fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Wild, seed).unwrap())
+}
+
 fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     let mut hash = Fnv64::new();
     // Central 5x5 plus 24 spaced probes include ocean floors and mountain caps.
@@ -1708,8 +1749,12 @@ mod tests {
         assert_eq!(t.generator(), gen);
         let with_villages = Generator::from_id(4);
         assert_eq!(with_villages, Generator::Terrain2Villages);
-        assert_eq!(Generator::default(), with_villages);
+        assert_eq!(Generator::default(), Generator::Terrain2Wild);
         assert!(with_villages.is_terrain());
+        assert!(with_villages.has_villages() && Generator::Terrain2Wild.has_villages());
+        assert!(!gen.has_villages());
+        let wild = TerrainGenerator::for_generator(Generator::Terrain2Wild, 2026).unwrap();
+        assert_eq!(wild.generator(), Generator::Terrain2Wild);
         let village_terrain = TerrainGenerator::for_generator(with_villages, 2026).unwrap();
         assert_eq!(village_terrain.generator(), with_villages);
         assert_eq!(TerrainGenerator::new(2026).generator(), Generator::Terrain);
@@ -2460,7 +2505,7 @@ mod tests {
     fn terrain2_water_plants_grow_on_submerged_floors() {
         use blocks::*;
 
-        let t = terrain2(0);
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
         let mut seen_capped_kelp = false;
         for (name, cx, cz, expected) in [
             ("blue_reach", 88, -512, [true, true, false, false]),
@@ -2594,7 +2639,7 @@ mod tests {
 
     #[test]
     fn terrain2_wetland_plants_have_local_support_and_are_order_independent() {
-        let t = terrain2(0);
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
         let pad = blocks::parse_state("lily_pad").unwrap();
         // The centers sample both new water biomes and a mangrove wetland.
         for (cx, cz, expected_biome) in [
@@ -2655,6 +2700,57 @@ mod tests {
     }
 
     #[test]
+    fn published_generators_have_no_stage3_landscapes() {
+        use blocks::*;
+
+        let stage3 = |state: world::BlockState| {
+            blocks::info(state).waterlogged
+                || matches!(state, TUBE_CORAL_BLOCK..=HORN_CORAL_BLOCK)
+                || blocks::info(state).name == "lily_pad"
+                || blocks::info(state).name == "vine"
+        };
+        // Sea, reef, wetland and jungle chunks from the generator 5 tests.
+        let chunks = [
+            (88, -512),
+            (148, -512),
+            (84, -512),
+            (-420, -512),
+            (148, -502),
+            (200, -512),
+        ];
+        for gen in [Generator::Terrain2, Generator::Terrain2Villages] {
+            let t = TerrainGenerator::for_generator(gen, 0).unwrap();
+            for (cx, cz) in chunks {
+                let chunk = t.generate(cx, cz);
+                assert!(
+                    chunk
+                        .sections
+                        .iter()
+                        .all(|section| section.states.count(stage3) == 0),
+                    "{gen:?} chunk {cx},{cz}"
+                );
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let biome = t.biome_at(cx * 16 + x, cz * 16 + z);
+                        assert_ne!(BIOMES[biome as usize].generator, 5, "{gen:?}");
+                    }
+                }
+            }
+        }
+        let wild = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        assert!(chunks.iter().any(|&(cx, cz)| wild
+            .generate(cx, cz)
+            .sections
+            .iter()
+            .any(|section| section.states.count(stage3) > 0)));
+    }
+
+    #[test]
+    fn wild_reference_fingerprint() {
+        assert_eq!(wild_fingerprint(2026), 0x8073_33f8_4aa2_00e5);
+    }
+
+    #[test]
     fn terrain2_reference_fingerprint() {
         assert_eq!(terrain2_fingerprint(2026), 0x02aeef975cb69b49);
     }
@@ -2712,7 +2808,8 @@ mod tests {
         assert_eq!(Generator::from_id(0), Generator::Flat);
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
-        for id in [5, 99, u32::MAX] {
+        assert_eq!(Generator::from_id(5), Generator::Terrain2Wild);
+        for id in [6, 99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));

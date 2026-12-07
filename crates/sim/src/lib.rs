@@ -2583,7 +2583,7 @@ impl Server {
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if self.generator != Generator::Terrain2Villages {
+        if !self.generator.has_villages() {
             return;
         }
         let seed = self.seed;
@@ -5143,6 +5143,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2Wild,
         ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
@@ -6759,6 +6760,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2Wild,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);

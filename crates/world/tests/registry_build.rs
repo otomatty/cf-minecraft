@@ -196,7 +196,11 @@ fn biome_recipes_validate_all_block_references_and_terrain_kinds() {
 #[test]
 fn biome_generators_and_surface_recipes_are_validated() {
     for (from, to, message) in [
-        ("generator = 3", "generator = 4", "generator must be 2 or 3"),
+        (
+            "generator = 3",
+            "generator = 4",
+            "generator must be 2, 3 or 5",
+        ),
         ("min = 0.70", "min = 1.01", "patch min must be in 0..=1"),
         ("min = 0.62", "min = 0.81", "patches must be sorted by min"),
         ("weight = 1", "weight = 0", "tree weight must be >= 1"),

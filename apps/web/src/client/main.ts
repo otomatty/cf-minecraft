@@ -11,7 +11,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 //   server=local|ws   integrated server in a Web Worker (default) or the Durable Object
 //   world=<name>      world to open (default "main")
 //   view=<chunks>     view distance, 2..12 (default 8)
-//   gen=flat|hills|terrain|terrain2|villages  generator for a new local world (default villages)
+//   gen=flat|hills|terrain|terrain2|villages|wild  generator for a new local world (default wild)
 //   seed=<int64>      seed for a new local world
 //   time=<tick>       starting day time for the local server
 //   cull=0            disable section visibility culling
@@ -337,6 +337,7 @@ async function main(): Promise<void> {
 			case Generator.Terrain: return "Terrain";
 			case Generator.Terrain2: return "Terrain2";
 			case Generator.Terrain2Villages: return "Terrain2+Villages";
+			case Generator.Terrain2Wild: return "Terrain2+Wild";
 			default: return "DebugHills";
 		}
 	};

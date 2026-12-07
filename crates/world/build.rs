@@ -209,6 +209,9 @@ struct Biome {
     plants: Vec<BiomePlant>,
     #[serde(default)]
     water_plants: Vec<BiomePlant>,
+    /// Underwater top-layer patches used only by generator 5 (coral reefs).
+    #[serde(default)]
+    reef: Vec<BiomePatch>,
     #[serde(default)]
     kelp: Option<BiomeKelp>,
     lily_pads: Option<f64>,
@@ -838,12 +841,13 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
     let kinds = [
         "Sea", "Shallows", "Beach", "Land", "Mountain", "DeepSea", "River", "Highland",
     ];
-    let mut ids_by_generator = [Vec::new(), Vec::new()];
+    // Generator 5 selects from the generator 3 biomes plus those added for 5.
+    let mut ids_by_generator = [Vec::new(), Vec::new(), Vec::new()];
     for (id, b) in biomes.biomes.iter().enumerate() {
         let allowed_kinds = match b.generator {
             2 => &kinds[..5],
-            3 => &kinds[..],
-            _ => panic!("biomes.toml: {}: generator must be 2 or 3", b.name),
+            3 | 5 => &kinds[..],
+            _ => panic!("biomes.toml: {}: generator must be 2, 3 or 5", b.name),
         };
         assert!(
             allowed_kinds.contains(&b.terrain.as_str()),
@@ -852,8 +856,15 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             b.terrain,
             b.generator
         );
-        ids_by_generator[usize::from(b.generator - 2)]
-            .push(u16::try_from(id).expect("biomes.toml: too many biomes"));
+        let id = u16::try_from(id).expect("biomes.toml: too many biomes");
+        match b.generator {
+            2 => ids_by_generator[0].push(id),
+            3 => {
+                ids_by_generator[1].push(id);
+                ids_by_generator[2].push(id);
+            }
+            _ => ids_by_generator[2].push(id),
+        }
         assert!(b.depth <= 8, "biomes.toml: depth must be <= 8");
         assert!(
             (0.0..=1.0).contains(&b.tree_density),
@@ -920,6 +931,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
     for (generator, required_kinds, ids) in [
         (2, &kinds[..5], &ids_by_generator[0]),
         (3, &kinds[..], &ids_by_generator[1]),
+        (5, &kinds[..], &ids_by_generator[2]),
     ] {
         for kind in required_kinds {
             assert!(
@@ -931,10 +943,10 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             );
         }
     }
-    let [original, v2] = ids_by_generator;
+    let [original, v2, wild] = ids_by_generator;
     writeln!(
         out,
-        "const BIOME_IDS_BY_GENERATOR: [&[BiomeId]; 2] = [&{original:?}, &{v2:?}];"
+        "const BIOME_IDS_BY_GENERATOR: [&[BiomeId]; 3] = [&{original:?}, &{v2:?}, &{wild:?}];"
     )
     .unwrap();
     fs::write(dest.join("biomes.rs"), out).unwrap();
@@ -943,20 +955,21 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
 fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&str) -> &'a Block) {
     let resolve = |name: &str| find_block(name).id;
     assert!(
-        b.generator == 3
+        b.generator != 2
             || (b.patches.is_empty()
                 && b.bands.is_empty()
                 && !b.ice_floes
                 && b.trees.is_empty()
                 && b.plants.is_empty()
                 && b.water_plants.is_empty()
+                && b.reef.is_empty()
                 && b.kelp.is_none()
                 && b.lily_pads.is_none()
                 && b.vines.is_none()
                 && b.pillars.is_none()
                 && b.huge_mushrooms.is_none()
                 && b.climate_select),
-        "biomes.toml: {}: extended surface recipes require generator 3",
+        "biomes.toml: {}: extended surface recipes require generator 3 or 5",
         b.name
     );
     assert!(
@@ -970,29 +983,31 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
         b.name
     );
 
-    out.push_str("patches: &[\n");
-    let mut previous_min = 0.0;
-    for patch in &b.patches {
-        assert!(
-            (0.0..=1.0).contains(&patch.min),
-            "biomes.toml: {}: patch min must be in 0..=1",
-            b.name
-        );
-        assert!(
-            previous_min <= patch.min,
-            "biomes.toml: {}: patches must be sorted by min",
-            b.name
-        );
-        writeln!(
-            out,
-            "Patch {{ block: {}, min: {:?} }},",
-            resolve(&patch.block),
-            patch.min
-        )
-        .unwrap();
-        previous_min = patch.min;
+    for (field, list) in [("patches", &b.patches), ("reef", &b.reef)] {
+        writeln!(out, "{field}: &[").unwrap();
+        let mut previous_min = 0.0;
+        for patch in list {
+            assert!(
+                (0.0..=1.0).contains(&patch.min),
+                "biomes.toml: {}: patch min must be in 0..=1",
+                b.name
+            );
+            assert!(
+                previous_min <= patch.min,
+                "biomes.toml: {}: patches must be sorted by min",
+                b.name
+            );
+            writeln!(
+                out,
+                "Patch {{ block: {}, min: {:?} }},",
+                resolve(&patch.block),
+                patch.min
+            )
+            .unwrap();
+            previous_min = patch.min;
+        }
+        out.push_str("],\n");
     }
-    out.push_str("],\n");
 
     let bands: Vec<_> = b.bands.iter().map(|name| resolve(name)).collect();
     writeln!(out, "bands: &{bands:?}, ice_floes: {},", b.ice_floes).unwrap();
