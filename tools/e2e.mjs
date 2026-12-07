@@ -4631,7 +4631,10 @@ async function pvp() {
 				await b.page.waitForFunction(tick => window.__mc.stats().server?.gameTime >= tick + 20,
 					{ timeout: 10000, polling: 50 }, tick);
 				const after = await b.page.evaluate(() => window.__mc.stats());
-				check(after.health === before.health, "pvp: a creative left click leaves the other player's health unchanged");
+				// The survival hit left the victim injured, so natural regeneration may add health
+				// during this window. Only a drop would mean the creative click dealt damage.
+				check(after.health >= before.health, "pvp: a creative left click does not lower the other player's health",
+					`${before.health} -> ${after.health}`);
 			}
 		}
 		const errors = [...a.errors, ...b.errors];
