@@ -435,6 +435,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
             Generator::Terrain2Wild,
         ] {
             let mut server = Server::new(2026, generator);

@@ -7,7 +7,8 @@
 //!   native-server terrain [seed]
 //!   native-server terrain2 [seed]
 //!   native-server villages [seed]
-//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|flat]
+//!   native-server villages2 [seed]
+//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|flat]
 
 use std::time::Instant;
 
@@ -39,7 +40,11 @@ fn main() {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::villages_fingerprint(seed));
         }
-        Some("wild" | "5") => {
+        Some("villages2" | "5") => {
+            let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
+            println!("{:016x}", worldgen::villages2_fingerprint(seed));
+        }
+        Some("wild" | "6") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::wild_fingerprint(seed));
         }
@@ -55,7 +60,8 @@ fn main() {
                 Some("terrain") => Generator::Terrain,
                 Some("terrain2") => Generator::Terrain2,
                 Some("villages" | "4") => Generator::Terrain2Villages,
-                Some("wild" | "5") => Generator::Terrain2Wild,
+                Some("villages2" | "5") => Generator::Terrain2VillagesV2,
+                Some("wild" | "6") => Generator::Terrain2Wild,
                 Some("flat") => Generator::Flat,
                 _ => Generator::DebugHills,
             };
@@ -63,7 +69,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | villages [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|villages|flat]"
+                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | villages [seed] | villages2 [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|flat]"
             );
             std::process::exit(2);
         }

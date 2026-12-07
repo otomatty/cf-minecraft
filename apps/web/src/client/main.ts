@@ -1,4 +1,5 @@
-import { bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
+import type { TradeOffers } from "./client-core.ts";
+import { BARREL_SCREEN, BLAST_FURNACE_SCREEN, CARTOGRAPHY_SCREEN, CONTAINER_KINDS, JOB_SITE_SCREENS, SMOKER_SCREEN, STONECUTTER_CHOICES, STONECUTTER_SCREEN, TRADING_SCREEN, MAX_TRADE_OFFERS, tradeOfferDisplay, bindInventorySlot, containerScreenVisible, updateClosePending, inventoryDisplay, SCREEN_ROWS, type InventoryScreenKind } from "./inventory-screen.ts";
 import { GameAudio } from "./audio/engine.ts";
 import { inventoryScreenSounds, shouldPlayBubblePop, VOLUME_CONTROLS } from "./audio/events.ts";
 import { WorldAudio } from "./audio/world-audio.ts";
@@ -11,7 +12,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 //   server=local|ws   integrated server in a Web Worker (default) or the Durable Object
 //   world=<name>      world to open (default "main")
 //   view=<chunks>     view distance, 2..12 (default 8)
-//   gen=flat|hills|terrain|terrain2|villages|wild  generator for a new local world (default wild)
+//   gen=flat|hills|terrain|terrain2|villages|villages2|wild  generator for a new local world (default wild)
 //   seed=<int64>      seed for a new local world
 //   time=<tick>       starting day time for the local server
 //   cull=0            disable section visibility culling
@@ -35,6 +36,7 @@ import { emptyArmorSlotImages, hotbarSlotPaths, packArtDimensions, type EffectNa
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
 import { blockInteraction, bucketTarget, canFertilize, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
@@ -210,6 +212,7 @@ async function main(): Promise<void> {
 	const renderer = await Renderer.create(canvas, layout, new PlayerNames($("player-names")), pack);
 	const tintMap = new TintMap(core.biomeColors(), (cx, cz) => core.tintCells(core.seed, generator!, cx, cz));
 	const biomePrecipitation = core.biomePrecipitation();
+	const heldMap = new HeldMapPanel($("held-map"), core.mapPalette());
 	const registry = core.blockRegistry();
 	const items = core.itemRegistry();
 	const armorSkins = new Map(items.map(item => [item.id, itemArmorSkin(item)]));
@@ -337,18 +340,20 @@ async function main(): Promise<void> {
 			case Generator.Terrain: return "Terrain";
 			case Generator.Terrain2: return "Terrain2";
 			case Generator.Terrain2Villages: return "Terrain2+Villages";
+			case Generator.Terrain2VillagesV2: return "Terrain2+Villages2";
 			case Generator.Terrain2Wild: return "Terrain2+Wild";
 			default: return "DebugHills";
 		}
 	};
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
-	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, selfDrawn: false };
+	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, babyVillagersDrawn: 0, selfDrawn: false };
 	let timeReceivedAt = performance.now();
 	let fps = 0;
 	const entityReceivedAt = new Map<number, number>();
 	const playerReceivedAt = new Map<number, number>();
 	const mobHurtAt = new Map<number, number>();
+	let tradeOffers: TradeOffers | null = null;
 	let renderMobs: Array<RenderMob & { id: number }> = [];
 	let renderPlayers: RenderPlayer[] = [];
 
@@ -401,6 +406,7 @@ async function main(): Promise<void> {
 	const handlers: TransportHandlers = {
 		onGenerator: (id: number) => { generator = id; },
 		onOpen: () => {
+			heldMap.reset();
 			closePending = false;
 			seedReady = false;
 			weatherReady = false;
@@ -459,14 +465,38 @@ async function main(): Promise<void> {
 			}
 			removeUnloaded();
 			if (id === S2C.Inventory) {
+				if (core.screen !== TRADING_SCREEN) tradeOffers = null;
 				syncInventory();
 				syncArmor();
 				closePending = updateClosePending(closePending, { type: "inventory", screen: core.screen });
-				const kind = !core.dead && ([1, 2, 3] as const).find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
+				const kind = !core.dead && CONTAINER_KINDS.find(kind => containerScreenVisible({ screen: core.screen, closePending }, kind));
 				if (kind) {
-					const view = kind === 3 ? chestView : kind === 2 ? furnaceView : tableView;
+					const view = inventoryViews[kind];
+					const title = core.screen === BLAST_FURNACE_SCREEN ? "溶鉱炉"
+						: core.screen === SMOKER_SCREEN ? "燻製器" : core.screen === BARREL_SCREEN ? "樽" : view.title;
+					view.heading.textContent = title;
+					view.screen.setAttribute("aria-label", title);
 					if (view.screen.hidden) openInventoryScreen(kind);
-				} else if (!tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) closeInventoryScreen(false);
+				} else if (visibleInventory()?.kind) closeInventoryScreen(false);
+			}
+			if (id === S2C.TradeOffers) {
+				if (core.screen === TRADING_SCREEN && !inventoryViews[TRADING_SCREEN].screen.hidden) {
+					tradeOffers = core.tradeOffers(data);
+					paintTradeOffers();
+				}
+				return;
+			}
+			if (id === S2C.MapData) {
+				applyMapData(heldMap.maps, data);
+				return;
+			}
+			if (id === S2C.CartographyMap) {
+				const map = inventoryViews[CARTOGRAPHY_SCREEN].map;
+				if (map && !inventoryViews[CARTOGRAPHY_SCREEN].screen.hidden) {
+					const pixels = core.cartographyMap(data);
+					map.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(pixels), 64, 64), 0, 0);
+				}
+				return;
 			}
 			if (id === S2C.BlockUpdate) {
 				const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -564,6 +594,7 @@ async function main(): Promise<void> {
 			serverStats = stats;
 		},
 		onReconnecting: (info) => {
+			heldMap.reset();
 			connection = "reconnecting";
 			syncSleepScreen();
 			closeChat(false);
@@ -580,6 +611,7 @@ async function main(): Promise<void> {
 			}
 		},
 		onClose: (reason: string, code?: number) => {
+			heldMap.reset();
 			connection = "closed";
 			closeChat(false);
 			endUsingItem();
@@ -618,6 +650,7 @@ async function main(): Promise<void> {
 		toTitle.textContent = "保存しています…";
 		try {
 			await transport.saveNow();
+			heldMap.reset();
 			location.assign("/");
 		} catch (error) {
 			returningToTitle = false;
@@ -1067,28 +1100,70 @@ async function main(): Promise<void> {
 
 	function createInventoryScreen(kind: InventoryScreenKind) {
 		const screen = document.createElement("section");
-		screen.id = ["inventory-screen", "crafting-table-screen", "furnace-screen", "chest-screen"][kind];
+		const jobSite = kind >= 7 ? JOB_SITE_SCREENS[kind as keyof typeof JOB_SITE_SCREENS] : undefined;
+		const trading = kind === TRADING_SCREEN;
+		screen.id = trading ? "trading-screen" : jobSite ? `${jobSite.block.replaceAll("_", "-")}-screen`
+			: ["inventory-screen", "crafting-table-screen", "furnace-screen", "chest-screen"][kind];
 		screen.className = "inventory-screen";
 		screen.setAttribute("role", "dialog");
 		screen.setAttribute("aria-modal", "true");
-		const title = ["インベントリ / クラフト", "作業台", "かまど", "チェスト"][kind];
+		const title = trading ? "村人との取引" : jobSite?.title ??
+			(["インベントリ / クラフト", "作業台", "かまど", "チェスト"] as readonly string[])[kind];
 		screen.setAttribute("aria-label", kind === 0 ? "インベントリとクラフト" : title);
 		screen.hidden = true;
 		const heading = document.createElement("h2");
 		heading.textContent = title;
 		screen.append(heading);
-		const buttons = new Map<number, { canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
+		const buttons = new Map<number, { button: HTMLButtonElement; canvas: HTMLCanvasElement; count: HTMLSpanElement }>();
 		const labels = kind === 3 ? ["チェスト", "所持品", "ホットバー"]
-			: ["所持品", "ホットバー", kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", "防具"];
+			: ["所持品", "ホットバー", jobSite ? "材料" : kind === 2 ? "かまど（入力・燃料）" : "クラフト", "結果", jobSite ? "加工先" : "防具"];
 		const craftingRow = document.createElement("div");
 		craftingRow.className = "inventory-crafting";
+		const tradeStage = trading ? document.createElement("h3") : undefined;
+		const tradeButtons: Array<{
+			button: HTMLButtonElement;
+			payment: [HTMLSpanElement, HTMLSpanElement];
+			plus: HTMLSpanElement;
+			result: HTMLSpanElement;
+			status: HTMLSpanElement;
+		}> = [];
+		if (tradeStage) {
+			const panel = document.createElement("div");
+			panel.className = "trade-panel";
+			const list = document.createElement("div");
+			list.className = "trade-offers";
+			list.setAttribute("aria-label", "取引一覧");
+			list.append(tradeStage);
+			for (let index = 0; index < MAX_TRADE_OFFERS; index++) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.hidden = true;
+				button.className = "trade-offer";
+				button.addEventListener("click", () => {
+					const row = tradeOffers && tradeOfferDisplay(tradeOffers)[index];
+					if (row && !row.disabled) transport.send(core.encodeClickSlot(row.slot, 0, false));
+				});
+				const first = document.createElement("span"), second = document.createElement("span");
+				const plus = document.createElement("span"), arrow = document.createElement("span");
+				const result = document.createElement("span"), status = document.createElement("span");
+				plus.textContent = "+";
+				arrow.textContent = "→";
+				button.append(first, plus, second, arrow, result, status);
+				list.append(button);
+				tradeButtons.push({ button, payment: [first, second], plus, result, status });
+			}
+			panel.append(list, craftingRow);
+			screen.append(panel);
+		}
 		for (const [index, row] of SCREEN_ROWS[kind].entries()) {
+			if (row.length === 0) continue;
 			const group = document.createElement("div");
-			const label = labels[index];
+			const label = trading && index === 2 ? "支払い" : labels[index];
 			const chestSlots = kind === 3 && index === 0;
 			const inputs = kind !== 3 && index === 2;
 			const result = kind !== 3 && index === 3;
 			const armorSlots = kind === 0 && index === 4;
+			const choices = kind === STONECUTTER_SCREEN && index === 4;
 			group.setAttribute("aria-label", label);
 			group.className = "inventory-slots";
 			if (chestSlots) group.classList.add("inventory-chest-grid");
@@ -1099,7 +1174,8 @@ async function main(): Promise<void> {
 			}
 			if (result) group.classList.add("inventory-result");
 			if (armorSlots) group.classList.add("inventory-armor");
-			if (!result && !chestSlots && !armorSlots) {
+			if (choices) group.classList.add("stonecutter-choices");
+			if (!result && !chestSlots && !armorSlots && !(trading && inputs)) {
 				const title = document.createElement("h3");
 				title.textContent = label;
 				screen.append(title);
@@ -1109,6 +1185,9 @@ async function main(): Promise<void> {
 				button.type = "button";
 				button.dataset.slot = String(slot);
 				button.setAttribute("aria-label", kind === 2 && slot >= 51 ? `${["入力", "燃料", "出力"][slot - 51]} 枠 ${slot}` : `枠 ${slot}`);
+				if (jobSite && inputs) button.setAttribute("aria-label", jobSite.inputs[slot - 41]);
+				if (trading && inputs) button.setAttribute("aria-label", `支払い ${slot - 40}`);
+				if ((jobSite || trading) && result) button.setAttribute("aria-label", "結果を取る");
 				if (armorSlots) button.setAttribute("aria-label", `防具・${["頭", "胴", "脚", "足"][slot - 81]}`);
 				button.className = "inventory-slot";
 				const canvas = document.createElement("canvas");
@@ -1119,12 +1198,12 @@ async function main(): Promise<void> {
 				bindInventorySlot(button, slot, (slot, button, shift) => {
 					transport.send(core.encodeClickSlot(slot, button, shift));
 				});
-				buttons.set(slot,{canvas,count});
+				buttons.set(slot,{button,canvas,count});
 				group.append(button);
 			}
 			if (inputs) {
 				craftingRow.append(group);
-				screen.append(craftingRow);
+				if (!trading) screen.append(craftingRow);
 			} else if (result) {
 				const arrow = document.createElement("span");
 				if (kind !== 2) arrow.className = "craft-arrow";
@@ -1136,6 +1215,15 @@ async function main(): Promise<void> {
 			} else {
 				screen.append(group);
 			}
+		}
+		let map: HTMLCanvasElement | undefined;
+		if (kind === CARTOGRAPHY_SCREEN) {
+			map = document.createElement("canvas");
+			map.width = map.height = 64;
+			map.className = "cartography-map";
+			map.setAttribute("role", "img");
+			map.setAttribute("aria-label", "製図台を中心とする 256×256 ブロックの地図。上が北");
+			screen.append(map);
 		}
 		const gauges: { progress: HTMLProgressElement; art: HTMLSpanElement }[] = [];
 		if (kind === 2) {
@@ -1164,17 +1252,11 @@ async function main(): Promise<void> {
 		close.addEventListener("click", () => closeInventoryScreen());
 		screen.append(close);
 		document.body.append(screen);
-		return { screen, buttons, kind, gauges };
+		return { screen, title, heading, buttons, kind, gauges, map, tradeStage, tradeButtons };
 	}
-	const inventoryView = createInventoryScreen(0);
-	const tableView = createInventoryScreen(1);
-	const inventoryScreen = inventoryView.screen;
-	const tableScreen = tableView.screen;
-	const furnaceView = createInventoryScreen(2);
-	const furnaceScreen = furnaceView.screen;
-	const chestView = createInventoryScreen(3);
-	const chestScreen = chestView.screen;
-	const inventoryViews = [inventoryView, tableView, furnaceView, chestView];
+	const inventoryViews = Object.fromEntries(([0, ...CONTAINER_KINDS] as const)
+		.map(kind => [kind, createInventoryScreen(kind)])) as Record<InventoryScreenKind, ReturnType<typeof createInventoryScreen>>;
+	const visibleInventory = () => Object.values(inventoryViews).find(view => !view.screen.hidden);
 	const cursorIcon = document.createElement("div");
 	cursorIcon.style.cssText = "position:fixed;pointer-events:none;z-index:30;color:white;text-shadow:1px 1px black";
 	const cursorCanvas = document.createElement("canvas");
@@ -1187,7 +1269,31 @@ async function main(): Promise<void> {
 		cursorIcon.style.left = `${event.clientX+12}px`;
 		cursorIcon.style.top = `${event.clientY+12}px`;
 	});
-	for (const { screen } of inventoryViews) {
+	function paintTradeOffers(): void {
+		const { tradeStage, tradeButtons } = inventoryViews[TRADING_SCREEN];
+		tradeStage!.textContent = tradeOffers ? `段階 ${tradeOffers.stage}` : "取引一覧";
+		const rows = tradeOffers ? tradeOfferDisplay(tradeOffers) : [];
+		const format = (stack: { item: number; count: number }) =>
+			`${items.find(item => item.id === stack.item)?.name ?? stack.item} ×${stack.count}`;
+		for (const [index, view] of tradeButtons.entries()) {
+			const row = rows[index];
+			view.button.hidden = !row;
+			if (!row) continue;
+			view.button.dataset.slot = String(row.slot);
+			view.button.dataset.remaining = String(row.remaining);
+			view.button.disabled = row.disabled;
+			view.button.setAttribute("aria-pressed", String(row.selected));
+			view.payment[0].textContent = format(row.payment[0]);
+			view.payment[1].textContent = row.payment[1] ? format(row.payment[1]) : "";
+			view.plus.hidden = !row.payment[1];
+			view.payment[1].hidden = !row.payment[1];
+			view.result.textContent = format(row.result);
+			view.status.textContent = row.status;
+			view.status.setAttribute("aria-label", row.disabled ? "売り切れ" : row.status);
+		}
+	}
+
+	for (const { screen } of Object.values(inventoryViews)) {
 		screen.addEventListener("focusin", event => {
 			if (!(event.target instanceof HTMLElement)) return;
 			const rect = event.target.getBoundingClientRect();
@@ -1196,21 +1302,28 @@ async function main(): Promise<void> {
 		});
 	}
 	function paintInventoryScreen(): void {
-		const active = !chestScreen.hidden ? chestView : !furnaceScreen.hidden ? furnaceView : !tableScreen.hidden ? tableView : inventoryView;
-		const display = inventoryDisplay(core.inventorySlots, active.kind);
+		const active = visibleInventory() ?? inventoryViews[0];
+		const slots = core.inventorySlots;
+		const display = inventoryDisplay(slots, active.kind);
 		for (const group of display.groups) for (const {slot,stack} of group) {
 			const view = active.buttons.get(slot)!;
 			paintItemIcon(view.canvas, stack?.item, stack?.damage, iconTint);
 			view.count.textContent = stack && stack.count >= 2 ? String(stack.count) : "";
 			view.canvas.dataset.count = String(stack?.count ?? 0);
+			if (active.kind === STONECUTTER_SCREEN && STONECUTTER_CHOICES.includes(slot)) {
+				view.button.hidden = !stack;
+				view.button.setAttribute("aria-label", stack ? view.canvas.title : "加工先");
+				view.button.setAttribute("aria-pressed", String(!!stack && stack.item === slots[40]?.item));
+			}
 			if (slot >= 81) {
 				view.canvas.style.backgroundImage = stack ? "" : hudArt.get(emptyArmorSlotImages[slot - 81]) ?? "";
 			}
 		}
 		const [remaining, total, smelt] = core.furnaceTimes;
-		for (const [index, { progress, art }] of furnaceView.gauges.entries()) {
+		const smeltTicks = core.screen === BLAST_FURNACE_SCREEN || core.screen === SMOKER_SCREEN ? 80 : 160;
+		for (const [index, { progress, art }] of inventoryViews[2].gauges.entries()) {
 			const value = index === 0 ? remaining : smelt;
-			const max = index === 0 ? total : 160;
+			const max = index === 0 ? total : smeltTicks;
 			progress.max = Math.max(1, max);
 			progress.value = value;
 			progress.setAttribute("aria-valuenow", String(value));
@@ -1221,7 +1334,7 @@ async function main(): Promise<void> {
 		}
 		paintItemIcon(cursorCanvas, display.cursor?.item, display.cursor?.damage, iconTint);
 		cursorCount.textContent = display.cursor && display.cursor.count >= 2 ? String(display.cursor.count) : "";
-		cursorIcon.hidden = (inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden) || !display.cursor;
+		cursorIcon.hidden = active.screen.hidden || !display.cursor;
 	}
 	function openInventoryScreen(kind: InventoryScreenKind = 0): void {
 		closeChat(false);
@@ -1234,8 +1347,16 @@ async function main(): Promise<void> {
 		if (locked()) document.exitPointerLock();
 	}
 	function setInventoryScreen(kind: InventoryScreenKind | null): void {
-		const previous = inventoryViews.find(view => !view.screen.hidden)?.kind ?? null;
-		for (const view of inventoryViews) view.screen.hidden = view.kind !== kind;
+		const previous = visibleInventory()?.kind ?? null;
+		for (const view of Object.values(inventoryViews)) view.screen.hidden = view.kind !== kind;
+		if (kind === TRADING_SCREEN || previous === TRADING_SCREEN) {
+			tradeOffers = null;
+			paintTradeOffers();
+		}
+		if (kind === CARTOGRAPHY_SCREEN) {
+			const map = inventoryViews[kind].map!;
+			map.getContext("2d")?.clearRect(0, 0, map.width, map.height);
+		}
 		for (const sound of inventoryScreenSounds(previous, kind)) audio.play(sound);
 	}
 	function hideInventoryScreens(): void {
@@ -1356,7 +1477,7 @@ async function main(): Promise<void> {
 		else $("menu-message").textContent = "少し待ってから、もう一度押してください。";
 	}
 	const canResumeFromOverlay = () => joined && !closed && !failed && connection === "open" && picker.hidden
-		&& inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden;
+		&& !visibleInventory();
 	overlay.addEventListener("click", event => {
 		if (canResumeFromOverlay() && (menuView === "start" || event.target === overlay)) void requestPointerLock();
 	});
@@ -1383,7 +1504,7 @@ async function main(): Promise<void> {
 		}
 		if (locked()) { padPlaying = false; $("menu-message").textContent = ""; overlay.hidden = true; return; }
 		if (autopilot) { overlay.hidden = true; return; }
-		if (!picker.hidden || !inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) { overlay.hidden = true; return; }
+		if (!picker.hidden || visibleInventory()) { overlay.hidden = true; return; }
 		showMenuView(joined && !closed && connection === "open" ? "menu" : "start");
 	});
 	document.addEventListener("mousemove", (e) => {
@@ -1496,7 +1617,7 @@ async function main(): Promise<void> {
 			}
 			return;
 		}
-		if (!inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) {
+		if (visibleInventory()) {
 			if (matchesKey(e.code, settings.keys.inventory) || e.code === "Escape") {
 				e.preventDefault();
 				if (!e.repeat) closeInventoryScreen();
@@ -1602,7 +1723,7 @@ async function main(): Promise<void> {
 	}
 	// Pointer lock can take effect before pointerlockchange hides the overlay.
 	const canInteract = () => playing() && joined && connection === "open" && !core.dead && !core.sleeping && !chatOpen && !failed
-		&& picker.hidden && inventoryScreen.hidden && tableScreen.hidden && furnaceScreen.hidden && chestScreen.hidden;
+		&& picker.hidden && !visibleInventory();
 	function aimedMobId(block: RayHit | null): number | null {
 		return mobBeforeBlock([camera.x, camera.y, camera.z], forward(camera.yaw, camera.pitch), renderMobs, REACH, block);
 	}
@@ -1635,18 +1756,26 @@ async function main(): Promise<void> {
 		const stack = inventory[selectedSlot];
 		const held = stack && items.find(item => item.id === stack.item);
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
+		const state = hit ? core.getBlock(hit.x, hit.y, hit.z) : 0;
+		const targetBlock = hit ? registry[state] : undefined;
+		const compost = !shift && targetBlock?.name === "composter"
+			&& (state - targetBlock.first === 8 || !!held?.compostChance);
 		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
-			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target)) : null;
+			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target),
+			(x, y, z, face) => core.hasFullFace(x, y, z, face)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
-			const mob = useEntityTarget(held?.name, aimedMobId(hit));
+			const aimed = aimedMobId(hit);
+			const target = renderMobs.find(mob => mob.id === aimed);
+			const mob = useEntityTarget(held?.name, target);
 			if (mob !== null) {
 				heldButtons.delete(2);
 				sendPosition();
+				closePending = updateClosePending(closePending, { type: "use" });
 				transport.send(core.encodeUseEntity(mob));
 				return;
 			}
-			const targetBlock = hit ? registry[core.getBlock(hit.x, hit.y, hit.z)] : undefined;
-			if ((held?.name === "egg" || held?.armor) && blockInteraction(targetBlock?.name, shift) !== "open") {
+			const useInstantly = held?.name === "egg" || held?.armor || held?.name === "empty_map" || held?.name === "filled_map";
+			if (useInstantly && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1656,7 +1785,7 @@ async function main(): Promise<void> {
 			const canDraw = held?.name === "bow" && (!survival || inventory.some(slot => slot !== null && slot.item === arrowItemId));
 			const canEat = held?.food && survival && core.food < MAX_FOOD && !edit;
 			const kind = canDraw ? "bow" : canEat ? "food" : null;
-			if (stack && kind && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
+			if (stack && kind && !compost && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
 				heldButtons.delete(2);
 				transport.send(core.encodeUseItem());
 				usingItem = { kind, item: stack.item, count: stack.count, startedAt: performance.now() };
@@ -1667,14 +1796,25 @@ async function main(): Promise<void> {
 		}
 		if (!hit) return;
 		if (button === 2) {
-			const block = registry[core.getBlock(hit.x, hit.y, hit.z)];
+			const block = targetBlock;
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
-			if (open || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
+			if (open || compost || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);
 					sendPosition();
-					if (open && block?.name !== "bed") closePending = updateClosePending(closePending, { type: "use" });
+					if (open && block?.model === "door") {
+						const { x, y, z } = hit;
+						const offset = state - block.first;
+						const partnerY = y + (offset & 2 ? -1 : 1);
+						const partner = block.first + (offset ^ 2);
+						if (core.getBlock(x, partnerY, z) === partner) {
+							worldAudio.predictBlock(x, y, z, block.first + (offset ^ 1));
+							worldAudio.predictBlock(x, partnerY, z, block.first + (offset ^ 3));
+						}
+					} else if (open && block?.name !== "bed") {
+						closePending = updateClosePending(closePending, { type: "use" });
+					}
 					transport.send(core.encodeUseBlock(hit.x, hit.y, hit.z));
 				}
 				return;
@@ -1745,7 +1885,7 @@ async function main(): Promise<void> {
 		if (e.button === 2 && !padButtons.held(PAD.LT)) releaseSecondary();
 	});
 
-	const activeInventory = () => inventoryViews.find(({ screen }) => !screen.hidden)?.screen ?? null;
+	const activeInventory = () => visibleInventory()?.screen ?? null;
 	const padNav = startPadNavigation({
 		scope: () => {
 			if (chatOpen) return null;
@@ -1873,6 +2013,7 @@ async function main(): Promise<void> {
 				transport.flush();
 				return;
 			case "close":
+				heldMap.reset();
 				transport.close();
 				closedOnHide = true;
 				return;
@@ -1887,6 +2028,7 @@ async function main(): Promise<void> {
 	let pageHidden = false;
 	window.addEventListener("pagehide", (event) => {
 		pageHidden = true;
+		if (!event.persisted) heldMap.reset();
 		audio.setVisible(false);
 		worldAudio.resetCave();
 		const persistence = transport instanceof LocalTransport ? transport.persistence : undefined;
@@ -2025,6 +2167,7 @@ async function main(): Promise<void> {
 			if (packArtDimensions.get(path)?.[0] !== 9 && !emptyArmorSlot) continue;
 			hudArt.set(path.slice(3), imageUrl(path));
 		}
+		heldMap.setArt(imageUrl("map/map_background"), imageUrl("map/map_icons"));
 		applyFeature("crosshair", { crosshair: imageUrl("gui/icons", [16, 16]) });
 		const hotbarParts = ["ui/hotbar_start_cap", ...hotbarSlotPaths, "ui/hotbar_end_cap"];
 		let strip = "";
@@ -2282,6 +2425,9 @@ async function main(): Promise<void> {
 					burning: mob.burning,
 					woolColor: mob.woolColor,
 					sheared: mob.sheared,
+					profession: mob.profession,
+					villagerBiome: mob.villagerBiome,
+					baby: mob.baby,
 					light: core.entityLight(position),
 				};
 			});
@@ -2302,6 +2448,11 @@ async function main(): Promise<void> {
 			player = core.gameMode === "survival" ? aimedPlayerId(block) : null;
 			target = player !== null || mob !== null ? null : includeSources && !mining ? aimedBlock(true) : block;
 		}
+
+		const mapNumber = held?.item === FILLED_MAP_ITEM ? held.damage : null;
+		heldMap.update(mapNumber,
+			mapNumber !== null && connection === "open" && overlay.hidden && !failed && picker.hidden && !visibleInventory()
+				&& !core.dead && !core.sleeping && !chatOpen, camera, renderPlayers);
 
 		// Include worker replies/uploads between frames as well as this frame's dispatch.
 		mainThreadMeshMs = fallbackMeshMs + meshPool.takeMainThreadMs();
@@ -2349,7 +2500,7 @@ async function main(): Promise<void> {
 			iconTint = nextIconTint;
 			biomeIcons.clear();
 			paintHotbar(core.inventory);
-			if (!inventoryScreen.hidden || !tableScreen.hidden || !furnaceScreen.hidden || !chestScreen.hidden) paintInventoryScreen();
+			if (visibleInventory()) paintInventoryScreen();
 		}
 		const renderArrows = core.arrows.map(arrow => ({
 			position: interpolateEntity(arrow.previous, arrow.position, now - (entityReceivedAt.get(arrow.id) ?? now)),
@@ -2415,6 +2566,10 @@ async function main(): Promise<void> {
 				nextBubble = now + 400;
 			}
 		} else nextBubble = 0;
+		for (let event = core.takeVillagerHearts(); event; event = core.takeVillagerHearts()) {
+			emitParticles({ kind: "heart", position: event.position }, now);
+			audio.play({ kind: "villagerYes" }, event.position);
+		}
 		particles = updateParticles(particles, now, waterAt);
 		let playersToDraw = renderPlayers;
 		if (viewMode !== "first" && cameraDistance >= HIDE_SELF_DISTANCE) {

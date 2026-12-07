@@ -22,6 +22,7 @@ const particleStyles = {
 	lavaSmoke: { count: 1, lifetime: [700, 900], size: [0.20, 0.28], gravity: 0, effect: "smoke" },
 	deathPuff: { count: 8, lifetime: [500, 800], size: [0.28, 0.45], gravity: 0, effect: "deathPuff" },
 	bubble: { count: 1, lifetime: [1500, 1500], size: [0.10, 0.15], gravity: 0, effect: "bubble" },
+	heart: { count: 5, lifetime: [900, 1300], size: [0.25, 0.35], gravity: 0, effect: "heart" },
 } as const;
 
 export type ParticleKind = keyof typeof particleStyles | "explosionFlash" | "explosionSmoke";
@@ -139,6 +140,10 @@ export function spawnParticles(event: ParticleEvent, now: number, random: Random
 				velocity = radial(random, 0.3, 1, 0.3);
 				break;
 			case "bubble": velocity = [0, 1, 0]; break;
+			case "heart":
+				position = [origin[0], origin[1] + 1.9, origin[2]];
+				velocity = radial(random, 0, 0.3, between(random, 0.6, 1));
+				break;
 		}
 		let art: ParticleArt;
 		if (effect) {

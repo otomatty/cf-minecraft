@@ -1,5 +1,6 @@
 //! Scheduled block updates, fluid flow and bucket interactions.
 
+use crate::workstations::{CAULDRON_FULL, COMPOST_CURING, COMPOST_READY};
 use world::{blocks, items, HEIGHT, MIN_Y};
 
 use crate::{inventory, players_keep_chunk, GameMode, Server, Stack};
@@ -131,9 +132,10 @@ impl Server {
             .filter(|&(_, pos @ [x, _, z])| {
                 players_keep_chunk(&self.clients, x >> 4, z >> 4)
                     && loaded(pos)
-                    && neighbors(pos)
-                        .filter(|[_, y, _]| (MIN_Y..MIN_Y + HEIGHT).contains(y))
-                        .all(loaded)
+                    && (self.get_block(pos[0], pos[1], pos[2]) == Some(COMPOST_CURING)
+                        || neighbors(pos)
+                            .filter(|[_, y, _]| (MIN_Y..MIN_Y + HEIGHT).contains(y))
+                            .all(loaded))
             })
             .collect();
         for (time, pos @ [x, y, z]) in due {
@@ -147,6 +149,8 @@ impl Server {
                     self.tick_fluid(pos, state, fluid);
                 } else if blocks::info(state).falls {
                     self.tick_falling_block(pos, state);
+                } else if state == COMPOST_CURING {
+                    self.set_workstation_state(pos, COMPOST_READY);
                 }
             }
         }
@@ -227,6 +231,12 @@ impl Server {
             && (MIN_Y..MIN_Y + HEIGHT).contains(&y)
             && self.within_reach(client.pos, pos);
         let edit = match (held, target) {
+            (Some(stack), Some(blocks::CAULDRON..=CAULDRON_FULL)) if stack.item == water_bucket => {
+                Some((CAULDRON_FULL, bucket, stack.count))
+            }
+            (Some(stack), Some(CAULDRON_FULL)) if stack.item == bucket => {
+                Some((blocks::CAULDRON, water_bucket, stack.count))
+            }
             (Some(stack), Some(blocks::WATER)) if stack.item == bucket => {
                 Some((blocks::AIR, water_bucket, stack.count))
             }
@@ -251,8 +261,13 @@ impl Server {
             return;
         };
 
-        self.change_block_naturally(pos, state);
-        if self.game_mode == GameMode::Survival {
+        let cauldron = (blocks::CAULDRON..=CAULDRON_FULL).contains(&state);
+        if cauldron {
+            self.set_workstation_state(pos, state);
+        } else {
+            self.change_block_naturally(pos, state);
+        }
+        if cauldron || self.game_mode == GameMode::Survival {
             let client = self.clients.get_mut(&id).unwrap();
             client.inventory_dirty = true;
             if count == 1 {

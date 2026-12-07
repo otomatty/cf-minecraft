@@ -36,8 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None | Some("terrain" | "2") => Generator::Terrain,
         Some("terrain2" | "3") => Generator::Terrain2,
         Some("villages" | "4") => Generator::Terrain2Villages,
-        Some("wild" | "5") => Generator::Terrain2Wild,
-        _ => return Err("generator must be terrain, terrain2 or villages".into()),
+        Some("villages2" | "5") => Generator::Terrain2VillagesV2,
+        Some("wild" | "6") => Generator::Terrain2Wild,
+        _ => return Err("generator must be terrain, terrain2, villages, villages2 or wild".into()),
     };
     let terrain = TerrainGenerator::for_generator(generator, seed).unwrap();
     let mut out = BufWriter::new(File::create(&args[3])?);

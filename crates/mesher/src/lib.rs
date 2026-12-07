@@ -96,6 +96,127 @@ fn uv(face: usize, p: [i32; 3]) -> (u32, u32) {
     (u as u32, v as u32)
 }
 
+fn local_face(face: usize, transform: impl Fn([i32; 3]) -> [i32; 3]) -> usize {
+    let point = transform(FACES[face].normal.map(|n| 8 + n));
+    FACES
+        .iter()
+        .position(|f| f.normal == point.map(|p| p - 8))
+        .unwrap()
+}
+
+fn horizontal_transform(state: BlockState) -> impl Fn([i32; 3]) -> [i32; 3] {
+    let first = match blocks::info(state).model {
+        blocks::Model::Grindstone => blocks::GRINDSTONE,
+        blocks::Model::Stonecutter => blocks::STONECUTTER,
+        blocks::Model::Lectern => blocks::LECTERN,
+        _ => unreachable!(),
+    };
+    let inverse = [0, 1, 3, 2][usize::from(state - first)];
+    move |p| blocks::rotate_horizontal(p, inverse)
+}
+
+fn horizontal_local(state: BlockState, face: usize, p: [i32; 3]) -> (usize, [i32; 3]) {
+    let transform = horizontal_transform(state);
+    (local_face(face, &transform), transform(p))
+}
+
+fn decoration_texture(
+    info: &blocks::BlockInfo,
+    state: BlockState,
+    part: usize,
+    face: usize,
+) -> u16 {
+    match info.model {
+        blocks::Model::Bell if part == 0 => blocks::info(blocks::OAK_PLANKS).tex[face],
+        blocks::Model::Anvil if part != 2 && face == UP => info.tex[DOWN],
+        blocks::Model::Grindstone if part < 2 => info.tex[DOWN],
+        blocks::Model::Grindstone if part < 4 => info.tex[NORTH],
+        blocks::Model::Grindstone => {
+            let local = local_face(face, horizontal_transform(state));
+            info.tex[if local >= WEST { EAST } else { UP }]
+        }
+        blocks::Model::Stonecutter if part == 1 => blocks::model_detail(state).unwrap(),
+        blocks::Model::Lectern if part == 0 => info.tex[DOWN],
+        blocks::Model::Lectern if part == 1 => info.tex[SOUTH],
+        blocks::Model::Lectern => info.tex[local_face(face, horizontal_transform(state))],
+        blocks::Model::Cauldron
+            if (part == 0 && face == UP)
+                || (part > 0 && face == [SOUTH, NORTH, EAST, WEST][part - 1]) =>
+        {
+            blocks::model_detail(state).unwrap()
+        }
+        blocks::Model::Composter if part == 0 && face == UP => info.tex[DOWN],
+        _ => info.tex[face],
+    }
+}
+
+fn grindstone_uv(
+    state: BlockState,
+    part: usize,
+    face: usize,
+    bounds: &blocks::Box16,
+    p: [i32; 3],
+) -> (u32, u32) {
+    let transform = horizontal_transform(state);
+    let face = local_face(face, &transform);
+    let (u, v) = uv(face, transform(p));
+    let uv_a = uv(face, transform(bounds.min.map(i32::from)));
+    let uv_b = uv(face, transform(bounds.max.map(i32::from)));
+    let (u, v) = (u - uv_a.0.min(uv_b.0), v - uv_a.1.min(uv_b.1));
+    match part {
+        2 | 3 if face <= UP => (v, u),
+        _ => (u, v),
+    }
+}
+
+/// Map the decorative models to the occupied regions of the pack's tiles.
+fn model_uv(
+    state: BlockState,
+    model: blocks::Model,
+    part: usize,
+    face: usize,
+    bounds: &blocks::Box16,
+    p: [i32; 3],
+) -> (u32, u32) {
+    let (u, v) = uv(face, p);
+    let local = |axis: usize| (p[axis] - i32::from(bounds.min[axis])) as u32;
+    match model {
+        blocks::Model::Lantern if face <= UP => (local(0), 9 + local(2)),
+        blocks::Model::Lantern if part == 0 => {
+            (u - 5, (i32::from(bounds.max[1]) - p[1]) as u32 + 8)
+        }
+        blocks::Model::Lantern => {
+            let offset = if matches!(face, NORTH | EAST) { 6 } else { 7 };
+            let height = u32::from(bounds.max[1] - bounds.min[1]);
+            (11 + u - offset, 1 + (height - local(1)) * 4 / height)
+        }
+        blocks::Model::Anvil if state == blocks::ANVIL && part == 2 && face == UP => (v, 16 - u),
+        blocks::Model::Bell if part != 0 && face <= UP => (local(0), local(2)),
+        blocks::Model::Bell if part != 0 => (u - 4, v - 3),
+        blocks::Model::Grindstone if part >= 2 => grindstone_uv(state, part, face, bounds, p),
+        blocks::Model::Lectern | blocks::Model::Stonecutter => {
+            let (face, p) = horizontal_local(state, face, p);
+            let (u, v) = uv(face, p);
+            (
+                u,
+                v + u32::from(model == blocks::Model::Stonecutter && part == 1) * 9,
+            )
+        }
+        blocks::Model::Cube if (blocks::BARREL..blocks::BARREL + 12).contains(&state) => {
+            let transform = |[x, y, z]: [i32; 3]| match (state - blocks::BARREL) / 2 {
+                1 => [x, 16 - y, 16 - z],
+                2 => [x, 16 - z, y],
+                3 => [x, z, 16 - y],
+                4 => [y, 16 - x, z],
+                5 => [16 - y, x, z],
+                _ => [x, y, z],
+            };
+            uv(local_face(face, transform), transform(p))
+        }
+        _ => (u, v),
+    }
+}
+
 /// Fluid heights use the packed sixteenth coordinate and the existing 1/9 drop.
 #[derive(Clone, Copy)]
 struct FluidTop {
@@ -184,13 +305,19 @@ pub fn mesh_section_layers(
                     continue;
                 }
                 let info = blocks::info(state);
-                if info.model.is_cross_plant() {
+                if info.model.is_cross_plant() || info.model == blocks::Model::BrewingStand {
                     let out = &mut layers[info.layer as usize];
                     let idx = padded_index(x, y, z);
                     let (sky, block) = light.map_or((15, 0), |(s, b)| (s[idx], b[idx]));
+                    let base = if info.model == blocks::Model::BrewingStand {
+                        2
+                    } else {
+                        0
+                    };
+                    let texture = blocks::model_detail(state).unwrap_or(info.tex[0]);
                     for plane in [
-                        [[2, 0, 2], [14, 0, 14], [14, 16, 14], [2, 16, 2]],
-                        [[14, 0, 2], [2, 0, 14], [2, 16, 14], [14, 16, 2]],
+                        [[2, base, 2], [14, base, 14], [14, 16, 14], [2, 16, 2]],
+                        [[14, base, 2], [2, base, 14], [2, 16, 14], [14, 16, 2]],
                     ] {
                         for reverse in [false, true] {
                             for k in 0..4 {
@@ -201,7 +328,7 @@ pub fn mesh_section_layers(
                                     UP,
                                     3,
                                     ((j == 1 || j == 2) as u32 * 16, (j < 2) as u32 * 16),
-                                    info.tex[0],
+                                    texture,
                                     info.tint[0],
                                     sky as u32,
                                     block as u32,
@@ -235,13 +362,17 @@ pub fn mesh_section_layers(
                         }
                     }
                     // Waterlogged plants add their water and bamboo adds its pole.
-                    if !info.waterlogged && info.model != blocks::Model::BambooLeaves {
+                    if info.model.is_cross_plant()
+                        && !info.waterlogged
+                        && info.model != blocks::Model::BambooLeaves
+                    {
                         continue;
                     }
                 }
                 let state = blocks::fluid_state(state);
                 let info = blocks::info(state);
                 let bed = blocks::bed_facing_part(state);
+                let door = blocks::door_side(state);
                 let torch = info.model == blocks::Model::Torch;
                 let plate_face = if info.model == blocks::Model::LilyPad {
                     Some(UP)
@@ -255,7 +386,6 @@ pub fn mesh_section_layers(
                 };
                 let fluid_top =
                     blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
-                let out = &mut layers[info.layer as usize];
                 boxes.clear();
                 blocks::shape_boxes(
                     state,
@@ -263,9 +393,31 @@ pub fn mesh_section_layers(
                     blocks::ShapePurpose::Render,
                     |b| boxes.push(b),
                 );
-                for bounds in &boxes {
+                let body_parts = boxes.len();
+                let surface_texture = blocks::contained_surface_texture(state);
+                if surface_texture.is_some() {
+                    let (inset, height) = if info.model == blocks::Model::Cauldron {
+                        (3, 4 + 3 * (state - blocks::CAULDRON) as u8)
+                    } else {
+                        (2, 3 + (state - blocks::COMPOSTER) as u8)
+                    };
+                    boxes.push(blocks::Box16 {
+                        min: [inset, height, inset],
+                        max: [16 - inset, height, 16 - inset],
+                    });
+                }
+                for (part, bounds) in boxes.iter().enumerate() {
+                    let surface = part == body_parts;
+                    let layer = if surface && info.model == blocks::Model::Cauldron {
+                        blocks::RenderLayer::Translucent
+                    } else {
+                        info.layer
+                    };
+                    let out = &mut layers[layer as usize];
                     for (f, face) in FACES.iter().enumerate() {
-                        if plate_face.is_some_and(|plate| plate / 2 != f / 2) {
+                        if plate_face.is_some_and(|plate| plate / 2 != f / 2)
+                            || (surface && f != UP)
+                        {
                             continue;
                         }
                         let n = face.normal;
@@ -283,6 +435,38 @@ pub fn mesh_section_layers(
                             (top.height() > other.height()).then_some(other)
                         });
                         let axis = n.iter().position(|v| *v != 0).unwrap();
+                        if info.model == blocks::Model::Stonecutter
+                            && part == 1
+                            && bounds.min[axis] != bounds.max[axis]
+                        {
+                            continue;
+                        }
+                        if !surface
+                            && matches!(
+                                info.model,
+                                blocks::Model::Grindstone
+                                    | blocks::Model::Lectern
+                                    | blocks::Model::Cauldron
+                                    | blocks::Model::Composter
+                            )
+                            && boxes[..body_parts]
+                                .iter()
+                                .enumerate()
+                                .any(|(other_part, other)| {
+                                    other_part != part
+                                        && if n[axis] < 0 {
+                                            bounds.min[axis] == other.max[axis]
+                                        } else {
+                                            bounds.max[axis] == other.min[axis]
+                                        }
+                                        && (0..3).filter(|a| *a != axis).all(|a| {
+                                            other.min[a] <= bounds.min[a]
+                                                && other.max[a] >= bounds.max[a]
+                                        })
+                                })
+                        {
+                            continue;
+                        }
                         // A lowered fluid top lies inside its cell, so blocks
                         // above cannot cull it or supply its AO/light samples.
                         let boundary = (if n[axis] < 0 {
@@ -301,9 +485,14 @@ pub fn mesh_section_layers(
                             n == if head { delta.map(|v| -v) } else { delta }
                                 && neighbor == blocks::bed_state(facing, !head)
                         });
+                        let joins_door = door.is_some()
+                            && matches!(f, UP | DOWN)
+                            && blocks::door_partner([x, y, z], state)
+                                == Some(([ax, ay, az], neighbor));
                         if boundary
                             && (blocks::occludes(neighbor)
                                 || joins_bed
+                                || joins_door
                                 || (same && info.cull_same && fluid_strip.is_none()))
                         {
                             continue;
@@ -316,7 +505,13 @@ pub fn mesh_section_layers(
                                 )
                                 .is_some()
                             })
-                            .unwrap_or(info.tex[f]);
+                            .unwrap_or_else(|| {
+                                if surface {
+                                    surface_texture.unwrap()
+                                } else {
+                                    decoration_texture(info, state, part, f)
+                                }
+                            });
                         let mut words = [[0u32; 2]; 4];
                         let mut ao = [0u32; 4];
                         for (k, &(i, j)) in CORNERS.iter().enumerate() {
@@ -362,7 +557,18 @@ pub fn mesh_section_layers(
                             if let Some(top) = edge {
                                 p[1] = top.y;
                             }
-                            let (mut u, mut v) = uv(f, p);
+                            let (mut u, mut v) = model_uv(state, info.model, part, f, bounds, p);
+                            if let Some(side) = door {
+                                // When the panel swings, its outside faces into the
+                                // opening. Both broad faces share the same hinge edge.
+                                let front = if state & 1 == 0 { side } else { side ^ 1 };
+                                u = uv(front, p).0;
+                                if f <= UP {
+                                    let axis = if side < WEST { 2 } else { 0 };
+                                    let depth = (p[axis] - i32::from(bounds.min[axis])) as u32;
+                                    v = if f == UP { depth } else { 16 - depth };
+                                }
+                            }
                             if let Some((facing, _)) = bed {
                                 // Bed tiles are laid out with the head towards v = 0.
                                 if f == UP {
@@ -1481,6 +1687,333 @@ mod tests {
                 for v in q {
                     // Top edge of the block (y = 1) maps to the top row of the texture (v = 0).
                     assert_eq!(v.uv.1, 1 - v.pos[1] as u32);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn workstation_cubes_put_their_front_and_caps_on_the_facing_side() {
+        let cube = |state| {
+            let (layers, quads) = workstation_mesh(state);
+            assert_eq!(layers, [6, 0, 0]);
+            std::array::from_fn::<_, 6, _>(|face| workstation_tex(&quads[face]))
+        };
+        for (base, fronts, top, bottom, side) in [
+            (
+                blocks::BLAST_FURNACE,
+                ["blast_furnace_front_off", "blast_furnace_front_on"],
+                "blast_furnace_top",
+                "blast_furnace_top",
+                "blast_furnace_side",
+            ),
+            (
+                blocks::SMOKER,
+                ["smoker_front_off", "smoker_front_on"],
+                "smoker_top",
+                "smoker_bottom",
+                "smoker_side",
+            ),
+        ] {
+            for face in NORTH..=EAST {
+                for (lit, front) in fronts.into_iter().enumerate() {
+                    let mut expected = [side; 6];
+                    (expected[DOWN], expected[UP], expected[face]) = (bottom, top, front);
+                    assert_eq!(cube(base + ((face - NORTH) * 2 + lit) as u16), expected);
+                }
+            }
+        }
+        for face in NORTH..=EAST {
+            assert_eq!(
+                cube(blocks::LOOM + (face - NORTH) as u16)[face],
+                "loom_front"
+            );
+        }
+        for (state, top, side) in [
+            (
+                blocks::SMITHING_TABLE,
+                "smithing_table_top",
+                "smithing_table_front",
+            ),
+            (
+                blocks::FLETCHING_TABLE,
+                "fletcher_table_top",
+                "fletcher_table_side1",
+            ),
+            (
+                blocks::CARTOGRAPHY_TABLE,
+                "cartography_table_top",
+                "cartography_table_side1",
+            ),
+        ] {
+            let faces = cube(state);
+            assert_eq!((faces[UP], faces[SOUTH]), (top, side));
+        }
+        for (index, face) in [UP, DOWN, NORTH, SOUTH, WEST, EAST].into_iter().enumerate() {
+            for (open, lid) in ["barrel_top", "barrel_top_open"].into_iter().enumerate() {
+                let mut expected = ["barrel_side"; 6];
+                (expected[face], expected[face ^ 1]) = (lid, "barrel_bottom");
+                assert_eq!(cube(blocks::BARREL + (index * 2 + open) as u16), expected);
+            }
+        }
+    }
+
+    fn workstation_mesh(state: BlockState) -> ([u32; 3], Vec<[u32; WORDS_PER_QUAD]>) {
+        let mut padded = empty();
+        padded[padded_index(0, 0, 0)] = state;
+        let mut words = Vec::new();
+        let layers = mesh_section_layers(&padded, None, &mut words);
+        let (quads, remainder) = words.as_chunks();
+        assert!(remainder.is_empty());
+        (layers, quads.to_vec())
+    }
+
+    fn workstation_tex(quad: &[u32; WORDS_PER_QUAD]) -> &'static str {
+        blocks::TEXTURES[(quad[1] & 4095) as usize]
+    }
+
+    fn workstation_height(quad: &[u32; WORDS_PER_QUAD]) -> [u32; 4] {
+        std::array::from_fn(|v| (quad[v * 2] >> 9) & 511)
+    }
+
+    #[test]
+    fn shaped_workstations_mesh_their_parts_and_rotate() {
+        for (offset, saw_faces, wheel_faces) in [
+            (0, [NORTH, SOUTH], [WEST, EAST]),
+            (1, [NORTH, SOUTH], [WEST, EAST]),
+            (2, [WEST, EAST], [NORTH, SOUTH]),
+            (3, [WEST, EAST], [NORTH, SOUTH]),
+        ] {
+            let (layers, grindstone) = workstation_mesh(blocks::GRINDSTONE + offset);
+            assert_eq!(layers, [0, grindstone.len() as u32, 0]);
+            for name in ["dark_oak_log_side", "grindstone_pivot", "grindstone_round"] {
+                assert!(grindstone.iter().any(|q| workstation_tex(q) == name));
+            }
+            let wheel: Vec<_> = grindstone
+                .iter()
+                .filter(|q| workstation_tex(q) == "grindstone_side")
+                .map(|q| (q[0] >> 27) as usize & 7)
+                .collect();
+            assert_eq!(wheel, wheel_faces);
+
+            let (layers, stonecutter) = workstation_mesh(blocks::STONECUTTER + offset);
+            assert_eq!(layers, [0, 8, 0]);
+            assert!(stonecutter.iter().any(
+                |q| workstation_tex(q) == "stonecutter2_top" && workstation_height(q) == [9; 4]
+            ));
+            let blade: Vec<_> = stonecutter
+                .iter()
+                .filter(|q| workstation_tex(q) == "stonecutter2_saw")
+                .collect();
+            assert_eq!(
+                blade
+                    .iter()
+                    .map(|q| (q[0] >> 27) as usize & 7)
+                    .collect::<Vec<_>>(),
+                saw_faces
+            );
+            for q in blade {
+                assert_eq!(workstation_height(q).into_iter().min(), Some(9));
+                assert_eq!(workstation_height(q).into_iter().max(), Some(16));
+                assert!(q
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|v| (9..=16).contains(&((v[1] >> 26) & 31))));
+            }
+
+            let (_, lectern) = workstation_mesh(blocks::LECTERN + offset);
+            let steps: Vec<_> = lectern
+                .iter()
+                .filter(|q| workstation_tex(q) == "lectern_top")
+                .map(workstation_height)
+                .collect();
+            assert_eq!(steps, [[12; 4], [14; 4], [16; 4]]);
+            let front = (NORTH + usize::from(offset)) as u32;
+            assert!(lectern
+                .iter()
+                .filter(|q| workstation_tex(q) == "lectern_front")
+                .all(|q| (q[0] >> 27) & 7 == front));
+        }
+        let (layers, brewing) = workstation_mesh(blocks::BREWING_STAND);
+        assert_eq!(layers, [0, 10, 0]);
+        assert_eq!(
+            brewing
+                .iter()
+                .filter(|q| workstation_tex(q) == "brewing_stand")
+                .count(),
+            4
+        );
+        assert!(
+            brewing
+                .iter()
+                .any(|q| workstation_tex(q) == "brewing_stand_base"
+                    && workstation_height(q) == [2; 4])
+        );
+    }
+
+    #[test]
+    fn hollow_workstations_mesh_one_surface_at_each_nonempty_level() {
+        for (first, max_level, inset, top) in [
+            (blocks::CAULDRON, 3, 3, "cauldron_top"),
+            (blocks::COMPOSTER, 8, 2, "composter_top"),
+        ] {
+            let cauldron = first == blocks::CAULDRON;
+            for level in 0..=max_level {
+                let (layers, quads) = workstation_mesh(first + level);
+                let rims: Vec<_> = quads.iter().filter(|q| workstation_tex(q) == top).collect();
+                assert_eq!(rims.len(), 4);
+                assert!(rims.iter().all(|q| workstation_height(q) == [16; 4]));
+                let contents: Vec<_> = quads
+                    .iter()
+                    .filter(|q| {
+                        matches!(
+                            workstation_tex(q),
+                            "cauldron_water" | "compost" | "compost_ready"
+                        )
+                    })
+                    .collect();
+                assert_eq!(layers[2], u32::from(cauldron && level > 0));
+                assert_eq!(contents.len(), usize::from(level > 0));
+                if let Some(q) = contents.first() {
+                    let (name, height) = if cauldron {
+                        ("cauldron_water", 4 + 3 * level)
+                    } else {
+                        (
+                            if level == 8 {
+                                "compost_ready"
+                            } else {
+                                "compost"
+                            },
+                            3 + level,
+                        )
+                    };
+                    assert_eq!(workstation_tex(q), name);
+                    assert_eq!((q[0] >> 27) & 7, UP as u32);
+                    assert_eq!(workstation_height(q), [u32::from(height); 4]);
+                    for v in q.as_chunks::<2>().0 {
+                        assert!([inset, 16 - inset].contains(&(v[0] & 511)));
+                        assert!([inset, 16 - inset].contains(&((v[0] >> 18) & 511)));
+                    }
+                }
+                if cauldron {
+                    assert_eq!(
+                        quads
+                            .iter()
+                            .filter(|q| workstation_tex(q) == "cauldron_inner")
+                            .count(),
+                        5
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn decorations_mesh_their_boxes_and_pack_faces() {
+        for state in blocks::LANTERN..blocks::BLAST_FURNACE {
+            let mut padded = empty();
+            padded[padded_index(8, 8, 8)] = state;
+            let mut out = Vec::new();
+            let cutout = state < blocks::ANVIL || blocks::is_ladder(state);
+            let faces = if state < blocks::ANVIL {
+                12
+            } else if cutout {
+                6
+            } else {
+                18
+            };
+            assert_eq!(
+                mesh_section_layers(&padded, None, &mut out),
+                if cutout { [0, faces, 0] } else { [faces, 0, 0] }
+            );
+            let mut boxes = Vec::new();
+            blocks::shape_boxes(
+                state,
+                |_, _, _| blocks::AIR,
+                blocks::ShapePurpose::Render,
+                |b| boxes.push(b),
+            );
+            let (parts, remainder) = out.as_chunks::<{ 6 * WORDS_PER_QUAD }>();
+            assert!(remainder.is_empty());
+            for (part_faces, bounds) in parts.iter().zip(boxes) {
+                for (face, quad) in part_faces
+                    .as_chunks::<WORDS_PER_QUAD>()
+                    .0
+                    .iter()
+                    .enumerate()
+                {
+                    let axis = [1, 2, 0][face / 2];
+                    let plane = if face % 2 == 0 {
+                        bounds.min[axis]
+                    } else {
+                        bounds.max[axis]
+                    };
+                    for vertex in quad.as_chunks::<2>().0 {
+                        assert_eq!((vertex[0] >> 27) & 7, face as u32);
+                        assert_eq!((vertex[0] >> (9 * axis)) & 511, 128 + u32::from(plane));
+                        assert!((vertex[1] >> 21) & 31 <= 16);
+                        assert!((vertex[1] >> 26) & 31 <= 16);
+                    }
+                }
+            }
+            let texture = |part: usize, face: usize| {
+                blocks::TEXTURES[(out[(part * 6 + face) * WORDS_PER_QUAD + 1] & 4095) as usize]
+            };
+            if state < blocks::ANVIL {
+                assert_eq!(texture(0, NORTH), "lantern");
+                assert_eq!(texture(1, UP), "lantern");
+            } else if state < blocks::BELL {
+                assert_eq!(texture(0, UP), "anvil_base");
+                assert_eq!(texture(2, UP), "anvil_top_damaged_0");
+            } else if state < blocks::LADDER {
+                assert_eq!(texture(0, SOUTH), "oak_planks");
+                assert_eq!(texture(1, UP), "bell_top");
+                assert_eq!(texture(1, EAST), "bell_side");
+                assert_eq!(texture(2, DOWN), "bell_bottom");
+            } else {
+                assert_eq!(texture(0, NORTH), "ladder");
+                let support = blocks::attachment_face(state).unwrap();
+                let [dx, _, dz] = blocks::FACE_NORMALS[support];
+                padded[padded_index(8 - dx, 8, 8 - dz)] = blocks::STONE;
+                assert_eq!(mesh_section_layers(&padded, None, &mut out)[1], 5);
+            }
+        }
+    }
+
+    #[test]
+    fn door_panels_mesh_on_the_facing_or_hinge_side() {
+        let [x, y, z] = [8, 8, 8];
+        for (facing, (closed, open)) in [(NORTH, WEST), (SOUTH, EAST), (WEST, SOUTH), (EAST, NORTH)]
+            .into_iter()
+            .enumerate()
+        {
+            for (opened, side) in [(false, closed), (true, open)] {
+                let mut padded = empty();
+                for dy in 0..=1 {
+                    padded[padded_index(x, y + dy, z)] =
+                        blocks::door_state(blocks::OAK_DOOR, facing, dy == 1, opened);
+                }
+                let mut out = Vec::new();
+                assert_eq!(mesh_section_layers(&padded, None, &mut out), [0, 10, 0]);
+                let axis = if side < WEST { 2 } else { 0 };
+                let origin = [x, y, z][axis] as u32 * 16;
+                let [outside, inside] = if side & 1 == 0 { [0, 3] } else { [16, 13] };
+                let mut planes = Vec::new();
+                for quad in out.as_chunks::<WORDS_PER_QUAD>().0 {
+                    let face = ((quad[0] >> 27) & 7) as usize;
+                    if face == side || face == side ^ 1 {
+                        let plane = if face == side { outside } else { inside };
+                        for vertex in quad.as_chunks::<2>().0 {
+                            assert_eq!((vertex[0] >> (9 * axis)) & 511, origin + plane);
+                        }
+                        planes.push((face, blocks::TEXTURES[(quad[1] & 4095) as usize]));
+                    }
+                }
+                assert_eq!(planes.len(), 4);
+                for face in [side, side ^ 1] {
+                    assert!(planes.contains(&(face, "door_wood_lower")));
+                    assert!(planes.contains(&(face, "door_wood_upper")));
                 }
             }
         }

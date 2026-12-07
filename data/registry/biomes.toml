@@ -1344,7 +1344,7 @@ plants = [
 
 [[biomes]]
 name = "mire_shallows"
-generator = 5
+generator = 6
 terrain = "Shallows"
 precipitation = "rain"
 tree_density = 0.0
@@ -1365,7 +1365,7 @@ lily_pads = 0.12
 
 [[biomes]]
 name = "mire_channel"
-generator = 5
+generator = 6
 terrain = "River"
 precipitation = "rain"
 tree_density = 0.0
@@ -1387,7 +1387,7 @@ lily_pads = 0.10
 
 [[biomes]]
 name = "bamboo_grove"
-generator = 5
+generator = 6
 terrain = "Land"
 precipitation = "rain"
 tree_density = 0.04

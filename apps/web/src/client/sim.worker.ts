@@ -116,22 +116,27 @@ let archiveQueue: Promise<unknown> = Promise.resolve();
 let persistence: PendingChunkSaves | null = null;
 let saving: Promise<void> | null = null;
 let lastSaveTick = 0;
-const reads = new PendingChunkReads((cx, cz) => persistence ? persistence.readChunk(cx, cz) : Promise.resolve(null));
+let reads: PendingChunkReads;
 
 function save(includeEntityChanges = true): Promise<void> {
 	const c = core;
 	const s = persistence;
 	if (!c || !s) return Promise.resolve();
-	if (includeEntityChanges) c.flushEntityChanges();
-	// Drain synchronously so the snapshot is consistent, then write in order.
-	const chunks: DirtyChunk[] = [];
-	for (let d = c.takeDirty(); d !== null; d = c.takeDirty()) chunks.push(d);
-	const meta: Meta = {
-		gameMode, generator, seed: seed.toString(),
-		gameTime: c.gameTime.toString(), dayTime: c.dayTime.toString(), weather: c.weather.toString(),
-	};
-	lastSaveTick = Number(meta.gameTime);
-	const pending = s.save(chunks, meta, c.inventoryData(CLIENT));
+	lastSaveTick = Number(c.gameTime);
+	const pending = (async () => {
+		await reads.flush(c);
+		if (core !== c) throw new Error("保存中にワールドが切り替わりました");
+		if (includeEntityChanges) c.flushEntityChanges();
+		// Drain synchronously so the snapshot is consistent, then write in order.
+		const chunks: DirtyChunk[] = [];
+		for (let d = c.takeDirty(); d !== null; d = c.takeDirty()) chunks.push(d);
+		const maps = c.takeDirtyMaps();
+		const meta: Meta = {
+			gameMode, generator, seed: seed.toString(),
+			gameTime: c.gameTime.toString(), dayTime: c.dayTime.toString(), weather: c.weather.toString(),
+		};
+		return s.save(chunks, meta, c.inventoryData(CLIENT), maps);
+	})();
 	saving = pending;
 	return pending.finally(() => {
 		if (saving === pending) saving = null;
@@ -159,7 +164,9 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 	const openedStore = await OpfsStore.open(msg.world, new RegionCodec(instance));
 	if (epoch !== initEpoch) return;
 	store = openedStore;
-	persistence = store ? new PendingChunkSaves(store) : null;
+	const openedPersistence = store ? new PendingChunkSaves(store) : null;
+	persistence = openedPersistence;
+	reads = new PendingChunkReads((cx, cz) => openedPersistence?.readChunk(cx, cz) ?? Promise.resolve(null));
 	const requestedSeed = msg.seed ?? crypto.getRandomValues(new BigInt64Array(1))[0].toString();
 	const meta = store ? await store.initializeMeta(requestedSeed, msg.generator, msg.gameMode) : null;
 	if (epoch !== initEpoch) return;
@@ -172,7 +179,11 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 	if (meta) c.setTime(BigInt(meta.gameTime), BigInt(meta.dayTime));
 	if (meta?.weather !== undefined) c.setWeather(BigInt(meta.weather));
 	if (msg.startTime !== null) c.setTime(c.gameTime, BigInt(msg.startTime));
-	if (store) c.setStored(await store.list());
+	if (openedStore) {
+		c.setStored(await openedStore.list());
+		if (epoch !== initEpoch) return;
+		await openedStore.loadMaps(c);
+	}
 	if (epoch !== initEpoch) return;
 	// Read failures must reach the init error handler before connecting or starting workers.
 	const player = store ? await store.readPlayer() : null;
@@ -190,7 +201,9 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 	let spent: number[] = [];
 	tickTimer = setInterval(() => {
 		const due = pacer.due(performance.now());
-		for (let i = 0; i < due; i++) {
+		// Ticks can enqueue stored chunks faster than OPFS can read them. Let the
+		// save's read barrier drain the existing requests before ticking again.
+		for (let i = 0; i < due && !reads.flushing; i++) {
 			const start = performance.now();
 			pumpGeneration(c);
 			c.tick();
@@ -209,7 +222,9 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 			const sinceSave = t - lastSaveTick;
 			// Explicit saves use the store's serial queue. Avoid queuing periodic
 			// snapshots while any save is still pending.
-			if (persistence && !saving && (sinceSave >= AUTOSAVE_TICKS || (sinceSave >= DIRTY_SAVE_TICKS && c.dirtyChunks > 0))) void save(false);
+			if (persistence && !saving && (sinceSave >= AUTOSAVE_TICKS || (sinceSave >= DIRTY_SAVE_TICKS && c.dirtyChunks > 0))) {
+				void save(false).catch(error => console.warn("Failed to prepare OPFS save; will retry", error));
+			}
 			if (t % STATS_TICKS === 0) {
 				const stats: ServerStats = {
 					generation: generation?.stats() ?? null,
@@ -270,7 +285,7 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
 			}).catch(error => post({ type: "archiveError", id: msg.id, message: error instanceof Error ? error.message : String(error) }));
 			break;
 		case "save":
-			void save();
+			void save().catch(error => console.warn("Failed to prepare OPFS save", error));
 			break;
 	}
 };

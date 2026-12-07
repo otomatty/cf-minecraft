@@ -35,6 +35,8 @@ interface ServerExports {
 	server_load_chunk(cx: number, cz: number, ptr: number, len: number): number;
 	server_chunk_missing(cx: number, cz: number): void;
 	server_take_dirty(): number;
+	server_take_dirty_maps(): number;
+	server_load_map(number: number, ptr: number, len: number): number;
 	server_set_entity_persistence(enabled: number): void;
 	server_flush_entity_changes(): void;
 	server_dirty_chunks(): number;
@@ -48,11 +50,12 @@ interface ServerExports {
 	server_terrain_fingerprint(seed: bigint): bigint;
 	server_terrain2_fingerprint(seed: bigint): bigint;
 	server_villages_fingerprint(seed: bigint): bigint;
+	server_villages2_fingerprint(seed: bigint): bigint;
 	server_wild_fingerprint(seed: bigint): bigint;
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
-export const SERVER_ABI_VERSION = 14;
+export const SERVER_ABI_VERSION = 16;
 
 // Matches MAX_SAVED_TICKS in crates/sim/src/weather.rs.
 const MAX_SAVED_WEATHER_TICKS = 20_000_000n;
@@ -64,7 +67,7 @@ export function parseWeather(value: unknown): bigint | null {
 	return ticks >= 1n && ticks <= MAX_SAVED_WEATHER_TICKS ? data : null;
 }
 
-export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2Wild: 5 } as const;
+export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5, Terrain2Wild: 6 } as const;
 export const DEFAULT_GENERATOR = Generator.Terrain2Wild;
 
 export function parseGenerator(value: string | null): number {
@@ -74,14 +77,15 @@ export function parseGenerator(value: string | null): number {
 		case "terrain": return Generator.Terrain;
 		case "terrain2": return Generator.Terrain2;
 		case "villages": return Generator.Terrain2Villages;
+		case "villages2": return Generator.Terrain2VillagesV2;
 		case "wild": return Generator.Terrain2Wild;
 		default: return DEFAULT_GENERATOR;
 	}
 }
 
 export function isTerrainGenerator(generator: number | null): boolean {
-	return generator === Generator.Terrain || generator === Generator.Terrain2
-		|| generator === Generator.Terrain2Villages || generator === Generator.Terrain2Wild;
+	return generator === Generator.Terrain || generator === Generator.Terrain2 || generator === Generator.Terrain2Villages
+		|| generator === Generator.Terrain2VillagesV2 || generator === Generator.Terrain2Wild;
 }
 
 export interface PlayerSkin {
@@ -309,6 +313,27 @@ export class ServerCore {
 		return { cx: view.getInt32(0, true), cz: view.getInt32(4, true), data: buf.subarray(8) };
 	}
 
+	takeDirtyMaps(): { number: number; data: Uint8Array }[] {
+		const buf = this.output(this.x.server_take_dirty_maps());
+		const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+		const count = view.getUint32(0, true);
+		const maps: { number: number; data: Uint8Array }[] = [];
+		let at = 4;
+		for (let i = 0; i < count; i++) {
+			const number = view.getUint16(at, true);
+			const length = view.getUint32(at + 2, true);
+			at += 6;
+			maps.push({ number, data: buf.subarray(at, at + length) });
+			at += length;
+		}
+		return maps;
+	}
+
+	loadMap(number: number, data: Uint8Array): boolean {
+		if (!Number.isInteger(number) || number < 1 || number > 0xffff) return false;
+		return this.withInput(data, (ptr, len) => this.x.server_load_map(number, ptr, len)) === 1;
+	}
+
 	get dirtyChunks(): number {
 		return this.x.server_dirty_chunks();
 	}
@@ -356,6 +381,10 @@ export class ServerCore {
 
 	villagesFingerprint(seed: bigint): string {
 		return hashToHex(this.x.server_villages_fingerprint(BigInt.asIntN(64, seed)));
+	}
+
+	villages2Fingerprint(seed: bigint): string {
+		return hashToHex(this.x.server_villages2_fingerprint(BigInt.asIntN(64, seed)));
 	}
 
 	wildFingerprint(seed: bigint): string {

@@ -59,6 +59,7 @@ block = "glass"
 
 [[items]]
 name = "oak_leaves"
+compost_chance = 30
 id = 12
 block = "placed_oak_leaves"
 
@@ -79,16 +80,19 @@ block = "cobblestone_slab"
 
 [[items]]
 name = "red_flower"
+compost_chance = 65
 id = 16
 block = "red_flower"
 
 [[items]]
 name = "yellow_flower"
+compost_chance = 65
 id = 17
 block = "yellow_flower"
 
 [[items]]
 name = "short_grass"
+compost_chance = 30
 id = 18
 block = "short_grass"
 
@@ -284,6 +288,7 @@ block = "furnace"
 [[items]]
 id = 49
 name = "apple"
+compost_chance = 65
 texture = "apple"
 food = 4
 
@@ -321,12 +326,14 @@ durability = 256
 
 [[items]]
 name = "wheat_seeds"
+compost_chance = 30
 id = 54
 block = "wheat"
 texture = "wheat_seeds"
 
 [[items]]
 name = "wheat"
+compost_chance = 65
 id = 55
 texture = "wheat"
 
@@ -585,6 +592,7 @@ block = "diamond_ore"
 
 [[items]]
 name = "carrot"
+compost_chance = 65
 id = 97
 block = "carrots"
 texture = "carrot"
@@ -592,6 +600,7 @@ food = 3
 
 [[items]]
 name = "potato"
+compost_chance = 65
 id = 98
 block = "potatoes"
 texture = "potato"
@@ -605,30 +614,35 @@ food = 5
 
 [[items]]
 name = "beetroot"
+compost_chance = 65
 id = 100
 texture = "beetroot"
 food = 2
 
 [[items]]
 name = "beetroot_seeds"
+compost_chance = 30
 id = 101
 block = "beetroots"
 texture = "beetroot_seeds"
 
 [[items]]
 name = "melon_slice"
+compost_chance = 65
 id = 102
 texture = "melon_slice"
 food = 2
 
 [[items]]
 name = "melon_seeds"
+compost_chance = 30
 id = 103
 block = "melon_vine"
 texture = "melon_seeds"
 
 [[items]]
 name = "pumpkin_seeds"
+compost_chance = 30
 id = 104
 block = "pumpkin_vine"
 texture = "pumpkin_seeds"
@@ -641,11 +655,13 @@ food = 8
 
 [[items]]
 name = "melon"
+compost_chance = 85
 id = 106
 block = "melon"
 
 [[items]]
 name = "pumpkin"
+compost_chance = 85
 id = 107
 block = "pumpkin"
 
@@ -877,11 +893,13 @@ fuel = 320
 
 [[items]]
 name = "spruce_leaves"
+compost_chance = 30
 id = 122
 block = "spruce_leaves[persistent=true]"
 
 [[items]]
 name = "spruce_sapling"
+compost_chance = 65
 id = 123
 block = "spruce_sapling"
 fuel = 80
@@ -900,11 +918,13 @@ fuel = 320
 
 [[items]]
 name = "birch_leaves"
+compost_chance = 30
 id = 126
 block = "birch_leaves[persistent=true]"
 
 [[items]]
 name = "birch_sapling"
+compost_chance = 65
 id = 127
 block = "birch_sapling"
 fuel = 80
@@ -923,11 +943,13 @@ fuel = 320
 
 [[items]]
 name = "jungle_leaves"
+compost_chance = 30
 id = 130
 block = "jungle_leaves[persistent=true]"
 
 [[items]]
 name = "jungle_sapling"
+compost_chance = 65
 id = 131
 block = "jungle_sapling"
 fuel = 80
@@ -946,11 +968,13 @@ fuel = 320
 
 [[items]]
 name = "acacia_leaves"
+compost_chance = 30
 id = 134
 block = "acacia_leaves[persistent=true]"
 
 [[items]]
 name = "acacia_sapling"
+compost_chance = 65
 id = 135
 block = "acacia_sapling"
 fuel = 80
@@ -969,11 +993,13 @@ fuel = 320
 
 [[items]]
 name = "dark_oak_leaves"
+compost_chance = 30
 id = 138
 block = "dark_oak_leaves[persistent=true]"
 
 [[items]]
 name = "dark_oak_sapling"
+compost_chance = 65
 id = 139
 block = "dark_oak_sapling"
 fuel = 80
@@ -992,11 +1018,13 @@ fuel = 320
 
 [[items]]
 name = "cherry_leaves"
+compost_chance = 30
 id = 142
 block = "cherry_leaves[persistent=true]"
 
 [[items]]
 name = "cherry_sapling"
+compost_chance = 65
 id = 143
 block = "cherry_sapling"
 fuel = 80
@@ -1015,11 +1043,13 @@ fuel = 320
 
 [[items]]
 name = "mangrove_leaves"
+compost_chance = 30
 id = 146
 block = "mangrove_leaves[persistent=true]"
 
 [[items]]
 name = "mangrove_propagule"
+compost_chance = 65
 id = 147
 block = "mangrove_propagule"
 fuel = 80
@@ -1038,68 +1068,81 @@ fuel = 320
 
 [[items]]
 name = "pale_oak_leaves"
+compost_chance = 30
 id = 150
 block = "pale_oak_leaves[persistent=true]"
 
 [[items]]
 name = "pale_oak_sapling"
+compost_chance = 65
 id = 151
 block = "pale_oak_sapling"
 fuel = 80
 
 [[items]]
 name = "oak_sapling"
+compost_chance = 65
 id = 152
 block = "oak_sapling"
 fuel = 80
 
 [[items]]
 name = "allium"
+compost_chance = 65
 id = 153
 block = "allium"
 
 [[items]]
 name = "azure_bluet"
+compost_chance = 65
 id = 154
 block = "azure_bluet"
 
 [[items]]
 name = "blue_orchid"
+compost_chance = 65
 id = 155
 block = "blue_orchid"
 
 [[items]]
 name = "cornflower"
+compost_chance = 65
 id = 156
 block = "cornflower"
 
 [[items]]
 name = "lily_of_the_valley"
+compost_chance = 65
 id = 157
 block = "lily_of_the_valley"
 
 [[items]]
 name = "oxeye_daisy"
+compost_chance = 65
 id = 158
 block = "oxeye_daisy"
 
 [[items]]
 name = "orange_tulip"
+compost_chance = 65
 id = 159
 block = "orange_tulip"
 
 [[items]]
 name = "pink_tulip"
+compost_chance = 65
 id = 160
 block = "pink_tulip"
 
 [[items]]
 name = "red_tulip"
+compost_chance = 65
 id = 161
 block = "red_tulip"
 
 [[items]]
 name = "white_tulip"
+compost_chance = 65
 id = 162
 block = "white_tulip"
 
@@ -1711,26 +1754,31 @@ block = "tuff"
 
 [[items]]
 name = "fern"
+compost_chance = 30
 id = 509
 block = "fern"
 
 [[items]]
 name = "dead_bush"
+compost_chance = 30
 id = 510
 block = "dead_bush"
 
 [[items]]
 name = "short_dry_grass"
+compost_chance = 30
 id = 511
 block = "short_dry_grass"
 
 [[items]]
 name = "brown_mushroom"
+compost_chance = 65
 id = 512
 block = "brown_mushroom"
 
 [[items]]
 name = "red_mushroom"
+compost_chance = 65
 id = 513
 block = "red_mushroom"
 
@@ -1792,6 +1840,242 @@ block = "brown_mushroom_block"
 name = "mushroom_stem"
 id = 524
 block = "mushroom_stem"
+
+[[items]]
+name = "spruce_stairs"
+id = 550
+block = "spruce_stairs"
+
+[[items]]
+name = "birch_stairs"
+id = 551
+block = "birch_stairs"
+
+[[items]]
+name = "jungle_stairs"
+id = 552
+block = "jungle_stairs"
+
+[[items]]
+name = "acacia_stairs"
+id = 553
+block = "acacia_stairs"
+
+[[items]]
+name = "dark_oak_stairs"
+id = 554
+block = "dark_oak_stairs"
+
+[[items]]
+name = "cherry_stairs"
+id = 555
+block = "cherry_stairs"
+
+[[items]]
+name = "mangrove_stairs"
+id = 556
+block = "mangrove_stairs"
+
+[[items]]
+name = "spruce_slab"
+id = 557
+block = "spruce_slab"
+
+[[items]]
+name = "birch_slab"
+id = 558
+block = "birch_slab"
+
+[[items]]
+name = "jungle_slab"
+id = 559
+block = "jungle_slab"
+
+[[items]]
+name = "acacia_slab"
+id = 560
+block = "acacia_slab"
+
+[[items]]
+name = "dark_oak_slab"
+id = 561
+block = "dark_oak_slab"
+
+[[items]]
+name = "cherry_slab"
+id = 562
+block = "cherry_slab"
+
+[[items]]
+name = "mangrove_slab"
+id = 563
+block = "mangrove_slab"
+
+[[items]]
+name = "dirt_path"
+id = 564
+block = "dirt_path"
+
+[[items]]
+name = "bookshelf"
+id = 565
+block = "bookshelf"
+
+[[items]]
+name = "oak_door"
+id = 566
+block = "oak_door"
+texture = "door_wood"
+
+[[items]]
+name = "spruce_door"
+id = 567
+block = "spruce_door"
+texture = "door_spruce"
+
+[[items]]
+name = "birch_door"
+id = 568
+block = "birch_door"
+texture = "door_birch"
+
+[[items]]
+name = "jungle_door"
+id = 569
+block = "jungle_door"
+texture = "door_jungle"
+
+[[items]]
+name = "acacia_door"
+id = 570
+block = "acacia_door"
+texture = "door_acacia"
+
+[[items]]
+name = "dark_oak_door"
+id = 571
+block = "dark_oak_door"
+texture = "door_dark_oak"
+
+[[items]]
+name = "cherry_door"
+id = 572
+block = "cherry_door"
+texture = "cherry_door"
+
+[[items]]
+name = "mangrove_door"
+id = 573
+block = "mangrove_door"
+texture = "mangrove_door"
+
+[[items]]
+name = "lantern"
+id = 574
+block = "lantern"
+texture = "lantern_item"
+
+[[items]]
+name = "anvil"
+id = 575
+block = "anvil"
+
+[[items]]
+name = "bell"
+id = 576
+block = "bell"
+texture = "villagebell"
+
+[[items]]
+name = "ladder"
+id = 577
+block = "ladder"
+
+[[items]]
+name = "blast_furnace"
+id = 578
+block = "blast_furnace"
+
+[[items]]
+name = "smoker"
+id = 579
+block = "smoker"
+
+[[items]]
+name = "grindstone"
+id = 580
+block = "grindstone"
+
+[[items]]
+name = "smithing_table"
+id = 581
+block = "smithing_table"
+
+[[items]]
+name = "stonecutter"
+id = 582
+block = "stonecutter"
+
+[[items]]
+name = "loom"
+id = 583
+block = "loom"
+
+[[items]]
+name = "fletching_table"
+id = 584
+block = "fletching_table"
+
+[[items]]
+name = "cartography_table"
+id = 585
+block = "cartography_table"
+
+[[items]]
+name = "lectern"
+id = 586
+block = "lectern"
+
+[[items]]
+name = "cauldron"
+id = 587
+block = "cauldron"
+texture = "cauldron_item"
+
+[[items]]
+name = "brewing_stand"
+id = 588
+block = "brewing_stand"
+texture = "brewing_stand_item"
+
+[[items]]
+name = "composter"
+id = 589
+block = "composter"
+
+[[items]]
+name = "barrel"
+id = 590
+block = "barrel"
+
+[[items]]
+name = "drink"
+id = 592
+texture = "honey_bottle"
+food = 6
+food_healing = 2
+
+[[items]]
+name = "empty_map"
+id = 610
+texture = "map_empty"
+max_stack = 64
+
+[[items]]
+name = "filled_map"
+id = 611
+texture = "map_filled"
+max_stack = 64
 
 [[items]]
 name = "seagrass"

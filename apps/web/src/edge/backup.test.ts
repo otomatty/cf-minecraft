@@ -94,6 +94,8 @@ test("streams saved and legacy chunks without decoding and skips malformed or un
 	const { size, skipped } = await writeWorldArchive({
 		meta, chunks: rows.map(({ cx, cz }) => [cx, cz]), codec,
 		readRegion: (rx, rz) => rows.filter(({ cx, cz }) => Math.floor(cx / 32) === rx && Math.floor(cz / 32) === rz),
+		maps: [],
+		readMap: () => assert.fail("unexpected map read"),
 		write: bytes => writer.write(bytes),
 		pause: async () => { pauses++; },
 	});

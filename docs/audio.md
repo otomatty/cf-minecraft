@@ -50,6 +50,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | クモ | `mob.spider.say` | `mob.spider.say` | `mob.spider.death` |
 | イカ | `mob.squid.ambient` | `mob.squid.hurt` | `mob.squid.death` |
 | コウモリ | `mob.bat.idle` | `mob.bat.hurt` | `mob.bat.death` |
+| 村人 | `mob.villager.idle` | `mob.villager.hit` | `mob.villager.death` |
 
 | ゲームの音 | パックのイベント |
 | --- | --- |
@@ -67,6 +68,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 
 | ゲームの音 | きっかけ・条件 | パックのイベント | パックに音が無いとき |
 | --- | --- | --- | --- |
+| 村人の繁殖 | 成立したときに両親それぞれの位置で鳴らす。 | `mob.villager.yes` | 発音なし |
 | ジャンプ | 自分のジャンプで接地から離れたとき、離れる前の足元の素材で鳴らす。倍率 0.5。 | `jump.<素材>` | 同じ素材の足音を合成 |
 | 着地 | 空中の最高点から 1.0 ブロック以上下がって接地したとき、着地点の素材で鳴らす。倍率 0.7。 | `land.<素材>` | 同じ素材の足音を合成 |
 | 落下ダメージ | 高さの差が 3.0 ブロック以上の着地から 400 ms 以内の体力低下。減少が 4 以上なら大、4 未満なら小。 | `damage.fallbig`、`damage.fallsmall` | 通常の被弾音を合成 |

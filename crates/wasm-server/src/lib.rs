@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    14
+    16
 }
 
 #[no_mangle]
@@ -300,6 +300,33 @@ pub extern "C" fn server_take_dirty() -> usize {
     st.out.len()
 }
 
+/// Output: count u32 LE, followed by (number u16 LE, length u32 LE, zlib record).
+#[no_mangle]
+pub extern "C" fn server_take_dirty_maps() -> usize {
+    let st = state();
+    let maps = st.server.as_mut().expect("server").take_dirty_maps();
+    st.out.clear();
+    st.out.extend_from_slice(&(maps.len() as u32).to_le_bytes());
+    for (number, data) in maps {
+        st.out.extend_from_slice(&number.to_le_bytes());
+        st.out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        st.out.extend_from_slice(&data);
+    }
+    st.out.len()
+}
+
+/// Returns 1 when the compressed map record was accepted.
+///
+/// # Safety
+/// `ptr..ptr+len` must be readable.
+#[no_mangle]
+pub unsafe extern "C" fn server_load_map(number: u32, ptr: *const u8, len: usize) -> u32 {
+    let Ok(number) = u16::try_from(number) else {
+        return 0;
+    };
+    u32::from(server().load_map(number, input(ptr, len)).is_ok())
+}
+
 #[no_mangle]
 pub extern "C" fn server_dirty_chunks() -> u32 {
     server().dirty_chunks() as u32
@@ -386,7 +413,13 @@ pub extern "C" fn server_villages_fingerprint(seed: i64) -> i64 {
     worldgen::villages_fingerprint(seed) as i64
 }
 
-/// Generator 5: villages plus the stage 3 landscapes, over the same probes.
+/// Redesigned villages, including probes around the nearest village.
+#[no_mangle]
+pub extern "C" fn server_villages2_fingerprint(seed: i64) -> i64 {
+    worldgen::villages2_fingerprint(seed) as i64
+}
+
+/// Generator 6: villages2 plus the stage 3 landscapes, over the same probes.
 #[no_mangle]
 pub extern "C" fn server_wild_fingerprint(seed: i64) -> i64 {
     worldgen::wild_fingerprint(seed) as i64
@@ -480,6 +513,7 @@ mod tests {
                 Generator::Terrain,
                 Generator::Terrain2,
                 Generator::Terrain2Villages,
+                Generator::Terrain2VillagesV2,
                 Generator::Terrain2Wild,
                 Generator::Flat,
                 Generator::DebugHills,

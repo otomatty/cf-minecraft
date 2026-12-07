@@ -96,8 +96,54 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 	return adjacent;
 };
 
+test("decorations select their support face or yaw axis", () => {
+	const place = (name: string, face: number, yaw = 0, supported = true) => placementState(
+		registry, id(name), hit(face), yaw, world(stone, air, air), undefined,
+		(x, y, z, face) => supported && (x === 0 && y === -2 && z === 0 || y === -3 && face === 1),
+	);
+	assert.deepEqual(place("lantern", 0), { x: 0, y: -3, z: 0, state: 507 });
+	assert.deepEqual(place("lantern", 1), { x: 0, y: -1, z: 0, state: 506 });
+	assert.deepEqual(place("lantern", 5), { x: 1, y: -2, z: 0, state: 506 });
+	assert.equal(place("lantern", 0, 0, false), null);
+	assert.equal(place("ladder", 1), null);
+	assert.equal(place("ladder", 2, 0, false), null);
+	for (const [face, state] of [[2, 512], [3, 513], [4, 514], [5, 515]]) {
+		assert.equal(place("ladder", face)?.state, state);
+	}
+	assert.equal(place("anvil", 1, 90)?.state, 508);
+	assert.equal(place("anvil", 1, 0)?.state, 509);
+	assert.equal(place("bell", 1, 270)?.state, 510);
+	assert.equal(place("bell", 1, 180)?.state, 511);
+});
+
+test("workstations face the player and barrels follow the clicked face normal", () => {
+	for (const [yaw, facing] of [[0, "north"], [90, "east"], [180, "south"], [270, "west"]] as const) {
+		for (const name of ["blast_furnace", "smoker", "grindstone", "stonecutter", "loom", "lectern"]) {
+			const lit = name === "blast_furnace" || name === "smoker";
+			const suffix = lit ? ",lit=false" : "";
+			const placed = placementState(registry, id(name) + Number(lit), hit(5), yaw - 360, world());
+			assert.equal(placed?.state, id(`${name}[facing=${facing}${suffix}]`));
+		}
+	}
+	for (const [face, facing] of ["down", "up", "north", "south", "west", "east"].entries()) {
+		const placed = placementState(registry, id("barrel") + 1, hit(face), 90, world(stone, air, air));
+		assert.equal(placed?.state, id(`barrel[facing=${facing},open=false]`));
+	}
+	for (const name of ["cauldron", "composter"]) {
+		assert.equal(placementState(registry, id(`${name}[level=2]`), hit(1), 0, world())?.state, id(name));
+	}
+	assert.equal(placementState(registry, id("brewing_stand"), hit(5), 0, world(stone, air, air))?.state, id("brewing_stand"));
+});
+
+test("the fixture supplies workstation details, contents and item sprites", () => {
+	for (const name of ["stonecutter2_saw", "brewing_stand", "cauldron_inner", "cauldron_water",
+		"compost", "compost_ready", "barrel_top_open", "cauldron_item", "brewing_stand_item", "emerald", "honey_bottle"]) {
+		assert.equal(packTile(name).length, 16 * 16 * 4, name);
+	}
+});
+
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 334);
+	assert.equal(registry.length, 612);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -494,6 +540,30 @@ test("bed facing follows yaw and always returns the foot", () => {
 	}
 });
 
+test("doors face the player, require air above, and use right-click without opening a menu", () => {
+	const door = id("oak_door");
+	for (const [yaw, facing] of [[0, "north"], [90, "east"], [180, "south"], [270, "west"]] as const) {
+		assert.equal(placementState(registry, door, hit(1), yaw, world())?.state,
+			id(`oak_door[facing=${facing},half=lower,open=false]`));
+	}
+	const grass = id("short_grass");
+	const grassyDoor = (above: number) => placementState(registry, door, hit(1), 0,
+		(x, y, z) => y === -1 ? grass : y === 0 ? above : world()(x, y, z));
+	assert.deepEqual(grassyDoor(air), { x: 0, y: -1, z: 0, state: door });
+	for (const blocked of [stone, id("water"), grass, -1]) {
+		assert.equal(grassyDoor(blocked), null);
+	}
+	assert.equal(blockInteraction("oak_door", false), "open");
+	assert.equal(blockInteraction("oak_door", true), "place");
+});
+
+test("both door halves use cutout texture mipmaps", () => {
+	const layout = gameTextureLayout(core);
+	for (const block of registry.filter(block => block.model === "door")) {
+		assert.ok(usesCutoutMips(layout, layout.names.indexOf(block.texture)), block.stateName);
+	}
+});
+
 test("wheat seeds require air above either farmland state and plant at age zero", () => {
 	const seed = core.itemRegistry().find(item => item.name === "wheat_seeds");
 	const wheat = id("wheat[age=0]");
@@ -565,9 +635,12 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount([]), 11);
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
-	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 490);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 234, requiredLimit: undefined });
+	const { names } = gameTextureLayout(core);
+	const maps = new Set(["map_empty", "map_filled"]);
+	const count = textureArrayLayerCount(names);
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 580);
+	assert.equal(count, 582);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 70], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {
@@ -808,10 +881,25 @@ test("filled buckets can target a washable block directly or next to the hit fac
 	}
 });
 
-test("right-click targets a mob only with shears and a clear aim", () => {
-	assert.equal(useEntityTarget("shears", 7), 7);
-	assert.equal(useEntityTarget("shears", null), null);
+test("right-click targets a sheep with shears and a clear aim", () => {
+	const sheep = { id: 7, kind: 3 } as const;
+	assert.equal(useEntityTarget("shears", sheep), sheep.id);
+	assert.equal(useEntityTarget("shears", undefined), null);
 	for (const held of [undefined, "bow", "bread", "oak_planks", "bucket"]) {
-		assert.equal(useEntityTarget(held, 7), null);
+		assert.equal(useEntityTarget(held, sheep), null);
 	}
+});
+
+test("right-click feeds adult villagers and trades with employed adults", () => {
+	const villager = { id: 8, kind: 10, baby: false, profession: 0 } as const;
+	const employed = { ...villager, profession: 1 };
+	const child = { ...villager, baby: true };
+	assert.equal(useEntityTarget("bread", villager), villager.id);
+	assert.equal(useEntityTarget("bread", employed), employed.id);
+	assert.equal(useEntityTarget("bread", child), null);
+	assert.equal(useEntityTarget("bread", undefined), null);
+	assert.equal(useEntityTarget("shears", child), null);
+	assert.equal(useEntityTarget("baked_potato", villager), null);
+	assert.equal(useEntityTarget(undefined, villager), null);
+	assert.equal(useEntityTarget(undefined, employed), employed.id);
 });

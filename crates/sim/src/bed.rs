@@ -11,7 +11,7 @@ pub(crate) struct BedRest {
 }
 
 /// Quadrants match stair placement: 0 south, 90 west, 180 north, 270 east.
-fn facing_from_yaw(yaw: f32) -> usize {
+pub(super) fn facing_from_yaw(yaw: f32) -> usize {
     let normalized = yaw.rem_euclid(360.0);
     let quadrant = ((normalized + 45.0) / 90.0).floor() as i32;
     [1usize, 2, 0, 3][quadrant.rem_euclid(4) as usize]
@@ -36,7 +36,7 @@ pub(crate) fn left_bed(client: &crate::Client, pos: [f64; 3]) -> bool {
 }
 
 impl Server {
-    fn reject_place(&mut self, id: u32, [x, y, z]: [i32; 3]) {
+    pub(super) fn reject_place(&mut self, id: u32, [x, y, z]: [i32; 3]) {
         self.stats.packets_rejected += 1;
         self.correct_block(id, x, y, z);
     }
@@ -1182,11 +1182,11 @@ mod tests {
     }
 
     #[test]
-    fn respawn_point_round_trips_in_version_8_and_version_6_has_none() {
+    fn respawn_point_round_trips_in_version_9_and_version_6_has_none() {
         let (mut server, [x, y, z]) = joined(GameMode::Survival);
         let foot = [x + 2, y, z];
         let mut legacy = server.inventory_data(1).unwrap();
-        assert_eq!((legacy[0], legacy.len()), (8, 279));
+        assert_eq!((legacy[0], legacy.len()), (9, 280));
         legacy[0] = 6;
         legacy.truncate(258);
         server.disconnect(1);
@@ -1200,7 +1200,7 @@ mod tests {
             origin: [0.0; 3],
         });
         let saved = server.inventory_data(1).unwrap();
-        assert_eq!(saved.len(), 291);
+        assert_eq!(saved.len(), 292);
         assert_eq!(saved[258], 1);
         let asleep = server.state_hash();
         server.clients.get_mut(&1).unwrap().sleep = None;

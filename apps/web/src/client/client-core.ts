@@ -8,16 +8,26 @@ import type { DigBounds } from "./dig.ts";
 // Wrapper around the client WebAssembly module (crates/wasm-client): the
 // local mirror of the world, packet codec, mesher and ray casts.
 
-export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
+export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; compostChance?: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
 export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
+export interface TradeOffer {
+	payment: [InventorySlot, InventorySlot | null];
+	result: InventorySlot;
+	remaining: number;
+}
+export interface TradeOffers {
+	stage: number;
+	selected: number | null;
+	offers: TradeOffer[];
+}
 
 export interface ItemEntity extends InventorySlot { id: number; position: [number, number, number]; previous: [number, number, number] }
-export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type WoolColor = 0 | 1 | 2 | 3;
 export interface EggEntity { id: number; position: [number, number, number]; previous: [number, number, number] }
 export interface ArrowEntity { id: number; position: [number, number, number]; previous: [number, number, number]; velocity: [number, number, number]; fresh: boolean }
-export interface MobEntity { id: number; kind: MobKind; position: [number, number, number]; previous: [number, number, number]; yaw: number; hurt: number; fuse: number; burning: boolean; woolColor: WoolColor; sheared: boolean }
+export interface MobEntity { id: number; kind: MobKind; position: [number, number, number]; previous: [number, number, number]; yaw: number; hurt: number; fuse: number; burning: boolean; woolColor: WoolColor; sheared: boolean; profession: number; villagerBiome: number; baby: boolean }
 export interface PlayerSkin {
 	kind: "steve" | "alex" | "custom";
 	model: "classic" | "slim";
@@ -26,6 +36,8 @@ export interface PlayerSkin {
 }
 export interface PlayerEntity { id: number; name: string; position: [number, number, number]; previous: [number, number, number]; yaw: number; pitch: number; skin: PlayerSkin }
 export interface ClientExports {
+	client_abi_version(): number;
+	client_cartography_map(generator: number, x: number, z: number): number;
 	client_enc_use_entity(id: number): number;
 	client_enc_attack(id: number): number;
 	client_enc_attack_player(id: number): number;
@@ -80,6 +92,7 @@ export interface ClientExports {
 	client_packet(ptr: number, len: number): number;
 	client_take_chat(): number;
 	client_take_explosion(): number;
+	client_take_villager_hearts(): number;
 	client_enc_chat(ptr: number, len: number): number;
 	client_predict_block(x: number, y: number, z: number, block: number): number;
 	client_seed(): bigint;
@@ -115,6 +128,7 @@ export interface ClientExports {
 	client_get_block(x: number, y: number, z: number): number;
 	client_box_blocked(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): number;
 	client_torch_placement(x: number, y: number, z: number, face: number): number;
+	client_has_full_face(x: number, y: number, z: number, face: number): number;
 	client_selection_bounds(x: number, y: number, z: number): number;
 	client_raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number;
 	client_raycast_sources(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number;
@@ -124,6 +138,7 @@ export interface ClientExports {
 	client_enc_pos(x: number, y: number, z: number, yaw: number, pitch: number): number;
 	client_enc_set_block(x: number, y: number, z: number, block: number): number;
 	client_biome_colors(): number;
+	client_map_palette(): number;
 	client_biome_precipitation(): number;
 	tint_biome_cells(seed: bigint, generator: number, cx: number, cz: number): number;
 	tint_out_ptr(): number;
@@ -134,8 +149,9 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36, VillagerHearts: 37, MapData: 38 } as const;
 
+export const CLIENT_ABI_VERSION = 1;
 export const WORDS_PER_QUAD = 8;
 export const LIGHT_FRAME_BUDGET_MS = 2;
 export const MIN_Y = -64;
@@ -201,8 +217,8 @@ export class ClientCore {
 		const bytes = this.out(this.x.client_mobs());
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		const result: MobEntity[] = [];
-		// Nine bytes for ID, kind and yaw, six f64 coordinates, a u32 hurt sequence, and one byte each for fuse, burning, wool color and sheared.
-		for (let offset = 0; offset < bytes.length; offset += 65) {
+		// Nine bytes for ID, kind and yaw, six f64 coordinates, a u32 hurt sequence, and one byte each for fuse, burning, wool color, sheared, profession, villager biome and baby.
+		for (let offset = 0; offset < bytes.length; offset += 68) {
 			result.push({
 				// Wasm only stores kinds accepted by the protocol decoder.
 				id: view.getUint32(offset), kind: view.getUint8(offset + 4) as MobKind, yaw: view.getFloat32(offset + 5),
@@ -213,6 +229,9 @@ export class ClientCore {
 				burning: view.getUint8(offset + 62) !== 0,
 				woolColor: view.getUint8(offset + 63) as WoolColor,
 				sheared: view.getUint8(offset + 64) !== 0,
+				profession: view.getUint8(offset + 65),
+				villagerBiome: view.getUint8(offset + 66),
+				baby: view.getUint8(offset + 67) !== 0,
 			});
 		}
 		return result;
@@ -312,6 +331,10 @@ export class ClientCore {
 
 	constructor(instance: WebAssembly.Instance) {
 		this.x = instance.exports as unknown as ClientExports;
+		const abi = this.x.client_abi_version?.();
+		if (abi !== CLIENT_ABI_VERSION) {
+			throw new Error(`client.wasm ABI ${abi ?? "unversioned"}, host expects ${CLIENT_ABI_VERSION}`);
+		}
 		this.x.client_new();
 	}
 
@@ -501,6 +524,10 @@ export class ClientCore {
 		return this.x.client_torch_placement(hit.x, hit.y, hit.z, hit.face);
 	}
 
+	hasFullFace(x: number, y: number, z: number, face: number): boolean {
+		return this.x.client_has_full_face(x, y, z, face) !== 0;
+	}
+
 	selectionBounds(x: number, y: number, z: number): DigBounds | null {
 		const len = this.x.client_selection_bounds(x, y, z);
 		if (!len) return null;
@@ -526,6 +553,13 @@ export class ClientCore {
 		if (bytes.length < 24) return null;
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		return [view.getFloat64(0), view.getFloat64(8), view.getFloat64(16)];
+	}
+
+	takeVillagerHearts(): { id: number; position: [number, number, number] } | null {
+		const bytes = this.out(this.x.client_take_villager_hearts());
+		if (bytes.length < 28) return null;
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		return { id: view.getUint32(0), position: [view.getFloat64(4), view.getFloat64(12), view.getFloat64(20)] };
 	}
 
 	takeChat(): ChatLine | null {
@@ -583,6 +617,10 @@ export class ClientCore {
 		return this.out(this.x.client_enc_set_block(x, y, z, block));
 	}
 
+	mapPalette(): Uint8Array<ArrayBuffer> {
+		return this.out(this.x.client_map_palette());
+	}
+
 	biomeColors(): Uint8Array<ArrayBuffer> {
 		return this.out(this.x.client_biome_colors());
 	}
@@ -617,6 +655,28 @@ export class ClientCore {
 	encodeStopUsingItem(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_stop_using_item()); }
 	encodeCancelUsingItem(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_cancel_using_item()); }
 	get screen(): number { return this.x.client_screen(); }
+	/** Render the coordinates from a CartographyMap packet accepted by packet(). */
+	cartographyMap(packet: Uint8Array): Uint8Array<ArrayBuffer> {
+		const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+		return this.out(this.x.client_cartography_map(view.getUint8(1), view.getInt32(2), view.getInt32(6)));
+	}
+	/** Read trade rows from a TradeOffers packet accepted by packet(). */
+	tradeOffers(packet: Uint8Array): TradeOffers {
+		const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+		const stage = view.getUint8(1);
+		const selected = view.getUint8(2);
+		let offset = 4;
+		const stack = (): InventorySlot => {
+			const slot = { item: view.getUint16(offset), count: view.getUint8(offset + 2), damage: view.getUint16(offset + 3) };
+			offset += 5;
+			return slot;
+		};
+		const offers = Array.from({ length: view.getUint8(3) }, (): TradeOffer => {
+			const first = stack(), second = stack(), result = stack();
+			return { payment: [first, second.item ? second : null], result, remaining: view.getUint8(offset++) };
+		});
+		return { stage, selected: selected === 255 ? null : selected, offers };
+	}
 	get table(): Array<InventorySlot | null> { return this.inventorySlots.slice(42, 51); }
 	get craftingResult(): InventorySlot | null { return this.inventorySlots[40]; }
 	encodeUseBucket(x: number, y: number, z: number): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_use_bucket(x, y, z)); }

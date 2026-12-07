@@ -152,19 +152,23 @@ fn registry_matches_pre_generation_snapshot() {
             RED_MUSHROOM_BLOCK,
             BROWN_MUSHROOM_BLOCK,
             MUSHROOM_STEM,
-            SEAGRASS,
-            KELP,
-            KELP_PLANT,
-            TUBE_CORAL_BLOCK,
-            BRAIN_CORAL_BLOCK,
-            BUBBLE_CORAL_BLOCK,
-            FIRE_CORAL_BLOCK,
-            HORN_CORAL_BLOCK,
-            TUBE_CORAL,
-            BRAIN_CORAL,
-            BUBBLE_CORAL,
-            FIRE_CORAL,
-            HORN_CORAL,
+            SPRUCE_STAIRS,
+            BIRCH_STAIRS,
+            JUNGLE_STAIRS,
+            ACACIA_STAIRS,
+            DARK_OAK_STAIRS,
+            CHERRY_STAIRS,
+            MANGROVE_STAIRS,
+            SPRUCE_SLAB,
+            BIRCH_SLAB,
+            JUNGLE_SLAB,
+            ACACIA_SLAB,
+            DARK_OAK_SLAB,
+            CHERRY_SLAB,
+            MANGROVE_SLAB,
+            DIRT_PATH,
+            BOOKSHELF,
+            COUNT,
             LEGACY_COUNT
         ],
         [
@@ -175,11 +179,383 @@ fn registry_matches_pre_generation_snapshot() {
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
-            298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 14
+            298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
+            612, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn door_registry_order_pairs_and_items() {
+    use world::items;
+
+    for (wood_index, (name, first, textures, sprite)) in [
+        (
+            "oak_door",
+            OAK_DOOR,
+            ["door_wood_lower", "door_wood_upper"],
+            "door_wood",
+        ),
+        (
+            "spruce_door",
+            SPRUCE_DOOR,
+            ["door_spruce_lower", "door_spruce_upper"],
+            "door_spruce",
+        ),
+        (
+            "birch_door",
+            BIRCH_DOOR,
+            ["door_birch_lower", "door_birch_upper"],
+            "door_birch",
+        ),
+        (
+            "jungle_door",
+            JUNGLE_DOOR,
+            ["door_jungle_lower", "door_jungle_upper"],
+            "door_jungle",
+        ),
+        (
+            "acacia_door",
+            ACACIA_DOOR,
+            ["door_acacia_lower", "door_acacia_upper"],
+            "door_acacia",
+        ),
+        (
+            "dark_oak_door",
+            DARK_OAK_DOOR,
+            ["door_dark_oak_lower", "door_dark_oak_upper"],
+            "door_dark_oak",
+        ),
+        (
+            "cherry_door",
+            CHERRY_DOOR,
+            ["cherry_door_bottom", "cherry_door_top"],
+            "cherry_door",
+        ),
+        (
+            "mangrove_door",
+            MANGROVE_DOOR,
+            ["mangrove_door_bottom", "mangrove_door_top"],
+            "mangrove_door",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(first, 378 + wood_index as u16 * 16);
+        assert_eq!(
+            &TEXTURES[274 + wood_index * 2..276 + wood_index * 2],
+            &textures
+        );
+        let item = 566 + wood_index as u16;
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(first));
+        assert_eq!(items::info(item).unwrap().texture, Some(sprite));
+        assert_eq!(block(first).unwrap().count, 16);
+        let planks = info(OAK_PLANKS);
+        for (facing, direction) in ["north", "south", "west", "east"].into_iter().enumerate() {
+            for (half, half_name) in ["lower", "upper"].into_iter().enumerate() {
+                for (open, open_name) in ["false", "true"].into_iter().enumerate() {
+                    let state = first + (4 * facing + 2 * half + open) as u16;
+                    assert_eq!(door_state(first, facing, half == 1, open == 1), state);
+                    assert_eq!(
+                        door_facing_half_open(state),
+                        Some((facing, half == 1, open == 1))
+                    );
+                    assert_eq!(
+                        properties(state),
+                        [
+                            ("facing", direction),
+                            ("half", half_name),
+                            ("open", open_name)
+                        ]
+                    );
+                    assert_eq!(
+                        door_partner([1, 2, 3], state),
+                        Some((
+                            [1, if half == 0 { 3 } else { 1 }, 3],
+                            first + ((state - first) ^ 2)
+                        ))
+                    );
+                    let door = info(state);
+                    assert_eq!(
+                        (door.model, door.layer, door.opacity),
+                        (Model::Door, RenderLayer::Cutout, 0)
+                    );
+                    assert!(door.solid && !door.occludes);
+                    assert_eq!(
+                        door.tex.map(|layer| TEXTURES[layer as usize]),
+                        [textures[half]; 6]
+                    );
+                    assert_eq!(
+                        (door.tool, door.min_tier, door.dig_ticks),
+                        (planks.tool, planks.min_tier, planks.dig_ticks)
+                    );
+                    assert_eq!(items::for_block(state), Some(item));
+                    assert_eq!(items::mining_drop(state), Some(item));
+                }
+            }
+        }
+    }
+    assert_eq!(door_partner([1, 2, 3], BED), None);
+}
+
+#[test]
+fn village_decorations_keep_state_order_items_and_materials() {
+    use world::items;
+
+    let entries: [(u16, u16, Model, u16, &[&str]); 4] = [
+        (
+            506,
+            574,
+            Model::Lantern,
+            IRON_BLOCK,
+            &["lantern[hanging=false]", "lantern[hanging=true]"],
+        ),
+        (
+            508,
+            575,
+            Model::Anvil,
+            IRON_BLOCK,
+            &["anvil[axis=x]", "anvil[axis=z]"],
+        ),
+        (
+            510,
+            576,
+            Model::Bell,
+            GOLD_BLOCK,
+            &["bell[axis=x]", "bell[axis=z]"],
+        ),
+        (
+            512,
+            577,
+            Model::Ladder,
+            OAK_PLANKS,
+            &[
+                "ladder[facing=north]",
+                "ladder[facing=south]",
+                "ladder[facing=west]",
+                "ladder[facing=east]",
+            ],
+        ),
+    ];
+    for (first, item, model, material, names) in entries {
+        assert_eq!(items::info(item).unwrap().block, Some(first));
+        for (state, name) in (first..).zip(names) {
+            assert_eq!(state_name(state), *name);
+            assert_eq!(items::for_block(state), Some(item));
+            assert_eq!(items::mining_drop(state), Some(item));
+            let b = info(state);
+            let m = info(material);
+            let cutout = matches!(model, Model::Lantern | Model::Ladder);
+            assert_eq!(b.model, model);
+            assert_eq!(
+                b.layer,
+                if cutout {
+                    RenderLayer::Cutout
+                } else {
+                    RenderLayer::Opaque
+                }
+            );
+            assert_eq!(b.opacity, 0);
+            assert_eq!(b.emission, if model == Model::Lantern { 15 } else { 0 });
+            assert_eq!(
+                (b.tool, b.min_tier, b.dig_ticks),
+                (m.tool, m.min_tier, m.dig_ticks)
+            );
+        }
+    }
+    for (state, min, max) in [
+        (ANVIL, [1, 0, 3], [15, 15, 13]),
+        (ANVIL + 1, [3, 0, 1], [13, 15, 15]),
+    ] {
+        assert_eq!(collision_boxes(state, |_, _, _| AIR), [Box16 { min, max }]);
+    }
+    let next_layer = TEXTURES
+        .iter()
+        .position(|name| *name == "blast_furnace_front_off")
+        .unwrap();
+    assert_eq!(
+        &TEXTURES[next_layer - 8..next_layer],
+        &[
+            "mangrove_door_top",
+            "lantern",
+            "anvil_base",
+            "anvil_top_damaged_0",
+            "bell_top",
+            "bell_side",
+            "bell_bottom",
+            "ladder",
+        ]
+    );
+}
+
+#[test]
+fn workstation_state_order_items_and_mining() {
+    use world::items::{self, ToolKind};
+
+    let horizontal = ["north", "south", "west", "east"];
+    for (item_offset, (first, name, states, tool, tier, ticks)) in [
+        (516, "blast_furnace", 8, ToolKind::Pickaxe, 1, 70),
+        (524, "smoker", 8, ToolKind::Pickaxe, 1, 70),
+        (532, "grindstone", 4, ToolKind::Pickaxe, 1, 70),
+        (536, "smithing_table", 1, ToolKind::Axe, 0, 50),
+        (537, "stonecutter", 4, ToolKind::Pickaxe, 1, 70),
+        (541, "loom", 4, ToolKind::Axe, 0, 50),
+        (545, "fletching_table", 1, ToolKind::Axe, 0, 50),
+        (546, "cartography_table", 1, ToolKind::Axe, 0, 50),
+        (547, "lectern", 4, ToolKind::Axe, 0, 50),
+        (551, "cauldron", 4, ToolKind::Pickaxe, 1, 70),
+        (555, "brewing_stand", 1, ToolKind::Pickaxe, 1, 40),
+        (556, "composter", 9, ToolKind::Axe, 0, 40),
+        (565, "barrel", 12, ToolKind::Axe, 0, 50),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 578 + item_offset as u16;
+        let item = items::info(id).unwrap();
+        assert_eq!((item.name, item.block), (name, Some(first)));
+        let pick = items::by_name("wooden_pickaxe").unwrap();
+        let axe = items::by_name("wooden_axe").unwrap();
+        for offset in 0..states {
+            let state = first + offset;
+            let index = offset as usize;
+            let on = index % 2 == 1;
+            let suffix = match name {
+                "blast_furnace" | "smoker" => {
+                    format!("[facing={},lit={on}]", horizontal[index / 2])
+                }
+                "grindstone" | "stonecutter" | "loom" | "lectern" => {
+                    format!("[facing={}]", horizontal[index])
+                }
+                "cauldron" | "composter" => format!("[level={index}]"),
+                "barrel" => format!(
+                    "[facing={},open={on}]",
+                    ["up", "down", "north", "south", "west", "east"][index / 2]
+                ),
+                _ => String::new(),
+            };
+            assert_eq!(state_name(state), format!("{name}{suffix}"));
+            assert_eq!(block(state).unwrap().count, states);
+            assert_eq!(items::for_block(state), Some(id));
+            assert_eq!(items::mining_drop(state), Some(id));
+            let info = info(state);
+            assert_eq!(
+                (info.tool, info.min_tier, info.dig_ticks),
+                (Some(tool), tier, Some(ticks))
+            );
+            let (with_tool, drops) = items::mining(
+                state,
+                Some(if tool == ToolKind::Pickaxe { pick } else { axe }),
+            )
+            .unwrap();
+            let (by_hand, hand_drops) = items::mining(state, None).unwrap();
+            assert!(drops && with_tool < by_hand);
+            assert_eq!(hand_drops, tier == 0);
+            assert_eq!(info.emission, if states == 8 && on { 13 } else { 0 });
+            assert_eq!(collision_boxes(state, |_, _, _| AIR).len(), 1);
+        }
+    }
+    let item = items::info(592).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("drink", None, Some("honey_bottle"), Some(6), Some(2))
+    );
+}
+
+#[test]
+fn village_v2_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, wood) in [
+        "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let offset = offset as u16;
+        let texture = format!("{wood}_planks");
+        for (shape, first, id, oak, count) in [
+            ("stairs", 299 + offset * 8, 550 + offset, OAK_STAIRS, 8),
+            ("slab", 355 + offset * 3, 557 + offset, OAK_SLAB, 3),
+        ] {
+            let name = format!("{wood}_{shape}");
+            assert_eq!(items::by_name(&name), Some(id));
+            assert_eq!(items::info(id).unwrap().block, Some(first));
+            assert_eq!(block(first).unwrap().count, count);
+            for index in 0..count {
+                let state = first + index;
+                let block = info(state);
+                let expected = info(oak + index);
+                assert_eq!(block.name, name);
+                assert_eq!(properties(state), properties(oak + index));
+                assert_eq!(block.model, expected.model);
+                assert_eq!(
+                    (block.tool, block.min_tier, block.dig_ticks),
+                    (expected.tool, expected.min_tier, expected.dig_ticks)
+                );
+                assert_eq!(
+                    block.tex.map(|layer| TEXTURES[layer as usize]),
+                    [texture.as_str(); 6]
+                );
+                assert_eq!(items::for_block(state), Some(id));
+                assert_eq!(items::mining_drop(state), Some(id));
+            }
+        }
+    }
+
+    assert_eq!(
+        &TEXTURES[271..274],
+        ["grass_path_top", "grass_path_side", "bookshelf"]
+    );
+    for (state, name, id, material, bottom, top, side, drop) in [
+        (
+            DIRT_PATH,
+            "dirt_path",
+            564,
+            DIRT,
+            "dirt",
+            "grass_path_top",
+            "grass_path_side",
+            items::by_name("dirt"),
+        ),
+        (
+            BOOKSHELF,
+            "bookshelf",
+            565,
+            OAK_PLANKS,
+            "oak_planks",
+            "oak_planks",
+            "bookshelf",
+            Some(565),
+        ),
+    ] {
+        let block = info(state);
+        let expected = info(material);
+        assert_eq!(state_name(state), name);
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (expected.tool, expected.min_tier, expected.dig_ticks)
+        );
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [bottom, top, side, side, side, side]
+        );
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::for_block(state), Some(id));
+        assert_eq!(items::mining_drop(state), drop);
     }
 }
 
@@ -288,7 +664,18 @@ fn terrain_v2_ice_and_emerald_blocks_are_appended() {
     assert_eq!(items::mining_drop(BLUE_ICE), Some(514));
     let emerald = items::by_name("emerald").unwrap();
     assert_eq!(emerald, 516);
-    assert_eq!(items::info(emerald).unwrap().block, None);
+    assert!(items::info(591).is_none());
+    let item = items::info(emerald).unwrap();
+    assert_eq!(
+        (
+            item.name,
+            item.block,
+            item.texture,
+            item.food,
+            item.food_healing
+        ),
+        ("emerald", None, Some("emerald"), None, None)
+    );
     assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
 }
 
@@ -403,26 +790,28 @@ fn tall_plants_and_mushroom_island_states_are_appended() {
 fn aquatic_blocks_and_items_are_appended() {
     use world::items::{self, ToolKind};
 
-    for (state, name, texture, item) in [
-        (299, "seagrass", "seagrass_short", Some(525)),
-        (300, "kelp", "kelp_top", Some(526)),
-        (301, "kelp_plant", "kelp_a", None),
-        (302, "tube_coral_block", "tube_coral_block", Some(527)),
-        (303, "brain_coral_block", "brain_coral_block", Some(528)),
-        (304, "bubble_coral_block", "bubble_coral_block", Some(529)),
-        (305, "fire_coral_block", "fire_coral_block", Some(530)),
-        (306, "horn_coral_block", "horn_coral_block", Some(531)),
-        (307, "tube_coral", "tube_coral", Some(532)),
-        (308, "brain_coral", "brain_coral", Some(533)),
-        (309, "bubble_coral", "bubble_coral", Some(534)),
-        (310, "fire_coral", "fire_coral", Some(535)),
-        (311, "horn_coral", "horn_coral", Some(536)),
+    for (name, texture, item) in [
+        ("seagrass", "seagrass_short", Some(525)),
+        ("kelp", "kelp_top", Some(526)),
+        ("kelp_plant", "kelp_a", None),
+        ("tube_coral_block", "tube_coral_block", Some(527)),
+        ("brain_coral_block", "brain_coral_block", Some(528)),
+        ("bubble_coral_block", "bubble_coral_block", Some(529)),
+        ("fire_coral_block", "fire_coral_block", Some(530)),
+        ("horn_coral_block", "horn_coral_block", Some(531)),
+        ("tube_coral", "tube_coral", Some(532)),
+        ("brain_coral", "brain_coral", Some(533)),
+        ("bubble_coral", "bubble_coral", Some(534)),
+        ("fire_coral", "fire_coral", Some(535)),
+        ("horn_coral", "horn_coral", Some(536)),
     ] {
+        let state = parse_state(name).unwrap();
+        assert!(state >= LEGACY_COUNT);
         let block = block(state).unwrap();
         assert_eq!((block.name, block.first, block.count), (name, state, 1));
         assert_eq!(state_name(state), name);
         let info = info(state);
-        let waterlogged = !(302..=306).contains(&state);
+        let waterlogged = !name.ends_with("_block");
         assert_eq!(info.waterlogged, waterlogged);
         assert_eq!(contains_water(state), waterlogged);
         assert!(!is_water(state) && !info.washes_away);

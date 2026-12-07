@@ -4,7 +4,7 @@
 勾配ノイズ、オクターブ、密度関数などの一般的な技法を使い、パラメータ、分類、データは独自に設計する。
 逆コンパイルしたコードやゲームのデータは使用しない。
 
-新規ワールドの既定は `Terrain2+Villages` (id 4)。番号 3 は #149 で公開した村なしの Terrain2 で、既存のワールドのために出力を固定する。作成済みのワールドは保存された生成方式を使う。
+ローカルと DO の新規ワールドの既定は `Terrain2+Villages2` (id 5)。番号 3 は #149 で公開した村なしの Terrain2、番号 4 は #150 で公開した村付きの Terrain2 で、既存のワールドのために両方の出力を固定する。作成済みのワールドは保存された生成方式を使う。
 
 ## レジストリ
 
@@ -135,7 +135,70 @@ states = [
 
 洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 1 番目である。当たり判定は無い。
 
-これらのブロックはまだ地形生成では置かない。モデルの種類は増えていない。
+これらのブロックは方式 6 の洞窟で置く([地形生成 v2](worldgen-v2.md) の洞窟の節)。
+### 村のブロック
+
+村 v2 で追加した状態 ID 299〜515 とアイテム ID 550〜577。名前と ID は `data/registry/blocks.toml` と `items.toml` の登録順。公式パックの画像は `textures/blocks/`、専用アイコンは `textures/items/` のファイル名 (拡張子は `.png`) を示す。専用アイコン欄が空のものはブロックの画像から描く。
+
+| ブロック | 状態 ID | 状態の並び | モデル | アイテム ID | 公式パックのブロック画像 | 専用アイコン |
+| --- | --- | --- | --- | ---: | --- | --- |
+| `spruce_stairs` | 299〜306 | 階段 | `stairs` | 550 | `planks_spruce` |  |
+| `birch_stairs` | 307〜314 | 階段 | `stairs` | 551 | `planks_birch` |  |
+| `jungle_stairs` | 315〜322 | 階段 | `stairs` | 552 | `planks_jungle` |  |
+| `acacia_stairs` | 323〜330 | 階段 | `stairs` | 553 | `planks_acacia` |  |
+| `dark_oak_stairs` | 331〜338 | 階段 | `stairs` | 554 | `planks_big_oak` |  |
+| `cherry_stairs` | 339〜346 | 階段 | `stairs` | 555 | `cherry_planks` |  |
+| `mangrove_stairs` | 347〜354 | 階段 | `stairs` | 556 | `mangrove_planks` |  |
+| `spruce_slab` | 355〜357 | ハーフ | 下記の 3 種 | 557 | `planks_spruce` |  |
+| `birch_slab` | 358〜360 | ハーフ | 下記の 3 種 | 558 | `planks_birch` |  |
+| `jungle_slab` | 361〜363 | ハーフ | 下記の 3 種 | 559 | `planks_jungle` |  |
+| `acacia_slab` | 364〜366 | ハーフ | 下記の 3 種 | 560 | `planks_acacia` |  |
+| `dark_oak_slab` | 367〜369 | ハーフ | 下記の 3 種 | 561 | `planks_big_oak` |  |
+| `cherry_slab` | 370〜372 | ハーフ | 下記の 3 種 | 562 | `cherry_planks` |  |
+| `mangrove_slab` | 373〜375 | ハーフ | 下記の 3 種 | 563 | `mangrove_planks` |  |
+| `dirt_path` | 376 | 単一 | `cube` | 564 | `grass_path_top`、`grass_path_side`、`dirt` |  |
+| `bookshelf` | 377 | 単一 | `cube` | 565 | `bookshelf`、`planks_oak` |  |
+| `oak_door` | 378〜393 | 扉 | `door` | 566 | `door_wood_lower`、`door_wood_upper` | `door_wood` |
+| `spruce_door` | 394〜409 | 扉 | `door` | 567 | `door_spruce_lower`、`door_spruce_upper` | `door_spruce` |
+| `birch_door` | 410〜425 | 扉 | `door` | 568 | `door_birch_lower`、`door_birch_upper` | `door_birch` |
+| `jungle_door` | 426〜441 | 扉 | `door` | 569 | `door_jungle_lower`、`door_jungle_upper` | `door_jungle` |
+| `acacia_door` | 442〜457 | 扉 | `door` | 570 | `door_acacia_lower`、`door_acacia_upper` | `door_acacia` |
+| `dark_oak_door` | 458〜473 | 扉 | `door` | 571 | `door_dark_oak_lower`、`door_dark_oak_upper` | `door_dark_oak` |
+| `cherry_door` | 474〜489 | 扉 | `door` | 572 | `cherry_door_bottom`、`cherry_door_top` | `cherry_door` |
+| `mangrove_door` | 490〜505 | 扉 | `door` | 573 | `mangrove_door_bottom`、`mangrove_door_top` | `mangrove_door` |
+| `lantern` | 506〜507 | `hanging` の false → true | `lantern` | 574 | `lantern` | `lantern` |
+| `anvil` | 508〜509 | `axis` の x → z | `anvil` | 575 | `anvil_base`、`anvil_top_damaged_0` |  |
+| `bell` | 510〜511 | `axis` の x → z | `bell` | 576 | `bell_side`、`bell_top`、`bell_bottom` | `villagebell` |
+| `ladder` | 512〜515 | `facing` の north → south → west → east | `ladder` | 577 | `ladder` |  |
+
+- 階段は `facing` が north → south → west → east。各向きで `half` が bottom → top。
+- ハーフは `type` が bottom → top → double。モデルは順に `bottom_slab`、`top_slab`、`cube`。
+- 扉は `facing` が north → south → west → east。各向きで (lower, false) → (lower, true) → (upper, false) → (upper, true) の順 (`half`、`open`)。ブロック画像は下段、上段の順。
+
+扉は上面全体で支えられる床の上に、プレイヤーを向いた閉じた状態で置く。下段は空気・短い草・水を置き換えられ、上段は空気が必要。アイテム 1 個で上下を設置し、どちらを右クリックしても上下をそろえて開閉する。厚さ 3/16 の板は開くと左側に沿う。どちらかの段か足元の支えを壊すと上下が外れ、サバイバルでは扉 1 個を落とす。下段の開閉更新に合わせて `open.wooden_door` / `close.wooden_door`、サクラは `open.cherry_wood_door` / `close.cherry_wood_door` を鳴らす。
+
+ランタンは床の上面に置くか天井の下面から吊り、どちらも発光 15。梯子は壁の側面に貼る。いずれも支持面全体が必要で、支えがなくなると外れる。梯子のあるセルに体が重なる間は、前進かジャンプで `LADDER_CLIMB_SPEED = 0.20` ブロック/tick で上る。しゃがむと上下に止まり、それ以外は `LADDER_DESCENT_SPEED = 0.08` で下りる。梯子に触れると落下距離をリセットする。[プレイヤー物理](physics.md#梯子)
+
+村 v3 で道具のブロック 13 種と飲み物を追加した。取引にはエメラルド (516) を使う。操作と職の対応は [道具のブロック](crafting.md#道具のブロック) と [村人](mobs.md#村人) を参照。
+
+| ブロック・アイテム名 | 状態 ID | 状態の順 | アイテム ID |
+| --- | --- | --- | ---: |
+| `blast_furnace` | 516〜523 | `facing` 4 方向、各向きで `lit` の false → true | 578 |
+| `smoker` | 524〜531 | `facing` 4 方向、各向きで `lit` の false → true | 579 |
+| `grindstone` | 532〜535 | `facing` 4 方向 | 580 |
+| `smithing_table` | 536 | プロパティなし | 581 |
+| `stonecutter` | 537〜540 | `facing` 4 方向 | 582 |
+| `loom` | 541〜544 | `facing` 4 方向 | 583 |
+| `fletching_table` | 545 | プロパティなし | 584 |
+| `cartography_table` | 546 | プロパティなし | 585 |
+| `lectern` | 547〜550 | `facing` 4 方向 | 586 |
+| `cauldron` | 551〜554 | `level` 0〜3 | 587 |
+| `brewing_stand` | 555 | プロパティなし | 588 |
+| `composter` | 556〜564 | `level` 0〜8 | 589 |
+| `barrel` | 565〜576 | `facing` は up → down → north → south → west → east、各向きで `open` の false → true | 590 |
+| `drink` | — | — | 592 |
+
+4 方向の `facing` は north → south → west → east の順。溶鉱炉・燻製器は点火状態で発光 13。
 
 ### バイオーム
 
@@ -317,12 +380,12 @@ seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
 方式 3 の `terrain2_fingerprint(2026)` は #149 と同じ **`02aeef975cb69b49`**。Terrain と同じ 49 チャンクの後に、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) を走査する。
-方式 4 の `villages_fingerprint(2026)` は **`fe2a16c472f239fe`**。方式 3 の走査範囲に最寄りの村の周辺 13 チャンクを重複なく追加する。村の範囲は [村の生成](villages.md) を参照。
-方式 5 の `wild_fingerprint(2026)` は **`5d189bba9d424c86`**。方式 4 と同じチャンクを走査する。`native-server wild [seed]`、WASM の `server_wild_fingerprint`(サーバーの ABI は 14)、`pnpm check:determinism` で比べる。
+方式 4 の `villages_fingerprint(2026)` は **`fe2a16c472f239fe`**、方式 5 の `villages2_fingerprint(2026)` は **`cdaf8107df3fdb80`**。どちらも方式 3 の走査範囲に各方式の最寄りの村の周辺 13 チャンクを重複なく追加する。村の範囲は [村の生成](villages.md) を参照。
+方式 6 の `wild_fingerprint(2026)` は **`1efb094d1f63008f`**。方式 5 と同じ村の設計を使い、同じ方法で走査する。`native-server wild [seed]`、WASM の `server_wild_fingerprint`(サーバーの ABI は 16)、`pnpm check:determinism` で比べる。
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
-TypeScript の `terrain2Fingerprint` で方式 3 の値を取得できる。方式 4 は `native-server villages [seed]`、WASM の `server_villages_fingerprint`、TypeScript の `villagesFingerprint` を使う。サーバー WASM とホスト間の ABI は 13。
-`pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2・Terrain2+Villages の一致を検査する。
-workerd の debug scenario は `terrain`、`terrain2`、`villages` を返し、`--edge URL` で比較に加えられる。
+TypeScript の `terrain2Fingerprint` で方式 3 の値を取得できる。方式 4 は `native-server villages [seed]`、WASM の `server_villages_fingerprint`、TypeScript の `villagesFingerprint` を使う。方式 5 は `native-server villages2 [seed]`、WASM の `server_villages2_fingerprint`、TypeScript の `villages2Fingerprint` を使う。サーバー WASM とホスト間の ABI は 14。
+`pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2・Terrain2+Villages・Terrain2+Villages2 の一致を検査する。
+workerd の debug scenario は `terrain`、`terrain2`、`villages`、`villages2` を返し、`--edge URL` で比較に加えられる。
 
 ```sh
 cargo run --release -p worldgen --example terrain_bench
@@ -371,8 +434,8 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 最上位帯は1つ下の帯の2倍以下、170/180帯もその下の2倍以下、海底20帯も30帯の2倍以下をテストする。
 上下の圧縮が一定値にならないことと接続点の傾きも確認する。
 上記の性能測定は他のビルド・テストと同時実行したため、最大値にはスケジューリングの影響も含む。
-平均は目標の1.5 ms/チャンク以下。`native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|flat]`
-で生成方式を選べる。native bench の地形生成方式 (2〜4) と tick-probe の地形計測は山より上の y=240 を飛行する。
+平均は目標の1.5 ms/チャンク以下。`native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|flat]`
+で生成方式を選べる。native bench の地形生成方式 (2〜5) と tick-probe の地形計測は山より上の y=240 を飛行する。
 
 ### ジェネレーターの永続化と既存ワールド
 
@@ -382,13 +445,14 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | 1 | DebugHills | 従来の仮の丘陵、決定論の台本、旧ワールド |
 | 2 | Terrain | 従来の地形。`?gen=terrain` で選べる |
 | 3 | Terrain2 | #149 で公開した村なしの Terrain2。既存のワールドのために出力を固定 |
-| 4 | Terrain2+Villages | 地形生成 v2 と村。`?gen=villages` で選べる |
-| 5 | Terrain2+Wild | 新規ワールドの既定。方式 4 に水の中の植物、湿地の水辺、ツタを足したもの。`?gen=wild` |
+| 4 | Terrain2+Villages | #150 で公開した村付き Terrain2。出力を固定 |
+| 5 | Terrain2+Villages2 | 村 v3 と初期住民。出力を固定。`?gen=villages2` |
+| 6 | Terrain2+Wild | 新規ワールドの既定。方式 5 に段階 3 の景色(水の中の植物、湿地の水辺、ツタ、洞窟の地域と深層岩、竹林、縞の台地)を足したもの。`?gen=wild` |
 
 番号 3 と 4 に共通する地形生成 v2 の設計は [worldgen-v2.md](worldgen-v2.md) にある。
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。
-ローカルでは `?gen=flat|hills|terrain|terrain2|villages` で新規ワールドの生成方式を選択する。
-`terrain2` は 3、`villages` は 4。指定なし・不明な名前は Terrain2+Villages。保存済みの seed と generator は URL より優先される。
+ローカルでは `?gen=flat|hills|terrain|terrain2|villages|villages2` で新規ワールドの生成方式を選択する。
+`terrain2` は 3、`villages` は 4、`villages2` は 5。指定なし・不明な名前は Terrain2+Villages2。保存済みの seed と generator は URL より優先される。
 OPFS の meta.json に数値の generator を起動前に保存する。既存 meta に generator がない場合は1を補う。
 初期化の読み取り・判定・書き込みは、インポートと共通のワールド単位の Web Lock
 (`mcworld-import-${world}`) の中で行う。ロック取得後に読み直し、既存値があればそれを返す。
@@ -410,7 +474,7 @@ F3 と debug stats は保存済みの実際のジェネレーター名を表示�
 ローカルは worker の ready、DO は接続時の worldInfo テキストフレームでホストから通知し、
 ゲームのバイナリパケットや既存のシナリオ指紋は変更しない。
 
-E2E は既定の Terrain2+Villages で出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
+E2E は既定の Terrain2+Villages2 で出現地点の陸・頭上の空気、描画、移動、設置、保存・再読み込みを検査する。
 バイオーム色の固定座標と、そのワールドの木・洞窟・鉱石は `?gen=terrain` で検査する。
 地表と下層のブロック名を実際のレジストリから読み、設置先は地形の凹凸に依存しない出現地点の列の頭上に置く。
 旧来の固定原点への依存を避け、tick-probe も出現地点の列にマーカーを置く。
@@ -502,7 +566,7 @@ Flat/DebugHills は既存の `mild_meadow` (ID 0)。
 `client_out_ptr()` に ID 順の草RGB・葉RGB・水RGB（1バイオーム9バイト）を出力し、バイト数を返す。
 `tint_biome_cells(seed: i64,generator: u32,cx: i32,cz: i32)` はワールド状態なしで呼べる。
 専用の `tint_out_ptr()` に16個のIDを1バイトずつ出力し、16を返す。
-IDがu8に収まることはコンパイル時に検査する。生成方式 2〜4 の呼び出しでは、直近の
+IDがu8に収まることはコンパイル時に検査する。生成方式 2〜5 の呼び出しでは、直近の
 シードと生成方式の組に対応する `TerrainGenerator` を保持する。
 各ポインタの結果は対応する出力バッファへの次の書き込みまで有効。
 色とセルはクライアント側で計算する。
@@ -1092,8 +1156,8 @@ server.wasm の追加 ABI（版は 4 から 5）：
 | `gen_chunk(seed: i64, generator: u32, cx: i32, cz: i32) -> usize` | 生成専用、戻り値はバイト長 |
 | `gen_out_ptr()` | 生成専用出力バッファのポインタ（次の `gen_chunk` まで有効） |
 
-`gen_chunk` は `server_new` 不要で、Flat (0)、DebugHills (1)、Terrain (2)、Terrain2 (3)、Terrain2+Villages (4) を扱う。
-生成方式 2〜4 では、直近のシードと生成方式の組に対応する `TerrainGenerator` を保持する。生成出力は
+`gen_chunk` は `server_new` 不要で、Flat (0)、DebugHills (1)、Terrain (2)、Terrain2 (3)、Terrain2+Villages (4)、Terrain2+Villages2 (5) を扱う。
+生成方式 2〜5 では、直近のシードと生成方式の組に対応する `TerrainGenerator` を保持する。生成出力は
 サーバーやストレージの出力バッファとは独立している。
 TypeScript は `ServerCore` の薄いラッパーと、同じ WASM モジュールから別インスタンスを作れる
 `ChunkGenCore.fromModule(module).generate(seed, generator, cx, cz)` を提供する。

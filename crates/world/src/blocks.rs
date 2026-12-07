@@ -65,6 +65,17 @@ pub enum Model {
     Torch,
     LilyPad,
     Vine,
+    Door,
+    Lantern,
+    Anvil,
+    Bell,
+    Ladder,
+    Grindstone,
+    Stonecutter,
+    Lectern,
+    Cauldron,
+    BrewingStand,
+    Composter,
 }
 
 impl Model {
@@ -401,6 +412,39 @@ pub fn bed_partner(pos: [i32; 3], state: BlockState) -> Option<[i32; 3]> {
     Some([pos[0] + dx * sign, pos[1], pos[2] + dz * sign])
 }
 
+pub fn is_door(state: BlockState) -> bool {
+    info(state).model == Model::Door
+}
+
+/// Facing index is north, south, west, east, followed by upper and open flags.
+pub fn door_facing_half_open(state: BlockState) -> Option<(usize, bool, bool)> {
+    is_door(state).then(|| {
+        let offset = state - block(state).unwrap().first;
+        ((offset / 4) as usize, offset & 2 != 0, offset & 1 != 0)
+    })
+}
+
+pub fn door_state(first: BlockState, facing: usize, upper: bool, open: bool) -> BlockState {
+    first + facing as u16 * 4 + u16::from(upper) * 2 + u16::from(open)
+}
+
+pub fn door_partner([x, y, z]: [i32; 3], state: BlockState) -> Option<([i32; 3], BlockState)> {
+    let (_, upper, _) = door_facing_half_open(state)?;
+    let (y, partner) = if upper {
+        (y - 1, state - 2)
+    } else {
+        (y + 1, state + 2)
+    };
+    Some(([x, y, z], partner))
+}
+
+/// The face of the cell along which the door panel lies.
+pub fn door_side(state: BlockState) -> Option<usize> {
+    let (facing, _, open) = door_facing_half_open(state)?;
+    let left = [2, 3, 1, 0];
+    Some(2 + if open { left[facing] } else { facing })
+}
+
 /// Outward normals in face order: down, up, north, south, west, east.
 pub const FACE_NORMALS: [[i32; 3]; 6] = [
     [0, -1, 0],
@@ -410,6 +454,33 @@ pub const FACE_NORMALS: [[i32; 3]; 6] = [
     [-1, 0, 0],
     [1, 0, 0],
 ];
+
+/// Rotate a north-facing point in block sixteenths to a cardinal facing.
+pub fn rotate_horizontal([x, y, z]: [i32; 3], facing: usize) -> [i32; 3] {
+    match facing {
+        1 => [16 - x, y, 16 - z],
+        2 => [z, y, 16 - x],
+        3 => [16 - z, y, x],
+        _ => [x, y, z],
+    }
+}
+
+fn workstation_facing_layout(state: BlockState) -> Option<(BlockState, u16)> {
+    match block(state)?.first {
+        first @ (BLAST_FURNACE | SMOKER) => Some((first, 2)),
+        first @ (GRINDSTONE | STONECUTTER | LOOM | LECTERN) => Some((first, 1)),
+        _ => None,
+    }
+}
+
+pub fn workstation_for_facing(state: BlockState, facing: usize) -> BlockState {
+    if !(BLAST_FURNACE..CAULDRON).contains(&state) {
+        return state;
+    }
+    workstation_facing_layout(state).map_or(state, |(first, stride)| {
+        first + facing as u16 * stride + (state - first) % stride
+    })
+}
 
 pub fn torch_for_face(face: usize) -> Option<BlockState> {
     match face {
@@ -429,6 +500,24 @@ pub fn torch_face(state: BlockState) -> Option<usize> {
 }
 
 const WALL_TORCH_EAST: BlockState = WALL_TORCH + 3;
+
+pub fn is_ladder(state: BlockState) -> bool {
+    matches!(state, LADDER..=LADDER_EAST)
+}
+
+const LADDER_EAST: BlockState = LADDER + 3;
+
+/// Outward face of the supporting block.
+pub fn attachment_face(state: BlockState) -> Option<usize> {
+    match state {
+        LANTERN => Some(1),
+        LANTERN_HANGING => Some(0),
+        LADDER..=LADDER_EAST => Some(2 + usize::from(state - LADDER)),
+        _ => torch_face(state),
+    }
+}
+
+const LANTERN_HANGING: BlockState = LANTERN + 1;
 
 /// Deform a vertex from the upright torch box, keeping its UV coordinates.
 pub fn torch_vertex(state: BlockState, [x, y, z]: [i32; 3]) -> [i32; 3] {
@@ -489,6 +578,83 @@ fn half_box(direction: usize, low: u8, high: u8) -> Box16 {
         ],
     }
 }
+
+fn wall_panel(side: usize, thickness: u8) -> Box16 {
+    let axis = if side < 4 { 2 } else { 0 };
+    let mut bounds = FULL_BOX;
+    if side & 1 == 0 {
+        bounds.max[axis] = thickness;
+    } else {
+        bounds.min[axis] = 16 - thickness;
+    }
+    bounds
+}
+
+fn aligned_box(min: [u8; 3], max: [u8; 3], along_x: bool) -> Box16 {
+    let mut bounds = Box16 { min, max };
+    if along_x {
+        bounds.min.swap(0, 2);
+        bounds.max.swap(0, 2);
+    }
+    bounds
+}
+
+fn workstation_boxes(state: BlockState, purpose: ShapePurpose, mut visit: impl FnMut(Box16)) {
+    let base = block(state).unwrap().first;
+    let facing = usize::from(state - base);
+    let mut oriented = |min: [u8; 3], max: [u8; 3]| {
+        let a = rotate_horizontal(min.map(i32::from), facing);
+        let b = rotate_horizontal(max.map(i32::from), facing);
+        visit(Box16 {
+            min: std::array::from_fn(|axis| a[axis].min(b[axis]) as u8),
+            max: std::array::from_fn(|axis| a[axis].max(b[axis]) as u8),
+        });
+    };
+    let render = purpose == ShapePurpose::Render;
+    match base {
+        GRINDSTONE if render => {
+            oriented([1, 0, 6], [4, 9, 10]);
+            oriented([12, 0, 6], [15, 9, 10]);
+            oriented([1, 9, 3], [4, 15, 13]);
+            oriented([12, 9, 3], [15, 15, 13]);
+            oriented([4, 4, 2], [12, 16, 14]);
+        }
+        GRINDSTONE => oriented([1, 0, 2], [15, 16, 14]),
+        STONECUTTER if render => {
+            oriented([0, 0, 0], [16, 9, 16]);
+            oriented([0, 9, 8], [16, 16, 8]);
+        }
+        STONECUTTER => visit(FULL_BOX),
+        LECTERN if render => {
+            oriented([1, 0, 1], [15, 2, 15]);
+            oriented([5, 2, 5], [11, 10, 11]);
+            oriented([1, 10, 1], [15, 12, 6]);
+            oriented([1, 10, 6], [15, 14, 10]);
+            oriented([1, 10, 10], [15, 16, 15]);
+        }
+        LECTERN => oriented([1, 0, 1], [15, 16, 15]),
+        BREWING_STAND => visit(Box16 {
+            min: [1, 0, 1],
+            max: [15, if render { 2 } else { 16 }, 15],
+        }),
+        CAULDRON | COMPOSTER if render => {
+            let (floor, rim) = if base == CAULDRON { (4, 3) } else { (2, 2) };
+            let far = 16 - rim;
+            for (min, max) in [
+                ([0, 0, 0], [16, floor, 16]),
+                ([0, floor, 0], [16, 16, rim]),
+                ([0, floor, far], [16, 16, 16]),
+                ([0, floor, rim], [rim, 16, far]),
+                ([far, floor, rim], [16, 16, far]),
+            ] {
+                visit(Box16 { min, max });
+            }
+        }
+        CAULDRON | COMPOSTER => visit(FULL_BOX),
+        _ => unreachable!(),
+    }
+}
+
 pub fn shape_boxes(
     state: BlockState,
     neighbor: impl Fn(i32, i32, i32) -> BlockState,
@@ -505,6 +671,12 @@ pub fn shape_boxes(
     match info(state).model {
         Model::Cube => visit(FULL_BOX),
         Model::Boxes(boxes) => boxes.iter().copied().for_each(visit),
+        Model::Grindstone
+        | Model::Stonecutter
+        | Model::Lectern
+        | Model::Cauldron
+        | Model::BrewingStand
+        | Model::Composter => workstation_boxes(state, purpose, visit),
         Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
         Model::BambooLeaves => BAMBOO_BOX.iter().copied().for_each(visit),
         Model::LilyPad => visit(Box16 {
@@ -521,6 +693,42 @@ pub fn shape_boxes(
                 bounds.min[axis] = 15;
             }
             visit(bounds);
+        }
+        Model::Door => visit(wall_panel(door_side(state).unwrap(), 3)),
+        Model::Ladder => visit(wall_panel(attachment_face(state).unwrap() ^ 1, 1)),
+        Model::Lantern => {
+            let hanging = state == LANTERN_HANGING;
+            let base = if hanging { 4 } else { 0 };
+            visit(Box16 {
+                min: [5, base, 5],
+                max: [11, base + 7, 11],
+            });
+            visit(Box16 {
+                min: [7, base + 7, 7],
+                max: [10, if hanging { 16 } else { 11 }, 10],
+            });
+        }
+        Model::Anvil => {
+            let along_x = state == ANVIL;
+            if purpose == ShapePurpose::Collision {
+                visit(aligned_box([3, 0, 1], [13, 15, 15], along_x));
+            } else {
+                visit(aligned_box([3, 0, 2], [13, 4, 14], along_x));
+                visit(aligned_box([5, 4, 4], [11, 10, 12], along_x));
+                visit(aligned_box([3, 10, 1], [13, 15, 15], along_x));
+            }
+        }
+        Model::Bell => {
+            let along_x = state == BELL;
+            visit(aligned_box([6, 13, 0], [10, 16, 16], along_x));
+            visit(Box16 {
+                min: [5, 6, 5],
+                max: [11, 13, 11],
+            });
+            visit(Box16 {
+                min: [4, 4, 4],
+                max: [12, 6, 12],
+            });
         }
         Model::Torch => {
             let mut bounds = TORCH_BOX;
@@ -702,6 +910,12 @@ pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
     if backed_leaf_texture(new).is_some() && properties(new) == [("persistent", "false")] {
         return false;
     }
+    if (BLAST_FURNACE..BARREL + 12).contains(&new) {
+        let active = info(new).emission != 0
+            || contained_surface_texture(new).is_some()
+            || (new >= BARREL && !(new - BARREL).is_multiple_of(2));
+        return !active && (matches!(old, AIR | SHORT_GRASS) || is_water(old));
+    }
     is_valid(new) && (!info(new).model.is_cross_plant() || occludes(below))
 }
 
@@ -794,12 +1008,12 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 334));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 612));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
         assert_eq!(torch_for_face(6), None);
-        for (face, state) in (1..6).zip(TORCH..COUNT) {
+        for (face, state) in (1..6).zip(TORCH..WALL_TORCH + 4) {
             let torch = info(state);
             assert_eq!(torch_for_face(face), Some(state));
             assert_eq!(torch_face(state), Some(face));
@@ -832,7 +1046,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 334));
+        assert_eq!((BED, COUNT), (86, 612));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {
