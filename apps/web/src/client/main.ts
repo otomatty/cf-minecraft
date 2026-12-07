@@ -33,6 +33,7 @@ import { emptyArmorSlotImages, hotbarSlotPaths, packArtDimensions, type EffectNa
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
 import { blockInteraction, bucketTarget, canFertilize, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
@@ -182,6 +183,7 @@ async function main(): Promise<void> {
 	const renderer = await Renderer.create(canvas, layout, new PlayerNames($("player-names")), pack);
 	const tintMap = new TintMap(core.biomeColors(), (cx, cz) => core.tintCells(core.seed, generator!, cx, cz));
 	const biomePrecipitation = core.biomePrecipitation();
+	const heldMap = new HeldMapPanel($("held-map"), core.mapPalette());
 	const registry = core.blockRegistry();
 	const items = core.itemRegistry();
 	const armorSkins = new Map(items.map(item => [item.id, itemArmorSkin(item)]));
@@ -361,6 +363,7 @@ async function main(): Promise<void> {
 	const handlers: TransportHandlers = {
 		onGenerator: (id: number) => { generator = id; },
 		onOpen: () => {
+			heldMap.reset();
 			closePending = false;
 			seedReady = false;
 			weatherReady = false;
@@ -438,6 +441,10 @@ async function main(): Promise<void> {
 					tradeOffers = core.tradeOffers(data);
 					paintTradeOffers();
 				}
+				return;
+			}
+			if (id === S2C.MapData) {
+				applyMapData(heldMap.maps, data);
 				return;
 			}
 			if (id === S2C.CartographyMap) {
@@ -543,6 +550,7 @@ async function main(): Promise<void> {
 			serverStats = stats;
 		},
 		onReconnecting: (info) => {
+			heldMap.reset();
 			connection = "reconnecting";
 			syncSleepScreen();
 			closeChat(false);
@@ -559,6 +567,7 @@ async function main(): Promise<void> {
 			}
 		},
 		onClose: (reason: string, code?: number) => {
+			heldMap.reset();
 			connection = "closed";
 			closeChat(false);
 			endUsingItem();
@@ -597,6 +606,7 @@ async function main(): Promise<void> {
 		toTitle.textContent = "保存しています…";
 		try {
 			await transport.saveNow();
+			heldMap.reset();
 			location.assign("/");
 		} catch (error) {
 			returningToTitle = false;
@@ -1616,7 +1626,8 @@ async function main(): Promise<void> {
 				transport.send(core.encodeUseEntity(mob));
 				return;
 			}
-			if ((held?.name === "egg" || held?.armor) && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
+			const useInstantly = held?.name === "egg" || held?.armor || held?.name === "empty_map" || held?.name === "filled_map";
+			if (useInstantly && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1706,6 +1717,7 @@ async function main(): Promise<void> {
 				transport.flush();
 				return;
 			case "close":
+				heldMap.reset();
 				transport.close();
 				closedOnHide = true;
 				return;
@@ -1720,6 +1732,7 @@ async function main(): Promise<void> {
 	let pageHidden = false;
 	window.addEventListener("pagehide", (event) => {
 		pageHidden = true;
+		if (!event.persisted) heldMap.reset();
 		audio.setVisible(false);
 		worldAudio.resetCave();
 		const persistence = transport instanceof LocalTransport ? transport.persistence : undefined;
@@ -1848,6 +1861,7 @@ async function main(): Promise<void> {
 			if (packArtDimensions.get(path)?.[0] !== 9 && !emptyArmorSlot) continue;
 			hudArt.set(path.slice(3), imageUrl(path));
 		}
+		heldMap.setArt(imageUrl("map/map_background"), imageUrl("map/map_icons"));
 		applyFeature("crosshair", { crosshair: imageUrl("gui/icons", [16, 16]) });
 		const hotbarParts = ["ui/hotbar_start_cap", ...hotbarSlotPaths, "ui/hotbar_end_cap"];
 		let strip = "";
@@ -2108,6 +2122,11 @@ async function main(): Promise<void> {
 			player = core.gameMode === "survival" ? aimedPlayerId(block) : null;
 			target = player !== null || mob !== null ? null : includeSources && !mining ? aimedBlock(true) : block;
 		}
+
+		const mapNumber = held?.item === FILLED_MAP_ITEM ? held.damage : null;
+		heldMap.update(mapNumber,
+			mapNumber !== null && connection === "open" && overlay.hidden && !failed && picker.hidden && !visibleInventory()
+				&& !core.dead && !core.sleeping && !chatOpen, camera, renderPlayers);
 
 		// Include worker replies/uploads between frames as well as this frame's dispatch.
 		mainThreadMeshMs = fallbackMeshMs + meshPool.takeMainThreadMs();

@@ -10,6 +10,7 @@ pub mod chunk;
 pub mod io;
 pub mod items;
 pub mod light;
+pub mod maps;
 pub mod palette;
 pub mod recipes;
 pub mod smelting;

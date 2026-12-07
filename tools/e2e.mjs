@@ -4225,6 +4225,66 @@ async function squids() {
 	} finally { await page.close(); }
 }
 
+async function heldMap() {
+	const { page, errors } = await open(`server=local&world=e2e-map-${run}&mode=creative&gen=flat&seed=2026&view=2`);
+	try {
+		page.setDefaultTimeout(5000);
+		await page.waitForFunction(() => {
+			const stats = window.__mc.stats();
+			return stats.joined && stats.chunks > 0;
+		}, { timeout: 15000 });
+		await resumePointerLock(page, "map: enter the world");
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#block-picker:not([hidden])");
+		const empty = '#block-grid [data-block="empty_map"]';
+		await page.$eval(empty, button => {
+			button.scrollIntoView({ block: "nearest" });
+		});
+		await page.click(empty);
+		await page.waitForFunction(() => {
+			const { inventory, selectedSlot } = window.__mc.stats();
+			return inventory[selectedSlot]?.item === 610;
+		}, { timeout: 5000 });
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "map: use the empty map");
+		// The Creative hotbar starts full, and using the map leaves the blank in slot 1.
+		await page.keyboard.press("Digit2");
+		await page.keyboard.press("KeyQ");
+		await page.waitForFunction(() => window.__mc.stats().inventory[1] === null);
+		await page.keyboard.press("Digit1");
+		await page.mouse.click(640, 360, { button: "right" });
+		const slotHandle = await page.waitForFunction(() => {
+			const index = window.__mc.stats().inventory.findIndex(stack => stack?.item === 611 && stack.damage > 0);
+			return index >= 0 ? index + 1 : false;
+		}, { timeout: 5000 });
+		const slot = await slotHandle.jsonValue();
+		await slotHandle.dispose();
+		check(slot <= 9, "map: using an empty map adds a numbered map to the hotbar");
+		if (slot > 9) return;
+
+		const start = await page.evaluate(() => window.__mc.stats().gameTime);
+		await page.keyboard.press(`Digit${slot}`);
+		const painted = await page.waitForFunction(start => {
+			if (window.__mc.stats().gameTime - start > 50) return "tick budget exceeded";
+			const panel = document.querySelector("#held-map:not([hidden])");
+			if (!panel) return false;
+			const pixels = panel.querySelector("canvas").getContext("2d").getImageData(0, 0, 128, 128).data;
+			return pixels.some((channel, index) => index % 4 === 3 && channel === 255);
+		}, { timeout: 8000 }, start);
+		check(await painted.jsonValue() === true, "map: the held map panel paints surveyed pixels within 50 ticks");
+		await painted.dispose();
+		await page.keyboard.press("KeyE");
+		await page.waitForSelector("#block-picker:not([hidden])");
+		await page.waitForSelector("#held-map[hidden]");
+		check(errors.length === 0, "map: no browser errors", errors.join(" / "));
+	} catch (err) {
+		await diagnoseFailure(page, "map", err);
+		throw err;
+	} finally {
+		await page.close();
+	}
+}
+
 async function villagers() {
 	const { page, errors } = await open(`server=local&world=e2e-villagers-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
 	try {
@@ -4699,6 +4759,7 @@ async function fullRun() {
 	await squids();
 	await bats();
 	await villagers();
+	await heldMap();
 	await pvp();
 	await armorRender();
 	await skins();
@@ -4732,6 +4793,9 @@ try {
 	if (process.env.MC_E2E_ONLY === "sleep") {
 		await installTextureFixture();
 		await sleeping();
+	} else if (process.env.MC_E2E_ONLY === "map") {
+		await installTextureFixture();
+		await heldMap();
 	} else await fullRun();
 } catch (err) {
 	if (shouldDiagnoseRunFailure(err)) {

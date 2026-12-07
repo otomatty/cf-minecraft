@@ -144,6 +144,34 @@
 				background: var(--pack-hotbar-selection) left top / 100% 100% no-repeat;
 				image-rendering: pixelated;
 			}
+			#held-map {
+				position: fixed;
+				right: 10px;
+				bottom: 76px;
+				width: 288px;
+				height: 288px;
+				background: #d8c39a center / 100% 100% no-repeat;
+				image-rendering: pixelated;
+				pointer-events: none;
+			}
+			#held-map canvas {
+				position: absolute;
+				inset: 16px;
+				width: 256px;
+				height: 256px;
+			}
+			.held-map-marker {
+				position: absolute;
+				left: 0;
+				top: 0;
+				width: 32px;
+				height: 32px;
+				background: var(--map-icons) 0 0 / 128px 128px no-repeat;
+			}
+			@media (max-width: 800px) {
+				#held-map { bottom: 142px; }
+				body:has(#chat:not([hidden])) #held-map { bottom: calc(122px + min(28vh, 16rem)); }
+			}
 			#chat {
 				position: fixed;
 				left: 10px;
@@ -393,6 +421,9 @@
 		<div id="crosshair"></div>
 		<progress id="eat-progress" role="progressbar" aria-label="食事" max="1600" value="0" hidden></progress>
 		<div id="hotbar"></div>
+		<div id="held-map" role="img" aria-label="地図。上が北" hidden>
+			<canvas width="128" height="128"></canvas>
+		</div>
 		<div id="vitals" hidden>
 			<div id="air" class="vital-row" role="meter" aria-label="空気" aria-valuenow="300" aria-valuemin="0" aria-valuemax="300" hidden></div>
 			<div id="armor" class="vital-row" role="meter" aria-label="防御値" aria-valuenow="0" aria-valuemin="0" aria-valuemax="20" hidden></div>
