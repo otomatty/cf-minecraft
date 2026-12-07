@@ -1518,7 +1518,7 @@ test("DO debug scenario reports the scenario, noise and both terrain fingerprint
 		hash: "292e2f46e2eb1c86",
 		noise: "d5166400c68a1c45",
 		terrain: "d8a5af4b4cc23828",
-		terrain2: "201490a52c857712",
+		terrain2: "5c47096ef4522f1e",
 	});
 });
 

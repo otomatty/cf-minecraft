@@ -46,11 +46,14 @@ const PLANT_SALT: u64 = 0x42b7_e2d6_5973_9b41;
 const FLOWER_SALT: u64 = 0x9860_fdb5_73a1_2c4e;
 const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
 const PILLAR_BLOCK_SALT: u64 = 0xe61f_2b48_93ac_d705;
+const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
 const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
 /// Pillars stand at most one per plot of this size.
 const PILLAR_PLOT: i32 = 8;
 /// Largest pillar radius allowed by the registry; bounds the plot halo.
 const PILLAR_MAX_RADIUS: i32 = 2;
+const HUGE_MUSHROOM_PLOT: i32 = 8;
+const HUGE_MUSHROOM_MAX_RADIUS: i32 = 3;
 /// Emerald ore attempts per chunk in highland and mountain columns.
 const EMERALD_TRIES: u64 = 6;
 
@@ -107,6 +110,7 @@ struct NoiseV1 {
 
 struct NoiseV2 {
     continent: Fbm,
+    isle: Fbm,
     erosion: Fbm,
     ridge: Fbm,
     roll: Fbm,
@@ -207,6 +211,7 @@ impl NoiseV2 {
         let field = |salt, octaves| field(seed, salt, octaves);
         Self {
             continent: field(0x243f_6a88_85a3_08d3, 3),
+            isle: field(0x96d2_07ce_54a3_18bf, 2),
             erosion: field(0x1319_8a2e_0370_7344, 2),
             ridge: field(0xa409_3822_299f_31d0, 2),
             roll: field(0x082e_fa98_ec4e_6c89, 2),
@@ -232,6 +237,13 @@ impl NoiseV2 {
             smooth((0.16 - river) / 0.16) * inland,
             smooth((0.055 - river) / 0.055) * inland,
         )
+    }
+
+    fn isle_strength(&self, x: f64, z: f64, c: f64) -> f64 {
+        if c >= -0.30 {
+            return 0.0;
+        }
+        smooth((self.isle.sample2(x / 420.0, z / 420.0) - 0.33) / 0.15) * smooth((-c - 0.30) / 0.10)
     }
 
     fn shape(&self, x: f64, z: f64) -> (f64, f64) {
@@ -260,7 +272,8 @@ impl NoiseV2 {
             + 4.0 * d
             + 40.0 * hills * (0.6 + 0.4 * roll)
             + 115.0 * peaks
-            + 70.0 * jag;
+            + 70.0 * jag
+            + self.isle_strength(x, z, c) * ((SEA_LEVEL + 10) as f64 - sea);
         let base0 = if raw > 150.0 {
             205.0 - 55.0 * 55.0 / (raw - 150.0 + 55.0)
         } else if raw < 40.0 {
@@ -387,10 +400,11 @@ impl NoiseV2 {
         (temperature, humidity): (f64, f64),
     ) -> BiomeId {
         let (x, z) = (x as f64, z as f64);
-        let kind = if top <= SEA_LEVEL + 1
-            && self.river_strengths(x, z, self.continentality(x, z)).1 >= 0.5
-        {
+        let c = self.continentality(x, z);
+        let kind = if top <= SEA_LEVEL + 1 && self.river_strengths(x, z, c).1 >= 0.5 {
             TerrainKind::River
+        } else if top >= SEA_LEVEL && self.isle_strength(x, z, c) >= 0.5 {
+            return biomes::MUSHROOM_ISLE;
         } else if top < 36 {
             TerrainKind::DeepSea
         } else if (49..SEA_LEVEL).contains(&top) && temperature >= 0.38 {
@@ -494,10 +508,14 @@ fn supports_plant(below: BlockState, plant: BlockState) -> bool {
         below,
         SAND | RED_SAND | COARSE_DIRT | TERRACOTTA..=BLACK_TERRACOTTA
     );
+    if below == MYCELIUM {
+        return matches!(plant, BROWN_MUSHROOM | RED_MUSHROOM);
+    }
     match plant {
         DEAD_BUSH => dry,
         SHORT_DRY_GRASS => soil || dry,
-        SHORT_GRASS | FERN | BROWN_MUSHROOM | RED_MUSHROOM => soil,
+        SHORT_GRASS | FERN | BROWN_MUSHROOM | RED_MUSHROOM | SUNFLOWER | TALL_GRASS
+        | LARGE_FERN | ROSE_BUSH => soil,
         _ => soil && is_flower(plant),
     }
 }
@@ -1033,7 +1051,8 @@ impl TerrainGenerator {
             );
         }
         if v2 && decorate.enabled() {
-            self.plant_ground_cover(&mut chunk, &heights, &biomes);
+            self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
+            self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
         }
         if structures {
             crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
@@ -1131,7 +1150,7 @@ impl TerrainGenerator {
                 let radius = pick(p.radius, h >> 20);
                 // The plan's halo covers the village extent plus the pillar's
                 // diameter, so all chunks agree whether to omit the pillar.
-                if villages.iter().any(|v| v.overlaps_pillar(x, z, radius)) {
+                if villages.iter().any(|v| v.overlaps_decoration(x, z, radius)) {
                     continue;
                 }
                 let band_offset = if p.block.is_none() {
@@ -1194,17 +1213,116 @@ impl TerrainGenerator {
         }
     }
 
+    /// Evaluate every plot that could overhang this chunk, in world order.
+    fn grow_huge_mushrooms(
+        &self,
+        chunk: &mut Chunk,
+        entrances: &[crate::entrances::Entrance],
+        villages: &[crate::village::Village],
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) {
+        let max_chance = biomes::iter_for(3)
+            .filter_map(|(_, b)| b.huge_mushrooms.map(|m| m.chance))
+            .fold(0.0, f64::max);
+        let (x0, z0) = (chunk.cx * 16, chunk.cz * 16);
+        let plots = |lo: i32| {
+            (lo - HUGE_MUSHROOM_MAX_RADIUS).div_euclid(HUGE_MUSHROOM_PLOT)
+                ..=(lo + 15 + HUGE_MUSHROOM_MAX_RADIUS).div_euclid(HUGE_MUSHROOM_PLOT)
+        };
+        for pz in plots(z0) {
+            for px in plots(x0) {
+                let h = column_hash(self.seed, i64::from(px), i64::from(pz), HUGE_MUSHROOM_SALT);
+                let roll = lattice_unit(h);
+                if roll >= max_chance {
+                    continue;
+                }
+                let x = px * HUGE_MUSHROOM_PLOT + (h & 7) as i32;
+                let z = pz * HUGE_MUSHROOM_PLOT + ((h >> 3) & 7) as i32;
+                let red = (h >> 6) & 1 == 0;
+                let radius = if red { 2 } else { HUGE_MUSHROOM_MAX_RADIUS };
+                if !(-radius..16 + radius).contains(&(x - x0))
+                    || !(-radius..16 + radius).contains(&(z - z0))
+                {
+                    continue;
+                }
+                // Use the entire cap footprint. The village plan covers the
+                // cap's diameter beyond the village bounds in every chunk.
+                if villages.iter().any(|v| v.overlaps_decoration(x, z, radius)) {
+                    continue;
+                }
+                let top = surface(x, z);
+                if top <= SEA_LEVEL {
+                    continue;
+                }
+                let b = &BIOMES[self.biome_for_height(x, z, top) as usize];
+                let Some(m) = b.huge_mushrooms else {
+                    continue;
+                };
+                if roll >= m.chance
+                    || [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)]
+                        .into_iter()
+                        .any(|(nx, nz)| (surface(nx, nz) - top).abs() >= 3)
+                    || entrances.iter().any(|e| e.contains(x, top, z))
+                {
+                    continue;
+                }
+                let [min, max] = m.height;
+                let height = i32::from(min) + ((h >> 7) % u64::from(max - min + 1)) as i32;
+                let cap_y = top + height + 1;
+                let mut put = |dx, y, dz, state| {
+                    let (lx, lz) = (x + dx - x0, z + dz - z0);
+                    if !(0..16).contains(&lx) || !(0..16).contains(&lz) {
+                        return;
+                    }
+                    let (lx, lz) = (lx as usize, lz as usize);
+                    let old = chunk.get(lx, y, lz);
+                    // The tree pass writes logs and natural leaves, which take precedence.
+                    let replaceable = old == blocks::AIR
+                        || blocks::info(old).model.is_cross_plant()
+                        || old == blocks::PLACED_OAK_LEAVES
+                        || matches!(blocks::properties(old), [("persistent", "true")]);
+                    if replaceable && !entrances.iter().any(|e| e.contains(x + dx, y, z + dz)) {
+                        chunk.set(lx, y, lz, state);
+                    }
+                };
+                for y in top + 1..cap_y {
+                    put(0, y, 0, blocks::MUSHROOM_STEM);
+                }
+                for dz in -radius..=radius {
+                    for dx in -radius..=radius {
+                        if dx.abs() == radius && dz.abs() == radius {
+                            continue;
+                        }
+                        if !red {
+                            put(dx, cap_y, dz, blocks::BROWN_MUSHROOM_BLOCK);
+                        } else if dx.abs().max(dz.abs()) < radius {
+                            put(dx, cap_y, dz, blocks::RED_MUSHROOM_BLOCK);
+                        } else {
+                            for y in cap_y - 3..cap_y {
+                                put(dx, y, dz, blocks::RED_MUSHROOM_BLOCK);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn plant_ground_cover(
         &self,
         chunk: &mut Chunk,
         heights: &[[i32; 18]; 18],
         biomes: &[[BiomeId; 16]; 16],
+        villages: &[crate::village::Village],
     ) {
         for (z, row) in biomes.iter().enumerate() {
             for (x, &biome) in row.iter().enumerate() {
                 let top = heights[z + 1][x + 1];
                 let plants = BIOMES[biome as usize].plants;
-                if plants.is_empty() || top <= SEA_LEVEL || chunk.get(x, top + 1, z) != blocks::AIR
+                if plants.is_empty()
+                    || top <= SEA_LEVEL
+                    || top + 1 >= MIN_Y + HEIGHT
+                    || chunk.get(x, top + 1, z) != blocks::AIR
                 {
                     continue;
                 }
@@ -1227,6 +1345,17 @@ impl TerrainGenerator {
                             plant.blocks[(hash % plant.blocks.len() as u64) as usize]
                         };
                         if supports_plant(chunk.get(x, top, z), state) {
+                            if blocks::tall_plant_is_upper(state) == Some(false) {
+                                if top + 2 >= MIN_Y + HEIGHT
+                                    || chunk.get(x, top + 2, z) != blocks::AIR
+                                    || villages
+                                        .iter()
+                                        .any(|v| v.overlaps_decoration(wx as i32, wz as i32, 0))
+                                {
+                                    break;
+                                }
+                                chunk.set(x, top + 2, z, state + 1);
+                            }
                             chunk.set(x, top + 1, z, state);
                         }
                         break;
@@ -1609,6 +1738,27 @@ mod tests {
     }
 
     #[test]
+    fn terrain2_mushroom_isles_are_surrounded_by_sea() {
+        for (seed, x, z) in [(0, 160, -3616), (2026, -4992, 5376), (-71, 3360, -7488)] {
+            let t = terrain2(seed);
+            let center = t.column_info(x, z);
+            assert_eq!(center.biome, biomes::MUSHROOM_ISLE);
+            assert!(center.surface_y > SEA_LEVEL);
+            let radius = 160;
+            for d in (-radius..=radius).step_by(8) {
+                for (nx, nz) in [
+                    (x + d, z - radius),
+                    (x + d, z + radius),
+                    (x - radius, z + d),
+                    (x + radius, z + d),
+                ] {
+                    assert!(t.column_info(nx, nz).underwater, "seed={seed}: {nx},{nz}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn terrain2_hot_and_cold_neighbours_are_rare() {
         let hot = |b: &Biome| {
             matches!(
@@ -1816,6 +1966,92 @@ mod tests {
     }
 
     #[test]
+    fn terrain2_huge_mushrooms_span_chunks_and_match_in_reverse_order() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let positions: Vec<_> = (-226..=-224)
+            .flat_map(|cz| (9..=11).map(move |cx| (cx, cz)))
+            .collect();
+        let chunks: Vec<_> = positions
+            .iter()
+            .map(|&(cx, cz)| t.generate(cx, cz))
+            .collect();
+        for (&(cx, cz), chunk) in positions.iter().zip(&chunks).rev() {
+            assert_eq!(*chunk, t.generate(cx, cz));
+        }
+        let get = |x: i32, y, z: i32| {
+            let cx = x.div_euclid(16);
+            let cz = z.div_euclid(16);
+            let chunk = &chunks[((cz + 226) * 3 + cx - 9) as usize];
+            chunk.get(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize)
+        };
+        let (x, z, cap) = (164, -3601, 66);
+        assert_eq!(get(x, 61, z), MYCELIUM);
+        for y in 62..cap {
+            assert_eq!(get(x, y, z), MUSHROOM_STEM);
+        }
+        for dz in -2i32..=2 {
+            for dx in -2i32..=2 {
+                let distance = dx.abs().max(dz.abs());
+                let corner = dx.abs() == 2 && dz.abs() == 2;
+                assert_eq!(
+                    get(x + dx, cap, z + dz) == RED_MUSHROOM_BLOCK,
+                    distance <= 1
+                );
+                for y in cap - 3..cap {
+                    assert_eq!(
+                        get(x + dx, y, z + dz) == RED_MUSHROOM_BLOCK,
+                        distance == 2 && !corner
+                    );
+                }
+            }
+        }
+        // The red roof crosses the chunk seam between z and z + 1.
+        assert_ne!(z.div_euclid(16), (z + 1).div_euclid(16));
+        assert_eq!(get(x, cap, z + 1), RED_MUSHROOM_BLOCK);
+
+        let (x, z, cap) = (161, -3589, 64);
+        assert_eq!(get(x, 58, z), MYCELIUM);
+        for y in 59..cap {
+            assert_eq!(get(x, y, z), MUSHROOM_STEM);
+        }
+        for dz in -3i32..=3 {
+            for dx in -3i32..=3 {
+                let corner = dx.abs() == 3 && dz.abs() == 3;
+                assert_eq!(get(x + dx, cap, z + dz) == BROWN_MUSHROOM_BLOCK, !corner);
+                assert_ne!(get(x + dx, cap - 1, z + dz), BROWN_MUSHROOM_BLOCK);
+            }
+        }
+    }
+
+    #[test]
+    fn terrain2_omits_stage_two_decorations_that_overlap_villages() {
+        let t = terrain2(2026);
+        let probes: [([i32; 3], &[BlockState]); 3] = [
+            (
+                [1086, 62, 2298],
+                &[blocks::ROSE_BUSH, blocks::ROSE_BUSH + 1][..],
+            ),
+            ([-1124, 62, 858], &[blocks::MOSSY_COBBLESTONE][..]),
+            // The cap reaches the village at (387, -4288), but this
+            // part lies outside its boundary at x = 331.
+            ([328, 92, -4308], &[blocks::BROWN_MUSHROOM_BLOCK][..]),
+        ];
+        for ([x, y, z], states) in probes {
+            let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
+            let (lx, lz) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
+            let without_village = t.generate_without_structures(cx, cz);
+            let with_village = t.generate(cx, cz);
+            for (dy, &state) in states.iter().enumerate() {
+                let y = y + dy as i32;
+                assert_eq!(without_village.get(lx, y, lz), state, "({x}, {y}, {z})");
+                assert_eq!(with_village.get(lx, y, lz), blocks::AIR, "({x}, {y}, {z})");
+            }
+        }
+    }
+
+    #[test]
     fn terrain2_emeralds_stay_in_highland_and_mountain_stone() {
         let t = terrain2(0);
         let mut emeralds = 0;
@@ -1979,8 +2215,91 @@ mod tests {
     }
 
     #[test]
+    fn terrain2_tall_plants_have_both_halves() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let mut seen = [false; 4];
+        for (cx, cz) in [(352, -512), (-410, -482), (-32, -500)] {
+            let chunk = t.generate(cx, cz);
+            for y in MIN_Y..MIN_Y + HEIGHT {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let state = chunk.get(x, y, z);
+                        match tall_plant_is_upper(state) {
+                            Some(true) => assert_eq!(chunk.get(x, y - 1, z), state - 1),
+                            Some(false) => {
+                                assert_eq!(chunk.get(x, y + 1, z), state + 1);
+                                assert!(supports_plant(chunk.get(x, y - 1, z), state));
+                                seen[usize::from((state - SUNFLOWER) / 2)] = true;
+                            }
+                            None => {}
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, [true; 4]);
+        for state in [
+            SUNFLOWER,
+            TALL_GRASS,
+            LARGE_FERN,
+            ROSE_BUSH,
+            SHORT_GRASS,
+            YELLOW_FLOWER,
+        ] {
+            assert!(!supports_plant(MYCELIUM, state));
+        }
+        assert!(supports_plant(MYCELIUM, RED_MUSHROOM));
+        assert!(supports_plant(MYCELIUM, BROWN_MUSHROOM));
+    }
+
+    #[test]
+    fn terrain2_tall_plants_need_two_air_blocks_within_build_height() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let grassland = biomes::iter_for(3)
+            .find(|(_, b)| b.name == "sunflower_plain")
+            .unwrap()
+            .0;
+        let biomes = [[grassland; 16]; 16];
+        let fixture = |top, ceiling| {
+            let mut chunk = Chunk::empty(352, -512);
+            for z in 0..16 {
+                for x in 0..16 {
+                    chunk.set(x, top, z, GRASS_BLOCK);
+                    if ceiling {
+                        chunk.set(x, top + 2, z, STONE);
+                    }
+                }
+            }
+            t.plant_ground_cover(&mut chunk, &[[top; 18]; 18], &biomes, &[]);
+            chunk
+        };
+        let max_y = MIN_Y + HEIGHT - 1;
+        let open = fixture(max_y - 2, false);
+        let blocked = fixture(max_y - 2, true);
+        let too_high = fixture(max_y - 1, false);
+        let mut tall_plants = 0;
+        for z in 0..16 {
+            for x in 0..16 {
+                let state = open.get(x, max_y - 1, z);
+                if tall_plant_is_upper(state) == Some(false) {
+                    tall_plants += 1;
+                    assert_eq!(open.get(x, max_y, z), state + 1);
+                    assert_eq!(blocked.get(x, max_y - 1, z), AIR);
+                    assert_eq!(blocked.get(x, max_y, z), STONE);
+                    assert_eq!(too_high.get(x, max_y, z), AIR);
+                }
+            }
+        }
+        assert!(tall_plants > 0);
+    }
+
+    #[test]
     fn terrain2_reference_fingerprint() {
-        assert_eq!(terrain2_fingerprint(2026), 0x201490a52c857712);
+        assert_eq!(terrain2_fingerprint(2026), 0x5c47096ef4522f1e);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

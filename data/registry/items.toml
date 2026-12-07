@@ -1798,6 +1798,50 @@ id = 516
 texture = "emerald"
 
 [[items]]
+name = "sunflower"
+id = 517
+block = "sunflower"
+texture = "sunflower_front"
+
+[[items]]
+name = "tall_grass"
+id = 518
+block = "tall_grass"
+texture = "tall_grass_top"
+
+[[items]]
+name = "large_fern"
+id = 519
+block = "large_fern"
+texture = "large_fern_top"
+
+[[items]]
+name = "rose_bush"
+id = 520
+block = "rose_bush"
+texture = "rose_bush_top"
+
+[[items]]
+name = "mycelium"
+id = 521
+block = "mycelium"
+
+[[items]]
+name = "red_mushroom_block"
+id = 522
+block = "red_mushroom_block"
+
+[[items]]
+name = "brown_mushroom_block"
+id = 523
+block = "brown_mushroom_block"
+
+[[items]]
+name = "mushroom_stem"
+id = 524
+block = "mushroom_stem"
+
+[[items]]
 name = "spruce_stairs"
 id = 550
 block = "spruce_stairs"

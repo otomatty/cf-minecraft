@@ -190,7 +190,7 @@ impl Village {
         Bounds::square(self.position(), self.extent() + MAX_CROWN_RADIUS).contains([x, z])
     }
 
-    pub(crate) fn overlaps_pillar(&self, x: i32, z: i32, radius: i32) -> bool {
+    pub(crate) fn overlaps_decoration(&self, x: i32, z: i32, radius: i32) -> bool {
         Bounds::square(self.position(), self.extent()).intersects(Bounds::square([x, z], radius))
     }
 
@@ -354,6 +354,7 @@ fn find_villages(
             }
             let height = surface(x, z);
             if CENTER_HEIGHT.contains(&height)
+                && terrain.biome_for_height(x, z, height) != world::biomes::MUSHROOM_ISLE
                 && suitable_surface(x, height, z, EXTENTS[size], surface)
                 && !terrain.entrance_overlaps(
                     Bounds::square([x, z], EXTENTS[size]).entrance_query(),

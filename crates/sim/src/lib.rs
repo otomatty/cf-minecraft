@@ -1802,6 +1802,7 @@ impl Server {
             C2S::StopSleeping => self.stop_sleeping(id),
             C2S::SetBlock { x, y, z, state } => {
                 let old = self.world.get_block(x, y, z);
+                let tall_plant_lower = blocks::tall_plant_is_upper(state) == Some(false);
                 let survival_ok = self.game_mode == GameMode::Creative
                     || if state == blocks::AIR {
                         false
@@ -1821,9 +1822,20 @@ impl Server {
                                         && blocks::torch_face(state).is_some())
                             })
                     };
-                if !self.can_edit(id, x, y, z, state) || !survival_ok {
+                if !self.can_edit(id, x, y, z, state)
+                    || !survival_ok
+                    || (tall_plant_lower
+                        && (y == MIN_Y + HEIGHT - 1
+                            || !matches!(
+                                self.world.get_block(x, y + 1, z),
+                                Some(blocks::AIR | blocks::SHORT_GRASS)
+                            )))
+                {
                     self.stats.packets_rejected += 1;
                     self.correct_block(id, x, y, z);
+                    if tall_plant_lower {
+                        self.correct_block(id, x, y.saturating_add(1), z);
+                    }
                     return;
                 }
                 if blocks::is_bed(state) {
@@ -1837,6 +1849,9 @@ impl Server {
                 let facing = bed::facing_from_yaw(self.clients[&id].yaw) ^ 1;
                 let state = blocks::workstation_for_facing(state, facing);
                 self.change_block(id, [x, y, z], state, true);
+                if tall_plant_lower {
+                    self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
+                }
             }
         }
     }
@@ -1871,11 +1886,11 @@ impl Server {
 
                 self.abort_digs_at([x, y, z]);
                 if self.game_mode == GameMode::Survival {
-                    if state == blocks::AIR {
-                        if drops {
-                            self.spawn_mining_drops([x, y, z], old, false);
-                        }
-                    } else if consume {
+                    if drops && (state == blocks::AIR || blocks::tall_plant_is_upper(old).is_some())
+                    {
+                        self.spawn_mining_drops([x, y, z], old, false);
+                    }
+                    if state != blocks::AIR && consume {
                         let client = self.clients.get_mut(&id).unwrap();
                         client.inventory.take_selected();
                         client.inventory_dirty = true;
@@ -1886,6 +1901,7 @@ impl Server {
                 } else if clear_pair && blocks::is_door(old) {
                     self.on_door_removed([x, y, z], old, false);
                 }
+                self.remove_tall_plant_partner([x, y, z], old, false);
                 self.finish_block_change([x, y, z], state, false);
                 self.harden_concrete_powder([x, y, z], state);
             }
@@ -1942,6 +1958,12 @@ impl Server {
         }
         self.drop_block_contents([x, y, z], old);
         self.abort_digs_at([x, y, z]);
+        // A tall plant uses its usual harvest once when either half is destroyed.
+        let drops = if blocks::tall_plant_is_upper(old).is_some() {
+            self.game_mode == GameMode::Survival
+        } else {
+            drops
+        };
         if drops {
             self.spawn_mining_drops([x, y, z], old, true);
         }
@@ -1950,7 +1972,25 @@ impl Server {
         } else if blocks::is_door(old) {
             self.on_door_removed([x, y, z], old, true);
         }
+        self.remove_tall_plant_partner([x, y, z], old, true);
         self.finish_block_change([x, y, z], blocks::AIR, true);
+    }
+
+    fn remove_tall_plant_partner(&mut self, [x, y, z]: [i32; 3], old: u16, exploded: bool) {
+        let Some(upper) = blocks::tall_plant_is_upper(old) else {
+            return;
+        };
+        let (partner_y, partner_state) = if upper {
+            (y - 1, old - 1)
+        } else {
+            (y + 1, old + 1)
+        };
+        if self.world.get_block(x, partner_y, z) == Some(partner_state) {
+            self.world.set_block(x, partner_y, z, blocks::AIR);
+            let partner = [x, partner_y, z];
+            self.abort_digs_at(partner);
+            self.finish_block_change(partner, blocks::AIR, exploded);
+        }
     }
 
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {

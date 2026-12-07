@@ -62,12 +62,13 @@ tint = ["top", "side"]
 `model` は省略時 `cube`。ほかに `bottom_slab`、`top_slab`、`cross`、`stairs`、`fence` がある。
 `layer` は省略時 `opaque`。ほかに `cutout`、`translucent` がある。
 花などの `cross` を cutout 描画する場合は `layer = "cutout"` を明示する。
+ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に、状態の `flower_textures`（表、裏の順）を使う東に傾いた花の面を重ねる。
 箱の座標、草花の箱、階段の角とフェンス接続の計算は Rust に残す。
 
 | フィールド | 省略時の値 |
 | --- | --- |
 | `occludes` | モデルが `cube` かつレイヤーが `opaque` の場合だけ true |
-| `solid` | `cross` の場合だけ false、それ以外は true |
+| `solid` | `cross` と `sunflower_top` は false、それ以外は true |
 | `cull_same` | モデルが `cube` かつレイヤーが `translucent` の場合だけ true |
 | `opacity` | 解決済みの `occludes` が true なら15、それ以外は0 |
 | `emission` | 0 |
@@ -118,38 +119,38 @@ states = [
 
 ### 村のブロック
 
-村 v2 で追加した状態 ID 287〜503 とアイテム ID 550〜577。名前と ID は `data/registry/blocks.toml` と `items.toml` の登録順。公式パックの画像は `textures/blocks/`、専用アイコンは `textures/items/` のファイル名 (拡張子は `.png`) を示す。専用アイコン欄が空のものはブロックの画像から描く。
+村 v2 で追加した状態 ID 299〜515 とアイテム ID 550〜577。名前と ID は `data/registry/blocks.toml` と `items.toml` の登録順。公式パックの画像は `textures/blocks/`、専用アイコンは `textures/items/` のファイル名 (拡張子は `.png`) を示す。専用アイコン欄が空のものはブロックの画像から描く。
 
 | ブロック | 状態 ID | 状態の並び | モデル | アイテム ID | 公式パックのブロック画像 | 専用アイコン |
 | --- | --- | --- | --- | ---: | --- | --- |
-| `spruce_stairs` | 287〜294 | 階段 | `stairs` | 550 | `planks_spruce` |  |
-| `birch_stairs` | 295〜302 | 階段 | `stairs` | 551 | `planks_birch` |  |
-| `jungle_stairs` | 303〜310 | 階段 | `stairs` | 552 | `planks_jungle` |  |
-| `acacia_stairs` | 311〜318 | 階段 | `stairs` | 553 | `planks_acacia` |  |
-| `dark_oak_stairs` | 319〜326 | 階段 | `stairs` | 554 | `planks_big_oak` |  |
-| `cherry_stairs` | 327〜334 | 階段 | `stairs` | 555 | `cherry_planks` |  |
-| `mangrove_stairs` | 335〜342 | 階段 | `stairs` | 556 | `mangrove_planks` |  |
-| `spruce_slab` | 343〜345 | ハーフ | 下記の 3 種 | 557 | `planks_spruce` |  |
-| `birch_slab` | 346〜348 | ハーフ | 下記の 3 種 | 558 | `planks_birch` |  |
-| `jungle_slab` | 349〜351 | ハーフ | 下記の 3 種 | 559 | `planks_jungle` |  |
-| `acacia_slab` | 352〜354 | ハーフ | 下記の 3 種 | 560 | `planks_acacia` |  |
-| `dark_oak_slab` | 355〜357 | ハーフ | 下記の 3 種 | 561 | `planks_big_oak` |  |
-| `cherry_slab` | 358〜360 | ハーフ | 下記の 3 種 | 562 | `cherry_planks` |  |
-| `mangrove_slab` | 361〜363 | ハーフ | 下記の 3 種 | 563 | `mangrove_planks` |  |
-| `dirt_path` | 364 | 単一 | `cube` | 564 | `grass_path_top`、`grass_path_side`、`dirt` |  |
-| `bookshelf` | 365 | 単一 | `cube` | 565 | `bookshelf`、`planks_oak` |  |
-| `oak_door` | 366〜381 | 扉 | `door` | 566 | `door_wood_lower`、`door_wood_upper` | `door_wood` |
-| `spruce_door` | 382〜397 | 扉 | `door` | 567 | `door_spruce_lower`、`door_spruce_upper` | `door_spruce` |
-| `birch_door` | 398〜413 | 扉 | `door` | 568 | `door_birch_lower`、`door_birch_upper` | `door_birch` |
-| `jungle_door` | 414〜429 | 扉 | `door` | 569 | `door_jungle_lower`、`door_jungle_upper` | `door_jungle` |
-| `acacia_door` | 430〜445 | 扉 | `door` | 570 | `door_acacia_lower`、`door_acacia_upper` | `door_acacia` |
-| `dark_oak_door` | 446〜461 | 扉 | `door` | 571 | `door_dark_oak_lower`、`door_dark_oak_upper` | `door_dark_oak` |
-| `cherry_door` | 462〜477 | 扉 | `door` | 572 | `cherry_door_bottom`、`cherry_door_top` | `cherry_door` |
-| `mangrove_door` | 478〜493 | 扉 | `door` | 573 | `mangrove_door_bottom`、`mangrove_door_top` | `mangrove_door` |
-| `lantern` | 494〜495 | `hanging` の false → true | `lantern` | 574 | `lantern` | `lantern` |
-| `anvil` | 496〜497 | `axis` の x → z | `anvil` | 575 | `anvil_base`、`anvil_top_damaged_0` |  |
-| `bell` | 498〜499 | `axis` の x → z | `bell` | 576 | `bell_side`、`bell_top`、`bell_bottom` | `villagebell` |
-| `ladder` | 500〜503 | `facing` の north → south → west → east | `ladder` | 577 | `ladder` |  |
+| `spruce_stairs` | 299〜306 | 階段 | `stairs` | 550 | `planks_spruce` |  |
+| `birch_stairs` | 307〜314 | 階段 | `stairs` | 551 | `planks_birch` |  |
+| `jungle_stairs` | 315〜322 | 階段 | `stairs` | 552 | `planks_jungle` |  |
+| `acacia_stairs` | 323〜330 | 階段 | `stairs` | 553 | `planks_acacia` |  |
+| `dark_oak_stairs` | 331〜338 | 階段 | `stairs` | 554 | `planks_big_oak` |  |
+| `cherry_stairs` | 339〜346 | 階段 | `stairs` | 555 | `cherry_planks` |  |
+| `mangrove_stairs` | 347〜354 | 階段 | `stairs` | 556 | `mangrove_planks` |  |
+| `spruce_slab` | 355〜357 | ハーフ | 下記の 3 種 | 557 | `planks_spruce` |  |
+| `birch_slab` | 358〜360 | ハーフ | 下記の 3 種 | 558 | `planks_birch` |  |
+| `jungle_slab` | 361〜363 | ハーフ | 下記の 3 種 | 559 | `planks_jungle` |  |
+| `acacia_slab` | 364〜366 | ハーフ | 下記の 3 種 | 560 | `planks_acacia` |  |
+| `dark_oak_slab` | 367〜369 | ハーフ | 下記の 3 種 | 561 | `planks_big_oak` |  |
+| `cherry_slab` | 370〜372 | ハーフ | 下記の 3 種 | 562 | `cherry_planks` |  |
+| `mangrove_slab` | 373〜375 | ハーフ | 下記の 3 種 | 563 | `mangrove_planks` |  |
+| `dirt_path` | 376 | 単一 | `cube` | 564 | `grass_path_top`、`grass_path_side`、`dirt` |  |
+| `bookshelf` | 377 | 単一 | `cube` | 565 | `bookshelf`、`planks_oak` |  |
+| `oak_door` | 378〜393 | 扉 | `door` | 566 | `door_wood_lower`、`door_wood_upper` | `door_wood` |
+| `spruce_door` | 394〜409 | 扉 | `door` | 567 | `door_spruce_lower`、`door_spruce_upper` | `door_spruce` |
+| `birch_door` | 410〜425 | 扉 | `door` | 568 | `door_birch_lower`、`door_birch_upper` | `door_birch` |
+| `jungle_door` | 426〜441 | 扉 | `door` | 569 | `door_jungle_lower`、`door_jungle_upper` | `door_jungle` |
+| `acacia_door` | 442〜457 | 扉 | `door` | 570 | `door_acacia_lower`、`door_acacia_upper` | `door_acacia` |
+| `dark_oak_door` | 458〜473 | 扉 | `door` | 571 | `door_dark_oak_lower`、`door_dark_oak_upper` | `door_dark_oak` |
+| `cherry_door` | 474〜489 | 扉 | `door` | 572 | `cherry_door_bottom`、`cherry_door_top` | `cherry_door` |
+| `mangrove_door` | 490〜505 | 扉 | `door` | 573 | `mangrove_door_bottom`、`mangrove_door_top` | `mangrove_door` |
+| `lantern` | 506〜507 | `hanging` の false → true | `lantern` | 574 | `lantern` | `lantern` |
+| `anvil` | 508〜509 | `axis` の x → z | `anvil` | 575 | `anvil_base`、`anvil_top_damaged_0` |  |
+| `bell` | 510〜511 | `axis` の x → z | `bell` | 576 | `bell_side`、`bell_top`、`bell_bottom` | `villagebell` |
+| `ladder` | 512〜515 | `facing` の north → south → west → east | `ladder` | 577 | `ladder` |  |
 
 - 階段は `facing` が north → south → west → east。各向きで `half` が bottom → top。
 - ハーフは `type` が bottom → top → double。モデルは順に `bottom_slab`、`top_slab`、`cube`。
@@ -163,19 +164,19 @@ states = [
 
 | ブロック・アイテム名 | 状態 ID | 状態の順 | アイテム ID |
 | --- | --- | --- | ---: |
-| `blast_furnace` | 504〜511 | `facing` 4 方向、各向きで `lit` の false → true | 578 |
-| `smoker` | 512〜519 | `facing` 4 方向、各向きで `lit` の false → true | 579 |
-| `grindstone` | 520〜523 | `facing` 4 方向 | 580 |
-| `smithing_table` | 524 | プロパティなし | 581 |
-| `stonecutter` | 525〜528 | `facing` 4 方向 | 582 |
-| `loom` | 529〜532 | `facing` 4 方向 | 583 |
-| `fletching_table` | 533 | プロパティなし | 584 |
-| `cartography_table` | 534 | プロパティなし | 585 |
-| `lectern` | 535〜538 | `facing` 4 方向 | 586 |
-| `cauldron` | 539〜542 | `level` 0〜3 | 587 |
-| `brewing_stand` | 543 | プロパティなし | 588 |
-| `composter` | 544〜552 | `level` 0〜8 | 589 |
-| `barrel` | 553〜564 | `facing` は up → down → north → south → west → east、各向きで `open` の false → true | 590 |
+| `blast_furnace` | 516〜523 | `facing` 4 方向、各向きで `lit` の false → true | 578 |
+| `smoker` | 524〜531 | `facing` 4 方向、各向きで `lit` の false → true | 579 |
+| `grindstone` | 532〜535 | `facing` 4 方向 | 580 |
+| `smithing_table` | 536 | プロパティなし | 581 |
+| `stonecutter` | 537〜540 | `facing` 4 方向 | 582 |
+| `loom` | 541〜544 | `facing` 4 方向 | 583 |
+| `fletching_table` | 545 | プロパティなし | 584 |
+| `cartography_table` | 546 | プロパティなし | 585 |
+| `lectern` | 547〜550 | `facing` 4 方向 | 586 |
+| `cauldron` | 551〜554 | `level` 0〜3 | 587 |
+| `brewing_stand` | 555 | プロパティなし | 588 |
+| `composter` | 556〜564 | `level` 0〜8 | 589 |
+| `barrel` | 565〜576 | `facing` は up → down → north → south → west → east、各向きで `open` の false → true | 590 |
 | `drink` | — | — | 592 |
 
 4 方向の `facing` は north → south → west → east の順。溶鉱炉・燻製器は点火状態で発光 13。
@@ -359,7 +360,7 @@ y=-64..319、z、x の順でブロックID (u16 little-endian) を FNV-1a に投
 seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
-Terrain2 の `terrain2_fingerprint(2026)` は **`201490a52c857712`**。
+Terrain2 の `terrain2_fingerprint(2026)` は **`5c47096ef4522f1e`**。
 Terrain と同じ 49 チャンクの後に、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) と、原点に最も近い村の周辺 13 チャンクを走査する。すでに走査したチャンクは重ねない。村の範囲は [村の生成](villages.md) を参照。
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で取得できる。

@@ -125,6 +125,7 @@ export interface ClientExports {
 	client_mesh(cx: number, sy: number, cz: number): number;
 	client_take_unloaded(): number;
 	client_get_block(x: number, y: number, z: number): number;
+	client_box_blocked(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): number;
 	client_torch_placement(x: number, y: number, z: number, face: number): number;
 	client_has_full_face(x: number, y: number, z: number, face: number): number;
 	client_selection_bounds(x: number, y: number, z: number): number;
@@ -510,6 +511,10 @@ export class ClientCore {
 	getBlock(x: number, y: number, z: number): number {
 		const b = this.x.client_get_block(x, y, z);
 		return b === 0xffffffff ? -1 : b;
+	}
+
+	boxBlocked(min: readonly number[], max: readonly number[]): boolean {
+		return this.x.client_box_blocked(min[0], min[1], min[2], max[0], max[1], max[2]) === 1;
 	}
 
 	torchPlacement(hit: RayHit): number {
