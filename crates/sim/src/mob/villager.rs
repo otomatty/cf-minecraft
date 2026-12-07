@@ -783,7 +783,7 @@ mod tests {
     #[test]
     fn generated_residents_spawn_once_restore_their_plaza_and_take_jobs() {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2Villages);
+        let mut server = Server::new(seed, Generator::Terrain2VillagesV2);
         let [x, _, z] = [-848_i32, 61, -807_i32];
         let extent = 40;
         let chunks: Vec<_> = ((z - extent) >> 4..=(z + extent) >> 4)
@@ -813,23 +813,27 @@ mod tests {
         check_residents(&server);
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut terrain2 = Server::new(seed, Generator::Terrain2);
-        terrain2.generate_now(cx, cz);
-        assert!(terrain2.mobs.is_empty());
-        assert!(terrain2
-            .terrain
-            .as_ref()
-            .unwrap()
-            .village_villagers(cx, cz)
-            .is_empty());
-        let mut terrain2_worker = Server::new(seed, Generator::Terrain2);
-        terrain2_worker.set_external_generation(1);
-        assert!(!terrain2_worker.ensure_chunk((cx, cz)));
-        assert_eq!(terrain2_worker.take_generation_requests(), [(cx, cz)]);
-        assert!(terrain2_worker.deliver_generated(cx, cz, &raw));
-        assert!(terrain2_worker.mobs.is_empty());
+        for generator in [Generator::Terrain2, Generator::Terrain2Villages] {
+            let mut older = Server::new(seed, generator);
+            older.generate_now(cx, cz);
+            assert!(older.mobs.is_empty());
+            assert!(older
+                .terrain
+                .as_ref()
+                .unwrap()
+                .village_villagers(cx, cz)
+                .is_empty());
 
-        let mut worker = Server::new(seed, Generator::Terrain2Villages);
+            let mut worker = Server::new(seed, generator);
+            worker.set_external_generation(1);
+            assert!(!worker.ensure_chunk((cx, cz)));
+            assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
+            // A worker payload from the redesigned village does not spawn residents here.
+            assert!(worker.deliver_generated(cx, cz, &raw));
+            assert!(worker.mobs.is_empty());
+        }
+
+        let mut worker = Server::new(seed, Generator::Terrain2VillagesV2);
         worker.set_external_generation(1);
         assert!(!worker.ensure_chunk((cx, cz)));
         assert_eq!(worker.take_generation_requests(), [(cx, cz)]);
@@ -839,11 +843,11 @@ mod tests {
 
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2Villages);
+        let mut restored = Server::new(seed, Generator::Terrain2VillagesV2);
         assert!(restored.load_chunk(cx, cz, &saved));
         restored.generate_now(cx, cz);
         check_residents(&restored);
-        let mut without_residents = Server::new(seed, Generator::Terrain2Villages);
+        let mut without_residents = Server::new(seed, Generator::Terrain2VillagesV2);
         assert!(without_residents.load_chunk(cx, cz, &raw));
         assert!(without_residents.mobs.is_empty());
 
