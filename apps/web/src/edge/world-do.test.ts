@@ -1588,7 +1588,7 @@ test("DO debug scenario reports the scenario, noise and all four terrain fingerp
 		terrain: "d8a5af4b4cc23828",
 		terrain2: "02aeef975cb69b49",
 		villages: "fe2a16c472f239fe",
-		villages2: "5c47096ef4522f1e",
+		villages2: "cdaf8107df3fdb80",
 	});
 });
 

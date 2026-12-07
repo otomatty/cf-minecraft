@@ -25,7 +25,7 @@ import { installFixture, testTexturePacks } from "./e2e-texture-packs.mjs";
 import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2e-diag.mjs";
 
 import { fixtureArmorColor, fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
-import { ClientCore } from "../apps/web/src/client/client-core.ts";
+import { ClientCore, S2C } from "../apps/web/src/client/client-core.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
 import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
 import { encodeArchive } from "../apps/web/src/shared/world-archive.ts";
@@ -2485,7 +2485,34 @@ async function armor() {
 }
 
 async function sleeping() {
-	const { page, errors } = await open(`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`);
+	const { page, errors } = await open(
+		`server=local&world=e2e-sleep-${run}&mode=creative&gen=flat&seed=2026&view=2&time=18000`,
+		"/play.html", () => {
+			window.Worker = new Proxy(window.Worker, {
+				construct(Worker, args) {
+					const worker = Reflect.construct(Worker, args);
+					worker.addEventListener("message", ({ data }) => {
+						const watch = window.__doorUpdates;
+						if (!watch || data?.type !== "packets") return;
+						for (const buffer of data.list) {
+							const packet = new DataView(buffer);
+							if (packet.getUint8(0) !== watch.packetId) continue;
+							const [x, y, z] = watch.pos;
+							const half = packet.getInt32(5) - y;
+							if (packet.getInt32(1) !== x || packet.getInt32(9) !== z || (half !== 0 && half !== 1)) continue;
+							// The block-state VarInt follows the three i32 coordinates.
+							let state = 0;
+							for (let i = 13, shift = 0; i < packet.byteLength; i++, shift += 7) {
+								state |= (packet.getUint8(i) & 0x7f) << shift;
+							}
+							watch.states[half] = state;
+						}
+					});
+					return worker;
+				},
+			});
+		},
+	);
 	try {
 		// Start as soon as the spawn terrain arrives. Creative mobs do not pursue
 		// the player and hostiles spawn in a ring well outside the bed's range.
@@ -2576,11 +2603,19 @@ async function sleeping() {
 		await resumePointerLock(page, "door: resume after selecting the door");
 
 		const door = [sx - 1, y, z + 2];
-		const waitForDoor = open => page.waitForFunction(([x, y, z], open) => {
-			const api = window.__mc;
-			return ["lower", "upper"].every((half, dy) =>
-				api.stateName(api.getBlock(x, y + dy, z)) === `oak_door[facing=east,half=${half},open=${open}]`);
-		}, {}, door, open);
+		const clickAndWaitForDoor = async open => {
+			await page.evaluate((pos, packetId) => {
+				window.__doorUpdates = { pos, packetId, states: [null, null] };
+			}, door, S2C.BlockUpdate);
+			await rightClick();
+			await page.waitForFunction(([x, y, z], open) => {
+				const api = window.__mc;
+				return ["lower", "upper"].every((half, dy) => {
+					const state = api.stateId(`oak_door[facing=east,half=${half},open=${open}]`);
+					return window.__doorUpdates.states[dy] === state && api.getBlock(x, y + dy, z) === state;
+				});
+			}, {}, door, open);
+		};
 		const aimDoor = async ground => {
 			await page.mouse.move(640, 360);
 			await page.evaluate(([x, y, z], ground) => {
@@ -2590,13 +2625,11 @@ async function sleeping() {
 			}, door, ground);
 		};
 		await aimDoor(true);
-		await rightClick();
-		await waitForDoor(false);
+		await clickAndWaitForDoor(false);
 		await aimDoor(false);
-		await rightClick();
-		await waitForDoor(true);
-		await rightClick();
-		await waitForDoor(false);
+		await clickAndWaitForDoor(true);
+		await clickAndWaitForDoor(false);
+		await page.evaluate(() => { delete window.__doorUpdates; });
 		check(true, "door: right-click places, opens, and closes both halves");
 
 		await page.keyboard.press("KeyE");
@@ -4691,7 +4724,10 @@ async function pvp() {
 				await b.page.waitForFunction(tick => window.__mc.stats().server?.gameTime >= tick + 20,
 					{ timeout: 10000, polling: 50 }, tick);
 				const after = await b.page.evaluate(() => window.__mc.stats());
-				check(after.health === before.health, "pvp: a creative left click leaves the other player's health unchanged");
+				// The survival hit left the victim injured, so natural regeneration may add health
+				// during this window. Only a drop would mean the creative click dealt damage.
+				check(after.health >= before.health, "pvp: a creative left click does not lower the other player's health",
+					`${before.health} -> ${after.health}`);
 			}
 		}
 		const errors = [...a.errors, ...b.errors];

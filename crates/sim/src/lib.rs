@@ -879,17 +879,23 @@ impl Server {
         self.biome_at_position(self.client_position(id).unwrap_or(self.spawn))
     }
 
-    fn biome_at_position(&self, [x, _, z]: [f64; 3]) -> &'static str {
-        let biome = match &self.terrain {
-            Some(t) => t.biome_at(x.floor() as i32, z.floor() as i32),
-            None => worldgen::biome_at(
-                self.generator,
-                self.seed,
-                x.floor() as i32,
-                z.floor() as i32,
-            ),
-        };
+    fn biome_at_position(&self, pos: [f64; 3]) -> &'static str {
+        let biome =
+            Self::biome_id_at_position(self.terrain.as_ref(), self.generator, self.seed, pos);
         world::biomes::BIOMES[biome as usize].name
+    }
+
+    fn biome_id_at_position(
+        terrain: Option<&worldgen::TerrainGenerator>,
+        generator: Generator,
+        seed: i64,
+        [x, _, z]: [f64; 3],
+    ) -> world::biomes::BiomeId {
+        let (x, z) = (x.floor() as i32, z.floor() as i32);
+        match terrain {
+            Some(terrain) => terrain.biome_at(x, z),
+            None => worldgen::biome_at(generator, seed, x, z),
+        }
     }
 
     pub fn client_count(&self) -> usize {
@@ -1615,14 +1621,26 @@ impl Server {
                     result
                 } else if matches!(client.inventory.screen, inventory::Screen::Trading { .. }) {
                     self.click_trade(id, slot, button, shift)
-                } else if matches!(client.inventory.screen, inventory::Screen::JobSite { .. }) {
-                    client.inventory.click_job_site(
-                        slot,
-                        button,
-                        shift,
-                        self.game_time,
-                        bookshelves,
-                    )
+                } else if let inventory::Screen::JobSite { kind, .. } = client.inventory.screen {
+                    if slot == 50
+                        && button <= 1
+                        && kind == JobSite::Lectern
+                        && client
+                            .inventory
+                            .job_result(kind, self.game_time, bookshelves)
+                            != client.lectern_preview
+                    {
+                        // The inventory update below sends the changed preview.
+                        Ok(())
+                    } else {
+                        client.inventory.click_job_site(
+                            slot,
+                            button,
+                            shift,
+                            self.game_time,
+                            bookshelves,
+                        )
+                    }
                 } else {
                     client.inventory.click(slot, button, shift)
                 };
@@ -1920,26 +1938,26 @@ impl Server {
     }
 
     fn drop_block_contents(&mut self, pos: [i32; 3], old: u16) {
-        if FurnaceKind::for_block(old).is_some() {
+        let screen = if FurnaceKind::for_block(old).is_some() {
             if let Some(furnace) = self.furnaces.remove(&pos) {
                 self.drop_container_slots(pos, furnace.slots);
             }
+            inventory::Screen::Furnace { pos }
         } else if is_storage_container(old) {
             if let Some(chest) = self.chests.remove(&pos) {
                 self.drop_container_slots(pos, chest);
             }
-            if is_barrel(old) {
-                let viewers: Vec<_> = self
-                    .clients
-                    .iter()
-                    .filter_map(|(&id, client)| {
-                        (client.inventory.screen == inventory::Screen::Chest { pos }).then_some(id)
-                    })
-                    .collect();
-                for id in viewers {
-                    self.return_crafting(id);
-                }
-            }
+            inventory::Screen::Chest { pos }
+        } else {
+            return;
+        };
+        let viewers: Vec<_> = self
+            .clients
+            .iter()
+            .filter_map(|(&id, client)| (client.inventory.screen == screen).then_some(id))
+            .collect();
+        for id in viewers {
+            self.return_crafting(id);
         }
     }
 
@@ -4573,6 +4591,90 @@ mod tests {
                 .inventory
                 .set(0, Some(stack))
                 .unwrap();
+        }
+    }
+
+    #[test]
+    fn door_placement_at_the_build_ceiling_requires_space_for_both_halves() {
+        let (mut server, [x, _, z]) = survival();
+        let stack = Stack {
+            item: items::for_block(blocks::OAK_DOOR).unwrap(),
+            count: 1,
+            damage: 0,
+        };
+        let top = MIN_Y + HEIGHT - 1;
+        let client = server.clients.get_mut(&1).unwrap();
+        client.pos[1] = f64::from(top - 2);
+        client.inventory.set(0, Some(stack)).unwrap();
+
+        server
+            .world
+            .set_block(x, top - 1, z + 1, blocks::STONE)
+            .unwrap();
+        edit(&mut server, [x, top, z + 1], blocks::OAK_DOOR);
+        server.tick();
+        assert_eq!(server.get_block(x, top, z + 1), Some(blocks::AIR));
+        assert_eq!(server.clients[&1].inventory.selected_stack(), Some(stack));
+
+        server
+            .world
+            .set_block(x, top - 1, z + 1, blocks::AIR)
+            .unwrap();
+        server
+            .world
+            .set_block(x, top - 2, z + 1, blocks::STONE)
+            .unwrap();
+        edit(&mut server, [x, top - 1, z + 1], blocks::OAK_DOOR);
+        server.tick();
+        let lower = server.get_block(x, top - 1, z + 1).unwrap();
+        assert!(matches!(
+            blocks::door_facing_half_open(lower),
+            Some((_, false, false))
+        ));
+        assert_eq!(server.get_block(x, top, z + 1), Some(lower + 2));
+        assert_eq!(server.clients[&1].inventory.selected_stack(), None);
+    }
+
+    #[test]
+    fn same_tick_container_replacement_closes_all_old_viewers() {
+        for (old, replacement) in [
+            (blocks::BLAST_FURNACE, blocks::SMOKER),
+            (blocks::CHEST, blocks::BARREL),
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 1, y, z];
+            server.edit_block(1, pos, old, false, false, true);
+            for id in [1, 2] {
+                if id == 2 {
+                    server.connect(2);
+                    let pos = server.clients[&1].pos;
+                    let viewer = server.clients.get_mut(&2).unwrap();
+                    viewer.joined = true;
+                    viewer.pos = pos;
+                }
+                server.apply(id, C2S::UseBlock { x: x + 1, y, z });
+            }
+            let furnace = old == blocks::BLAST_FURNACE;
+            let screen = if furnace {
+                inventory::Screen::Furnace { pos }
+            } else {
+                inventory::Screen::Chest { pos }
+            };
+            if furnace {
+                server.set_workstation_state(pos, old + 1);
+            }
+            for id in [1, 2] {
+                assert_eq!(server.clients[&id].inventory.screen, screen);
+            }
+            server.break_exploded_block(pos, false);
+            server.edit_block(1, pos, replacement, false, false, true);
+            for id in [1, 2] {
+                assert_eq!(
+                    server.clients[&id].inventory.screen,
+                    inventory::Screen::None
+                );
+                assert!(server.clients[&id].inventory_dirty);
+            }
         }
     }
 

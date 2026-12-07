@@ -437,8 +437,15 @@ impl Building {
         } else {
             *upper
         };
-        ((floor - plaza_y).abs() <= 12 && heights[1..].iter().all(|&y| (y - floor).abs() <= 4))
-            .then_some(floor)
+        if (floor - plaza_y).abs() > 12 || heights[1..].iter().any(|&y| (y - floor).abs() > 4) {
+            return None;
+        }
+        // The hall's leveled apron meets the plaza directly.
+        Some(if self.kind == Kind::Hall {
+            floor.clamp(plaza_y - 1, plaza_y + 1)
+        } else {
+            floor
+        })
     }
 
     pub(super) fn build(
@@ -548,6 +555,10 @@ impl Building {
         }
         for &[u, v] in self.chests() {
             piece.set(u, 1, v, CHEST);
+        }
+        // The hall already has a level approach across its apron.
+        if self.kind == Kind::Hall {
+            return;
         }
         for p in self.steps().filter(|&p| clip.contains(p)) {
             let top = surface(p);

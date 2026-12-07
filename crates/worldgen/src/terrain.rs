@@ -2375,7 +2375,7 @@ mod tests {
 
     #[test]
     fn villages2_reference_fingerprint() {
-        assert_eq!(villages2_fingerprint(2026), 0x5c47096ef4522f1e);
+        assert_eq!(villages2_fingerprint(2026), 0xcdaf8107df3fdb80);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {

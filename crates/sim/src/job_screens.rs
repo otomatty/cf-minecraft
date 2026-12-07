@@ -577,8 +577,13 @@ mod tests {
             .world
             .set_block(4, -58, 2, blocks::BOOKSHELF)
             .unwrap(); // Outside.
+        let repaired = Some(worn("iron_pickaxe", 1, 95));
+        check_preview(&send(&mut server, 1, click(50)), repaired);
+        assert_eq!(inv(&server).cursor, None);
+        assert_eq!(inv(&server).table[0], Some(tool));
+        assert_eq!(inv(&server).lectern_last_use, None);
         check_preview(&send(&mut server, 1, click(50)), None);
-        assert_eq!(inv(&server).cursor, Some(worn("iron_pickaxe", 1, 95)));
+        assert_eq!(inv(&server).cursor, repaired);
         let last = inv(&server).lectern_last_use.unwrap();
         send(&mut server, 1, click(0)); // Put the repaired tool in the inventory.
         send(&mut server, 1, C2S::CloseInventory);
@@ -612,10 +617,29 @@ mod tests {
                     .unwrap();
             }
         }
+        check_preview(
+            &send(&mut server, 1, click(50)),
+            Some(worn("iron_pickaxe", 1, 24)),
+        );
+        for z in [-2, 2] {
+            for x in -1..=3 {
+                server.world.set_block(x, -59, z, blocks::AIR).unwrap();
+            }
+        }
+        server.world.set_block(3, -59, 1, blocks::AIR).unwrap();
+        let revised = Some(worn("iron_pickaxe", 1, 29));
+        check_preview(&send(&mut server, 1, click(50)), revised);
+        assert_eq!(inv(&server).cursor, None);
+        assert_eq!(inv(&server).table[0], Some(tool));
+        assert_eq!(inv(&server).lectern_last_use, Some(last));
         send(&mut server, 1, click(50));
-        assert_eq!(inv(&server).cursor, Some(worn("iron_pickaxe", 1, 24)));
+        assert_eq!(inv(&server).cursor, revised);
         assert_eq!(inv(&server).table[0], None);
 
+        server
+            .world
+            .set_block(3, -59, 1, blocks::BOOKSHELF)
+            .unwrap();
         join(&mut server, 2, None);
         let client = server.clients.get_mut(&2).unwrap();
         client.inventory.set(0, Some(tool)).unwrap();

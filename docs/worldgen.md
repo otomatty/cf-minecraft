@@ -361,7 +361,7 @@ seed=2026 の native 固定値は
 **`d8a5af4b4cc23828`**。`native-server terrain [seed]` と WASM の
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
 方式 3 の `terrain2_fingerprint(2026)` は #149 と同じ **`02aeef975cb69b49`**。Terrain と同じ 49 チャンクの後に、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) を走査する。
-方式 4 の `villages_fingerprint(2026)` は **`fe2a16c472f239fe`**、方式 5 の `villages2_fingerprint(2026)` は **`5c47096ef4522f1e`**。どちらも方式 3 の走査範囲に各方式の最寄りの村の周辺 13 チャンクを重複なく追加する。村の範囲は [村の生成](villages.md) を参照。
+方式 4 の `villages_fingerprint(2026)` は **`fe2a16c472f239fe`**、方式 5 の `villages2_fingerprint(2026)` は **`cdaf8107df3fdb80`**。どちらも方式 3 の走査範囲に各方式の最寄りの村の周辺 13 チャンクを重複なく追加する。村の範囲は [村の生成](villages.md) を参照。
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で方式 3 の値を取得できる。方式 4 は `native-server villages [seed]`、WASM の `server_villages_fingerprint`、TypeScript の `villagesFingerprint` を使う。方式 5 は `native-server villages2 [seed]`、WASM の `server_villages2_fingerprint`、TypeScript の `villages2Fingerprint` を使う。サーバー WASM とホスト間の ABI は 14。
 `pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2・Terrain2+Villages・Terrain2+Villages2 の一致を検査する。

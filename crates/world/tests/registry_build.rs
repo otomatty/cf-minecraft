@@ -8,7 +8,12 @@ const BLOCKS: &str = include_str!("../../../data/registry/blocks.toml");
 const BIOMES: &str = include_str!("../../../data/registry/biomes.toml");
 const LOOT: &str = include_str!("../../../data/registry/loot.toml");
 const TRADES: &str = include_str!("../../../data/registry/trades.toml");
+const VILLAGE_PROFESSIONS: &str = include_str!("../../../data/registry/village_professions.toml");
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+fn default_village_professions() -> &'static str {
+    VILLAGE_PROFESSIONS.split_once("[[groups]]").unwrap().0
+}
 
 // Exercise the exact build pipeline without changing checked-in data.
 fn generate_fixture(blocks: &str, biomes: &str) -> Result<String, String> {
@@ -59,7 +64,15 @@ fn generate_loot_fixture(
     smelting: &str,
     loot: &str,
 ) -> Result<String, String> {
-    generate_trades_fixture(blocks, biomes, items, recipes, smelting, loot, TRADES)
+    generate_trades_fixture(
+        blocks,
+        biomes,
+        items,
+        recipes,
+        smelting,
+        loot,
+        (TRADES, default_village_professions()),
+    )
 }
 
 fn generate_trades_fixture(
@@ -69,7 +82,7 @@ fn generate_trades_fixture(
     recipes: &str,
     smelting: &str,
     loot: &str,
-    trades: &str,
+    (trades, village_professions): (&str, &str),
 ) -> Result<String, String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
         "../../target/registry-test-{}-{}",
@@ -84,6 +97,7 @@ fn generate_trades_fixture(
     fs::write(dir.join("smelting.toml"), smelting).unwrap();
     fs::write(dir.join("loot.toml"), loot).unwrap();
     fs::write(dir.join("trades.toml"), trades).unwrap();
+    fs::write(dir.join("village_professions.toml"), village_professions).unwrap();
     let output = std::process::Command::new(env!("REGISTRY_BUILD_SCRIPT"))
         .arg("--registry-fixture")
         .arg(&dir)
@@ -906,9 +920,92 @@ fn trades_reject_unknown_items_and_invalid_counts() {
             include_str!("../../../data/registry/recipes.toml"),
             include_str!("../../../data/registry/smelting.toml"),
             LOOT,
-            &TRADES.replacen(from, to, 1),
+            (&TRADES.replacen(from, to, 1), default_village_professions()),
         )
         .unwrap_err();
         assert!(error.contains(message), "{error}");
     }
+}
+
+#[test]
+fn village_professions_validate_weights_groups_and_biomes() {
+    let defaults = default_village_professions();
+    let weights = defaults.split_once("[default]").unwrap().1;
+    let group = |name, biomes| {
+        format!("\n[[groups]]\nname = \"{name}\"\nbiomes = [{biomes}]\n[groups.weights]{weights}")
+    };
+    let desert = group("desert", "\"dune_waste\"");
+    let valid = format!("{defaults}{desert}");
+    let generate = |professions: &str| {
+        generate_trades_fixture(
+            BLOCKS,
+            BIOMES,
+            include_str!("../../../data/registry/items.toml"),
+            include_str!("../../../data/registry/recipes.toml"),
+            include_str!("../../../data/registry/smelting.toml"),
+            LOOT,
+            (TRADES, professions),
+        )
+    };
+    generate(&valid).unwrap();
+    for (data, expected) in [
+        (
+            valid.replacen("armorer = 4", "armorer = 0", 1),
+            "weight must be in 1..=10",
+        ),
+        (
+            format!(
+                "{defaults}{}",
+                desert.replace("armorer = 4", "armorer = 11")
+            ),
+            "weight must be in 1..=10",
+        ),
+        (
+            valid.replace("dune_waste", "missing"),
+            "unknown biome missing",
+        ),
+        (
+            valid.replace("dune_waste", "dry_sands"),
+            "must be a generator 3 Land, Highland or Mountain biome",
+        ),
+        (
+            valid.replace("dune_waste", "river_run"),
+            "must be a generator 3 Land, Highland or Mountain biome",
+        ),
+        (
+            format!("{valid}{}", group("other", "\"dune_waste\"")),
+            "duplicate biome dune_waste",
+        ),
+        (
+            format!("{valid}{}", group("desert", "\"tundra_flat\"")),
+            "duplicate group name desert",
+        ),
+        (
+            valid.replacen("armorer = 4\n", "", 1),
+            "missing profession armorer",
+        ),
+        (format!("{valid}unknown = 4\n"), "unknown professions"),
+    ] {
+        let error = generate(&data).unwrap_err();
+        assert!(
+            error.contains("village_professions.toml:") && error.contains(expected),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn village_professions_use_trade_order_and_default_for_unlisted_ids() {
+    use world::{biomes::BIOMES, village_professions::weights};
+
+    let id = |name| BIOMES.iter().position(|biome| biome.name == name).unwrap() as u16;
+    assert_eq!(
+        weights(id("dune_waste")),
+        &[3, 3, 3, 3, 5, 2, 6, 9, 4, 1, 1, 4, 9]
+    );
+    assert_eq!(
+        weights(id("flower_lea")),
+        &[4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 6, 6, 4]
+    );
+    assert_eq!(weights(u16::MAX), weights(id("flower_lea")));
 }

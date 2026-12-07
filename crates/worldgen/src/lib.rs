@@ -32,6 +32,8 @@ pub enum Generator {
 }
 
 impl Generator {
+    pub const MAX_ID: u8 = Self::Terrain2VillagesV2 as u8;
+
     pub fn from_id(id: u32) -> Self {
         match id {
             0 => Generator::Flat,

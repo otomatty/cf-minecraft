@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use protocol::{VillagerBiome, VillagerProfession, S2C};
 use world::io::{DecodeError, Reader, Writer};
+use world::village_professions::{self, PROFESSIONS};
 
 use super::*;
 
@@ -139,21 +140,11 @@ impl Villager {
         h.u8(u8::from(self.detouring));
     }
 
-    fn goal(
-        &self,
-        seed: i64,
-        id: u32,
-        time: i64,
-        night: bool,
-        partner_pos: Option<[f64; 2]>,
-    ) -> ([f64; 2], f64) {
+    fn goal(&self, seed: i64, id: u32, time: i64, night: bool) -> ([f64; 2], f64) {
         let home = [self.home[0], self.home[2]];
         let phase = (time.div_euclid(WALK_PHASE) + i64::from(id & 1)).rem_euclid(2);
         if night {
             return (home, STOP_DISTANCE_SQUARED);
-        }
-        if let Some(partner_pos) = partner_pos {
-            return (partner_pos, 2.25);
         }
         if let Some([x, _, z]) = self.plaza {
             if phase == 1 || self.workplace.is_none() {
@@ -213,16 +204,25 @@ pub(super) fn clothing_biome(name: &str) -> VillagerBiome {
     }
 }
 
+fn profession_weight(weights: &[u8; PROFESSIONS], profession: VillagerProfession) -> f64 {
+    // The profession IDs follow trade order, starting at 1 for Armorer.
+    match profession {
+        VillagerProfession::Unemployed => 1.0,
+        _ => f64::from(weights[profession as usize - 1]),
+    }
+}
+
 fn find_workplace(
     world: &World,
     [x, y, z]: [f64; 3],
     claimed: &BTreeMap<[i32; 3], WorkplaceClaim>,
+    weights: &[u8; PROFESSIONS],
 ) -> Option<Workplace> {
     let x_range = (x - JOB_RADIUS - 0.5).ceil() as i32..=(x + JOB_RADIUS - 0.5).floor() as i32;
     let z_range = (z - JOB_RADIUS - 0.5).ceil() as i32..=(z + JOB_RADIUS - 0.5).floor() as i32;
     let min_y = ((y - JOB_HEIGHT).ceil() as i32).max(MIN_Y);
     let max_y = ((y + JOB_HEIGHT).floor() as i32).min(MIN_Y + HEIGHT - 1);
-    let mut best: Option<(f64, Workplace)> = None;
+    let mut best: Option<(f64, f64, Workplace)> = None;
     for bx in x_range {
         let dx = f64::from(bx) + 0.5 - x;
         for bz in z_range.clone() {
@@ -238,21 +238,23 @@ fn find_workplace(
                 let dy = f64::from(by) - y;
                 let distance = horizontal + dy * dy;
                 let pos = [bx, by, bz];
-                if best
-                    .is_some_and(|(old, job)| distance > old || (distance == old && pos >= job.pos))
-                {
-                    continue;
-                }
                 let state = chunk.get((bx & 15) as usize, by, (bz & 15) as usize);
                 if let Some(profession) =
                     profession_for_block(state).filter(|_| !claimed.contains_key(&pos))
                 {
-                    best = Some((distance, Workplace { pos, profession }));
+                    let weight = profession_weight(weights, profession);
+                    if best.is_none_or(|(old_distance, old_weight, job)| {
+                        let score = distance * old_weight;
+                        let old_score = old_distance * weight;
+                        score < old_score || (score == old_score && pos < job.pos)
+                    }) {
+                        best = Some((distance, weight, Workplace { pos, profession }));
+                    }
                 }
             }
         }
     }
-    best.map(|(_, workplace)| workplace)
+    best.map(|(_, _, workplace)| workplace)
 }
 
 impl Mob {
@@ -262,18 +264,24 @@ impl Mob {
         id: u32,
         time: i64,
         night: bool,
-        partner_pos: Option<[f64; 2]>,
+        partner_pos: Option<[f64; 3]>,
     ) {
-        let pos @ [x, _, z] = self.pos();
+        let pos @ [x, y, z] = self.pos();
         let villager = self.villager.as_mut().unwrap();
         if matches!(self.ai, Wander::Fleeing { .. }) {
             villager.last_goal = None;
             return;
         }
-        let (goal, stop) = villager.goal(seed, id, time, night, partner_pos);
+        let (goal, stop) = match partner_pos {
+            Some([px, py, pz]) => (
+                [px, pz],
+                breeding::BREED_DISTANCE_SQUARED - (y - py).powi(2),
+            ),
+            None => villager.goal(seed, id, time, night),
+        };
         let distance = distance_squared(pos, [goal[0], 0.0, goal[1]]);
         let same_goal = villager.last_goal == Some(goal);
-        if distance <= stop {
+        if distance <= stop || distance == 0.0 {
             villager.last_goal = None;
             self.stop();
             return;
@@ -458,7 +466,19 @@ impl Server {
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
-                villager.workplace = find_workplace(&self.world, pos, &self.workplace_claims);
+                let weights = if self.generator == worldgen::Generator::Terrain2VillagesV2 {
+                    let biome = Self::biome_id_at_position(
+                        self.terrain.as_ref(),
+                        self.generator,
+                        self.seed,
+                        pos,
+                    );
+                    village_professions::weights(biome)
+                } else {
+                    &[1; PROFESSIONS]
+                };
+                villager.workplace =
+                    find_workplace(&self.world, pos, &self.workplace_claims, weights);
                 if let Some(job) = villager.workplace {
                     villager.trading.reset_stock(job.profession);
                     self.workplace_claims.insert(
@@ -866,6 +886,39 @@ mod tests {
     }
 
     #[test]
+    fn loading_a_deferred_workplace_release_marks_the_reservation_for_saving() {
+        let mut server = flat();
+        server.generate_now(1, 0);
+        server.spawn_mob(MobKind::Villager, [15.5, -60.0, 4.5]);
+        let [x, y, z] = [16, -60, 4];
+        server.world.set_block(x, y, z, blocks::LECTERN).unwrap();
+        tick_at(&mut server, 1, 6000);
+        assert_eq!(villager(&server, 1).workplace.unwrap().pos, [x, y, z]);
+        let mut saved = BTreeMap::new();
+        while let Some((cx, cz, bytes)) = server.take_dirty() {
+            saved.insert((cx, cz), bytes);
+        }
+        server.world.chunks.remove(&(1, 0)).unwrap();
+        server.forget_villager_chunk((1, 0));
+        let mob = server.mobs.remove(&1).unwrap();
+        server.drop_mob_loot(1, mob, false);
+        assert_eq!(server.take_requests(), [(1, 0)]);
+        assert!(server.load_chunk(1, 0, &saved[&(1, 0)]));
+        for _ in 0..2 {
+            let (cx, cz, bytes) = server.take_dirty().unwrap();
+            saved.insert((cx, cz), bytes);
+        }
+
+        let mut restored = Server::new(2026, Generator::Flat);
+        for ((cx, cz), bytes) in saved {
+            assert!(restored.load_chunk(cx, cz, &bytes));
+        }
+        assert!(restored.mobs.is_empty());
+        assert!(restored.workplace_claims.is_empty());
+        assert_eq!(restored.world.get_block(x, y, z), Some(blocks::LECTERN));
+    }
+
+    #[test]
     fn villagers_claim_closest_free_workplaces_and_lose_replaced_jobs() {
         let mut server = flat();
         server.spawn_mob(MobKind::Villager, [4.5, -60.0, 4.5]);
@@ -926,6 +979,79 @@ mod tests {
             VillagerProfession::Unemployed
         );
         assert!(!server.workplace_claims.contains_key(&near));
+    }
+
+    /// A desert column near the origin, where stonemasons outweigh fishermen nine to one.
+    fn desert_column() -> [i32; 2] {
+        let probe = Server::new(2026, Generator::Terrain2VillagesV2);
+        (0..64)
+            .flat_map(|i| (0..64).map(move |j| [i * 64 - 2048, j * 64 - 2048]))
+            .find(|&[x, z]| {
+                probe.biome_at_position([f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5])
+                    == "dune_waste"
+            })
+            .expect("a desert column near the origin")
+    }
+
+    /// A village-world server with a barrel next to `[x, 280, z]` and a stonecutter one block farther.
+    fn desert_workplaces(generator: Generator, [x, z]: [i32; 2]) -> Server {
+        let mut server = Server::new(2026, generator);
+        server.generate_now(x >> 4, z >> 4);
+        server.generate_now((x + 2) >> 4, z >> 4);
+        server.world.set_block(x + 1, 280, z, blocks::BARREL);
+        server.world.set_block(x + 2, 280, z, blocks::STONECUTTER);
+        server
+    }
+
+    #[test]
+    fn village_world_villagers_prefer_a_favored_workplace_over_a_closer_one() {
+        let [x, z] = desert_column();
+        let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
+        let near = [x + 1, 280, z];
+        let far = [x + 2, 280, z];
+        for (generator, expected) in [
+            (Generator::Terrain2VillagesV2, far),
+            (Generator::Terrain2Villages, near),
+            (Generator::Terrain2, near),
+            (Generator::Flat, near),
+        ] {
+            let mut server = desert_workplaces(generator, [x, z]);
+            let id = server.next_entity_id;
+            server.spawn_mob(MobKind::Villager, pos);
+            tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
+            assert_eq!(
+                villager(&server, id).workplace.unwrap().pos,
+                expected,
+                "{generator:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn grown_children_choose_workplaces_by_the_same_weights() {
+        let [x, z] = desert_column();
+        let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
+        let mut server = desert_workplaces(Generator::Terrain2VillagesV2, [x, z]);
+        let id = server.spawn_child_villager(pos, pos, None).unwrap();
+        tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
+        assert!(villager(&server, id).workplace.is_none());
+        server
+            .mobs
+            .get_mut(&id)
+            .unwrap()
+            .villager
+            .as_mut()
+            .unwrap()
+            .growth = 0;
+        tick_at(
+            &mut server,
+            JOB_INTERVAL + i64::from(id) % JOB_INTERVAL,
+            6000,
+        );
+        assert_eq!(
+            villager(&server, id).workplace.unwrap().pos,
+            [x + 2, 280, z]
+        );
     }
 
     #[test]

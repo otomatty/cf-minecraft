@@ -113,11 +113,11 @@ export function placementState(
 			? [0, 3, 1, 2][quadrant] * (facingStride ?? 4) : [2, 4, 0, 6][quadrant];
 	}
 	if (block.name === "barrel") state += (hit.face < 2 ? hit.face ^ 1 : hit.face) * 2;
-	if (door && getBlock(x, y + 1, z) !== 0) return null;
+	if (door && (y < MIN_Y || y >= maxBuildY || getBlock(x, y + 1, z) !== 0)) return null;
 	if (slab || stairs) state += hit.face === 0 || (hit.face > 1 && hit.hitY >= 0.5) ? 1 : 0;
 	if (slab && registry[current]?.first === block.first && current < block.first + 2 && current !== state) {
 		state = block.first + 2;
-	} else if (!["air", "water", "flowing_water"].includes(currentName)) {
+	} else if (!["air", "water", "flowing_water"].includes(currentName) && !(door && currentName === "short_grass")) {
 		return null;
 	}
 	if (block.model === "cross") {

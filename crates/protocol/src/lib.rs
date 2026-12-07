@@ -9,6 +9,8 @@ use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
 pub const PROTOCOL_VERSION: u32 = 45;
+/// Maximum generator ID accepted by the cartography map packet.
+pub const MAX_GENERATOR_ID: u8 = 5;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
 pub const SCREEN_SMOKER: u8 = 5;
 pub const SCREEN_BARREL: u8 = 6;
@@ -1592,7 +1594,10 @@ impl S2C {
             }
             id::S2C_CARTOGRAPHY_MAP => {
                 let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
-                if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+                if generator > MAX_GENERATOR_ID
+                    || x.unsigned_abs() > 30_000_000
+                    || z.unsigned_abs() > 30_000_000
+                {
                     return Err(DecodeError);
                 }
                 S2C::CartographyMap { generator, x, z }
@@ -3028,8 +3033,16 @@ mod tests {
         for end in 0..bytes.len() {
             assert!(S2C::decode(&bytes[..end]).is_err());
         }
+        for generator in [4, 5] {
+            let village = S2C::CartographyMap {
+                generator,
+                x: -412,
+                z: 87,
+            };
+            assert_eq!(S2C::decode(&village.encode()), Ok(village));
+        }
         let mut bad = bytes;
-        bad[1] = 4;
+        bad[1] = MAX_GENERATOR_ID + 1;
         assert!(S2C::decode(&bad).is_err());
         bad[1] = 0;
         bad[2..6].copy_from_slice(&i32::MIN.to_be_bytes());

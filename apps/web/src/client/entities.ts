@@ -473,9 +473,8 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 			return { model, layer: model.layer, overlays: [models.babyVillagerBiomes[mob.villagerBiome ?? 0]] };
 		}
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
-		const overlays = mob.kind === 10 && mob.profession ? [
-			models.villagerBiomes[mob.villagerBiome ?? 0], models.villagerProfessions[mob.profession - 1],
-		] : [];
+		const overlays = mob.kind === 10 ? [models.villagerBiomes[mob.villagerBiome ?? 0]] : [];
+		if (mob.kind === 10 && mob.profession) overlays.push(models.villagerProfessions[mob.profession - 1]);
 		return { model, overlays, layer: model.layer + (model.layer && mob.kind === 3 && !mob.sheared ? mob.woolColor ?? 0 : 0) };
 	});
 	const out = new Float32Array(draws.reduce((sum, { model, overlays }) => sum + model.floats * (1 + overlays.filter(layer => layer !== undefined).length), 0));
