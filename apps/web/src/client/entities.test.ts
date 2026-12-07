@@ -812,26 +812,26 @@ test("WASM mob records track hurt, yaw and previous position and clear on remova
 	const position = [29999998.25, 1, -3.5], moved = [29999998.5, 1, -3.5];
 	const spawn = packet(S2C.MobSpawn, position, 0, 0);
 	assert.equal(core.packet(spawn), S2C.MobSpawn);
-	assert.deepEqual(core.mobs, [{ id, kind: 0, position, previous: position, yaw: 0, hurt: 0, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0 }]);
+	assert.deepEqual(core.mobs, [{ id, kind: 0, position, previous: position, yaw: 0, hurt: 0, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0, baby: false }]);
 	const entityPacket = new Uint8Array(5);
 	new DataView(entityPacket.buffer).setUint32(1, id);
 	entityPacket[0] = S2C.MobHurt;
 	assert.equal(core.packet(entityPacket), S2C.MobHurt);
 	assert.equal(core.packet(packet(S2C.MobMove, moved, 270)), S2C.MobMove);
-	assert.deepEqual(core.mobs, [{ id, kind: 0, position: moved, previous: position, yaw: 270, hurt: 1, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0 }]);
+	assert.deepEqual(core.mobs, [{ id, kind: 0, position: moved, previous: position, yaw: 270, hurt: 1, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0, baby: false }]);
 	assert.deepEqual([...core.encodeAttack(id)], [0x10, 0x80, 0, 0, 2]);
 	entityPacket[0] = S2C.EntityRemove;
 	core.packet(entityPacket);
 	assert.deepEqual(core.mobs, []);
 	assert.equal(core.packet(packet(S2C.MobSpawn, position, 90, 1)), S2C.MobSpawn);
-	assert.deepEqual(core.mobs, [{ id, kind: 1, position, previous: position, yaw: 90, hurt: 0, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0 }]);
+	assert.deepEqual(core.mobs, [{ id, kind: 1, position, previous: position, yaw: 90, hurt: 0, fuse: 0, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0, baby: false }]);
 	core.resetWorld();
 	assert.deepEqual(core.mobs, []);
 
 	assert.equal(core.packet(packet(S2C.MobSpawn, position, 90, 6)), S2C.MobSpawn);
 	const fusePacket = Uint8Array.of(S2C.MobFuse, ...entityPacket.subarray(1), 12);
 	assert.equal(core.packet(fusePacket), S2C.MobFuse);
-	assert.deepEqual(core.mobs, [{ id, kind: 6, position, previous: position, yaw: 90, hurt: 0, fuse: 12, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0 }]);
+	assert.deepEqual(core.mobs, [{ id, kind: 6, position, previous: position, yaw: 90, hurt: 0, fuse: 12, burning: false, woolColor: 0, sheared: false, profession: 0, villagerBiome: 0, baby: false }]);
 	fusePacket[5] = 0;
 	assert.equal(core.packet(fusePacket), S2C.MobFuse);
 	assert.equal(core.mobs[0].fuse, 0);
@@ -853,13 +853,18 @@ test("WASM mob records track hurt, yaw and previous position and clear on remova
 	assert.equal(core.packet(appearance), S2C.SheepAppearance);
 	assert.equal(core.mobs[0].sheared, false);
 	assert.equal(core.packet(packet(S2C.MobSpawn, position, 90, 10)), S2C.MobSpawn);
-	const clothing = Uint8Array.of(S2C.VillagerAppearance, ...entityPacket.subarray(1), 1, 6);
+	const clothing = Uint8Array.of(S2C.VillagerAppearance, ...entityPacket.subarray(1), 1, 6, 0);
 	assert.equal(core.packet(clothing), S2C.VillagerAppearance);
 	assert.equal(core.mobs[0].profession, 1);
 	assert.equal(core.mobs[0].villagerBiome, 6);
 	clothing[5] = 0;
+	clothing[7] = 1;
 	assert.equal(core.packet(clothing), S2C.VillagerAppearance);
 	assert.equal(core.mobs[0].profession, 0);
+	assert.equal(core.mobs[0].baby, true);
+	clothing[7] = 0;
+	assert.equal(core.packet(clothing), S2C.VillagerAppearance);
+	assert.equal(core.mobs[0].baby, false);
 	clothing[6] = 7;
 	assert.equal(core.packet(clothing), -1);
 	assert.deepEqual([...core.encodeUseEntity(id)], [0x13, 0x80, 0, 0, 2]);
@@ -889,6 +894,59 @@ test("villager fits its height, walks with crossed arms, and draws cutout job an
 			body.filter((_, index) => index % 9 === 3 || index % 9 === 4));
 		assert.notDeepEqual(overlay.filter((_, index) => index % 9 < 3), body.filter((_, index) => index % 9 < 3));
 	}
+});
+
+test("baby villagers use their own model, walk, and draw only their birth biome clothing", () => {
+	const mob: RenderMob = { kind: 10, baby: true, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 0], villagerBiome: 3 };
+	const still = mobVertices([mob], mob.position, 0);
+	const walking = mobVertices([{ ...mob, moving: true }], mob.position, quarterStride);
+	assert.equal(still.length, 8 * boxFloats);
+	assert.deepEqual(walking.subarray(0, 2 * boxFloats), still.subarray(0, 2 * boxFloats));
+	assert.notDeepEqual(walking.subarray(2 * boxFloats, 4 * boxFloats), still.subarray(2 * boxFloats, 4 * boxFloats));
+	assert.deepEqual(mobVertices([{ ...mob, profession: 1 }], mob.position, 0), still);
+	for (const [pass, key] of ["villager/baby", "villager/baby/biome_savanna"].entries()) {
+		const vertices = still.subarray(pass * 4 * boxFloats, (pass + 1) * 4 * boxFloats);
+		assert.ok(vertices.every((value, index) => index % 9 !== 6 || models.skins[value] === fixture.entities.get(key)!.texture));
+	}
+});
+
+test("a legacy pack halves the adult model and enlarges the head and nose around the head pivot", () => {
+	const asset = fixture.entities.get("villager")!;
+	const legacy = prepareEntityModels(new Map([["villager", asset]]));
+	const mob: RenderMob = { kind: 10, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 0] };
+	const adult = renderMobVertices(legacy, [mob], mob.position, 0);
+	const child = renderMobVertices(legacy, [{ ...mob, baby: true }], mob.position, 0);
+	assert.equal(child.length, adult.length);
+	const { scale, floor, centerZ } = legacy.mobs[10];
+	const pivot = [0, (24 - floor) * scale, centerZ * scale];
+	let offset = 0;
+	for (const bone of asset.bones) {
+		const head = bone.name === "head" || bone.parent === "head";
+		for (let cube = 0; cube < (bone.cubes?.length ?? 0); cube++) {
+			for (let i = 0; i < boxFloats; i += 9) for (let axis = 0; axis < 3; axis++) {
+				const at = offset + i + axis;
+				const expected = head ? pivot[axis] * 0.5 + (adult[at] - pivot[axis]) * 0.7 : adult[at] * 0.5;
+				assert.ok(Math.abs(child[at] - expected) < 1e-6, bone.name);
+			}
+			offset += boxFloats;
+		}
+	}
+	assert.equal(offset, child.length);
+});
+
+test("baby villager targeting and culling use the child hitbox", () => {
+	const adult = { id: 1, kind: 10, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 0] } satisfies RenderMob & { id: number };
+	const child = { ...adult, baby: true };
+	const dir = [0, 0, 1];
+	assert.deepEqual(aimedMob([0.2, 0.95, -2], dir, [child], 4), { id: child.id, distance: 1.8 });
+	for (const eye of [[0.201, 0.95, -2], [0.2, 0.951, -2]]) {
+		assert.equal(aimedMob(eye, dir, [child], 4), null);
+		assert.equal(aimedMob(eye, dir, [adult], 4)?.id, adult.id);
+	}
+	const planes = new Float32Array(24);
+	planes.set([0, 1, 0, -1.5]);
+	assert.equal(mobInFrustum(child, [0, 0, 0], planes), false);
+	assert.equal(mobInFrustum(adult, [0, 0, 0], planes), true);
 });
 
 test("zombie head uses the front of the 64×32 skin and the legs swing in opposite directions", () => {

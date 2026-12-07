@@ -2,7 +2,7 @@ import { loadOfficialPack, readOfficialPackSounds } from "../apps/web/test/offic
 import { decodeFsb } from "../apps/web/src/client/audio/fsb.ts";
 import { packSoundEvents } from "../apps/web/src/client/audio/pack-events.ts";
 import { effectNames, missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
-import { entityNames } from "../apps/web/src/client/mobs/catalog.ts";
+import { babyVillagerAssets, entityNames } from "../apps/web/src/client/mobs/catalog.ts";
 import { crc32 } from "../apps/web/src/shared/world-archive.ts";
 
 const referenceCrcs = new Map([
@@ -84,13 +84,15 @@ async function checkPack(path) {
 			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
 	])];
 	const art = [...packArtDimensions.keys()];
-	const required = [...names, ...art, ...entityNames, ...effectNames];
+	const visuals = [...entityNames, ...babyVillagerAssets, ...effectNames];
+	const required = [...names, ...art, ...visuals];
 	const missingEffects = effectNames.filter(name => !pack.effects.get(name)?.length);
-	const missingVisuals = [...missingEntityArt(pack).filter(name => !effectNames.includes(name)), ...missingEffects];
+	const missingVisuals = [...missingEntityArt(pack).filter(name => !effectNames.includes(name) && name !== "villager/baby"),
+		...babyVillagerAssets.filter(name => !pack.entities.has(name)), ...missingEffects];
 	report(pack.version, required, [...names.filter(name => !pack.tiles.has(name)),
 		...art.filter(path => !pack.art.has(path)).map(path => path + ".png"), ...missingVisuals]);
 	console.log(`Cracks, sky and HUD: ${pack.art.size}/${art.length}`);
-	for (const name of [...entityNames, ...effectNames]) {
+	for (const name of visuals) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
 	}
 	await checkSounds(file);

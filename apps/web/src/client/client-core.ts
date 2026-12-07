@@ -92,6 +92,7 @@ export interface ClientExports {
 	client_packet(ptr: number, len: number): number;
 	client_take_chat(): number;
 	client_take_explosion(): number;
+	client_take_villager_hearts(): number;
 	client_enc_chat(ptr: number, len: number): number;
 	client_predict_block(x: number, y: number, z: number, block: number): number;
 	client_seed(): bigint;
@@ -546,6 +547,13 @@ export class ClientCore {
 		if (bytes.length < 24) return null;
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		return [view.getFloat64(0), view.getFloat64(8), view.getFloat64(16)];
+	}
+
+	takeVillagerHearts(): { id: number; position: [number, number, number] } | null {
+		const bytes = this.out(this.x.client_take_villager_hearts());
+		if (bytes.length < 28) return null;
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		return { id: view.getUint32(0), position: [view.getFloat64(4), view.getFloat64(12), view.getFloat64(20)] };
 	}
 
 	takeChat(): ChatLine | null {

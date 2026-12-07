@@ -513,8 +513,25 @@ export function fixtureEntityEntries() {
 		entries.push(["resource_pack/models/entity/" + (name === "bat" ? "bat_v2" : "fixture_" + name) + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
 		const geometry = base ? { default: id, sheared: base } : { default: id };
+		const textures = { [name === "villager" ? "base" : "default"]: texture };
+		if (name === "villager") {
+			geometry.baby = "geometry.villager.baby";
+			textures.baby_base = "textures/entity/villager2/villager_baby";
+			const babyBones = [
+				{ name: "body", pivot: [0, 5, 0], cubes: [{ origin: [-2, 5, -1], size: [4, 4, 2], uv: [0, 0] }] },
+				{ name: "head", parent: "body", pivot: [0, 9, 0], cubes: [{ origin: [-3, 9, -3], size: [6, 6, 6], uv: [0, 8] }] },
+				...[-1, 1].map((x, i) => ({ name: `leg${i}`, parent: "body", pivot: [x, 5, 0],
+					cubes: [{ origin: [x - 1, 0, -1], size: [2, 5, 2], uv: [0, 22] }] })),
+			];
+			entries.push(["resource_pack/models/entity/fixture_villager_baby.geo.json", JSON.stringify({
+				"minecraft:geometry": [{
+					description: { identifier: geometry.baby, texture_width: 32, texture_height: 32 }, bones: babyBones,
+				}],
+			})]);
+			entries.push(["resource_pack/" + textures.baby_base + ".png", rgbaPng(32, 32, () => [147, 110, 80, 255])]);
+		}
 		if (name !== "alex") entries.push(["resource_pack/entity/" + (name === "villager" ? "villager_v2" : name) + ".entity.json", "// Original test entity\n" + JSON.stringify({
-			"minecraft:client_entity": { description: { textures: { [name === "villager" ? "base" : "default"]: texture }, geometry } },
+			"minecraft:client_entity": { description: { textures, geometry } },
 		})]);
 		const skinBones = base ? [...fixtureModels.sheared[2], ...originalBones] : originalBones;
 		const pixels = fixtureSkin(name, width, height, skinBones);
@@ -526,6 +543,8 @@ export function fixtureEntityEntries() {
 		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
 		entries.push([path + ".png", rgbaPng(64, 64, (x, y) =>
 			x < 28 && y >= 38 && y < 62 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
+		entries.push([path + "_baby.png", rgbaPng(32, 32, (x, y) =>
+			x < 12 && y < 6 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
 	}
 	for (const [index, key] of villagerProfessionAssets.entries()) {
 		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
@@ -548,11 +567,11 @@ export function fixtureEffects() {
 		if (y >= 16) return [85 + Math.floor(x / 8) * 35, 175, 238, 255];
 		return Array(3).fill(fixtureSmokeShades[(u + v + Math.floor(x / 8)) % 3]).concat(255);
 	});
-	const particle = uv => JSON.stringify({
+	const particle = (uv, sheetPath = texture, width = 32, height = 32) => JSON.stringify({
 		particle_effect: {
-			description: { basic_render_parameters: { texture } },
+			description: { basic_render_parameters: { texture: sheetPath } },
 			components: { "minecraft:particle_appearance_billboard": {
-				uv: { texture_width: 32, texture_height: 32, ...uv },
+				uv: { texture_width: width, texture_height: height, ...uv },
 			} },
 		},
 	});
@@ -577,6 +596,9 @@ export function fixtureEffects() {
 		["resource_pack/particles/lava_particle.json", particle(cell(16, 24))],
 		["resource_pack/particles/explosion_death.json", particle(flipbook([0, 8], [8, 0]))],
 		["resource_pack/particles/basic_bubble.json", particle(cell(24, 24))],
+		["resource_pack/textures/particle/particles.png", rgbaPng(128, 128, (x, y) =>
+			x < 8 && y >= 40 && y < 48 ? [218, 46, 86, 255] : [0, 0, 0, 0])],
+		["resource_pack/particles/heart.json", particle(cell(0, 40), "textures/particle/particles", 128, 128)],
 	];
 }
 

@@ -809,7 +809,7 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 	const old = sample(4000);
 	const pack: PackSounds = new Map([["random.click", [old]], [rainPackEvent, [old]], ["hit.stone", [old]],
 		["random.pop", [sample(49000)]], ["jump.stone", [old]], ["liquid.lavapop", [old]], ["place.stone", [old]],
-		["random.fizz", [sample(49000)]], ["game.player.attack.strong", [old]]]);
+		["random.fizz", [sample(49000)]], ["game.player.attack.strong", [old]], ["mob.villager.yes", [old]]]);
 	const audio = new GameAudio({ x: 0, y: 0, z: 0, yaw: 0 }, pack);
 	audio.activate(true);
 	audio.updateRain(0.35);
@@ -841,10 +841,17 @@ test("pack samples share buffers, fall back after createBuffer fails and switch 
 
 	audio.play({ kind: "swordSwing" });
 	assert.equal(audio.stats().packPlayed, 7);
+	audio.play({ kind: "villagerYes" }, [0, 0, 16]);
+	assert.equal(gains.at(-1)?.value, 0.5 * old.volume);
+	assert.equal(audio.stats().packPlayed, 8);
+	assert.equal(audio.stats().counts.villagerYes, 1);
 	audio.setPackSounds(new Map([[rainPackEvent, [sample(16000)]]]));
 	assert.equal(sources[1].stop.mock.callCount(), 1);
 	assert.equal(buffers.at(-1), 16000);
-	assert.equal(audio.stats().packPlayed, 8);
+	assert.equal(audio.stats().packPlayed, 9);
+	audio.play({ kind: "villagerYes" });
+	assert.equal(audio.stats().counts.villagerYes, 1);
+	assert.equal(audio.stats().synthesizedPlayed, 4);
 	audio.play({ kind: "swordSwing" });
 	assert.equal(audio.stats().synthesizedPlayed, 5);
 	assert.equal(audio.stats().counts.swordSwing, 2);

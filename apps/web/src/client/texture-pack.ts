@@ -2,7 +2,7 @@ import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-co
 import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
-import { armorSkins, armorSkinSize, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerAssets, babyVillagerBiomeAssets, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
@@ -385,14 +385,18 @@ const effectSources = {
 	lavaSpark: "particles/lava_particle.json",
 	deathPuff: "particles/explosion_death.json",
 	bubble: "particles/basic_bubble.json",
+	heart: "particles/heart.json",
 } as const;
 export type EffectName = keyof typeof effectSources;
 export const effectNames = Object.keys(effectSources) as EffectName[];
 export const MAX_EFFECT_FRAMES = 64;
 
-const entityArtGroups = entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const
-	: name === "player" ? [name, "player/slim"] as const
-		: name === "villager" ? [name, ...villagerClothingAssets] as const : [name] as const);
+const entityArtGroups = [
+	...entityNames.map(name => name === "sheep" ? [name, "sheep/sheared"] as const
+		: name === "player" ? [name, "player/slim"] as const
+			: name === "villager" ? [name, ...villagerClothingAssets] as const : [name] as const),
+	babyVillagerAssets,
+];
 const alexTexturePath = "textures/entity/alex";
 const effectArtGroups = [
 	["fire"], ["explosion", "smoke"],
@@ -707,13 +711,21 @@ export async function importTexturePack(
 				const client = record(document) && document["minecraft:client_entity"];
 				const description = record(client) && client.description;
 				if (record(description) && record(description.textures) && record(description.geometry)) {
-					const path = texturePath(name === "villager" ? description.textures.base : description.textures.default);
-					const texture = path && await readNative(path);
-					if (texture) {
-						const id = description.geometry.default;
-						if (typeof id === "string") requests.push({ name, id, texture });
-						const sheared = description.geometry.sheared;
-						if (name === "sheep" && typeof sheared === "string") requests.push({ name: "sheep/sheared", id: sheared, texture });
+					const { geometry, textures } = description;
+					const variants: readonly (readonly [EntityAssetKey, unknown, unknown])[] = name === "villager" ? [
+						[name, geometry.default, textures.base], ["villager/baby", geometry.baby, textures.baby_base],
+					] : name === "sheep" ? [
+						[name, geometry.default, textures.default], ["sheep/sheared", geometry.sheared, textures.default],
+					] : [[name, geometry.default, textures.default]];
+					for (const [key, id, source] of variants) {
+						const path = texturePath(source);
+						if (!path || typeof id !== "string") continue;
+						try {
+							const texture = await readNative(path);
+							if (texture) requests.push({ name: key, id, texture });
+						} catch {
+							// A damaged image leaves other variants available.
+						}
 					}
 				}
 			} catch {
@@ -747,10 +759,15 @@ export async function importTexturePack(
 				const asset = resolveGeometry(id, definitions, texture);
 				if (asset) entities.set(name, asset);
 			}
-			const villager = entities.get("villager");
-			if (villager) for (const key of villagerClothingAssets) {
+			const clothing = [
+				...villagerClothingAssets.map(key => [key, "villager", key.slice("villager/".length)] as const),
+				...babyVillagerBiomeAssets.map(key => [key, "villager/baby", `biomes/${key.slice("villager/baby/".length)}_baby`] as const),
+			];
+			for (const [key, base, source] of clothing) {
+				const villager = entities.get(base);
+				if (!villager) continue;
 				try {
-					const texture = await readNative(`textures/entity/villager2/${key.slice("villager/".length)}`);
+					const texture = await readNative(`textures/entity/villager2/${source}`);
 					if (texture?.width === villager.texture.width && texture.height === villager.texture.height) {
 						entities.set(key, { ...villager, texture });
 					}

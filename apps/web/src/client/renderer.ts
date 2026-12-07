@@ -519,6 +519,7 @@ export interface FrameStats {
 	quads: number;
 	skyBrightness: number;
 	precipitation: number;
+	babyVillagersDrawn: number;
 }
 
 /** Shared by all terrain layers and translucent sorting. null disables culling. */
@@ -1314,7 +1315,9 @@ export class Renderer {
 		}
 		pass.end();
 		this.device.queue.submit([encoder.finish()]);
-		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP };
+		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness,
+			precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP,
+			babyVillagersDrawn: visibleMobs.filter(mob => mob.kind === 10 && mob.baby).length };
 	}
 }
 
