@@ -16,10 +16,10 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 区分（ファイル単位） | 総数 | 使用 | 未使用 |
 | --- | ---: | ---: | ---: |
 | エンティティ定義 | 177 | 12 | 165 |
-| パーティクル定義 | 192 | 9 | 183 |
+| パーティクル定義 | 192 | 10 | 182 |
 | テクスチャ画像 / blocks | 1299 | 319 | 980 |
 | テクスチャ画像 / colormap | 8 | 0 | 8 |
-| テクスチャ画像 / entity | 850 | 34 | 816 |
+| テクスチャ画像 / entity | 850 | 42 | 808 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
 | テクスチャ画像 / gui | 193 | 1 | 192 |
 | テクスチャ画像 / items | 917 | 122 | 795 |
@@ -67,7 +67,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 音 / leashknot | 6 | 0 | 6 |
 | 音 / liquid | 5 | 3 | 2 |
 | 音 / minecart | 2 | 0 | 2 |
-| 音 / mob | 2358 | 79 | 2279 |
+| 音 / mob | 2358 | 82 | 2276 |
 | 音 / note | 21 | 0 | 21 |
 | 音 / particle | 13 | 0 | 13 |
 | 音 / portal | 3 | 0 | 3 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **1043** | **17198** |
+| **合計** | **22323** | **1055** | **17186** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -396,7 +396,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>パーティクル定義（183 件）</summary>
+<summary>パーティクル定義（182 件）</summary>
 
 - <code>arrowspell.json</code>, <code>balloon_gas.json</code>, <code>basic_bubble_manual.json</code>, <code>basic_crit.json</code>, <code>basic_portal.json</code>, <code>biome_tinted_leaves_particle.json</code>
 - <code>bleach.json</code>, <code>block_destruct.json</code>, <code>block_slide.json</code>, <code>blue_flame.json</code>, <code>breaking_item_icon.json</code>, <code>breaking_item_terrain.json</code>
@@ -411,24 +411,24 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 - <code>falling_border_dust.json</code>, <code>falling_dust.json</code>, <code>falling_dust_concrete_powder.json</code>, <code>falling_dust_dragon_egg.json</code>, <code>falling_dust_gravel.json</code>, <code>falling_dust_red_sand.json</code>
 - <code>falling_dust_sand.json</code>, <code>falling_dust_scaffolding.json</code>, <code>falling_dust_top_snow.json</code>, <code>firefly_particle.json</code>, <code>fish_hook.json</code>, <code>fish_pos.json</code>
 - <code>geyser_base.particle.json</code>, <code>geyser_plume.particle.json</code>, <code>geyser_poof.particle.json</code>, <code>glow.json</code>, <code>green_flame.json</code>, <code>guardian_attack.json</code>
-- <code>guardian_water_move.json</code>, <code>heart.json</code>, <code>honey_drip.json</code>, <code>huge_explosion_lab_misc.json</code>, <code>huge_explosion_level.json</code>, <code>ice_evaporation.json</code>
-- <code>infested_ambient.json</code>, <code>infested_emitter.json</code>, <code>ink.json</code>, <code>knockback_roar.json</code>, <code>lab_table_heatblock_dust.json</code>, <code>lab_table_misc_mystical.json</code>
-- <code>lava_drip.json</code>, <code>llama_spit.json</code>, <code>magic_critical_hit.json</code>, <code>magnesium_salts.json</code>, <code>mob_block_spawn.json</code>, <code>mob_portal.json</code>
-- <code>mobflame.json</code>, <code>mobflame_single.json</code>, <code>mobspell.json</code>, <code>mobspell_ambient.json</code>, <code>mobspell_lingering.json</code>, <code>mycelium_dust.json</code>
-- <code>nautilus_bubbles.json</code>, <code>nectar_drip.json</code>, <code>note.json</code>, <code>noxious_gas_particle.json</code>, <code>obsidian_glow_dust.json</code>, <code>obsidian_tear.json</code>
-- <code>ominous_spawning_particle.json</code>, <code>oozing_ambient.json</code>, <code>oozing_emitter.json</code>, <code>orange_poplar_leaves_particle.json</code>, <code>pale_oak_leaves_particle.json</code>, <code>pause_mob_growth.json</code>
-- <code>phantom_trail.json</code>, <code>portal_directional.json</code>, <code>portal_east_west.json</code>, <code>portal_north_south.json</code>, <code>portal_reverse.json</code>, <code>raid_omen_ambient.json</code>
-- <code>raid_omen_emitter.json</code>, <code>red_poplar_leaves_particle.json</code>, <code>redstone_ore_dust.json</code>, <code>redstone_repeater_dust.json</code>, <code>redstone_torch_dust.json</code>, <code>redstone_wire_dust.json</code>
-- <code>reset_mob_growth.json</code>, <code>rising_border_dust.json</code>, <code>sculk_charge.json</code>, <code>sculk_charge_pop.json</code>, <code>sculk_sensor_redstone_particle.json</code>, <code>sculk_soul.json</code>
-- <code>shriek.json</code>, <code>shulker_bullet.json</code>, <code>silverfish_grief.json</code>, <code>small_flame.json</code>, <code>small_soul_fire_flame.json</code>, <code>smash_ground_particle.json</code>
-- <code>smash_ground_particle_center.json</code>, <code>sneeze.json</code>, <code>snowflake.json</code>, <code>sonic_explosion.json</code>, <code>soul.json</code>, <code>sparkler.json</code>
-- <code>splashpotionspell.json</code>, <code>sponge_absorb_bubble.json</code>, <code>spore_blossom_ambient_block_actor.json</code>, <code>spore_blossom_shower.json</code>, <code>squid_flee.json</code>, <code>squid_ink_bubble.json</code>
-- <code>squid_move.json</code>, <code>stunned.json</code>, <code>sulfur_bubble_particle.json</code>, <code>sulfur_cube_particle.json</code>, <code>totem.json</code>, <code>totem_manual.json</code>
-- <code>trial_omen_ambient.json</code>, <code>trial_omen_emitter.json</code>, <code>trial_omen_single.json</code>, <code>trial_spawner_detection.particle.json</code>, <code>trial_spawner_detection_ominous.particle.json</code>, <code>underwater_torch_bubble.json</code>
-- <code>vault_connection.json</code>, <code>vibration_signal.json</code>, <code>villager_angry.json</code>, <code>villager_happy.json</code>, <code>warden_dig.particle.json</code>, <code>water_drip.json</code>
-- <code>water_evaporation_actor.json</code>, <code>water_evaporation_bucket.json</code>, <code>water_evaporation_manual.json</code>, <code>water_splash_manual.json</code>, <code>water_wake.json</code>, <code>wax.json</code>
-- <code>weaving_ambient.json</code>, <code>weaving_emitter.json</code>, <code>white_smoke.json</code>, <code>wind_charged_ambient.json</code>, <code>wind_charged_emitter.json</code>, <code>wind_explosion.json</code>
-- <code>witchspell.json</code>, <code>wither_boss_invulnerable.json</code>, <code>yellow_poplar_leaves_particle.json</code>
+- <code>guardian_water_move.json</code>, <code>honey_drip.json</code>, <code>huge_explosion_lab_misc.json</code>, <code>huge_explosion_level.json</code>, <code>ice_evaporation.json</code>, <code>infested_ambient.json</code>
+- <code>infested_emitter.json</code>, <code>ink.json</code>, <code>knockback_roar.json</code>, <code>lab_table_heatblock_dust.json</code>, <code>lab_table_misc_mystical.json</code>, <code>lava_drip.json</code>
+- <code>llama_spit.json</code>, <code>magic_critical_hit.json</code>, <code>magnesium_salts.json</code>, <code>mob_block_spawn.json</code>, <code>mob_portal.json</code>, <code>mobflame.json</code>
+- <code>mobflame_single.json</code>, <code>mobspell.json</code>, <code>mobspell_ambient.json</code>, <code>mobspell_lingering.json</code>, <code>mycelium_dust.json</code>, <code>nautilus_bubbles.json</code>
+- <code>nectar_drip.json</code>, <code>note.json</code>, <code>noxious_gas_particle.json</code>, <code>obsidian_glow_dust.json</code>, <code>obsidian_tear.json</code>, <code>ominous_spawning_particle.json</code>
+- <code>oozing_ambient.json</code>, <code>oozing_emitter.json</code>, <code>orange_poplar_leaves_particle.json</code>, <code>pale_oak_leaves_particle.json</code>, <code>pause_mob_growth.json</code>, <code>phantom_trail.json</code>
+- <code>portal_directional.json</code>, <code>portal_east_west.json</code>, <code>portal_north_south.json</code>, <code>portal_reverse.json</code>, <code>raid_omen_ambient.json</code>, <code>raid_omen_emitter.json</code>
+- <code>red_poplar_leaves_particle.json</code>, <code>redstone_ore_dust.json</code>, <code>redstone_repeater_dust.json</code>, <code>redstone_torch_dust.json</code>, <code>redstone_wire_dust.json</code>, <code>reset_mob_growth.json</code>
+- <code>rising_border_dust.json</code>, <code>sculk_charge.json</code>, <code>sculk_charge_pop.json</code>, <code>sculk_sensor_redstone_particle.json</code>, <code>sculk_soul.json</code>, <code>shriek.json</code>
+- <code>shulker_bullet.json</code>, <code>silverfish_grief.json</code>, <code>small_flame.json</code>, <code>small_soul_fire_flame.json</code>, <code>smash_ground_particle.json</code>, <code>smash_ground_particle_center.json</code>
+- <code>sneeze.json</code>, <code>snowflake.json</code>, <code>sonic_explosion.json</code>, <code>soul.json</code>, <code>sparkler.json</code>, <code>splashpotionspell.json</code>
+- <code>sponge_absorb_bubble.json</code>, <code>spore_blossom_ambient_block_actor.json</code>, <code>spore_blossom_shower.json</code>, <code>squid_flee.json</code>, <code>squid_ink_bubble.json</code>, <code>squid_move.json</code>
+- <code>stunned.json</code>, <code>sulfur_bubble_particle.json</code>, <code>sulfur_cube_particle.json</code>, <code>totem.json</code>, <code>totem_manual.json</code>, <code>trial_omen_ambient.json</code>
+- <code>trial_omen_emitter.json</code>, <code>trial_omen_single.json</code>, <code>trial_spawner_detection.particle.json</code>, <code>trial_spawner_detection_ominous.particle.json</code>, <code>underwater_torch_bubble.json</code>, <code>vault_connection.json</code>
+- <code>vibration_signal.json</code>, <code>villager_angry.json</code>, <code>villager_happy.json</code>, <code>warden_dig.particle.json</code>, <code>water_drip.json</code>, <code>water_evaporation_actor.json</code>
+- <code>water_evaporation_bucket.json</code>, <code>water_evaporation_manual.json</code>, <code>water_splash_manual.json</code>, <code>water_wake.json</code>, <code>wax.json</code>, <code>weaving_ambient.json</code>
+- <code>weaving_emitter.json</code>, <code>white_smoke.json</code>, <code>wind_charged_ambient.json</code>, <code>wind_charged_emitter.json</code>, <code>wind_explosion.json</code>, <code>witchspell.json</code>
+- <code>wither_boss_invulnerable.json</code>, <code>yellow_poplar_leaves_particle.json</code>
 
 </details>
 
@@ -568,9 +568,9 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>パーティクル定義（9 件）</summary>
+<summary>パーティクル定義（10 件）</summary>
 
-- <code>basic_bubble.json</code>, <code>basic_flame.json</code>, <code>basic_smoke.json</code>, <code>critical_hit.json</code>, <code>explosion_death.json</code>, <code>large_explosion_level.json</code>
-- <code>lava_particle.json</code>, <code>rain_splash.json</code>, <code>water_splash.json</code>
+- <code>basic_bubble.json</code>, <code>basic_flame.json</code>, <code>basic_smoke.json</code>, <code>critical_hit.json</code>, <code>explosion_death.json</code>, <code>heart.json</code>
+- <code>large_explosion_level.json</code>, <code>lava_particle.json</code>, <code>rain_splash.json</code>, <code>water_splash.json</code>
 
 </details>
