@@ -227,7 +227,7 @@ fn biome_generators_and_surface_recipes_are_validated() {
         (
             "generator = 3",
             "generator = 4",
-            "generator must be 2, 3 or 5",
+            "generator must be 2, 3 or 6",
         ),
         ("min = 0.70", "min = 1.01", "patch min must be in 0..=1"),
         ("min = 0.62", "min = 0.81", "patches must be sorted by min"),
