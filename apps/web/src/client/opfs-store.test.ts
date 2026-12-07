@@ -402,6 +402,41 @@ test("pending reads retry only when due and never overlap for the same coordinat
 	assert.deepEqual(target.missing, []);
 });
 
+test("the save barrier waits for in-flight and queued chunk reads", async () => {
+	let release!: (data: Uint8Array) => void;
+	const blocked = new Promise<Uint8Array>(resolve => { release = resolve; });
+	const reads = new PendingChunkReads(async cx => cx === 3 ? blocked : old);
+	const requests = [[5, 6] as const];
+	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
+	const active = reads.serve([[3, 4]], target);
+	let settled = false;
+	const snapshot = reads.flush(target).then(() => { settled = true; });
+	await Promise.resolve();
+	assert.equal(settled, false);
+	assert.deepEqual(target.loaded, []);
+	release(newer);
+	await Promise.all([active, snapshot]);
+	assert.deepEqual(target.loaded, [[3, 4, newer], [5, 6, old]]);
+});
+
+test("a save with a failed chunk read can be retried without losing the pending request", async t => {
+	t.mock.method(console, "warn", () => {});
+	let available = false;
+	const reads = new PendingChunkReads(async () => {
+		if (!available) throw new Error("temporary I/O failure");
+		return newer;
+	});
+	const requests = [[3, 4] as const];
+	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
+	await assert.rejects(reads.flush(target), /チャンクを読み込めない/);
+	assert.equal(reads.retrying, true);
+	assert.deepEqual(target.loaded, []);
+	available = true;
+	await reads.flush(target);
+	assert.deepEqual(target.loaded, [[3, 4, newer]]);
+	assert.equal(reads.retrying, false);
+});
+
 test("a pending read can resolve to missing, corrupt, or empty saved data", async (t) => {
 	t.mock.method(console, "warn", () => {});
 	for (const result of [null, new CorruptRegionError(), new Uint8Array()]) {

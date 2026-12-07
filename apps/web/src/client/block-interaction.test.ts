@@ -439,9 +439,12 @@ test("doors face the player, require air above, and use right-click without open
 		assert.equal(placementState(registry, door, hit(1), yaw, world())?.state,
 			id(`oak_door[facing=${facing},half=lower,open=false]`));
 	}
-	for (const blocked of [stone, id("water"), -1]) {
-		assert.equal(placementState(registry, door, hit(1), 0,
-			(x, y, z) => y === 0 ? blocked : world()(x, y, z)), null);
+	const grass = id("short_grass");
+	const grassyDoor = (above: number) => placementState(registry, door, hit(1), 0,
+		(x, y, z) => y === -1 ? grass : y === 0 ? above : world()(x, y, z));
+	assert.deepEqual(grassyDoor(air), { x: 0, y: -1, z: 0, state: door });
+	for (const blocked of [stone, id("water"), grass, -1]) {
+		assert.equal(grassyDoor(blocked), null);
 	}
 	assert.equal(blockInteraction("oak_door", false), "open");
 	assert.equal(blockInteraction("oak_door", true), "place");

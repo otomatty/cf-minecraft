@@ -1,4 +1,4 @@
-use world::blocks;
+use world::{blocks, HEIGHT, MIN_Y};
 
 use crate::{bed::facing_from_yaw, Server};
 
@@ -15,6 +15,7 @@ impl Server {
             blocks::door_facing_half_open(state),
             Some((_, false, false))
         ) || !replaceable
+            || y >= MIN_Y + HEIGHT - 1
             || !self.within_reach(client.pos, upper_pos)
             || self.world.get_block(x, y + 1, z) != Some(blocks::AIR)
             || !self.world.has_full_face([x, y - 1, z], 1)

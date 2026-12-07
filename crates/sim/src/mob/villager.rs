@@ -140,21 +140,11 @@ impl Villager {
         h.u8(u8::from(self.detouring));
     }
 
-    fn goal(
-        &self,
-        seed: i64,
-        id: u32,
-        time: i64,
-        night: bool,
-        partner_pos: Option<[f64; 2]>,
-    ) -> ([f64; 2], f64) {
+    fn goal(&self, seed: i64, id: u32, time: i64, night: bool) -> ([f64; 2], f64) {
         let home = [self.home[0], self.home[2]];
         let phase = (time.div_euclid(WALK_PHASE) + i64::from(id & 1)).rem_euclid(2);
         if night {
             return (home, STOP_DISTANCE_SQUARED);
-        }
-        if let Some(partner_pos) = partner_pos {
-            return (partner_pos, 2.25);
         }
         if let Some([x, _, z]) = self.plaza {
             if phase == 1 || self.workplace.is_none() {
@@ -274,18 +264,24 @@ impl Mob {
         id: u32,
         time: i64,
         night: bool,
-        partner_pos: Option<[f64; 2]>,
+        partner_pos: Option<[f64; 3]>,
     ) {
-        let pos @ [x, _, z] = self.pos();
+        let pos @ [x, y, z] = self.pos();
         let villager = self.villager.as_mut().unwrap();
         if matches!(self.ai, Wander::Fleeing { .. }) {
             villager.last_goal = None;
             return;
         }
-        let (goal, stop) = villager.goal(seed, id, time, night, partner_pos);
+        let (goal, stop) = match partner_pos {
+            Some([px, py, pz]) => (
+                [px, pz],
+                breeding::BREED_DISTANCE_SQUARED - (y - py).powi(2),
+            ),
+            None => villager.goal(seed, id, time, night),
+        };
         let distance = distance_squared(pos, [goal[0], 0.0, goal[1]]);
         let same_goal = villager.last_goal == Some(goal);
-        if distance <= stop {
+        if distance <= stop || distance == 0.0 {
             villager.last_goal = None;
             self.stop();
             return;
@@ -887,6 +883,39 @@ mod tests {
                     && resident.profession() != VillagerProfession::Unemployed
             })
         }));
+    }
+
+    #[test]
+    fn loading_a_deferred_workplace_release_marks_the_reservation_for_saving() {
+        let mut server = flat();
+        server.generate_now(1, 0);
+        server.spawn_mob(MobKind::Villager, [15.5, -60.0, 4.5]);
+        let [x, y, z] = [16, -60, 4];
+        server.world.set_block(x, y, z, blocks::LECTERN).unwrap();
+        tick_at(&mut server, 1, 6000);
+        assert_eq!(villager(&server, 1).workplace.unwrap().pos, [x, y, z]);
+        let mut saved = BTreeMap::new();
+        while let Some((cx, cz, bytes)) = server.take_dirty() {
+            saved.insert((cx, cz), bytes);
+        }
+        server.world.chunks.remove(&(1, 0)).unwrap();
+        server.forget_villager_chunk((1, 0));
+        let mob = server.mobs.remove(&1).unwrap();
+        server.drop_mob_loot(1, mob, false);
+        assert_eq!(server.take_requests(), [(1, 0)]);
+        assert!(server.load_chunk(1, 0, &saved[&(1, 0)]));
+        for _ in 0..2 {
+            let (cx, cz, bytes) = server.take_dirty().unwrap();
+            saved.insert((cx, cz), bytes);
+        }
+
+        let mut restored = Server::new(2026, Generator::Flat);
+        for ((cx, cz), bytes) in saved {
+            assert!(restored.load_chunk(cx, cz, &bytes));
+        }
+        assert!(restored.mobs.is_empty());
+        assert!(restored.workplace_claims.is_empty());
+        assert_eq!(restored.world.get_block(x, y, z), Some(blocks::LECTERN));
     }
 
     #[test]
