@@ -117,7 +117,11 @@ cf r2 buckets create --name cf-minecraft-skins
 cf r2 buckets create --name cf-minecraft-backups
 ```
 
-Worker 名を変えると、新しい Worker の Durable Object（ワールドの中身）は空から始まりますが、D1 と R2 は設定にあるリソース名で参照するため、既存のデータベースとバケットがそのまま使われ、D1 のワールド一覧も残ります。
+Worker 名を変えても、D1 と R2 は設定にあるリソース名で参照するため、既存のデータベースとバケットが使われます。旧 Worker を稼働させたままにすると、旧 URL と新 URL に同じ D1 のワールド一覧が表示されます。ワールドの中身は Worker ごとに別々の Durable Object に保存されます。新しい Worker ではワールドの中身が空から始まり、旧 URL でワールドに加えた変更は新 URL に反映されません。
+
+バックアップは R2 の `worlds/<ワールド名>/<instance>/` に保存されます。`instance` は最初のバックアップで作り、Durable Object の SQLite の `meta` に保存します。新しい Worker の Durable Object には最初は `instance` がないため、API のバックアップ一覧は空です。旧バックアップは R2 に残ります。新しい Worker の API からは取得できないため、必要なバックアップは切り替える前に [旧 Worker の「メンバー」画面または API からダウンロード](docs/storage.md#durable-object-のバックアップ)しておきます。旧 Worker を削除すると、その API からも旧バックアップを参照できなくなります。
+
+新しい Worker の動作を確かめたら、Cloudflare ダッシュボードの「Workers & Pages」で旧 Worker を選び、「Settings」から削除するか、「Settings」→「Domains & Routes」で旧 `workers.dev` URL を無効にします。
 
 Cloudflare アカウントで Workers Analytics Engine を有効にしておきます。[ワールドの計測用データセット](docs/metrics.md)は最初の書き込みで作られます。
 
@@ -161,10 +165,13 @@ ACCESS_TOKEN=<運用者トークン>
 ```
 
 同じシェルで、リポジトリのルートから WASM をビルドし、secret と一緒に Worker を公開します。
+`cf deploy --secrets-file` はファイルより同名のプロセス環境変数を優先するため、公開コマンドでは `env -u` で7つの環境変数を外します。
 
 ```sh
 pnpm build:wasm &&
-  pnpm --filter web exec cf deploy --mode production --secrets-file "$secrets_file"
+  env -u BETTER_AUTH_SECRET -u GOOGLE_CLIENT_ID -u GOOGLE_CLIENT_SECRET \
+    -u TURNSTILE_SITE_KEY -u TURNSTILE_SECRET_KEY -u WORLD_CREATORS -u ACCESS_TOKEN \
+    pnpm --filter web exec cf deploy --mode production --secrets-file "$secrets_file"
 ```
 
 公開が終わったら、一時ファイルを削除します。
