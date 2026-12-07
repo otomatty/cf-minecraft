@@ -90,6 +90,16 @@ test("player.dat is optional and round trips as opaque player bytes", () => {
 	}
 	assert.throws(() => encodeArchive([meta, { name: "player.dat", data: new Uint8Array() }, { name: "player.dat", data: new Uint8Array() }]));
 });
+test("map files round trip as opaque bytes and require canonical u16 numbers", () => {
+	const entries = [meta, { name: "map.1.dat", data: Uint8Array.of(0, 255) }, { name: "map.65535.dat", data: Uint8Array.of(2) }];
+	assert.deepEqual(decodeArchive(encodeArchive(entries)), entries);
+	for (const name of ["map.0.dat", "map.01.dat", "map.-1.dat", "map.+1.dat", "map.65536.dat", "map.1.dat\n", "map.1.dat/evil"]) {
+		const invalid = [meta, { name, data: new Uint8Array() }];
+		assert.throws(() => encodeArchive(invalid), /ファイル名/, name);
+		assert.throws(() => decodeArchive(raw(invalid)), /ファイル名/, name);
+	}
+	assert.throws(() => encodeArchive([...entries, entries[1]]), /重複/);
+});
 test("the streaming pieces add up to the same bytes as the encoder", () => {
 	const entries = [meta, { name: "r.-1.2", data: new Uint8Array([0, 255, 3]) }, { name: "r.0.-2", data: new Uint8Array() }];
 	const pieces = [archiveHeader(entries.length), ...entries.flatMap(entry => [entryHeader(entry.name, entry.data), entry.data])];

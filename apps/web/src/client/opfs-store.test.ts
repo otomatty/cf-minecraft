@@ -468,6 +468,75 @@ test("archive import preserves chunks and metadata, refuses overwrite, writes me
 	await assert.rejects(store.importArchive("copied", bytes), /既に存在/);
 });
 
+test("OPFS saves a WASM map and restores the same state after an archive round trip", async () => {
+	const dir = new MemoryDirectory();
+	const store = await open(dir);
+	const core = ServerCore.fromModule(module);
+	const client = new ClientCore(new WebAssembly.Instance(clientModule, {}));
+	core.start(2026n, Generator.Flat);
+	core.setExternalGeneration(8);
+	core.connect(1);
+	core.packet(1, client.encodeHello(2));
+	const emptyMap = client.itemRegistry().find(({ name }) => name === "empty_map")!;
+	core.packet(1, client.encodeCreativeSetSlot(0, emptyMap.id, 1));
+	core.packet(1, client.encodeUseItem());
+	core.tick();
+	core.disconnect(1);
+	const maps = core.takeDirtyMaps();
+	assert.deepEqual(maps.map(({ number }) => number), [1]);
+	const metadata = {
+		...meta, seed: "2026", generator: Generator.Flat,
+		gameTime: core.gameTime.toString(), dayTime: core.dayTime.toString(), weather: core.weather.toString(),
+	};
+	const saves = new PendingChunkSaves(store);
+	await saves.save([], metadata, undefined, maps);
+	assert.equal(saves.retrying, false);
+	assert.deepEqual(dir.files.get("map.1.dat")!.durable, maps[0].data);
+
+	const assertRestored = async (source: OpfsStore) => {
+		const saved = (await source.readMeta())!;
+		const restored = ServerCore.fromModule(module);
+		restored.start(BigInt(saved.seed), saved.generator);
+		restored.setTime(BigInt(saved.gameTime), BigInt(saved.dayTime));
+		restored.setWeather(BigInt(saved.weather!));
+		assert.notEqual(restored.stateHash(), core.stateHash());
+		await source.loadMaps(restored);
+		assert.equal(restored.stateHash(), core.stateHash());
+		assert.deepEqual(restored.takeDirtyMaps(), []);
+	};
+	await assertRestored(await open(dir));
+
+	const archive = await store.exportArchive();
+	const dirs = importRoot();
+	await store.importArchive("map-copy", archive);
+	await assertRestored(await open(dirs.get("world-map-copy")!));
+});
+
+test("OPFS retries failed map writes with the newest snapshot and loads in numeric order", async t => {
+	const dir = new MemoryDirectory();
+	const store = await open(dir);
+	const saves = new PendingChunkSaves(store);
+	const warnings = t.mock.method(console, "warn", () => {});
+	dir.failFlush = 1;
+	await saves.save([], meta, undefined, [{ number: 10, data: old }, { number: 2, data: old }]);
+	assert.equal(saves.retrying, true);
+	assert.equal(warnings.mock.callCount(), 1);
+	dir.crash();
+
+	await saves.save([], meta, undefined, [{ number: 10, data: newer }]);
+	assert.equal(saves.retrying, false);
+	dir.seed("map.07.dat", Uint8Array.of(7));
+	dir.seed("map.3.dat", Uint8Array.of(3));
+	const loaded: Uint8Array[] = [];
+	await store.loadMaps({ loadMap(data) {
+		loaded.push(data);
+		return data.length !== 1;
+	} });
+	assert.deepEqual(loaded, [old, Uint8Array.of(3), newer]);
+	assert.equal(warnings.mock.callCount(), 2);
+	assert.match(warnings.mock.calls[1].arguments[0], /map\.3\.dat/);
+});
+
 test("invalid archives, metadata, region tables and world names never create a directory", async (t) => {
 	// Exercise a codec validation failure independently of the accepted short-file format.
 	t.mock.method(RegionCodec.prototype, "call", () => { throw new CorruptRegionError(); });
