@@ -20,7 +20,7 @@ interface Active {
 	/** Number of gaps to keep: through the callback after the last growth. */
 	keep: number;
 	skippedAtStart: number;
-	/** Past `maxMs`: growth no longer extends the kept callbacks, so the burst closes. */
+	/** Past `maxMs`: the next callback ends the burst, and its growth starts a new one. */
 	closing: boolean;
 	/** Skipped ticks through the kept callbacks. */
 	skippedAtEnd: number;
@@ -52,26 +52,39 @@ export class BurstTracker {
 		this.loaded = loaded;
 		const before = this.skipped;
 		this.skipped = skipped;
-		let burst = this.active;
+		const burst = this.active;
 		if (!burst) {
-			if (grew === 0) return null;
-			burst = this.active = {
-				startedAt: now - gapMs, lastGrowthAt: now, chunks: 0, gaps: [], keep: 0,
-				skippedAtStart: before, skippedAtEnd: skipped, closing: false,
-			};
+			if (grew > 0) this.start(now, gapMs, grew, before, skipped);
+			return null;
 		}
 		burst.gaps.push(gapMs);
+		if (burst.closing) {
+			// The callback after the last growth before `maxMs` ends the burst.
+			// Growth seen here belongs to the next burst.
+			burst.skippedAtEnd = skipped;
+			const done = this.finish(burst);
+			if (grew > 0) this.start(now, gapMs, grew, before, skipped);
+			return done;
+		}
 		if (grew > 0) {
 			burst.chunks += grew;
 			burst.lastGrowthAt = now;
-			if (!burst.closing) burst.keep = burst.gaps.length + 1;
+			burst.keep = burst.gaps.length + 1;
 		}
 		if (burst.gaps.length <= burst.keep) burst.skippedAtEnd = skipped;
-		if (now - burst.startedAt >= this.maxMs) burst.closing = true;
-		const quiet = now - burst.lastGrowthAt >= this.quietMs;
-		// A long burst still waits for the callback after its last kept growth.
-		if (!quiet && !(burst.closing && burst.gaps.length >= burst.keep)) return null;
-		return this.finish(burst);
+		if (now - burst.startedAt >= this.maxMs) {
+			// Still wait for the callback after the last growth, if it has not come yet.
+			if (burst.gaps.length < burst.keep) burst.closing = true;
+			else return this.finish(burst);
+		}
+		return now - burst.lastGrowthAt >= this.quietMs ? this.finish(burst) : null;
+	}
+
+	private start(now: number, gapMs: number, grew: number, skippedBefore: number, skipped: number): void {
+		this.active = {
+			startedAt: now - gapMs, lastGrowthAt: now, chunks: grew, gaps: [gapMs], keep: 2,
+			skippedAtStart: skippedBefore, skippedAtEnd: skipped, closing: false,
+		};
 	}
 
 	/** Ends the current burst early, e.g. when the tick loop stops. */
