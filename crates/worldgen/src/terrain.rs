@@ -55,6 +55,8 @@ const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
 const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
 const DEEPSLATE_SALT: u64 = 0x6f31_c8a4_29e7_5d0b;
 const CAVE_DECOR_SALT: u64 = 0xd58e_17a3_b04c_92f6;
+/// Generator 5: banded tops show their band where the patch value exceeds this.
+const BANDED_TOP_SHARE: f64 = 0.45;
 const BAMBOO_SALT: u64 = 0x1f6a_93d2_0b7e_c458;
 const BAMBOO_HEIGHT_SALT: u64 = 0x93c4_5e0a_d1b8_76f2;
 /// Stone below this height becomes deepslate; the next 8 layers blend.
@@ -542,7 +544,7 @@ impl SurfaceV2 {
         } else {
             0.0
         };
-        let (top_block, below, bands) = if underwater {
+        let (mut top_block, below, bands) = if underwater {
             (
                 patched_from(patches, value, b.underwater),
                 b.underwater,
@@ -558,6 +560,20 @@ impl SurfaceV2 {
         } else {
             (3.0 * noise.band.sample2(x as f64 / 64.0, z as f64 / 64.0)).floor() as i32
         };
+        // Generator 5: on banded land about half of the flat tops show the
+        // band of their height, so terraces read as coloured contour stripes.
+        // A patch that already replaced the surface wins (and keeps tree roots
+        // consistent with `tree_root_material`).
+        if wild && !underwater && !steep && !bands.is_empty() && top_block == b.surface {
+            let v = if patches.is_empty() {
+                noise.patch_value(x, z)
+            } else {
+                value
+            };
+            if v > BANDED_TOP_SHARE {
+                top_block = bands[(top + band_offset).rem_euclid(bands.len() as i32) as usize];
+            }
+        }
         let packed = ice_floes && value > 0.70;
         Self {
             top_block,
