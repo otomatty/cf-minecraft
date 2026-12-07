@@ -22,8 +22,8 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | テクスチャ画像 / entity | 850 | 34 | 816 |
 | テクスチャ画像 / environment | 18 | 13 | 5 |
 | テクスチャ画像 / gui | 193 | 1 | 192 |
-| テクスチャ画像 / items | 917 | 122 | 795 |
-| テクスチャ画像 / map | 16 | 0 | 16 |
+| テクスチャ画像 / items | 917 | 124 | 793 |
+| テクスチャ画像 / map | 16 | 2 | 14 |
 | テクスチャ画像 / misc | 5 | 0 | 5 |
 | テクスチャ画像 / models | 26 | 10 | 16 |
 | テクスチャ画像 / painting | 22 | 0 | 22 |
@@ -104,7 +104,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | metadata / vanilladata_modules | 12 | — | — |
 | documentation / 直下 | 21 | — | — |
 | その他 | 7 | 0 | 7 |
-| **合計** | **22323** | **1043** | **17198** |
+| **合計** | **22323** | **1047** | **17194** |
 
 合計の総数はディレクトリを除く ZIP の全項目数。使用・未使用の合計に対象外の 4082 件を足すと総数になる。
 
@@ -119,7 +119,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 | 区分（画像キー単位） | 総数 | 使用 | 一部使用 | 未使用 |
 | --- | ---: | ---: | ---: | ---: |
 | ブロックの画像キー | 1367 | 446 | 27 | 894 |
-| アイテムの画像キー | 504 | 49 | 11 | 444 |
+| アイテムの画像キー | 504 | 50 | 12 | 442 |
 
 画像キーが参照する画像をすべて読み出した場合は使用、一部を読み出した場合は一部使用と数える。どの画像も読み出していないキーや画像パスのないキーは未使用とする。
 同じ画像パスへの参照は 1 枚と数え、PNG と TGA は同じパスの代替形式として扱う。画像キーの件数は ZIP の合計に足さない。
@@ -282,7 +282,7 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>アイテムの画像キー（444 件）</summary>
+<summary>アイテムの画像キー（442 件）</summary>
 
 - <code>amethyst_shard</code>, <code>angler_pottery_sherd</code>, <code>apple_golden</code>, <code>archer_pottery_sherd</code>, <code>armadillo_scute</code>, <code>armor_stand</code>
 - <code>arms_up_pottery_sherd</code>, <code>bamboo_door</code>, <code>bamboo_sign</code>, <code>banner_pattern</code>, <code>bed</code>, <code>beetroot_soup</code>
@@ -317,47 +317,47 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 - <code>harness_yellow</code>, <code>heart_of_the_sea</code>, <code>heart_pottery_sherd</code>, <code>heartbreak_pottery_sherd</code>, <code>honeycomb</code>, <code>hopper</code>
 - <code>host_armor_trim_smithing_template</code>, <code>howl_pottery_sherd</code>, <code>iron_door</code>, <code>iron_horse_armor</code>, <code>iron_nautilus_armor</code>, <code>iron_nugget</code>
 - <code>iron_spear</code>, <code>item_frame</code>, <code>kelp</code>, <code>lead</code>, <code>leather_horse_armor</code>, <code>lever</code>
-- <code>lodestonecompass_item</code>, <code>mace</code>, <code>magma_cream</code>, <code>mangrove_sign</code>, <code>map_empty</code>, <code>map_filled</code>
-- <code>melon_speckled</code>, <code>minecart_chest</code>, <code>minecart_command_block</code>, <code>minecart_furnace</code>, <code>minecart_hopper</code>, <code>minecart_normal</code>
-- <code>minecart_tnt</code>, <code>miner_pottery_sherd</code>, <code>mojang_banner_pattern</code>, <code>mourner_pottery_sherd</code>, <code>mushroom_stew</code>, <code>name_tag</code>
-- <code>nautilus_shell</code>, <code>nether_sprouts</code>, <code>nether_star</code>, <code>nether_wart</code>, <code>netherbrick</code>, <code>netherite_horse_armor</code>
-- <code>netherite_ingot</code>, <code>netherite_nautilus_armor</code>, <code>netherite_scrap</code>, <code>netherite_spear</code>, <code>netherite_upgrade_smithing_template</code>, <code>ominous_bottle</code>
-- <code>ominous_trial_key</code>, <code>oxidized_copper_door</code>, <code>painting</code>, <code>pale_oak_door</code>, <code>pale_oak_sign</code>, <code>paper</code>
-- <code>phantom_membrane</code>, <code>piglin_banner_pattern</code>, <code>pitcher_pod</code>, <code>plenty_pottery_sherd</code>, <code>poplar_door</code>, <code>poplar_sign</code>
-- <code>potato_poisonous</code>, <code>potion_bottle_drinkable</code>, <code>potion_bottle_empty</code>, <code>potion_bottle_lingering</code>, <code>potion_bottle_splash</code>, <code>potion_overlay</code>
-- <code>prismarine_crystals</code>, <code>prismarine_shard</code>, <code>prize_pottery_sherd</code>, <code>pufferfish</code>, <code>quartz</code>, <code>quiver</code>
-- <code>rabbit</code>, <code>rabbit_cooked</code>, <code>rabbit_foot</code>, <code>rabbit_hide</code>, <code>rabbit_stew</code>, <code>raiser_armor_trim_smithing_template</code>
-- <code>raw_copper</code>, <code>raw_gold</code>, <code>raw_iron</code>, <code>record_11</code>, <code>record_13</code>, <code>record_5</code>
-- <code>record_blocks</code>, <code>record_bounce</code>, <code>record_cat</code>, <code>record_chirp</code>, <code>record_creator</code>, <code>record_creator_music_box</code>
-- <code>record_far</code>, <code>record_lava_chicken</code>, <code>record_mall</code>, <code>record_mellohi</code>, <code>record_otherside</code>, <code>record_pigstep</code>
-- <code>record_precipice</code>, <code>record_relic</code>, <code>record_stal</code>, <code>record_strad</code>, <code>record_tears</code>, <code>record_wait</code>
-- <code>record_ward</code>, <code>recovery_compass</code>, <code>red_shrub</code>, <code>redstone_dust</code>, <code>reeds</code>, <code>repeater</code>
-- <code>resin_brick</code>, <code>rib_armor_trim_smithing_template</code>, <code>saddle</code>, <code>salmon</code>, <code>scrape_pottery_sherd</code>, <code>sentry_armor_trim_smithing_template</code>
-- <code>shaper_armor_trim_smithing_template</code>, <code>sheaf_pottery_sherd</code>, <code>shelter_pottery_sherd</code>, <code>shield</code>, <code>shulker_shell</code>, <code>sign</code>
-- <code>sign_acacia</code>, <code>sign_acacia_hanging</code>, <code>sign_bamboo_hanging</code>, <code>sign_birch</code>, <code>sign_birch_hanging</code>, <code>sign_cherry_hanging</code>
-- <code>sign_crimson_hanging</code>, <code>sign_darkoak</code>, <code>sign_darkoak_hanging</code>, <code>sign_jungle</code>, <code>sign_jungle_hanging</code>, <code>sign_mangrove_hanging</code>
-- <code>sign_oak_hanging</code>, <code>sign_pale_oak_hanging</code>, <code>sign_poplar_hanging</code>, <code>sign_spruce</code>, <code>sign_spruce_hanging</code>, <code>sign_warped_hanging</code>
-- <code>silence_armor_trim_smithing_template</code>, <code>skull_banner_pattern</code>, <code>skull_pottery_sherd</code>, <code>slimeball</code>, <code>snort_pottery_sherd</code>, <code>snout_armor_trim_smithing_template</code>
-- <code>snowball</code>, <code>soul_campfire</code>, <code>spawn_egg</code>, <code>spawn_egg_agent</code>, <code>spawn_egg_allay</code>, <code>spawn_egg_armadillo</code>
-- <code>spawn_egg_axolotl</code>, <code>spawn_egg_bat</code>, <code>spawn_egg_bee</code>, <code>spawn_egg_blaze</code>, <code>spawn_egg_bogged</code>, <code>spawn_egg_breeze</code>
-- <code>spawn_egg_camel</code>, <code>spawn_egg_camel_husk</code>, <code>spawn_egg_cat</code>, <code>spawn_egg_cave_spider</code>, <code>spawn_egg_chicken</code>, <code>spawn_egg_cod</code>
-- <code>spawn_egg_copper_golem</code>, <code>spawn_egg_cow</code>, <code>spawn_egg_creaking</code>, <code>spawn_egg_creeper</code>, <code>spawn_egg_dolphin</code>, <code>spawn_egg_donkey</code>
-- <code>spawn_egg_drowned</code>, <code>spawn_egg_elder_guardian</code>, <code>spawn_egg_ender_dragon</code>, <code>spawn_egg_enderman</code>, <code>spawn_egg_endermite</code>, <code>spawn_egg_evoker</code>
-- <code>spawn_egg_fox</code>, <code>spawn_egg_frog</code>, <code>spawn_egg_ghast</code>, <code>spawn_egg_glow_squid</code>, <code>spawn_egg_goat</code>, <code>spawn_egg_guardian</code>
-- <code>spawn_egg_happy_ghast</code>, <code>spawn_egg_hoglin</code>, <code>spawn_egg_horse</code>, <code>spawn_egg_husk</code>, <code>spawn_egg_iron_golem</code>, <code>spawn_egg_llama</code>
-- <code>spawn_egg_magma_cube</code>, <code>spawn_egg_mooshroom</code>, <code>spawn_egg_mule</code>, <code>spawn_egg_nautilus</code>, <code>spawn_egg_ocelot</code>, <code>spawn_egg_panda</code>
-- <code>spawn_egg_parched</code>, <code>spawn_egg_parrot</code>, <code>spawn_egg_phantom</code>, <code>spawn_egg_pig</code>, <code>spawn_egg_piglin</code>, <code>spawn_egg_piglin_brute</code>
-- <code>spawn_egg_pillager</code>, <code>spawn_egg_polar_bear</code>, <code>spawn_egg_pufferfish</code>, <code>spawn_egg_rabbit</code>, <code>spawn_egg_ravager</code>, <code>spawn_egg_salmon</code>
-- <code>spawn_egg_sheep</code>, <code>spawn_egg_shulker</code>, <code>spawn_egg_silverfish</code>, <code>spawn_egg_skeleton</code>, <code>spawn_egg_skeleton_horse</code>, <code>spawn_egg_slime</code>
-- <code>spawn_egg_sniffer</code>, <code>spawn_egg_snow_golem</code>, <code>spawn_egg_spider</code>, <code>spawn_egg_squid</code>, <code>spawn_egg_stray</code>, <code>spawn_egg_strider</code>
-- <code>spawn_egg_sulfur_cube</code>, <code>spawn_egg_tadpole</code>, <code>spawn_egg_trader_llama</code>, <code>spawn_egg_tropicalfish</code>, <code>spawn_egg_turtle</code>, <code>spawn_egg_vex</code>
-- <code>spawn_egg_villager</code>, <code>spawn_egg_vindicator</code>, <code>spawn_egg_wandering_trader</code>, <code>spawn_egg_warden</code>, <code>spawn_egg_witch</code>, <code>spawn_egg_wither</code>
-- <code>spawn_egg_wither_skeleton</code>, <code>spawn_egg_wolf</code>, <code>spawn_egg_zoglin</code>, <code>spawn_egg_zombie</code>, <code>spawn_egg_zombie_horse</code>, <code>spawn_egg_zombie_nautilus</code>
-- <code>spawn_egg_zombie_villager</code>, <code>spawn_egg_zombified_piglin</code>, <code>spider_eye</code>, <code>spider_eye_fermented</code>, <code>spire_armor_trim_smithing_template</code>, <code>spyglass</code>
-- <code>stone_spear</code>, <code>straw_bed</code>, <code>sugar</code>, <code>suspicious_stew</code>, <code>sweet_berries</code>, <code>tide_armor_trim_smithing_template</code>
-- <code>tipped_arrow</code>, <code>torchflower_seeds</code>, <code>totem</code>, <code>trial_key</code>, <code>trident</code>, <code>turtle_helmet</code>
-- <code>turtle_shell_piece</code>, <code>vex_armor_trim_smithing_template</code>, <code>ward_armor_trim_smithing_template</code>, <code>warped_door</code>, <code>warped_fungus_on_a_stick</code>, <code>warped_sign_item</code>
-- <code>wayfinder_armor_trim_smithing_template</code>, <code>weathered_copper_door</code>, <code>wild_armor_trim_smithing_template</code>, <code>wind_charge</code>, <code>wolf_armor</code>, <code>wood_spear</code>
+- <code>lodestonecompass_item</code>, <code>mace</code>, <code>magma_cream</code>, <code>mangrove_sign</code>, <code>melon_speckled</code>, <code>minecart_chest</code>
+- <code>minecart_command_block</code>, <code>minecart_furnace</code>, <code>minecart_hopper</code>, <code>minecart_normal</code>, <code>minecart_tnt</code>, <code>miner_pottery_sherd</code>
+- <code>mojang_banner_pattern</code>, <code>mourner_pottery_sherd</code>, <code>mushroom_stew</code>, <code>name_tag</code>, <code>nautilus_shell</code>, <code>nether_sprouts</code>
+- <code>nether_star</code>, <code>nether_wart</code>, <code>netherbrick</code>, <code>netherite_horse_armor</code>, <code>netherite_ingot</code>, <code>netherite_nautilus_armor</code>
+- <code>netherite_scrap</code>, <code>netherite_spear</code>, <code>netherite_upgrade_smithing_template</code>, <code>ominous_bottle</code>, <code>ominous_trial_key</code>, <code>oxidized_copper_door</code>
+- <code>painting</code>, <code>pale_oak_door</code>, <code>pale_oak_sign</code>, <code>paper</code>, <code>phantom_membrane</code>, <code>piglin_banner_pattern</code>
+- <code>pitcher_pod</code>, <code>plenty_pottery_sherd</code>, <code>poplar_door</code>, <code>poplar_sign</code>, <code>potato_poisonous</code>, <code>potion_bottle_drinkable</code>
+- <code>potion_bottle_empty</code>, <code>potion_bottle_lingering</code>, <code>potion_bottle_splash</code>, <code>potion_overlay</code>, <code>prismarine_crystals</code>, <code>prismarine_shard</code>
+- <code>prize_pottery_sherd</code>, <code>pufferfish</code>, <code>quartz</code>, <code>quiver</code>, <code>rabbit</code>, <code>rabbit_cooked</code>
+- <code>rabbit_foot</code>, <code>rabbit_hide</code>, <code>rabbit_stew</code>, <code>raiser_armor_trim_smithing_template</code>, <code>raw_copper</code>, <code>raw_gold</code>
+- <code>raw_iron</code>, <code>record_11</code>, <code>record_13</code>, <code>record_5</code>, <code>record_blocks</code>, <code>record_bounce</code>
+- <code>record_cat</code>, <code>record_chirp</code>, <code>record_creator</code>, <code>record_creator_music_box</code>, <code>record_far</code>, <code>record_lava_chicken</code>
+- <code>record_mall</code>, <code>record_mellohi</code>, <code>record_otherside</code>, <code>record_pigstep</code>, <code>record_precipice</code>, <code>record_relic</code>
+- <code>record_stal</code>, <code>record_strad</code>, <code>record_tears</code>, <code>record_wait</code>, <code>record_ward</code>, <code>recovery_compass</code>
+- <code>red_shrub</code>, <code>redstone_dust</code>, <code>reeds</code>, <code>repeater</code>, <code>resin_brick</code>, <code>rib_armor_trim_smithing_template</code>
+- <code>saddle</code>, <code>salmon</code>, <code>scrape_pottery_sherd</code>, <code>sentry_armor_trim_smithing_template</code>, <code>shaper_armor_trim_smithing_template</code>, <code>sheaf_pottery_sherd</code>
+- <code>shelter_pottery_sherd</code>, <code>shield</code>, <code>shulker_shell</code>, <code>sign</code>, <code>sign_acacia</code>, <code>sign_acacia_hanging</code>
+- <code>sign_bamboo_hanging</code>, <code>sign_birch</code>, <code>sign_birch_hanging</code>, <code>sign_cherry_hanging</code>, <code>sign_crimson_hanging</code>, <code>sign_darkoak</code>
+- <code>sign_darkoak_hanging</code>, <code>sign_jungle</code>, <code>sign_jungle_hanging</code>, <code>sign_mangrove_hanging</code>, <code>sign_oak_hanging</code>, <code>sign_pale_oak_hanging</code>
+- <code>sign_poplar_hanging</code>, <code>sign_spruce</code>, <code>sign_spruce_hanging</code>, <code>sign_warped_hanging</code>, <code>silence_armor_trim_smithing_template</code>, <code>skull_banner_pattern</code>
+- <code>skull_pottery_sherd</code>, <code>slimeball</code>, <code>snort_pottery_sherd</code>, <code>snout_armor_trim_smithing_template</code>, <code>snowball</code>, <code>soul_campfire</code>
+- <code>spawn_egg</code>, <code>spawn_egg_agent</code>, <code>spawn_egg_allay</code>, <code>spawn_egg_armadillo</code>, <code>spawn_egg_axolotl</code>, <code>spawn_egg_bat</code>
+- <code>spawn_egg_bee</code>, <code>spawn_egg_blaze</code>, <code>spawn_egg_bogged</code>, <code>spawn_egg_breeze</code>, <code>spawn_egg_camel</code>, <code>spawn_egg_camel_husk</code>
+- <code>spawn_egg_cat</code>, <code>spawn_egg_cave_spider</code>, <code>spawn_egg_chicken</code>, <code>spawn_egg_cod</code>, <code>spawn_egg_copper_golem</code>, <code>spawn_egg_cow</code>
+- <code>spawn_egg_creaking</code>, <code>spawn_egg_creeper</code>, <code>spawn_egg_dolphin</code>, <code>spawn_egg_donkey</code>, <code>spawn_egg_drowned</code>, <code>spawn_egg_elder_guardian</code>
+- <code>spawn_egg_ender_dragon</code>, <code>spawn_egg_enderman</code>, <code>spawn_egg_endermite</code>, <code>spawn_egg_evoker</code>, <code>spawn_egg_fox</code>, <code>spawn_egg_frog</code>
+- <code>spawn_egg_ghast</code>, <code>spawn_egg_glow_squid</code>, <code>spawn_egg_goat</code>, <code>spawn_egg_guardian</code>, <code>spawn_egg_happy_ghast</code>, <code>spawn_egg_hoglin</code>
+- <code>spawn_egg_horse</code>, <code>spawn_egg_husk</code>, <code>spawn_egg_iron_golem</code>, <code>spawn_egg_llama</code>, <code>spawn_egg_magma_cube</code>, <code>spawn_egg_mooshroom</code>
+- <code>spawn_egg_mule</code>, <code>spawn_egg_nautilus</code>, <code>spawn_egg_ocelot</code>, <code>spawn_egg_panda</code>, <code>spawn_egg_parched</code>, <code>spawn_egg_parrot</code>
+- <code>spawn_egg_phantom</code>, <code>spawn_egg_pig</code>, <code>spawn_egg_piglin</code>, <code>spawn_egg_piglin_brute</code>, <code>spawn_egg_pillager</code>, <code>spawn_egg_polar_bear</code>
+- <code>spawn_egg_pufferfish</code>, <code>spawn_egg_rabbit</code>, <code>spawn_egg_ravager</code>, <code>spawn_egg_salmon</code>, <code>spawn_egg_sheep</code>, <code>spawn_egg_shulker</code>
+- <code>spawn_egg_silverfish</code>, <code>spawn_egg_skeleton</code>, <code>spawn_egg_skeleton_horse</code>, <code>spawn_egg_slime</code>, <code>spawn_egg_sniffer</code>, <code>spawn_egg_snow_golem</code>
+- <code>spawn_egg_spider</code>, <code>spawn_egg_squid</code>, <code>spawn_egg_stray</code>, <code>spawn_egg_strider</code>, <code>spawn_egg_sulfur_cube</code>, <code>spawn_egg_tadpole</code>
+- <code>spawn_egg_trader_llama</code>, <code>spawn_egg_tropicalfish</code>, <code>spawn_egg_turtle</code>, <code>spawn_egg_vex</code>, <code>spawn_egg_villager</code>, <code>spawn_egg_vindicator</code>
+- <code>spawn_egg_wandering_trader</code>, <code>spawn_egg_warden</code>, <code>spawn_egg_witch</code>, <code>spawn_egg_wither</code>, <code>spawn_egg_wither_skeleton</code>, <code>spawn_egg_wolf</code>
+- <code>spawn_egg_zoglin</code>, <code>spawn_egg_zombie</code>, <code>spawn_egg_zombie_horse</code>, <code>spawn_egg_zombie_nautilus</code>, <code>spawn_egg_zombie_villager</code>, <code>spawn_egg_zombified_piglin</code>
+- <code>spider_eye</code>, <code>spider_eye_fermented</code>, <code>spire_armor_trim_smithing_template</code>, <code>spyglass</code>, <code>stone_spear</code>, <code>straw_bed</code>
+- <code>sugar</code>, <code>suspicious_stew</code>, <code>sweet_berries</code>, <code>tide_armor_trim_smithing_template</code>, <code>tipped_arrow</code>, <code>torchflower_seeds</code>
+- <code>totem</code>, <code>trial_key</code>, <code>trident</code>, <code>turtle_helmet</code>, <code>turtle_shell_piece</code>, <code>vex_armor_trim_smithing_template</code>
+- <code>ward_armor_trim_smithing_template</code>, <code>warped_door</code>, <code>warped_fungus_on_a_stick</code>, <code>warped_sign_item</code>, <code>wayfinder_armor_trim_smithing_template</code>, <code>weathered_copper_door</code>
+- <code>wild_armor_trim_smithing_template</code>, <code>wind_charge</code>, <code>wolf_armor</code>, <code>wood_spear</code>
 
 </details>
 
@@ -454,10 +454,10 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>アイテムの画像キー（11 件）</summary>
+<summary>アイテムの画像キー（12 件）</summary>
 
 - <code>axe (6/7)</code>, <code>boots (5/7)</code>, <code>bucket (3/12)</code>, <code>chestplate (5/7)</code>, <code>dye_powder (18/21)</code>, <code>helmet (5/7)</code>
-- <code>hoe (6/7)</code>, <code>leggings (5/7)</code>, <code>pickaxe (6/7)</code>, <code>shovel (6/7)</code>, <code>sword (6/7)</code>
+- <code>hoe (6/7)</code>, <code>leggings (5/7)</code>, <code>map_filled (1/18)</code>, <code>pickaxe (6/7)</code>, <code>shovel (6/7)</code>, <code>sword (6/7)</code>
 
 </details>
 
@@ -545,17 +545,17 @@ pnpm inventory:assets /path/to/bedrock-samples-v1.26.60.5-full.zip --out docs/as
 </details>
 
 <details>
-<summary>アイテムの画像キー（49 件）</summary>
+<summary>アイテムの画像キー（50 件）</summary>
 
 - <code>acacia_door</code>, <code>apple</code>, <code>arrow</code>, <code>beef_cooked</code>, <code>beef_raw</code>, <code>beetroot</code>
 - <code>birch_door</code>, <code>bone</code>, <code>bow_standby</code>, <code>bread</code>, <code>brewing_stand</code>, <code>carrot</code>
 - <code>cauldron</code>, <code>cherry_door</code>, <code>chicken_cooked</code>, <code>chicken_raw</code>, <code>coal</code>, <code>copper_ingot</code>
 - <code>dark_oak_door</code>, <code>diamond</code>, <code>egg</code>, <code>emerald</code>, <code>feather</code>, <code>gold_ingot</code>
 - <code>gunpowder</code>, <code>honey_bottle</code>, <code>iron_ingot</code>, <code>jungle_door</code>, <code>leather</code>, <code>mangrove_door</code>
-- <code>melon</code>, <code>mutton_cooked</code>, <code>mutton_raw</code>, <code>porkchop_cooked</code>, <code>porkchop_raw</code>, <code>potato</code>
-- <code>potato_baked</code>, <code>pumpkin_pie</code>, <code>rotten_flesh</code>, <code>seeds_beetroot</code>, <code>seeds_melon</code>, <code>seeds_pumpkin</code>
-- <code>seeds_wheat</code>, <code>shears</code>, <code>spruce_door</code>, <code>stick</code>, <code>string</code>, <code>wheat</code>
-- <code>wooden_door</code>
+- <code>map_empty</code>, <code>melon</code>, <code>mutton_cooked</code>, <code>mutton_raw</code>, <code>porkchop_cooked</code>, <code>porkchop_raw</code>
+- <code>potato</code>, <code>potato_baked</code>, <code>pumpkin_pie</code>, <code>rotten_flesh</code>, <code>seeds_beetroot</code>, <code>seeds_melon</code>
+- <code>seeds_pumpkin</code>, <code>seeds_wheat</code>, <code>shears</code>, <code>spruce_door</code>, <code>stick</code>, <code>string</code>
+- <code>wheat</code>, <code>wooden_door</code>
 
 </details>
 
