@@ -768,10 +768,25 @@ test("filled buckets can target a washable block directly or next to the hit fac
 	}
 });
 
-test("right-click targets a mob only with shears and a clear aim", () => {
-	assert.equal(useEntityTarget("shears", 7), 7);
-	assert.equal(useEntityTarget("shears", null), null);
+test("right-click targets a sheep with shears and a clear aim", () => {
+	const sheep = { id: 7, kind: 3 } as const;
+	assert.equal(useEntityTarget("shears", sheep), sheep.id);
+	assert.equal(useEntityTarget("shears", undefined), null);
 	for (const held of [undefined, "bow", "bread", "oak_planks", "bucket"]) {
-		assert.equal(useEntityTarget(held, 7), null);
+		assert.equal(useEntityTarget(held, sheep), null);
 	}
+});
+
+test("right-click feeds adult villagers and trades with employed adults", () => {
+	const villager = { id: 8, kind: 10, baby: false, profession: 0 } as const;
+	const employed = { ...villager, profession: 1 };
+	const child = { ...villager, baby: true };
+	assert.equal(useEntityTarget("bread", villager), villager.id);
+	assert.equal(useEntityTarget("bread", employed), employed.id);
+	assert.equal(useEntityTarget("bread", child), null);
+	assert.equal(useEntityTarget("bread", undefined), null);
+	assert.equal(useEntityTarget("shears", child), null);
+	assert.equal(useEntityTarget("baked_potato", villager), null);
+	assert.equal(useEntityTarget(undefined, villager), null);
+	assert.equal(useEntityTarget(undefined, employed), employed.id);
 });

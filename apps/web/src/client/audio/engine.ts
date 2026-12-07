@@ -33,6 +33,7 @@ type Voice = ReturnType<typeof playEffect>;
 function synthesizedFallback(sound: Sound): SynthesizedSound | null {
 	switch (sound.kind) {
 		case "lavaPop": case "lavaAmbient": case "waterAmbient": case "fire": case "cave": return null;
+		case "villagerYes": return null;
 		case "fizz": return { kind: "place", material: "stone" };
 		default: return sound;
 	}

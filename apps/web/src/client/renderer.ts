@@ -521,6 +521,7 @@ export interface FrameStats {
 	quads: number;
 	skyBrightness: number;
 	precipitation: number;
+	babyVillagersDrawn: number;
 	selfDrawn: boolean;
 }
 
@@ -1328,7 +1329,8 @@ export class Renderer {
 		}
 		pass.end();
 		this.device.queue.submit([encoder.finish()]);
-		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP, selfDrawn };
+		return { sections: this.sections.size, drawn, quads, skyBrightness: sky.skyBrightness, precipitation: precipitationVertexCount / PRECIPITATION_VERTICES_PER_DROP, selfDrawn,
+			babyVillagersDrawn: visibleMobs.filter(mob => mob.kind === 10 && mob.baby).length };
 	}
 }
 

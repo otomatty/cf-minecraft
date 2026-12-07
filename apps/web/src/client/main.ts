@@ -343,7 +343,7 @@ async function main(): Promise<void> {
 	};
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
-	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, selfDrawn: false };
+	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, babyVillagersDrawn: 0, selfDrawn: false };
 	let timeReceivedAt = performance.now();
 	let fps = 0;
 	const entityReceivedAt = new Map<number, number>();
@@ -1758,7 +1758,7 @@ async function main(): Promise<void> {
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
 			const aimed = aimedMobId(hit);
 			const target = renderMobs.find(mob => mob.id === aimed);
-			const mob = useEntityTarget(held?.name, aimed, target?.kind === 10 && !!target.profession);
+			const mob = useEntityTarget(held?.name, target);
 			if (mob !== null) {
 				heldButtons.delete(2);
 				sendPosition();
@@ -2415,6 +2415,7 @@ async function main(): Promise<void> {
 					sheared: mob.sheared,
 					profession: mob.profession,
 					villagerBiome: mob.villagerBiome,
+					baby: mob.baby,
 					light: core.entityLight(position),
 				};
 			});
@@ -2548,6 +2549,10 @@ async function main(): Promise<void> {
 				nextBubble = now + 400;
 			}
 		} else nextBubble = 0;
+		for (let event = core.takeVillagerHearts(); event; event = core.takeVillagerHearts()) {
+			emitParticles({ kind: "heart", position: event.position }, now);
+			audio.play({ kind: "villagerYes" }, event.position);
+		}
 		particles = updateParticles(particles, now, waterAt);
 		let playersToDraw = renderPlayers;
 		if (viewMode !== "first" && cameraDistance >= HIDE_SELF_DISTANCE) {

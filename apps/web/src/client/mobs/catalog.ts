@@ -12,8 +12,10 @@ export const villagerBiomes = ["plains", "desert", "jungle", "savanna", "snow", 
 export const villagerProfessionAssets = villagerProfessions.slice(1).map(name => `villager/professions/${name}` as const);
 export const villagerBiomeAssets = villagerBiomes.map(name => `villager/biomes/biome_${name}` as const);
 export const villagerClothingAssets = [...villagerProfessionAssets, ...villagerBiomeAssets];
+export const babyVillagerBiomeAssets = villagerBiomes.map(name => `villager/baby/biome_${name}` as const);
+export const babyVillagerAssets = ["villager/baby", ...babyVillagerBiomeAssets] as const;
 
-export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim", ...villagerClothingAssets] as const;
+export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim", ...villagerClothingAssets, ...babyVillagerAssets] as const;
 export type EntityAssetKey = typeof entityAssetKeys[number];
 
 const armorMaterials = ["leather", "copper", "iron", "gold", "diamond"] as const;
