@@ -8,7 +8,7 @@ const BREED_COOLDOWN: u16 = 9600;
 const BREED_INTERVAL: i64 = 40;
 const PARTNER_RADIUS: f64 = 16.0;
 const PARTNER_HEIGHT: f64 = 4.0;
-const BREED_DISTANCE: f64 = 2.0;
+pub(super) const BREED_DISTANCE_SQUARED: f64 = 2.0 * 2.0;
 const BED_RADIUS: f64 = 24.0;
 const BED_HEIGHT: f64 = 8.0;
 const CROWD_RADIUS: f64 = 48.0;
@@ -294,7 +294,7 @@ impl Server {
         night: bool,
         trading: &BTreeSet<u32>,
         updates: &mut BTreeSet<u32>,
-    ) -> BTreeMap<u32, [f64; 2]> {
+    ) -> BTreeMap<u32, [f64; 3]> {
         let mut residents = Vec::new();
         let mut ready = BTreeSet::new();
         for (&id, mob) in &mut self.mobs {
@@ -344,8 +344,7 @@ impl Server {
         for &id in &ready {
             let partner = self.mobs[&id].villager.as_ref().unwrap().partner;
             if let Some(partner) = partner.filter(|partner| ready.contains(partner)) {
-                let [x, _, z] = self.mobs[&partner].pos();
-                targets.insert(id, [x, z]);
+                targets.insert(id, self.mobs[&partner].pos());
             } else if partner.is_some() {
                 self.mobs
                     .get_mut(&id)
@@ -403,7 +402,7 @@ impl Server {
             .unwrap()
             .partner = Some(other);
 
-        if distance > BREED_DISTANCE * BREED_DISTANCE
+        if distance > BREED_DISTANCE_SQUARED
             || residents
                 .iter()
                 .filter(|id| {
@@ -571,7 +570,16 @@ mod tests {
     #[test]
     fn breeding_requires_bed_food_day_and_no_cooldown() {
         for reason in [
-            "no bed", "occupied", "hungry", "night", "cooldown", "fleeing", "unloaded", "crowded",
+            "no bed",
+            "occupied",
+            "hungry",
+            "night",
+            "cooldown",
+            "fleeing",
+            "unloaded",
+            "crowded",
+            "blocked birth",
+            "trading",
         ] {
             let mut server = parents();
             if reason != "no bed" {
@@ -621,6 +629,26 @@ mod tests {
             assert_eq!(server.mobs.len(), before, "{reason}");
             assert_eq!(villager(&server, 1).food, BREED_FOOD, "{reason}");
         }
+    }
+
+    #[test]
+    fn partners_keep_approaching_until_their_three_dimensional_distance_is_close_enough() {
+        let mut server = parents();
+        bed(&mut server);
+        server.mobs.get_mut(&2).unwrap().body.position[1] += 1.5;
+        prepare(&mut server, 1, 6000);
+        assert_eq!(server.mobs.len(), 2);
+        assert!(matches!(
+            server.mobs[&1].ai,
+            Wander::Walking {
+                target: [7.0, 5.5],
+                ..
+            }
+        ));
+
+        server.mobs.get_mut(&2).unwrap().body.position[1] -= 0.5;
+        prepare(&mut server, 2, 6000);
+        assert_eq!(server.mobs.len(), 3);
     }
 
     #[test]

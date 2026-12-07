@@ -394,7 +394,7 @@ interface ChunkReadTarget {
 export class PendingChunkReads {
 	private readonly read: (cx: number, cz: number) => Promise<Uint8Array | null>;
 	private readonly pending = new Map<string, readonly [number, number]>();
-	private readonly active = new Set<string>();
+	private readonly active = new Map<string, Promise<void>>();
 
 	constructor(read: (cx: number, cz: number) => Promise<Uint8Array | null>) {
 		this.read = read;
@@ -404,33 +404,52 @@ export class PendingChunkReads {
 		return this.pending.size > 0;
 	}
 
+	/** Resolve reads that may apply deferred chunk edits before the save snapshot. */
+	async flush(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
+		let retried = false;
+		while (true) {
+			if (this.active.size) {
+				await Promise.all(this.active.values());
+				continue;
+			}
+			if (retried && this.retrying) throw new Error("チャンクを読み込めないため保存できません。もう一度お試しください");
+			const requests = target.takeRequests();
+			if (!requests.length && !this.retrying) return;
+			retried ||= this.retrying;
+			await this.serve(requests, target, true);
+		}
+	}
+
 	async serve(requests: Array<readonly [number, number]>, target: ChunkReadTarget, retryPending = false): Promise<void> {
 		const coords = retryPending ? [...this.pending.values(), ...requests] : requests;
-		await Promise.all(coords.map(async ([cx, cz]) => {
+		const reads: Promise<void>[] = [];
+		for (const [cx, cz] of coords) {
 			const key = `${cx},${cz}`;
-			if (this.active.has(key)) return;
-			this.active.add(key);
-			try {
-				let data: Uint8Array | null;
-				try {
-					data = await this.read(cx, cz);
-				} catch (error) {
-					if (error instanceof CorruptRegionError) {
-						console.warn(`Corrupt OPFS chunk (${cx}, ${cz}); regenerating`, error);
-						this.pending.delete(key);
-						target.chunkMissing(cx, cz);
-					} else {
-						console.warn(`Failed to read OPFS chunk (${cx}, ${cz}); will retry`, error);
-						this.pending.set(key, [cx, cz]);
-					}
-					return;
-				}
+			if (this.active.has(key)) continue;
+			const read = this.load(cx, cz, key, target).finally(() => { this.active.delete(key); });
+			this.active.set(key, read);
+			reads.push(read);
+		}
+		await Promise.all(reads);
+	}
+
+	private async load(cx: number, cz: number, key: string, target: ChunkReadTarget): Promise<void> {
+		let data: Uint8Array | null;
+		try {
+			data = await this.read(cx, cz);
+		} catch (error) {
+			if (error instanceof CorruptRegionError) {
+				console.warn(`Corrupt OPFS chunk (${cx}, ${cz}); regenerating`, error);
 				this.pending.delete(key);
-				if (data === null) target.chunkMissing(cx, cz);
-				else target.loadChunk(cx, cz, data);
-			} finally {
-				this.active.delete(key);
+				target.chunkMissing(cx, cz);
+			} else {
+				console.warn(`Failed to read OPFS chunk (${cx}, ${cz}); will retry`, error);
+				this.pending.set(key, [cx, cz]);
 			}
-		}));
+			return;
+		}
+		this.pending.delete(key);
+		if (data === null) target.chunkMissing(cx, cz);
+		else target.loadChunk(cx, cz, data);
 	}
 }

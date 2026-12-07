@@ -295,6 +295,12 @@ test("WASM job-site screens carry stonecutter selection and the cartography cent
     assert.ok(new Set(pixels.filter((_, i) => i % 4 === 1)).size > 1);
     assert.deepEqual(pixels, client.cartographyMap(map));
     assert.equal(unloaded.packet(map.subarray(0, 9)), -1);
+    for (const generator of [Generator.Terrain2Villages, Generator.Terrain2VillagesV2]) {
+        const villageMap = map.slice();
+        villageMap[1] = generator;
+        assert.equal(unloaded.packet(villageMap), S2C.CartographyMap);
+        assert.equal(unloaded.cartographyMap(villageMap).length, 64 * 64 * 4);
+    }
     send(client.encodeCloseInventory());
     assert.equal(client.screen, 0);
 });

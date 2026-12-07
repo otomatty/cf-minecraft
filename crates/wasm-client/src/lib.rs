@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use mesher::{padded_index, PADDED_LEN};
 use protocol::{
     ItemStack, MobKind, VillagerBiome, VillagerProfession, WoolColor, C2S, MAX_AIR, MAX_FOOD,
-    MAX_HEALTH, PROTOCOL_VERSION, S2C,
+    MAX_GENERATOR_ID, MAX_HEALTH, PROTOCOL_VERSION, S2C,
 };
 use world::biomes::{Precipitation, TerrainKind, BIOMES};
 use world::io::Reader;
@@ -165,7 +165,10 @@ pub extern "C" fn client_abi_version() -> u32 {
 pub extern "C" fn client_cartography_map(generator: u32, x: i32, z: i32) -> usize {
     let st = state();
     st.out.clear();
-    if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+    if generator > u32::from(MAX_GENERATOR_ID)
+        || x.unsigned_abs() > 30_000_000
+        || z.unsigned_abs() > 30_000_000
+    {
         return 0;
     }
     let generator = Generator::from_id(generator);
@@ -2126,6 +2129,11 @@ mod tests {
     use super::*;
 
     static CLIENT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn cartography_map_generator_limit_matches_worldgen() {
+        assert_eq!(protocol::MAX_GENERATOR_ID, worldgen::Generator::MAX_ID);
+    }
 
     #[test]
     fn mob_hurt_updates_the_last_hit_in_the_packed_mirror() {

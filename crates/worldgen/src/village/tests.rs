@@ -121,17 +121,20 @@ fn assert_foundation_terrain(terrain: &TerrainGenerator, village: &Village, layo
         };
         let mut tops: Vec<_> = lot.footprint().columns().map(&mut surface).collect();
         tops.sort_unstable();
-        assert_eq!(
-            floor,
-            (tops[(tops.len() - 1) / 2] + tops[tops.len() / 2]) / 2
-        );
-        assert!((floor - h0).abs() <= 12);
+        let median = (tops[(tops.len() - 1) / 2] + tops[tops.len() / 2]) / 2;
+        let expected = if lot.kind == Kind::Hall {
+            median.clamp(h0 - 1, h0 + 1)
+        } else {
+            median
+        };
+        assert_eq!(floor, expected);
+        assert!((median - h0).abs() <= 12);
         for (i, [dx, dz]) in lot.footprint().survey().into_iter().enumerate() {
             let info = terrain.column_info(x + dx, z + dz);
             assert!(
                 !info.underwater && matches!(info.kind, TerrainKind::Land | TerrainKind::Highland)
             );
-            assert!(i == 0 || (info.surface_y - floor).abs() <= 4);
+            assert!(i == 0 || (info.surface_y - median).abs() <= 4);
         }
     }
 }
@@ -281,6 +284,33 @@ fn loot_uses_distinct_slots_and_registered_items() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn hall_apron_connects_the_plaza_to_the_door_on_sloping_ground() {
+    let hall = Building::new(Kind::Hall, [0, 0], Direction::North, 0);
+    let apron = hall.steps().next().unwrap();
+    let door = hall.door_column().unwrap();
+    let style = Style::for_biome("broadleaf_wood", false);
+    for ground in [60, 68] {
+        let mut surface = |_| ground;
+        let floor = hall.floor(64, &mut surface).unwrap();
+        assert_eq!(floor, if ground < 64 { 63 } else { 65 });
+        let mut blocks = BTreeMap::new();
+        hall.build(
+            floor,
+            style,
+            hall.footprint(),
+            &mut surface,
+            &mut |p, y, state| {
+                blocks.insert((p, y), state);
+            },
+        );
+        assert_eq!(blocks[&(apron, floor)], style.foundation);
+        assert_eq!(blocks[&(apron, floor + 1)], AIR);
+        assert_eq!(blocks[&(apron, floor + 2)], AIR);
+        assert!(blocks::is_door(blocks[&(door, floor + 1)]));
     }
 }
 

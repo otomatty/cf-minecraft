@@ -872,8 +872,11 @@ test("WASM mob records track hurt, yaw and previous position and clear on remova
 
 test("villager fits its height, walks with crossed arms, and draws cutout job and biome clothes", () => {
 	const mob: RenderMob = { kind: 10, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 0] };
-	const body = mobVertices([mob], mob.position, 0);
-	const walking = mobVertices([{ ...mob, moving: true }], mob.position, quarterStride);
+	const biome = 3;
+	const unemployed = mobVertices([{ ...mob, villagerBiome: biome, profession: 0 }], mob.position, 0);
+	const bodyLength = models.mobs[10].floats;
+	const body = unemployed.subarray(0, bodyLength);
+	const walking = mobVertices([{ ...mob, moving: true }], mob.position, quarterStride).subarray(0, bodyLength);
 	const legs = body.length - 2 * boxFloats;
 	assert.deepEqual(walking.subarray(0, legs), body.subarray(0, legs));
 	assert.notDeepEqual(walking.subarray(legs), body.subarray(legs));
@@ -881,9 +884,10 @@ test("villager fits its height, walks with crossed arms, and draws cutout job an
 	assert.equal(Math.min(...y), 0);
 	assert.ok(Math.abs(Math.max(...y) - 1.95) < 1e-6);
 
-	const clothed = mobVertices([{ ...mob, profession: 1, villagerBiome: 3 }], mob.position, 0);
+	const clothed = mobVertices([{ ...mob, profession: 1, villagerBiome: biome }], mob.position, 0);
 	assert.equal(clothed.length, body.length * 3);
-	assert.deepEqual(clothed.subarray(0, body.length), body);
+	assert.equal(unemployed.length, body.length * 2);
+	assert.deepEqual(clothed.subarray(0, unemployed.length), unemployed);
 	for (const [pass, key] of ["villager/biomes/biome_savanna", "villager/professions/armorer"].entries()) {
 		const overlay = clothed.subarray((pass + 1) * body.length, (pass + 2) * body.length);
 		const texture = fixture.entities.get(key)!.texture;

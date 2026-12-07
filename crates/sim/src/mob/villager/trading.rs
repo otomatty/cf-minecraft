@@ -170,7 +170,7 @@ impl Server {
                         .is_some_and(|job| {
                             let [x, y, z] = job.pos;
                             job.profession == profession
-                                && self.world.get_block(x, y, z).is_none_or(|state| {
+                                && self.world.get_block(x, y, z).is_some_and(|state| {
                                     profession_for_block(state) == Some(profession)
                                 })
                         })
@@ -388,6 +388,43 @@ mod tests {
                 shift,
             },
         );
+    }
+
+    #[test]
+    fn unloaded_workplace_pauses_trading_without_resetting_the_villager() {
+        let (mut server, id) = setup();
+        server.generate_now(1, 0);
+        let pos = [16.5, POS[1], POS[2]];
+        server.mobs.get_mut(&id).unwrap().body.position = pos;
+        server.clients.get_mut(&1).unwrap().pos = pos;
+        let (cx, cz, workplace_data) = server.take_dirty().unwrap();
+        assert_eq!((cx, cz), (0, 0));
+        server.apply(1, C2S::UseEntity { id });
+        click(&mut server, 1, 44, false);
+        server.clients.get_mut(&1).unwrap().inventory.table[0] = Some(stack("emerald", 10));
+        click(&mut server, 1, 50, true);
+        let remaining = villager(&server, id).trading.remaining;
+        assert_eq!(villager(&server, id).trading.experience, 1);
+
+        server.world.chunks.remove(&(cx, cz)).unwrap();
+        server.forget_villager_chunk((cx, cz));
+        click(&mut server, 1, 50, true);
+        assert_eq!(server.clients[&1].inventory.screen, Screen::None);
+        server.apply(1, C2S::UseEntity { id });
+        assert_eq!(server.clients[&1].inventory.screen, Screen::None);
+
+        server.prepare_villagers(false);
+        assert_eq!(
+            villager(&server, id).profession(),
+            VillagerProfession::Armorer
+        );
+        assert_eq!(villager(&server, id).trading.remaining, remaining);
+        assert!(server.load_chunk(cx, cz, &workplace_data));
+        server.apply(1, C2S::UseEntity { id });
+        assert!(
+            matches!(server.clients[&1].inventory.screen, Screen::Trading { mob, .. } if mob == id)
+        );
+        assert_eq!(villager(&server, id).trading.remaining, remaining);
     }
 
     #[test]
