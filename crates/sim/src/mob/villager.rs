@@ -948,18 +948,31 @@ mod tests {
         assert!(!server.workplace_claims.contains_key(&near));
     }
 
-    #[test]
-    fn village_world_villagers_prefer_a_favored_workplace_over_a_closer_one() {
-        // Find a desert column, where stonemasons outweigh fishermen nine to one.
+    /// A desert column near the origin, where stonemasons outweigh fishermen nine to one.
+    fn desert_column() -> [i32; 2] {
         let probe = Server::new(2026, Generator::Terrain2Villages);
-        let [x, z] = (0..64)
+        (0..64)
             .flat_map(|i| (0..64).map(move |j| [i * 64 - 2048, j * 64 - 2048]))
             .find(|&[x, z]| {
                 probe.biome_at_position([f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5])
                     == "dune_waste"
             })
-            .expect("a desert column near the origin");
-        drop(probe);
+            .expect("a desert column near the origin")
+    }
+
+    /// A village-world server with a barrel next to `[x, 280, z]` and a stonecutter one block farther.
+    fn desert_workplaces(generator: Generator, [x, z]: [i32; 2]) -> Server {
+        let mut server = Server::new(2026, generator);
+        server.generate_now(x >> 4, z >> 4);
+        server.generate_now((x + 2) >> 4, z >> 4);
+        server.world.set_block(x + 1, 280, z, blocks::BARREL);
+        server.world.set_block(x + 2, 280, z, blocks::STONECUTTER);
+        server
+    }
+
+    #[test]
+    fn village_world_villagers_prefer_a_favored_workplace_over_a_closer_one() {
+        let [x, z] = desert_column();
         let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
         let near = [x + 1, 280, z];
         let far = [x + 2, 280, z];
@@ -968,15 +981,7 @@ mod tests {
             (Generator::Terrain2, near),
             (Generator::Flat, near),
         ] {
-            let mut server = Server::new(2026, generator);
-            server.generate_now(x >> 4, z >> 4);
-            server.generate_now((x + 2) >> 4, z >> 4);
-            server
-                .world
-                .set_block(near[0], near[1], near[2], blocks::BARREL);
-            server
-                .world
-                .set_block(far[0], far[1], far[2], blocks::STONECUTTER);
+            let mut server = desert_workplaces(generator, [x, z]);
             let id = server.next_entity_id;
             server.spawn_mob(MobKind::Villager, pos);
             tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
@@ -986,6 +991,33 @@ mod tests {
                 "{generator:?}"
             );
         }
+    }
+
+    #[test]
+    fn grown_children_choose_workplaces_by_the_same_weights() {
+        let [x, z] = desert_column();
+        let pos = [f64::from(x) + 0.5, 280.0, f64::from(z) + 0.5];
+        let mut server = desert_workplaces(Generator::Terrain2Villages, [x, z]);
+        let id = server.spawn_child_villager(pos, pos, None).unwrap();
+        tick_at(&mut server, i64::from(id) % JOB_INTERVAL, 6000);
+        assert!(villager(&server, id).workplace.is_none());
+        server
+            .mobs
+            .get_mut(&id)
+            .unwrap()
+            .villager
+            .as_mut()
+            .unwrap()
+            .growth = 0;
+        tick_at(
+            &mut server,
+            JOB_INTERVAL + i64::from(id) % JOB_INTERVAL,
+            6000,
+        );
+        assert_eq!(
+            villager(&server, id).workplace.unwrap().pos,
+            [x + 2, 280, z]
+        );
     }
 
     #[test]
