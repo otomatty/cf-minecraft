@@ -10,7 +10,8 @@
 // load     players join a new world and stand still; reports how long the
 //          surrounding chunks take to arrive and the tick rate meanwhile
 //          (issue #76). Loading has settled after --settle ms (default 3000)
-//          without a new chunk; --seconds is the time limit.
+//          without a new chunk and with no generation pending on the server;
+//          --seconds is the time limit.
 // edit     one player places a marker block, then leaves
 // verify   one player joins and checks the marker block is still there
 //
@@ -155,8 +156,19 @@ async function load() {
 		if (!all.every((p) => p.lastChunkAt !== undefined)) return false;
 		return performance.now() - Math.max(...all.map((p) => p.lastChunkAt)) >= settleMs;
 	};
-	await waitFor(settled, "chunks to settle", seconds * 1000);
-	const server = await metrics();
+	// Silence alone is not enough: a stalled RPC can stay quiet for longer than
+	// the settle window before the server falls back. Also wait for the
+	// server's generation queue to drain.
+	const deadline = performance.now() + seconds * 1000;
+	let server;
+	for (;;) {
+		await waitFor(settled, "chunks to settle", Math.max(0, deadline - performance.now()));
+		server = await metrics();
+		const pending = (server.generation?.inFlight ?? 0) + (server.generation?.queued ?? 0);
+		if (pending === 0) break;
+		if (performance.now() > deadline) throw new Error(`timed out with ${pending} generation request(s) pending`);
+		await sleep(200);
+	}
 	for (const p of all) p.ws.close();
 
 	const perPlayer = all.map((p) => ({

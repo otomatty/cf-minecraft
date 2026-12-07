@@ -61,7 +61,7 @@ WorldDO は Workers Analytics Engine の `cf_minecraft_world` データセット
 
 ## SQL API で問い合わせる
 
-直近 1 時間のワールドごとの平均 TPS と、記録された接続数の最大値を取得します。平均 TPS は `_sample_interval` で重み付けします。[Cloudflare の SQL API リファレンス](https://developers.cloudflare.com/analytics/analytics-engine/sql-api/)
+直近 1 時間のワールドごとの平均 TPS と、記録された接続数の最大値を取得します。生成バーストの点は `double2` の意味が違うため、`blob3` で定期の点（この形式より前の点は空文字）だけに絞ります。平均 TPS は `_sample_interval` で重み付けします。[Cloudflare の SQL API リファレンス](https://developers.cloudflare.com/analytics/analytics-engine/sql-api/)
 
 ```sh
 curl "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/analytics_engine/sql" \
@@ -72,7 +72,8 @@ curl "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ana
       SUM(_sample_interval * double2) / SUM(_sample_interval) AS avg_tps,
       MAX(double1) AS max_players
     FROM cf_minecraft_world
-    WHERE timestamp > NOW() - INTERVAL '1' HOUR
+    WHERE blob3 IN ('periodic', '')
+      AND timestamp > NOW() - INTERVAL '1' HOUR
     GROUP BY blob1"
 ```
 
