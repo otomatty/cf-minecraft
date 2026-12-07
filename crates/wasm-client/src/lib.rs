@@ -2750,7 +2750,11 @@ mod tests {
         assert!(BIOMES.len() <= u8::MAX as usize + 1);
         for seed in [2026, -71, 2026] {
             for (cx, cz) in [(0, 0), (-3, -1), (32, -64)] {
-                for generator in [Generator::Terrain, Generator::Terrain2] {
+                for generator in [
+                    Generator::Terrain,
+                    Generator::Terrain2,
+                    Generator::Terrain2Villages,
+                ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
                     for (index, &id) in cells.iter().enumerate() {

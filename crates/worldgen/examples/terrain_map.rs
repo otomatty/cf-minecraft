@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if !(4..=5).contains(&args.len()) {
-        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> [terrain|terrain2] | <seed> --entrances <radius_blocks> [count]".into());
+        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> [terrain|terrain2|villages] | <seed> --entrances <radius_blocks> [count]".into());
     }
     let seed: i64 = args[1].parse()?;
     let step: i32 = args[2].parse()?;
@@ -35,7 +35,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let generator = match args.get(4).map(String::as_str) {
         None | Some("terrain" | "2") => Generator::Terrain,
         Some("terrain2" | "3") => Generator::Terrain2,
-        _ => return Err("generator must be terrain or terrain2".into()),
+        Some("villages" | "4") => Generator::Terrain2Villages,
+        _ => return Err("generator must be terrain, terrain2 or villages".into()),
     };
     let terrain = TerrainGenerator::for_generator(generator, seed).unwrap();
     let mut out = BufWriter::new(File::create(&args[3])?);

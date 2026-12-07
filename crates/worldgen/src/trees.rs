@@ -6,7 +6,7 @@ use world::{
     blocks, BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{entrances::Entrance, Generator, TerrainGenerator, SEA_LEVEL};
+use crate::{entrances::Entrance, TerrainGenerator, SEA_LEVEL};
 
 pub(crate) const PLOT_SIZE: i32 = 4;
 pub(crate) const MAX_CROWN_RADIUS: i32 = 3;
@@ -464,7 +464,7 @@ impl TerrainGenerator {
         if root.r >= b.tree_density {
             return None;
         }
-        let v2 = self.generator() == Generator::Terrain2;
+        let v2 = self.generator().is_terrain2();
         let kind = if v2 {
             choose_kind(b.trees, root.variation)?
         } else {
@@ -594,6 +594,7 @@ impl TerrainGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Generator;
     use std::collections::{BTreeMap, BTreeSet};
 
     #[test]

@@ -22,6 +22,7 @@ fn measure<T>(name: &str, cx: i32, cz: i32, radius: i32, mut sample: impl FnMut(
 fn main() {
     let terrain = TerrainGenerator::new(SEED);
     let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, SEED).unwrap();
+    let with_villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, SEED).unwrap();
     let [x, y, z] = village_centers(SEED, -4096, -4096, 4096, 4096)
         .into_iter()
         .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
@@ -30,19 +31,15 @@ fn main() {
     println!("Nearest village: ({x}, {y}, {z})");
 
     for (area, x, z, radius) in [("origin", 0, 0, 12), ("village", cx, cz, 3)] {
+        measure(&format!("Terrain2 ({area})"), x, z, radius, |cx, cz| {
+            terrain2.generate(cx, cz)
+        });
         measure(
-            &format!("Terrain2 without structures ({area})"),
+            &format!("Terrain2+Villages ({area})"),
             x,
             z,
             radius,
-            |cx, cz| terrain2.generate_without_structures(cx, cz),
-        );
-        measure(
-            &format!("Terrain2 with villages ({area})"),
-            x,
-            z,
-            radius,
-            |cx, cz| terrain2.generate(cx, cz),
+            |cx, cz| with_villages.generate(cx, cz),
         );
     }
 

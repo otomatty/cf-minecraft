@@ -6,7 +6,10 @@ use world::{
     BlockState, Chunk, HEIGHT, MIN_Y,
 };
 
-use crate::{trees::MAX_CROWN_RADIUS, Generator, TerrainGenerator, SEA_LEVEL};
+use crate::{
+    entrances::ENTRANCE_QUERY_MARGIN, terrain::CELL_XZ, trees::MAX_CROWN_RADIUS, Generator,
+    TerrainGenerator, SEA_LEVEL,
+};
 
 const VILLAGE_SALT: u64 = 0x47ca_91ed_6bf2_3805;
 const VILLAGE_REGION: i32 = 384;
@@ -18,6 +21,8 @@ const TREE_CLEAR: i32 = 40;
 const ROOT_CLEAR: i32 = TREE_CLEAR + MAX_CROWN_RADIUS;
 const CENTER_HEIGHT: std::ops::RangeInclusive<i32> = 59..=120;
 const SURVEY_RADIUS: i32 = 32;
+// A candidate needs room for its survey, entrance queries and the final lattice corner.
+const CENTER_MARGIN: i32 = VILLAGE_EXTENT + ENTRANCE_QUERY_MARGIN + CELL_XZ;
 const SURVEY_STEP: usize = 16;
 
 const SURVEY_MAX_RELIEF: i32 = 12;
@@ -649,6 +654,14 @@ fn find_villages(
     }: Bounds,
     surface: &mut impl FnMut(i32, i32) -> i32,
 ) -> Vec<Village> {
+    let (x0, z0) = (
+        x0.max(i32::MIN + CENTER_MARGIN),
+        z0.max(i32::MIN + CENTER_MARGIN),
+    );
+    let (x1, z1) = (
+        x1.min(i32::MAX - CENTER_MARGIN),
+        z1.min(i32::MAX - CENTER_MARGIN),
+    );
     let mut villages = Vec::new();
     if x0 > x1 || z0 > z1 {
         return villages;
@@ -809,9 +822,10 @@ pub fn chest_loot(seed: i64, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u
     result
 }
 
-/// All village centers inside the inclusive rectangle, in region z/x order.
+/// Village centers inside the inclusive rectangle, in region z/x order.
+/// A margin at the i32 limits is reserved for terrain and entrance queries.
 pub fn village_centers(seed: i64, x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<[i32; 3]> {
-    let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap();
     let mut surface = terrain.surface_sampler();
     find_villages(
         &terrain,
@@ -851,8 +865,28 @@ mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
-    fn terrain2(seed: i64) -> TerrainGenerator {
-        TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
+    fn village_terrain(seed: i64) -> TerrainGenerator {
+        TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap()
+    }
+
+    #[test]
+    fn village_search_reserves_space_at_coordinate_limits() {
+        for (min, max) in [
+            (i32::MIN, i32::MIN + CENTER_MARGIN - 1),
+            (i32::MAX - CENTER_MARGIN + 1, i32::MAX),
+        ] {
+            for [x0, z0, x1, z1] in [[min, -384, max, 384], [-384, min, 384, max]] {
+                assert!(village_centers(2026, x0, z0, x1, z1).is_empty());
+            }
+        }
+        for [min, max] in [[i32::MIN, i32::MIN + 384], [i32::MAX - 384, i32::MAX]] {
+            let clipped_min = min.max(i32::MIN + CENTER_MARGIN);
+            let clipped_max = max.min(i32::MAX - CENTER_MARGIN);
+            assert_eq!(
+                village_centers(2026, min, min, max, max),
+                village_centers(2026, clipped_min, clipped_min, clipped_max, clipped_max),
+            );
+        }
     }
 
     fn nearest_first(terrain: &TerrainGenerator) -> Vec<Village> {
@@ -870,7 +904,7 @@ mod tests {
 
     #[test]
     fn village_rejects_passage_with_root_outside_its_bounds() {
-        let terrain = terrain2(2026);
+        let terrain = village_terrain(2026);
         let center @ [x, y, z] = [483, 66, -1740];
         let mut surface = terrain.surface_sampler();
         assert_eq!(surface(x, z), y);
@@ -898,8 +932,8 @@ mod tests {
         let mut contents = BTreeSet::new();
         let mut tree_removed = false;
         for seed in [2026, 0, -71] {
-            let terrain = terrain2(seed);
-            let legacy = TerrainGenerator::new(seed);
+            let terrain = village_terrain(seed);
+            let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
             let villages = nearest_first(&terrain);
             assert!(!villages.is_empty(), "seed {seed}");
             for village in villages.into_iter().take(if seed == 2026 { 2 } else { 1 }) {
@@ -966,8 +1000,7 @@ mod tests {
                     let (cx, cz) = (expected.cx, expected.cz);
                     let chunk = terrain.generate(cx, cz);
                     assert_eq!(expected, chunk, "seed {seed}, chunk {cx} {cz}");
-                    let old = legacy.generate(cx, cz);
-                    let baseline = terrain.generate_without_structures(cx, cz);
+                    let baseline = terrain2.generate(cx, cz);
                     let at =
                         |bx: i32, bz: i32| (bx.rem_euclid(16) as usize, bz.rem_euclid(16) as usize);
                     for (&(_, _, bx, y, bz), &state) in reference.range(
@@ -988,7 +1021,7 @@ mod tests {
                             let (lx, lz) = at(bx, bz);
                             for y in MIN_Y..MIN_Y + HEIGHT {
                                 assert!(!matches!(
-                                    blocks::info(old.get(lx, y, lz)).name,
+                                    blocks::info(baseline.get(lx, y, lz)).name,
                                     "chest"
                                         | "bed"
                                         | "farmland"
@@ -1050,7 +1083,7 @@ mod tests {
     #[test]
     fn village_surface_sampler_matches_geological_height() {
         for seed in [2026, 0, -71] {
-            let terrain = terrain2(seed);
+            let terrain = village_terrain(seed);
             let mut sample = terrain.surface_sampler();
             for z in (-1536..=1536).step_by(127) {
                 for x in (-1536..=1536).step_by(97) {
@@ -1087,7 +1120,7 @@ mod tests {
 
     #[test]
     fn nearest_villages_for_seed_2026() {
-        let terrain = terrain2(2026);
+        let terrain = village_terrain(2026);
         let villages = nearest_first(&terrain);
         let centers: Vec<_> = villages
             .iter()
