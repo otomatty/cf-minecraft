@@ -875,17 +875,23 @@ impl Server {
         self.biome_at_position(self.client_position(id).unwrap_or(self.spawn))
     }
 
-    fn biome_at_position(&self, [x, _, z]: [f64; 3]) -> &'static str {
-        let biome = match &self.terrain {
-            Some(t) => t.biome_at(x.floor() as i32, z.floor() as i32),
-            None => worldgen::biome_at(
-                self.generator,
-                self.seed,
-                x.floor() as i32,
-                z.floor() as i32,
-            ),
-        };
+    fn biome_at_position(&self, pos: [f64; 3]) -> &'static str {
+        let biome =
+            Self::biome_id_at_position(self.terrain.as_ref(), self.generator, self.seed, pos);
         world::biomes::BIOMES[biome as usize].name
+    }
+
+    fn biome_id_at_position(
+        terrain: Option<&worldgen::TerrainGenerator>,
+        generator: Generator,
+        seed: i64,
+        [x, _, z]: [f64; 3],
+    ) -> world::biomes::BiomeId {
+        let (x, z) = (x.floor() as i32, z.floor() as i32);
+        match terrain {
+            Some(terrain) => terrain.biome_at(x, z),
+            None => worldgen::biome_at(generator, seed, x, z),
+        }
     }
 
     pub fn client_count(&self) -> usize {

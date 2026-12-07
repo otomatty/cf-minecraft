@@ -288,6 +288,63 @@ fn loot_uses_distinct_slots_and_registered_items() {
 }
 
 #[test]
+fn workplace_rates_follow_biome_profession_weights() {
+    use world::village_professions::{group_name, PROFESSIONS};
+
+    let workplaces = || Kind::WORKPLACES.into_iter().chain([Kind::Church]);
+    let mut groups = BTreeMap::<_, (usize, [usize; PROFESSIONS])>::new();
+    let mut sample = |seed, bounds| {
+        let terrain = village_terrain(seed);
+        let mut surface = terrain.surface_sampler();
+        // Use the same candidates and viability check as village_centers, retaining
+        // the layouts for counting without generating terrain chunks.
+        for village in find_villages(&terrain, bounds, None, &mut surface) {
+            let [x, y, z] = village.center;
+            let name = group_name(terrain.biome_for_height(x, z, y));
+            let layout = village.build_layout(&terrain, &mut surface);
+            if !layout.viable {
+                continue;
+            }
+            let (villages, counts) = groups.entry(name).or_default();
+            *villages += 1;
+            for (kind, count) in workplaces().zip(counts) {
+                *count += usize::from(layout.lots.iter().any(|lot| lot.kind == kind));
+            }
+        }
+    };
+    let base = Bounds {
+        min: [-12_288; 2],
+        max: [12_287; 2],
+    };
+    for seed in 0..6 {
+        sample(seed, base);
+    }
+    for (&group, &(villages, counts)) in &groups {
+        let rates = counts.map(|count| 100.0 * count as f64 / villages as f64);
+        eprintln!("{group} ({villages} villages): {rates:.1?}");
+    }
+    for group in ["default", "desert", "snow", "mesa"] {
+        assert!(
+            groups
+                .get(group)
+                .is_some_and(|&(villages, _)| villages >= 20),
+            "{group}"
+        );
+    }
+    let rate = |group: &str, kind: Kind| {
+        let (villages, counts) = groups[group];
+        let i = workplaces()
+            .position(|workplace| workplace == kind)
+            .unwrap();
+        counts[i] as f64 / villages as f64
+    };
+    assert!(rate("desert", Kind::Mason) > rate("desert", Kind::FishingHut));
+    assert!(rate("desert", Kind::Mason) > rate("default", Kind::Mason));
+    assert!(rate("snow", Kind::FishingHut) > rate("default", Kind::FishingHut));
+    assert!(rate("mesa", Kind::Armorer) > rate("default", Kind::Armorer));
+}
+
+#[test]
 fn hall_apron_connects_the_plaza_to_the_door_on_sloping_ground() {
     let hall = Building::new(Kind::Hall, [0, 0], Direction::North, 0);
     let apron = hall.steps().next().unwrap();

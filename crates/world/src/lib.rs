@@ -14,6 +14,7 @@ pub mod palette;
 pub mod recipes;
 pub mod smelting;
 pub mod trades;
+pub mod village_professions;
 pub mod visibility;
 
 pub use chunk::{Chunk, Fnv64, Section, World};

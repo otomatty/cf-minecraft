@@ -945,6 +945,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
     )
     .unwrap();
     fs::write(dest.join("biomes.rs"), out).unwrap();
+    generate_village_professions(root, dest, &biomes.biomes);
 }
 
 fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) -> u16) {
@@ -1426,25 +1427,26 @@ struct TradeRow {
     max_uses: u8,
 }
 
+const PROFESSIONS: [&str; 13] = [
+    "armorer",
+    "weaponsmith",
+    "toolsmith",
+    "butcher",
+    "cartographer",
+    "fletcher",
+    "librarian",
+    "stonemason",
+    "leatherworker",
+    "fisherman",
+    "shepherd",
+    "farmer",
+    "cleric",
+];
+
 fn generate_trades(root: &Path, dest: &Path, items: &[Item]) {
     let mut data: BTreeMap<String, Vec<TradeRow>> = read(&root.join("trades.toml"));
-    let professions = [
-        "armorer",
-        "weaponsmith",
-        "toolsmith",
-        "butcher",
-        "cartographer",
-        "fletcher",
-        "librarian",
-        "stonemason",
-        "leatherworker",
-        "fisherman",
-        "shepherd",
-        "farmer",
-        "cleric",
-    ];
     let mut out = String::new();
-    for profession in professions {
+    for profession in PROFESSIONS {
         let rows = data
             .remove(profession)
             .unwrap_or_else(|| panic!("trades.toml: missing profession {profession}"));
@@ -1500,4 +1502,84 @@ fn generate_trades(root: &Path, dest: &Path, items: &[Item]) {
         data.keys()
     );
     fs::write(dest.join("trades.rs"), out).unwrap();
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VillageProfessions {
+    default: BTreeMap<String, u8>,
+    #[serde(default)]
+    groups: Vec<VillageProfessionGroup>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VillageProfessionGroup {
+    name: String,
+    biomes: Vec<String>,
+    weights: BTreeMap<String, u8>,
+}
+
+fn generate_village_professions(root: &Path, dest: &Path, biomes: &[Biome]) {
+    let path = root.join("village_professions.toml");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let source =
+        fs::read_to_string(path).unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
+    let data: VillageProfessions =
+        toml::from_str(&source).unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
+    let weights = |name: &str, mut map: BTreeMap<String, u8>| {
+        let weights = PROFESSIONS.map(|profession| {
+            let weight = map.remove(profession).unwrap_or_else(|| {
+                panic!("village_professions.toml: {name}: missing profession {profession}")
+            });
+            assert!(
+                (1..=10).contains(&weight),
+                "village_professions.toml: {name}: {profession} weight must be in 1..=10"
+            );
+            weight
+        });
+        assert!(
+            map.is_empty(),
+            "village_professions.toml: {name}: unknown professions {:?}",
+            map.keys()
+        );
+        weights
+    };
+    let defaults = weights("default", data.default);
+    let mut out = String::from(
+        "fn profile(biome: u16) -> (&'static str, &'static [u8; PROFESSIONS]) { match biome {\n",
+    );
+    let mut names = BTreeSet::new();
+    let mut assigned_biomes = BTreeSet::new();
+    for group in data.groups {
+        let name = group.name;
+        assert!(
+            names.insert(name.clone()),
+            "village_professions.toml: duplicate group name {name}"
+        );
+        let weights = weights(&name, group.weights);
+        let mut ids = Vec::new();
+        for biome in group.biomes {
+            let (id, entry) = biomes
+                .iter()
+                .enumerate()
+                .find(|(_, entry)| entry.name == biome)
+                .unwrap_or_else(|| panic!("village_professions.toml: unknown biome {biome}"));
+            assert!(
+                entry.generator == 3 && matches!(entry.terrain.as_str(), "Land" | "Highland" | "Mountain"),
+                "village_professions.toml: {biome} must be a generator 3 Land, Highland or Mountain biome"
+            );
+            assert!(
+                assigned_biomes.insert(id),
+                "village_professions.toml: duplicate biome {biome}"
+            );
+            ids.push(id.to_string());
+        }
+        if !ids.is_empty() {
+            writeln!(out, "{} => ({name:?}, &{weights:?}),", ids.join(" | ")).unwrap();
+        }
+    }
+    writeln!(out, "_ => (\"default\", &{defaults:?}),\n}}}}").unwrap();
+    fs::write(dest.join("village_professions.rs"), out)
+        .unwrap_or_else(|e| panic!("village_professions.toml: {e}"));
 }

@@ -212,16 +212,21 @@ impl Village {
     ) -> Arc<Layout> {
         terrain
             .village_layouts
-            .get_or_build(self.position(), || self.build_layout(surface))
+            .get_or_build(self.position(), || self.build_layout(terrain, surface))
     }
 
-    fn build_layout(&self, surface: &mut impl FnMut(i32, i32) -> i32) -> Layout {
-        let [x, _, z] = self.center;
+    fn build_layout(
+        &self,
+        terrain: &TerrainGenerator,
+        surface: &mut impl FnMut(i32, i32) -> i32,
+    ) -> Layout {
+        let [x, y, z] = self.center;
+        let weights = world::village_professions::weights(terrain.biome_for_height(x, z, y));
         let near_water = Direction::ALL.into_iter().any(|direction| {
             let [x, z] = direction.offset([x, z], self.extent());
             surface(x, z) <= SEA_LEVEL
         });
-        Layout::new(self.size, self.key, [x, z], near_water, |lot| {
+        Layout::new(self.size, self.key, [x, z], near_water, weights, |lot| {
             self.floor(lot, surface).is_some()
         })
     }
