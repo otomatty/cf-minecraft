@@ -139,9 +139,11 @@ async function metrics() {
 
 /** Game ticks per wall-clock second and the worst TimeUpdate drift, from [ms, gameTime] samples. */
 function cadence(times) {
+	// TimeUpdate comes every 20 ticks; a short load may see fewer than two.
+	if (times.length < 2) return { tps: null, timeUpdates: times.length, worstSecondDriftMs: null };
 	const first = times[0];
 	const last = times[times.length - 1];
-	const tps = times.length > 1 ? ((last[1] - first[1]) / (last[0] - first[0])) * 1000 : 0;
+	const tps = ((last[1] - first[1]) / (last[0] - first[0])) * 1000;
 	// Jitter of the once-per-second time packet around its ideal 1000 ms spacing.
 	const gaps = times.slice(1).map((t, i) => t[0] - times[i][0]);
 	const worst = gaps.reduce((m, g) => Math.max(m, Math.abs(g - 1000)), 0);
