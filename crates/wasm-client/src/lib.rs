@@ -842,7 +842,13 @@ fn set_block(st: &mut State, x: i32, y: i32, z: i32, block: u16) -> bool {
 /// Applies a block change locally before the server confirms it.
 #[no_mangle]
 pub extern "C" fn client_predict_block(x: i32, y: i32, z: i32, block: u32) -> u32 {
-    set_block(state(), x, y, z, block as u16) as u32
+    let block = block as u16;
+    if !blocks::is_valid(block) {
+        return 0;
+    }
+    let st = state();
+    let old = st.world.get_block(x, y, z).unwrap_or(blocks::AIR);
+    set_block(st, x, y, z, blocks::replacement_state(old, block)) as u32
 }
 
 #[no_mangle]
@@ -889,7 +895,7 @@ pub extern "C" fn client_rain_height(x: i32, z: i32) -> i32 {
         }
         for y in (0..16).rev() {
             let state = section.get(local_x, y, local_z);
-            if blocks::is_solid(state) || blocks::is_fluid(state) {
+            if blocks::is_solid(state) || blocks::contains_fluid(state) {
                 return MIN_Y + (sy * 16 + y) as i32 + 1;
             }
         }
@@ -1753,12 +1759,14 @@ pub extern "C" fn client_block_registry() -> usize {
         let block = blocks::block(state).unwrap();
         let model = match info.model {
             blocks::Model::Cube => "cube",
-            blocks::Model::Boxes(_) => "boxes",
+            blocks::Model::Boxes(_) | blocks::Model::BambooLeaves => "boxes",
             blocks::Model::Cross => "cross",
             blocks::Model::SunflowerTop { .. } => "sunflower_top",
             blocks::Model::Stairs => "stairs",
             blocks::Model::Fence => "fence",
             blocks::Model::Torch => "torch",
+            blocks::Model::LilyPad => "lily_pad",
+            blocks::Model::Vine => "vine",
             blocks::Model::Door => "door",
             blocks::Model::Lantern => "lantern",
             blocks::Model::Anvil => "anvil",
@@ -1784,9 +1792,9 @@ pub extern "C" fn client_block_registry() -> usize {
                 |b| boxes.push([b.min, b.max]));
             boxes
         };
-        format!(r#"{{"name":"{}","stateName":"{}","first":{},"count":{},"model":"{}","occludes":{},"washesAway":{},"digTicks":{},"texture":"{}","faces":{faces:?},"boxes":{boxes:?}}}"#,
+        format!(r#"{{"name":"{}","stateName":"{}","first":{},"count":{},"model":"{}","occludes":{},"washesAway":{},"waterlogged":{},"digTicks":{},"texture":"{}","faces":{faces:?},"boxes":{boxes:?}}}"#,
             block.name, blocks::state_name(state), block.first, block.count, model,
-            info.occludes, info.washes_away, info.dig_ticks.map(|n| n.to_string()).unwrap_or_else(|| "null".into()), faces[1])
+            info.occludes, info.washes_away, info.waterlogged, info.dig_ticks.map(|n| n.to_string()).unwrap_or_else(|| "null".into()), faces[1])
     }).collect();
     emit(state(), format!("[{}]", entries.join(",")).into_bytes())
 }
@@ -2957,6 +2965,7 @@ mod tests {
                     Generator::Terrain2,
                     Generator::Terrain2Villages,
                     Generator::Terrain2VillagesV2,
+                    Generator::Terrain2Wild,
                 ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
@@ -3265,6 +3274,21 @@ mod tests {
             }
             if obstacle == blocks::OAK_SLAB && !roof {
                 assert_eq!(highest, 64.5);
+            }
+        }
+    }
+
+    #[test]
+    fn predicts_solid_placement_and_breaking_in_waterlogged_cells() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        state().world.insert_chunk(Chunk::empty(0, 0));
+        for plant in [blocks::SEAGRASS, blocks::KELP] {
+            for (block, expected) in [(blocks::STONE, blocks::STONE), (blocks::AIR, blocks::WATER)]
+            {
+                state().world.set_block(2, 80, 2, plant);
+                assert_eq!(client_predict_block(2, 80, 2, u32::from(block)), 1);
+                assert_eq!(client_get_block(2, 80, 2), u32::from(expected));
             }
         }
     }

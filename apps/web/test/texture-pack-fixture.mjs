@@ -89,6 +89,9 @@ const featuredColors = {
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
+const coralColors = ["blue", "pink", "purple", "red", "yellow"];
+const coralTypes = ["tube", "brain", "bubble", "fire", "horn"];
+const kelpTiles = ["kelp_top", "kelp_a"];
 const mushroomBlockVariants = ["skin_brown", "skin_red", "inside", "skin_stem"].map(part => "mushroom_block_" + part);
 const toolMaterials = ["wood", "stone", "iron", "gold", "diamond", "netherite", "copper"];
 const cropItemPaths = {
@@ -153,9 +156,11 @@ function fixturePng(name, item, color) {
 		}
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
 		else if (sunflowerHead) opaque = (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49;
+		else if (name === "waterlily") opaque = (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49 && (x < 9 || y > 5);
+		else if (name === "vine" || name.startsWith("cave_vines_") || name.startsWith("pointed_dripstone_")) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (tallPlant) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
-		else if (["short_grass", "fern", "deadbush", "short_dry_grass"].includes(name)) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
+		else if ((["short_grass", "fern", "deadbush", "short_dry_grass", "seagrass_short"].includes(name) || name.endsWith("_coral"))) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (name === "mushroom_brown" || name === "mushroom_red") opaque = (y >= 7 && y <= 10 && x >= 3 && x <= 12) || (y > 10 && x >= 7 && x <= 8);
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
 		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
@@ -239,6 +244,12 @@ function fixtureTga(name, color) {
 	bytes[16] = 32;
 	bytes[17] = 8; // Bottom-left origin, eight alpha bits.
 	for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+		if (kelpTiles.includes(name)) {
+			const [r, g, b] = color ?? [52, 111, 42];
+			const alpha = x >= 5 && x <= 10 ? 255 : 0;
+			bytes.set([b, g, r, alpha], 18 + ((size - 1 - y) * size + x) * 4);
+			continue;
+		}
 		const grass = name === "grass_block_side";
 		const level = color?.[0] ?? (grass ? fixtureGrassBrightness : leafShade(x, y));
 		const opaque = grass ? y < 4 : leafOpaque(x, y);
@@ -671,6 +682,12 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + path + ".png", fixturePng(name, false, colors[name])]);
 			continue;
 		}
+		if (name === "waterlily" || name === "waterlily_carried" || name === "vine_carried") {
+			const path = "textures/blocks/" + (name === "waterlily_carried" ? "carried_waterlily" : name);
+			terrain[name] = { textures: name === "waterlily" ? [{ path, tint_color: "#208030" }] : path };
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, item, colors[name])]);
+			continue;
+		}
 		if (item && name === "ink_sac") {
 			const path = folder + "dye_powder_black";
 			items.dye_powder ??= { textures: dyePowderVariants.map(value => folder + "dye_powder_" + value) };
@@ -709,7 +726,16 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
-		const path = folder + ({ grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
+		const coral = /^(tube|brain|bubble|fire|horn)_coral(_block)?$/.exec(name);
+		if (coral) {
+			const key = coral[2] ? "coral_block" : "coral";
+			const paths = coralColors.map(color => folder + (coral[2] ? "coral_" : "coral_plant_") + color);
+			terrain[key] ??= { textures: paths };
+			const path = paths[coralTypes.indexOf(coral[1])];
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, false, colors[name])]);
+			continue;
+		}
+		const path = folder + ({ seagrass_short: "seagrass", grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
 		if (name.endsWith("_leaves_dense")) continue; // The opaque tile is the second variant.
 		if (name.endsWith("_leaves")) {
 			const key = name === "dark_oak_leaves" ? "big_oak_leaves" : name;
@@ -728,7 +754,7 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			const tool = newTool[2];
 			items[tool] ??= { textures: toolMaterials.map(material => `${folder}${material}_${tool}`) };
 		} else atlas[name === "grass_block_side" ? "grass_side" : name] = { textures: path };
-		const tga = name === "grass_block_side" || name === "oak_leaves";
+		const tga = name === "grass_block_side" || name === "oak_leaves" || kelpTiles.includes(name);
 		images.push(["resource_pack/" + path + (tga ? ".tga" : ".png"),
 			tga ? fixtureTga(name, colors[name]) : fixturePng(name, item, colors[name])]);
 	}

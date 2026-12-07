@@ -115,6 +115,8 @@ struct Block {
     falls: bool,
     #[serde(default)]
     washes_away: bool,
+    #[serde(default)]
+    waterlogged: bool,
     cull_same: Option<bool>,
     opacity: Option<u8>,
     #[serde(default)]
@@ -213,6 +215,18 @@ struct Biome {
     #[serde(default)]
     plants: Vec<BiomePlant>,
     #[serde(default)]
+    water_plants: Vec<BiomePlant>,
+    /// Underwater top-layer patches used only by generator 6 (coral reefs).
+    #[serde(default)]
+    reef: Vec<BiomePatch>,
+    #[serde(default)]
+    kelp: Option<BiomeKelp>,
+    lily_pads: Option<f64>,
+    /// Bamboo stalks per column (generator 6): chance and height range.
+    #[serde(default)]
+    bamboo: Option<BiomeKelp>,
+    vines: Option<f64>,
+    #[serde(default)]
     pillars: Option<BiomePillars>,
     #[serde(default)]
     huge_mushrooms: Option<BiomeHugeMushrooms>,
@@ -262,6 +276,13 @@ struct BiomePlant {
     block: Option<String>,
     flowers: Option<Vec<String>>,
     chance: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeKelp {
+    chance: f64,
+    height: [u8; 2],
 }
 
 fn default_biome_generator() -> u8 {
@@ -411,7 +432,12 @@ fn model(s: &str) -> &'static str {
         "stairs" => "Model::Stairs",
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
+        "lily_pad" => "Model::LilyPad",
+        "vine" => "Model::Vine",
         "bed" => "Model::Boxes(&BED_BOX)",
+        "bamboo" => "Model::Boxes(&BAMBOO_BOX)",
+        "carpet" => "Model::Boxes(&CARPET_BOX)",
+        "bamboo_leaves" => "Model::BambooLeaves",
         "door" => "Model::Door",
         "lantern" => "Model::Lantern",
         "anvil" => "Model::Anvil",
@@ -585,6 +611,16 @@ fn generate(root: &Path, dest: &Path) {
                 .unwrap_or(m == "cube" && b.layer == "opaque");
             let solid = b.solid.unwrap_or(m != "cross" && !sunflower_top);
             assert!(
+                !b.waterlogged || (b.model == "cross" && m == "cross" && !sunflower_top),
+                "blocks.toml: {}: waterlogged requires the cross model",
+                b.name
+            );
+            assert!(
+                !b.waterlogged || (!b.washes_away && !solid && !occludes),
+                "blocks.toml: {}: waterlogged blocks cannot be solid, occlude, or wash away",
+                b.name
+            );
+            assert!(
                 !b.falls || (m == "cube" && solid),
                 "blocks.toml: {}: falls requires a solid cube",
                 b.name
@@ -597,10 +633,18 @@ fn generate(root: &Path, dest: &Path) {
             let cull_same = b
                 .cull_same
                 .unwrap_or(m == "cube" && b.layer == "translucent");
-            let opacity = s
-                .opacity
-                .or(b.opacity)
-                .unwrap_or(if occludes { 15 } else { 0 });
+            let opacity = if b.waterlogged {
+                registry
+                    .blocks
+                    .iter()
+                    .find(|block| block.name == "water")
+                    .and_then(|water| water.opacity)
+                    .expect("blocks.toml: waterlogged blocks require water opacity")
+            } else {
+                s.opacity
+                    .or(b.opacity)
+                    .unwrap_or(if occludes { 15 } else { 0 })
+            };
             let emission = s.emission.unwrap_or(b.emission);
             assert!(
                 opacity <= 15 && emission <= 15 && b.emission <= 15,
@@ -648,10 +692,24 @@ fn generate(root: &Path, dest: &Path) {
                     b.name
                 );
             }
+            if b.model == "vine" {
+                let i = count - b.id as usize;
+                assert!(
+                    m == "vine"
+                        && states.len() == 4
+                        && s.properties
+                            == [(
+                                "facing".into(),
+                                ["north", "south", "west", "east"][i].into()
+                            )],
+                    "blocks.toml: {}: vine requires 4 ordered facing states",
+                    b.name
+                );
+            }
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, waterlogged: {}, cull_same: {}, opacity: {opacity}, emission: {emission}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, b.waterlogged, cull_same, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }
@@ -845,12 +903,13 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
     let kinds = [
         "Sea", "Shallows", "Beach", "Land", "Mountain", "DeepSea", "River", "Highland",
     ];
-    let mut ids_by_generator = [Vec::new(), Vec::new()];
+    // Generator 6 selects from the generator 3 biomes plus those added for 6.
+    let mut ids_by_generator = [Vec::new(), Vec::new(), Vec::new()];
     for (id, b) in biomes.biomes.iter().enumerate() {
         let allowed_kinds = match b.generator {
             2 => &kinds[..5],
-            3 => &kinds[..],
-            _ => panic!("biomes.toml: {}: generator must be 2 or 3", b.name),
+            3 | 6 => &kinds[..],
+            _ => panic!("biomes.toml: {}: generator must be 2, 3 or 6", b.name),
         };
         assert!(
             allowed_kinds.contains(&b.terrain.as_str()),
@@ -859,8 +918,15 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             b.terrain,
             b.generator
         );
-        ids_by_generator[usize::from(b.generator - 2)]
-            .push(u16::try_from(id).expect("biomes.toml: too many biomes"));
+        let id = u16::try_from(id).expect("biomes.toml: too many biomes");
+        match b.generator {
+            2 => ids_by_generator[0].push(id),
+            3 => {
+                ids_by_generator[1].push(id);
+                ids_by_generator[2].push(id);
+            }
+            _ => ids_by_generator[2].push(id),
+        }
         assert!(b.depth <= 8, "biomes.toml: depth must be <= 8");
         assert!(
             (0.0..=1.0).contains(&b.tree_density),
@@ -893,14 +959,14 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             "biomes.toml: duplicate biome {}",
             b.name
         );
-        let resolve = |name: &str| {
+        let find_block = |name: &str| {
             registry
                 .blocks
                 .iter()
                 .find(|b| b.name == name)
                 .unwrap_or_else(|| panic!("biomes.toml: {}: unknown block {name}", b.name))
-                .id
         };
+        let resolve = |name: &str| find_block(name).id;
         for range in [b.temperature, b.humidity] {
             assert!(
                 range[0].is_finite()
@@ -914,7 +980,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         }
         writeln!(out, "Biome {{ generator: {}, precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{tree_shape}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?},", b.generator, b.tree_density, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
         writeln!(out, "climate_select: {},", b.climate_select).unwrap();
-        generate_biome_recipes(&mut out, b, resolve);
+        generate_biome_recipes(&mut out, b, find_block);
         out.push_str("},\n");
     }
     out.push_str("];\n");
@@ -927,6 +993,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
     for (generator, required_kinds, ids) in [
         (2, &kinds[..5], &ids_by_generator[0]),
         (3, &kinds[..], &ids_by_generator[1]),
+        (6, &kinds[..], &ids_by_generator[2]),
     ] {
         for kind in required_kinds {
             assert!(
@@ -938,28 +1005,35 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             );
         }
     }
-    let [original, v2] = ids_by_generator;
+    let [original, v2, wild] = ids_by_generator;
     writeln!(
         out,
-        "const BIOME_IDS_BY_GENERATOR: [&[BiomeId]; 2] = [&{original:?}, &{v2:?}];"
+        "const BIOME_IDS_BY_GENERATOR: [&[BiomeId]; 3] = [&{original:?}, &{v2:?}, &{wild:?}];"
     )
     .unwrap();
     fs::write(dest.join("biomes.rs"), out).unwrap();
     generate_village_professions(root, dest, &biomes.biomes);
 }
 
-fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) -> u16) {
+fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&str) -> &'a Block) {
+    let resolve = |name: &str| find_block(name).id;
     assert!(
-        b.generator == 3
+        b.generator != 2
             || (b.patches.is_empty()
                 && b.bands.is_empty()
                 && !b.ice_floes
                 && b.trees.is_empty()
                 && b.plants.is_empty()
+                && b.water_plants.is_empty()
+                && b.reef.is_empty()
+                && b.kelp.is_none()
+                && b.lily_pads.is_none()
+                && b.bamboo.is_none()
+                && b.vines.is_none()
                 && b.pillars.is_none()
                 && b.huge_mushrooms.is_none()
                 && b.climate_select),
-        "biomes.toml: {}: extended surface recipes require generator 3",
+        "biomes.toml: {}: extended surface recipes require generator 3 or 6",
         b.name
     );
     assert!(
@@ -973,29 +1047,31 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
         b.name
     );
 
-    out.push_str("patches: &[\n");
-    let mut previous_min = 0.0;
-    for patch in &b.patches {
-        assert!(
-            (0.0..=1.0).contains(&patch.min),
-            "biomes.toml: {}: patch min must be in 0..=1",
-            b.name
-        );
-        assert!(
-            previous_min <= patch.min,
-            "biomes.toml: {}: patches must be sorted by min",
-            b.name
-        );
-        writeln!(
-            out,
-            "Patch {{ block: {}, min: {:?} }},",
-            resolve(&patch.block),
-            patch.min
-        )
-        .unwrap();
-        previous_min = patch.min;
+    for (field, list) in [("patches", &b.patches), ("reef", &b.reef)] {
+        writeln!(out, "{field}: &[").unwrap();
+        let mut previous_min = 0.0;
+        for patch in list {
+            assert!(
+                (0.0..=1.0).contains(&patch.min),
+                "biomes.toml: {}: patch min must be in 0..=1",
+                b.name
+            );
+            assert!(
+                previous_min <= patch.min,
+                "biomes.toml: {}: patches must be sorted by min",
+                b.name
+            );
+            writeln!(
+                out,
+                "Patch {{ block: {}, min: {:?} }},",
+                resolve(&patch.block),
+                patch.min
+            )
+            .unwrap();
+            previous_min = patch.min;
+        }
+        out.push_str("],\n");
     }
-    out.push_str("],\n");
 
     let bands: Vec<_> = b.bands.iter().map(|name| resolve(name)).collect();
     writeln!(out, "bands: &{bands:?}, ice_floes: {},", b.ice_floes).unwrap();
@@ -1031,38 +1107,66 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
     }
     out.push_str("],\n");
 
-    out.push_str("plants: &[\n");
-    let mut total_chance = 0.0;
-    for plant in &b.plants {
-        let blocks = match (&plant.block, &plant.flowers) {
-            (Some(name), None) => vec![resolve(name)],
-            (None, Some(names)) if !names.is_empty() => {
-                names.iter().map(|name| resolve(name)).collect()
-            }
-            _ => panic!(
-                "biomes.toml: {}: plant requires either block or nonempty flowers",
-                b.name
-            ),
-        };
+    generate_biome_plants(out, &b.name, "plants", &b.plants, resolve);
+    generate_biome_plants(out, &b.name, "water_plants", &b.water_plants, |name| {
+        let block = find_block(name);
         assert!(
-            (0.0..=1.0).contains(&plant.chance),
-            "biomes.toml: {}: plant chance must be in 0..=1",
+            block.waterlogged,
+            "biomes.toml: {}: water_plants block {name} must be waterlogged",
             b.name
         );
-        total_chance += plant.chance;
+        block.id
+    });
+
+    for (field, chance) in [("lily_pads", b.lily_pads), ("vines", b.vines)] {
+        let chance = chance.unwrap_or(0.0);
+        assert!(
+            (0.0..=1.0).contains(&chance),
+            "biomes.toml: {}: {field} chance must be in 0..=1",
+            b.name
+        );
+        writeln!(out, "{field}: {chance:?},").unwrap();
+    }
+    if let Some(kelp) = &b.kelp {
+        let name = &b.name;
+        let [min, max] = kelp.height;
+        assert!(
+            (0.0..=1.0).contains(&kelp.chance),
+            "biomes.toml: {name}: kelp chance must be in 0..=1"
+        );
+        assert!(
+            3 <= min && min <= max && max <= 24,
+            "biomes.toml: {name}: kelp height must satisfy 3 <= min <= max <= 24"
+        );
         writeln!(
             out,
-            "Plant {{ blocks: &{blocks:?}, chance: {:?} }},",
-            plant.chance
+            "kelp: Some(Kelp {{ chance: {:?}, height: {:?} }}),",
+            kelp.chance, kelp.height
         )
         .unwrap();
+    } else {
+        out.push_str("kelp: None,\n");
     }
-    assert!(
-        total_chance <= 1.0,
-        "biomes.toml: {}: total plant chance must be <= 1",
-        b.name
-    );
-    out.push_str("],\n");
+    if let Some(bamboo) = &b.bamboo {
+        let name = &b.name;
+        let [min, max] = bamboo.height;
+        assert!(
+            (0.0..=1.0).contains(&bamboo.chance),
+            "biomes.toml: {name}: bamboo chance must be in 0..=1"
+        );
+        assert!(
+            3 <= min && min <= max && max <= 20,
+            "biomes.toml: {name}: bamboo height must satisfy 3 <= min <= max <= 20"
+        );
+        writeln!(
+            out,
+            "bamboo: Some(Kelp {{ chance: {:?}, height: {:?} }}),",
+            bamboo.chance, bamboo.height
+        )
+        .unwrap();
+    } else {
+        out.push_str("bamboo: None,\n");
+    }
 
     match &b.pillars {
         None => out.push_str("pillars: None,\n"),
@@ -1088,8 +1192,8 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
                 p.accent.is_some() || p.accent_chance == 0.0,
                 "biomes.toml: {name}: accent_chance requires accent"
             );
-            let block = p.block.as_deref().map(&resolve);
-            let accent = p.accent.as_deref().map(&resolve).unwrap_or(0);
+            let block = p.block.as_deref().map(resolve);
+            let accent = p.accent.as_deref().map(resolve).unwrap_or(0);
             writeln!(
                 out,
                 "pillars: Some(Pillars {{ block: {block:?}, accent: {accent}, accent_chance: {:?}, chance: {:?}, height: {:?}, radius: {:?} }}),",
@@ -1118,6 +1222,44 @@ fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) ->
             .unwrap();
         }
     }
+}
+
+fn generate_biome_plants(
+    out: &mut String,
+    biome: &str,
+    field: &str,
+    plants: &[BiomePlant],
+    resolve: impl Fn(&str) -> u16,
+) {
+    writeln!(out, "{field}: &[").unwrap();
+    let mut total_chance = 0.0;
+    for plant in plants {
+        let blocks = match (&plant.block, &plant.flowers) {
+            (Some(name), None) => vec![resolve(name)],
+            (None, Some(names)) if !names.is_empty() => {
+                names.iter().map(|name| resolve(name)).collect()
+            }
+            _ => panic!(
+                "biomes.toml: {biome}: {field}: plant requires either block or nonempty flowers"
+            ),
+        };
+        assert!(
+            (0.0..=1.0).contains(&plant.chance),
+            "biomes.toml: {biome}: {field}: plant chance must be in 0..=1"
+        );
+        total_chance += plant.chance;
+        writeln!(
+            out,
+            "Plant {{ blocks: &{blocks:?}, chance: {:?} }},",
+            plant.chance
+        )
+        .unwrap();
+    }
+    assert!(
+        total_chance <= 1.0,
+        "biomes.toml: {biome}: {field}: total plant chance must be <= 1"
+    );
+    out.push_str("],\n");
 }
 
 #[derive(Deserialize)]

@@ -8,9 +8,9 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 45;
+pub const PROTOCOL_VERSION: u32 = 46;
 /// Maximum generator ID accepted by the cartography map packet.
-pub const MAX_GENERATOR_ID: u8 = 5;
+pub const MAX_GENERATOR_ID: u8 = 6;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
 pub const SCREEN_SMOKER: u8 = 5;
 pub const SCREEN_BARREL: u8 = 6;
@@ -2015,7 +2015,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2272,7 +2272,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2291,7 +2291,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2521,7 +2521,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2537,7 +2537,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2656,7 +2656,7 @@ mod tests {
 
     #[test]
     fn protocol_44_villager_spawn_and_appearance_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2700,7 +2700,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2735,7 +2735,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2773,7 +2773,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2797,7 +2797,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2889,7 +2889,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2903,7 +2903,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -3033,7 +3033,7 @@ mod tests {
         for end in 0..bytes.len() {
             assert!(S2C::decode(&bytes[..end]).is_err());
         }
-        for generator in [4, 5] {
+        for generator in [4, 5, 6] {
             let village = S2C::CartographyMap {
                 generator,
                 x: -412,
@@ -3338,7 +3338,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 45);
+        assert_eq!(PROTOCOL_VERSION, 46);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);

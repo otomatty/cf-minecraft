@@ -121,6 +121,11 @@ fn data_errors_identify_the_problem() {
         ("model = \"cross\"", "model = \"unknown\"", "unknown model"),
         ("opacity = 1\n", "opacity = 16\n", "opacity/emission"),
         (
+            "name = \"stone\"",
+            "name = \"stone\"\nwaterlogged = true",
+            "waterlogged requires the cross model",
+        ),
+        (
             "texture = \"stone\"",
             "texture = \"missing\"",
             "unknown texture missing",
@@ -219,7 +224,11 @@ fn biome_recipes_validate_all_block_references_and_terrain_kinds() {
 #[test]
 fn biome_generators_and_surface_recipes_are_validated() {
     for (from, to, message) in [
-        ("generator = 3", "generator = 4", "generator must be 2 or 3"),
+        (
+            "generator = 3",
+            "generator = 4",
+            "generator must be 2, 3 or 6",
+        ),
         ("min = 0.70", "min = 1.01", "patch min must be in 0..=1"),
         ("min = 0.62", "min = 0.81", "patches must be sorted by min"),
         ("weight = 1", "weight = 0", "tree weight must be >= 1"),
@@ -255,6 +264,21 @@ fn biome_generators_and_surface_recipes_are_validated() {
             "plant chance must be in 0..=1",
         ),
         ("chance = 0.18", "chances = 0.18", "unknown field `chances`"),
+        (
+            "lily_pads = 0.12",
+            "lily_pads = 1.01",
+            "lily_pads chance must be in 0..=1",
+        ),
+        (
+            "vines = 0.30",
+            "vines = -0.1",
+            "vines chance must be in 0..=1",
+        ),
+        (
+            "water_plants = [{ block = \"seagrass\", chance = 0.15 }]",
+            "water_plants = [{ flowers = [\"tube_coral\", \"short_grass\"], chance = 0.15 }]",
+            "water_plants block short_grass must be waterlogged",
+        ),
     ] {
         assert!(BIOMES.contains(from));
         let error = generate_fixture(BLOCKS, &BIOMES.replacen(from, to, 1)).unwrap_err();
@@ -488,7 +512,12 @@ fn farming_preserves_existing_generated_block_entries() {
             .unwrap()
             .1;
         for line in entries.lines().take(count) {
-            add(line);
+            if line.starts_with("BlockInfo {") {
+                assert!(line.contains("waterlogged: false, "));
+                add(&line.replacen("waterlogged: false, ", "", 1));
+            } else {
+                add(line);
+            }
         }
     }
     // Fingerprint of the original atlas prefix, state constants, metadata and

@@ -44,10 +44,28 @@ const SPAWN_RADIUS: i32 = 512;
 const SPAWN_STEP: i32 = 16;
 const PLANT_SALT: u64 = 0x42b7_e2d6_5973_9b41;
 const FLOWER_SALT: u64 = 0x9860_fdb5_73a1_2c4e;
+const WATER_PLANT_SALT: u64 = 0xfb46_0a85_79e3_d2bc;
+const LILY_PAD_SALT: u64 = 0x82ab_e97f_4106_c5d3;
+const VINE_SALT: u64 = 0x5b84_c1ed_0693_7af2;
+const KELP_SALT: u64 = 0x16cd_883a_5fb0_4e27;
+const KELP_HEIGHT_SALT: u64 = 0xb053_f8d1_4c62_9a7e;
 const PILLAR_SALT: u64 = 0x7a3d_c05e_19b2_84f7;
 const PILLAR_BLOCK_SALT: u64 = 0xe61f_2b48_93ac_d705;
 const HUGE_MUSHROOM_SALT: u64 = 0x37d8_695a_b2e4_f10c;
 const EMERALD_SALT: u64 = 0x2c95_8be0_74d3_1a6f;
+const DEEPSLATE_SALT: u64 = 0x6f31_c8a4_29e7_5d0b;
+const CAVE_DECOR_SALT: u64 = 0xd58e_17a3_b04c_92f6;
+/// Generator 6: banded tops show their band where the patch value exceeds this.
+const BANDED_TOP_SHARE: f64 = 0.45;
+const BAMBOO_SALT: u64 = 0x1f6a_93d2_0b7e_c458;
+const BAMBOO_HEIGHT_SALT: u64 = 0x93c4_5e0a_d1b8_76f2;
+/// Stone below this height becomes deepslate; the next 8 layers blend.
+const DEEPSLATE_TOP: i32 = 0;
+const DEEPSLATE_BLEND: i32 = 8;
+/// Cave decoration stays this far below the geological surface.
+const CAVE_DECOR_DEPTH: i32 = 6;
+/// Sculk depths start below this height.
+const SCULK_TOP: i32 = -16;
 /// Pillars stand at most one per plot of this size.
 const PILLAR_PLOT: i32 = 8;
 /// Largest pillar radius allowed by the registry; bounds the plot halo.
@@ -123,6 +141,10 @@ struct NoiseV2 {
     patch: Fbm,
     band: Fbm,
     jag: Fbm,
+    /// Generator 6 cave regions: lush, dripstone and sculk depths.
+    cave_lush: Fbm,
+    cave_drip: Fbm,
+    cave_deep: Fbm,
 }
 
 // V2 densities are strictly positive at y <= 8 and negative at y >= 272.
@@ -224,6 +246,9 @@ impl NoiseV2 {
             patch: field(0xb8e1_afed_6a26_7e96, 2),
             band: field(0xba7c_9045_f12c_7f99, 2),
             jag: field(0x5e4c_1d93_a7b0_2f61, 2),
+            cave_lush: field(0x8e2b_4c71_d03f_a95e, 2),
+            cave_drip: field(0x41d7_9a02_c6e8_3b1f, 2),
+            cave_deep: field(0xb37f_0d25_6a91_e4c8, 2),
         }
     }
 
@@ -399,6 +424,7 @@ impl NoiseV2 {
         z: i32,
         top: i32,
         (temperature, humidity): (f64, f64),
+        generator: u8,
     ) -> BiomeId {
         let (x, z) = (x as f64, z as f64);
         let c = self.continentality(x, z);
@@ -417,7 +443,26 @@ impl NoiseV2 {
         } else {
             TerrainGenerator::v2_dry_kind(top).unwrap_or(TerrainKind::Mountain)
         };
-        biomes::select_for(3, temperature, humidity, kind)
+        biomes::select_for(generator, temperature, humidity, kind)
+    }
+
+    /// Cave regions of a column (generator 6): the region above `SCULK_TOP`
+    /// and the one below it. The sculk depths win below `SCULK_TOP`.
+    fn cave_regions(&self, x: i32, z: i32) -> (CaveRegion, CaveRegion) {
+        let (x, z) = (x as f64, z as f64);
+        let upper = if self.cave_lush.sample2(x / 200.0, z / 200.0) > 0.25 {
+            CaveRegion::Lush
+        } else if self.cave_drip.sample2(x / 200.0, z / 200.0) > 0.25 {
+            CaveRegion::Dripstone
+        } else {
+            CaveRegion::Plain
+        };
+        let lower = if self.cave_deep.sample2(x / 180.0, z / 180.0) > 0.28 {
+            CaveRegion::Sculk
+        } else {
+            upper
+        };
+        (upper, lower)
     }
 
     fn patch_value(&self, x: i32, z: i32) -> f64 {
@@ -425,9 +470,44 @@ impl NoiseV2 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaveRegion {
+    Plain,
+    Lush,
+    Dripstone,
+    Sculk,
+}
+
+/// Deepslate counterpart of stone and the stone ores; other states unchanged.
+fn deepslate_of(state: BlockState) -> BlockState {
+    use blocks::*;
+    match state {
+        STONE => DEEPSLATE,
+        COAL_ORE => DEEPSLATE_COAL_ORE,
+        COPPER_ORE => DEEPSLATE_COPPER_ORE,
+        IRON_ORE => DEEPSLATE_IRON_ORE,
+        GOLD_ORE => DEEPSLATE_GOLD_ORE,
+        DIAMOND_ORE => DEEPSLATE_DIAMOND_ORE,
+        EMERALD_ORE => DEEPSLATE_EMERALD_ORE,
+        other => other,
+    }
+}
+
+/// Natural rock that cave decoration may cover.
+fn cave_rock(state: BlockState) -> bool {
+    matches!(
+        state,
+        blocks::STONE | blocks::DEEPSLATE | blocks::GRAVEL | blocks::DIRT | blocks::TUFF
+    )
+}
+
 fn patched(b: &Biome, value: f64, fallback: BlockState) -> BlockState {
+    patched_from(b.patches, value, fallback)
+}
+
+fn patched_from(patches: &[biomes::Patch], value: f64, fallback: BlockState) -> BlockState {
     // The registry sorts thresholds in ascending order.
-    b.patches
+    patches
         .iter()
         .rev()
         .find(|p| p.min <= value)
@@ -444,16 +524,31 @@ struct SurfaceV2 {
 }
 
 impl SurfaceV2 {
-    fn new(noise: &NoiseV2, b: &Biome, x: i32, z: i32, top: i32, steep: bool) -> Self {
+    fn new(noise: &NoiseV2, b: &Biome, x: i32, z: i32, top: i32, steep: bool, wild: bool) -> Self {
         let underwater = top < SEA_LEVEL;
         let ice_floes = underwater && b.ice_floes;
-        let value = if ice_floes || (!b.patches.is_empty() && (underwater || !steep)) {
+        // Generator 6 replaces underwater patches with the biome's reef, if any.
+        let underwater_patches = if wild && !b.reef.is_empty() {
+            b.reef
+        } else {
+            b.patches
+        };
+        let patches = if underwater {
+            underwater_patches
+        } else {
+            b.patches
+        };
+        let value = if ice_floes || (!patches.is_empty() && (underwater || !steep)) {
             noise.patch_value(x, z)
         } else {
             0.0
         };
-        let (top_block, below, bands) = if underwater {
-            (patched(b, value, b.underwater), b.underwater, &[][..])
+        let (mut top_block, below, bands) = if underwater {
+            (
+                patched_from(patches, value, b.underwater),
+                b.underwater,
+                &[][..],
+            )
         } else if steep {
             (b.slope, b.slope, b.bands)
         } else {
@@ -464,6 +559,20 @@ impl SurfaceV2 {
         } else {
             (3.0 * noise.band.sample2(x as f64 / 64.0, z as f64 / 64.0)).floor() as i32
         };
+        // Generator 6: on banded land about half of the flat tops show the
+        // band of their height, so terraces read as coloured contour stripes.
+        // A patch that already replaced the surface wins (and keeps tree roots
+        // consistent with `tree_root_material`).
+        if wild && !underwater && !steep && !bands.is_empty() && top_block == b.surface {
+            let v = if patches.is_empty() {
+                noise.patch_value(x, z)
+            } else {
+                value
+            };
+            if v > BANDED_TOP_SHARE {
+                top_block = bands[(top + band_offset).rem_euclid(bands.len() as i32) as usize];
+            }
+        }
         let packed = ice_floes && value > 0.70;
         Self {
             top_block,
@@ -521,6 +630,23 @@ fn supports_plant(below: BlockState, plant: BlockState) -> bool {
     }
 }
 
+fn supports_water_plant(below: BlockState, plant: BlockState) -> bool {
+    use blocks::*;
+
+    match plant {
+        SEAGRASS => matches!(below, SAND | GRAVEL | CLAY | DIRT | MUD),
+        TUBE_CORAL | BRAIN_CORAL | BUBBLE_CORAL | FIRE_CORAL | HORN_CORAL => matches!(
+            below,
+            SAND | TUBE_CORAL_BLOCK
+                | BRAIN_CORAL_BLOCK
+                | BUBBLE_CORAL_BLOCK
+                | FIRE_CORAL_BLOCK
+                | HORN_CORAL_BLOCK
+        ),
+        _ => supports_waterlogged_plant(plant, below),
+    }
+}
+
 fn lattice_unit(hash: u64) -> f64 {
     (hash >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
@@ -551,17 +677,18 @@ impl TerrainGenerator {
     pub fn for_generator(gen: Generator, seed: i64) -> Option<Self> {
         match gen {
             Generator::Terrain => Some(Self::new(seed)),
-            Generator::Terrain2 | Generator::Terrain2Villages | Generator::Terrain2VillagesV2 => {
-                Some(Self {
-                    seed,
-                    caves: crate::caves::Caves::new(seed),
-                    village_layouts: Default::default(),
-                    temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
-                    humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
-                    version: Version::V2(Box::new(NoiseV2::new(seed))),
-                    generator: gen,
-                })
-            }
+            Generator::Terrain2
+            | Generator::Terrain2Villages
+            | Generator::Terrain2VillagesV2
+            | Generator::Terrain2Wild => Some(Self {
+                seed,
+                caves: crate::caves::Caves::new(seed),
+                village_layouts: Default::default(),
+                temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
+                humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
+                version: Version::V2(Box::new(NoiseV2::new(seed))),
+                generator: gen,
+            }),
             _ => None,
         }
     }
@@ -570,9 +697,15 @@ impl TerrainGenerator {
         self.generator
     }
 
+    /// Generator 6: the stage 3 landscapes on top of generator 5.
+    fn wild(&self) -> bool {
+        self.generator == Generator::Terrain2Wild
+    }
+
     pub(crate) fn biome_generator(&self) -> u8 {
         match self.version {
             Version::V1(_) => 2,
+            Version::V2(_) if self.wild() => 6,
             Version::V2(_) => 3,
         }
     }
@@ -809,7 +942,13 @@ impl TerrainGenerator {
         let noise = match &self.version {
             Version::V1(noise) => noise,
             Version::V2(noise) => {
-                return noise.biome_for_height(x, z, top, self.climate_v2(noise, x, z, top));
+                return noise.biome_for_height(
+                    x,
+                    z,
+                    top,
+                    self.climate_v2(noise, x, z, top),
+                    self.biome_generator(),
+                );
             }
         };
         let (temperature, humidity) = self.climate_v1(noise, x, z, top);
@@ -1029,6 +1168,10 @@ impl TerrainGenerator {
         if ores && v2 {
             Self::place_emeralds(self.seed, &mut chunk, &heights, &biomes);
         }
+        if self.wild() && caves && ores {
+            self.deepen_rock(&mut chunk);
+            self.decorate_caves(&mut chunk, &heights);
+        }
         let villages = if matches!(decorate, Decoration::All) {
             VillagePlan::for_chunk(self, cx, cz, &mut surface)
         } else {
@@ -1049,10 +1192,162 @@ impl TerrainGenerator {
         }
         if v2 && decorate.enabled() {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
+            if self.wild() {
+                self.grow_bamboo(&mut chunk, &heights, &biomes, &villages);
+            }
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
+            if self.wild() {
+                self.plant_underwater(&mut chunk, &heights, &biomes);
+                self.hang_vines(&mut chunk, &biomes);
+            }
         }
         villages.place(self, &mut chunk, cx, cz, &mut surface);
         chunk
+    }
+
+    /// Generator 6: stone and stone ores below `DEEPSLATE_TOP` become their
+    /// deepslate forms; the layers just above blend by a per-block hash.
+    fn deepen_rock(&self, chunk: &mut Chunk) {
+        for (i, section) in chunk.sections.iter_mut().enumerate() {
+            if MIN_Y + i as i32 * 16 + 15 < DEEPSLATE_TOP {
+                section.states.map_values(deepslate_of);
+            }
+        }
+        let (cx, cz) = (i64::from(chunk.cx), i64::from(chunk.cz));
+        for y in DEEPSLATE_TOP..DEEPSLATE_TOP + DEEPSLATE_BLEND {
+            // Fewer deepslate blocks higher up: 8/9 at the bottom, 1/9 at the top.
+            let share =
+                f64::from(DEEPSLATE_TOP + DEEPSLATE_BLEND - y) / f64::from(DEEPSLATE_BLEND + 1);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let old = chunk.get(x, y, z);
+                    let new = deepslate_of(old);
+                    if new != old
+                        && lattice(
+                            self.seed,
+                            cx * 16 + x as i64,
+                            cz * 16 + z as i64,
+                            DEEPSLATE_SALT ^ (y as u64),
+                        ) < share
+                    {
+                        chunk.set(x, y, z, new);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Generator 6: dresses cave floors and ceilings by region. Lush caves get
+    /// moss, moss carpets and hanging vines; dripstone caves get dripstone and
+    /// points; the depths get sculk. Uses only this chunk's columns.
+    fn decorate_caves(&self, chunk: &mut Chunk, heights: &[[i32; 18]; 18]) {
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let (cx, cz) = (chunk.cx, chunk.cz);
+        for z in 0..16usize {
+            for x in 0..16usize {
+                let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                let (upper, lower) = noise.cave_regions(wx, wz);
+                if upper == CaveRegion::Plain && lower == CaveRegion::Plain {
+                    continue;
+                }
+                let ceiling = heights[z + 1][x + 1] - CAVE_DECOR_DEPTH;
+                // From the top down, so hanging vines never see their own blocks as air.
+                let mut y = ceiling;
+                while y > MIN_Y + 1 {
+                    // Sections without air need no per-block work.
+                    let section = &chunk.sections[((y - MIN_Y) / 16) as usize];
+                    if section.states.uniform().is_some_and(|s| s != blocks::AIR) {
+                        y = MIN_Y + ((y - MIN_Y) / 16) * 16 - 1;
+                        continue;
+                    }
+                    if chunk.get(x, y, z) != blocks::AIR {
+                        y -= 1;
+                        continue;
+                    }
+                    let region = if y < SCULK_TOP { lower } else { upper };
+                    if region != CaveRegion::Plain {
+                        y = self.decorate_cave_cell(chunk, x, y, z, wx, wz, region);
+                    }
+                    y -= 1;
+                }
+            }
+        }
+    }
+
+    /// Decorates the air cell at (x, y, z) and returns the lowest cell it filled
+    /// (y itself when nothing hangs below it).
+    #[allow(clippy::too_many_arguments)]
+    fn decorate_cave_cell(
+        &self,
+        chunk: &mut Chunk,
+        x: usize,
+        y: i32,
+        z: usize,
+        wx: i32,
+        wz: i32,
+        region: CaveRegion,
+    ) -> i32 {
+        use blocks::*;
+        let roll = |salt: u64| {
+            lattice(
+                self.seed,
+                i64::from(wx),
+                i64::from(wz),
+                CAVE_DECOR_SALT ^ salt ^ (y as u64).wrapping_mul(0x9e37_79b9),
+            )
+        };
+        let above = chunk.get(x, y + 1, z);
+        let below = chunk.get(x, y - 1, z);
+        let (floor, roof) = match region {
+            CaveRegion::Lush => (MOSS_BLOCK, MOSS_BLOCK),
+            CaveRegion::Dripstone => (DRIPSTONE_BLOCK, DRIPSTONE_BLOCK),
+            CaveRegion::Sculk => (SCULK, SCULK),
+            CaveRegion::Plain => return y,
+        };
+        let (floor_share, roof_share) = match region {
+            CaveRegion::Lush => (0.85, 0.45),
+            CaveRegion::Dripstone => (0.6, 0.6),
+            _ => (0.55, 0.2),
+        };
+        if cave_rock(below) && roll(1) < floor_share {
+            chunk.set(x, y - 1, z, floor);
+        }
+        if cave_rock(above) && roll(2) < roof_share {
+            chunk.set(x, y + 1, z, roof);
+        }
+        let below = chunk.get(x, y - 1, z);
+        let above = chunk.get(x, y + 1, z);
+        match region {
+            CaveRegion::Lush => {
+                if blocks::occludes(above) && roll(3) < 0.10 {
+                    // 1 to 4 vines; the lowest one is the head.
+                    let length = 1 + (roll(4) * 4.0) as i32;
+                    let mut bottom = y;
+                    while bottom > y - length + 1 && chunk.get(x, bottom - 1, z) == AIR {
+                        bottom -= 1;
+                    }
+                    for vy in bottom + 1..=y {
+                        chunk.set(x, vy, z, cave_vine_body());
+                    }
+                    chunk.set(x, bottom, z, cave_vine_head());
+                    return bottom;
+                }
+                if below == MOSS_BLOCK && roll(5) < 0.25 {
+                    chunk.set(x, y, z, MOSS_CARPET);
+                }
+            }
+            CaveRegion::Dripstone => {
+                if blocks::occludes(above) && roll(3) < 0.14 {
+                    chunk.set(x, y, z, pointed_dripstone_down());
+                } else if blocks::occludes(below) && roll(5) < 0.08 {
+                    chunk.set(x, y, z, pointed_dripstone_up());
+                }
+            }
+            _ => {}
+        }
+        y
     }
 
     /// Single emerald ores in the stone of highland and mountain columns.
@@ -1303,6 +1598,62 @@ impl TerrainGenerator {
         }
     }
 
+    /// Generator 6: bamboo stalks in clumps where the patch noise is high (the
+    /// same noise lays podzol). The top one or two segments carry leaves.
+    fn grow_bamboo(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+        villages: &VillagePlan,
+    ) {
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let (stalk, leafy) = (blocks::BAMBOO, blocks::BAMBOO + 1);
+        for (z, row) in biomes.iter().enumerate() {
+            for (x, &biome) in row.iter().enumerate() {
+                let Some(spec) = BIOMES[biome as usize].bamboo else {
+                    continue;
+                };
+                let top = heights[z + 1][x + 1];
+                let ground = chunk.get(x, top, z);
+                if top <= SEA_LEVEL
+                    || blocks::is_bamboo(ground)
+                    || !blocks::supports_bamboo(ground)
+                    || chunk.get(x, top + 1, z) != blocks::AIR
+                {
+                    continue;
+                }
+                let (wx, wz) = (chunk.cx * 16 + x as i32, chunk.cz * 16 + z as i32);
+                if villages.overlaps_decoration(wx, wz, 0) {
+                    continue;
+                }
+                let clump = smooth((noise.patch_value(wx, wz) - 0.25) / 0.35);
+                let density = (spec.chance * clump * 1.6).min(1.0);
+                if lattice(self.seed, i64::from(wx), i64::from(wz), BAMBOO_SALT) >= density {
+                    continue;
+                }
+                let [min, max] = spec.height;
+                let hash = column_hash(self.seed, i64::from(wx), i64::from(wz), BAMBOO_HEIGHT_SALT);
+                let height = i32::from(min) + (hash % u64::from(max - min + 1)) as i32;
+                let mut placed = 0;
+                while placed < height {
+                    let y = top + 1 + placed;
+                    if y >= MIN_Y + HEIGHT - 1 || chunk.get(x, y, z) != blocks::AIR {
+                        break;
+                    }
+                    chunk.set(x, y, z, stalk);
+                    placed += 1;
+                }
+                let leaves = if placed >= 4 { 2 } else { 1 };
+                for y in (top + 1 + placed - leaves.min(placed))..=(top + placed) {
+                    chunk.set(x, y, z, leafy);
+                }
+            }
+        }
+    }
+
     fn plant_ground_cover(
         &self,
         chunk: &mut Chunk,
@@ -1323,35 +1674,153 @@ impl TerrainGenerator {
                 }
                 let wx = i64::from(chunk.cx) * 16 + x as i64;
                 let wz = i64::from(chunk.cz) * 16 + z as i64;
-                let roll = lattice(self.seed, wx, wz, PLANT_SALT);
-                let mut cumulative = 0.0;
-                for plant in plants {
-                    cumulative += plant.chance;
-                    if roll < cumulative {
-                        let state = if let [state] = plant.blocks {
-                            *state
-                        } else {
-                            let hash = column_hash(
-                                self.seed,
-                                wx.div_euclid(8),
-                                wz.div_euclid(8),
-                                FLOWER_SALT,
-                            );
-                            plant.blocks[(hash % plant.blocks.len() as u64) as usize]
-                        };
-                        if supports_plant(chunk.get(x, top, z), state) {
-                            if blocks::tall_plant_is_upper(state) == Some(false) {
-                                if top + 2 >= MIN_Y + HEIGHT
-                                    || chunk.get(x, top + 2, z) != blocks::AIR
-                                    || villages.overlaps_decoration(wx as i32, wz as i32, 0)
-                                {
-                                    break;
-                                }
-                                chunk.set(x, top + 2, z, state + 1);
-                            }
-                            chunk.set(x, top + 1, z, state);
+                if let Some(state) = self.pick_plant(plants, wx, wz, PLANT_SALT) {
+                    if !supports_plant(chunk.get(x, top, z), state) {
+                        continue;
+                    }
+                    if blocks::tall_plant_is_upper(state) == Some(false) {
+                        if top + 2 >= MIN_Y + HEIGHT
+                            || chunk.get(x, top + 2, z) != blocks::AIR
+                            || villages.overlaps_decoration(wx as i32, wz as i32, 0)
+                        {
+                            continue;
                         }
-                        break;
+                        chunk.set(x, top + 2, z, state + 1);
+                    }
+                    chunk.set(x, top + 1, z, state);
+                }
+            }
+        }
+    }
+
+    fn pick_plant(
+        &self,
+        plants: &[biomes::Plant],
+        wx: i64,
+        wz: i64,
+        salt: u64,
+    ) -> Option<BlockState> {
+        let roll = lattice(self.seed, wx, wz, salt);
+        let mut cumulative = 0.0;
+        for plant in plants {
+            cumulative += plant.chance;
+            if roll < cumulative {
+                return Some(if let [state] = plant.blocks {
+                    *state
+                } else {
+                    let hash =
+                        column_hash(self.seed, wx.div_euclid(8), wz.div_euclid(8), FLOWER_SALT);
+                    plant.blocks[(hash % plant.blocks.len() as u64) as usize]
+                });
+            }
+        }
+        None
+    }
+
+    fn plant_underwater(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+    ) {
+        use blocks::{KELP, KELP_PLANT, WATER};
+
+        for (z, row) in biomes.iter().enumerate() {
+            for (x, &biome) in row.iter().enumerate() {
+                let top = heights[z + 1][x + 1];
+                let b = &BIOMES[biome as usize];
+                let root = top + 1;
+                let wx = i64::from(chunk.cx) * 16 + x as i64;
+                let wz = i64::from(chunk.cz) * 16 + z as i64;
+                if b.lily_pads > 0.0
+                    && top < SEA_LEVEL
+                    && chunk.get(x, SEA_LEVEL, z) == WATER
+                    && chunk.get(x, SEA_LEVEL + 1, z) == blocks::AIR
+                    && lattice(self.seed, wx, wz, LILY_PAD_SALT) < b.lily_pads
+                {
+                    chunk.set(x, SEA_LEVEL + 1, z, blocks::LILY_PAD);
+                }
+                if (b.kelp.is_none() && b.water_plants.is_empty())
+                    || root >= SEA_LEVEL
+                    || chunk.get(x, root, z) != WATER
+                {
+                    continue;
+                }
+                let below = chunk.get(x, top, z);
+                if let Some(kelp) = b.kelp {
+                    if root <= SEA_LEVEL - 2
+                        && blocks::supports_waterlogged_plant(KELP, below)
+                        && lattice(self.seed, wx, wz, KELP_SALT) < kelp.chance
+                    {
+                        let [min, max] = kelp.height;
+                        let hash = column_hash(self.seed, wx, wz, KELP_HEIGHT_SALT);
+                        let height = i32::from(min) + (hash % u64::from(max - min + 1)) as i32;
+                        let limit = (top + height).min(SEA_LEVEL - 2);
+                        let mut tip = root;
+                        while tip < limit && chunk.get(x, tip + 1, z) == WATER {
+                            tip += 1;
+                        }
+                        for y in root..tip {
+                            chunk.set(x, y, z, KELP_PLANT);
+                        }
+                        chunk.set(x, tip, z, KELP);
+                        continue;
+                    }
+                }
+                if !b.water_plants.is_empty() {
+                    if let Some(state) = self.pick_plant(b.water_plants, wx, wz, WATER_PLANT_SALT) {
+                        if supports_water_plant(below, state) {
+                            chunk.set(x, root, z, state);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn hang_vines(&self, chunk: &mut Chunk, biomes: &[[BiomeId; 16]; 16]) {
+        let chances = biomes.map(|row| row.map(|biome| BIOMES[biome as usize].vines));
+        if !chances.iter().flatten().any(|&chance| chance > 0.0) {
+            return;
+        }
+        // Consider higher leaves first, so their drapes can use the air below.
+        for section in (0..chunk.sections.len()).rev() {
+            if chunk.sections[section].states.uniform().is_some() {
+                continue;
+            }
+            let base = MIN_Y + section as i32 * 16;
+            for y in (base..base + 16).rev() {
+                for (z, row) in chances.iter().enumerate() {
+                    for (x, &chance) in row.iter().enumerate() {
+                        if chance == 0.0 || !blocks::is_leaves(chunk.get(x, y, z)) {
+                            continue;
+                        }
+                        for (face, [dx, _, dz]) in
+                            blocks::FACE_NORMALS.iter().copied().enumerate().skip(2)
+                        {
+                            let (nx, nz) = (x as i32 - dx, z as i32 - dz);
+                            if !(0..16).contains(&nx) || !(0..16).contains(&nz) {
+                                continue;
+                            }
+                            let (nx, nz) = (nx as usize, nz as usize);
+                            if chunk.get(nx, y, nz) != blocks::AIR {
+                                continue;
+                            }
+                            let wx = i64::from(chunk.cx) * 16 + nx as i64;
+                            let wz = i64::from(chunk.cz) * 16 + nz as i64;
+                            let salt = VINE_SALT ^ (y as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            let hash = column_hash(self.seed, wx, wz, salt);
+                            let roll = (hash >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+                            if roll < chance {
+                                let state = blocks::vine_state(face);
+                                for vy in ((y - 1 - (hash & 3) as i32).max(MIN_Y)..=y).rev() {
+                                    if chunk.get(nx, vy, nz) != blocks::AIR {
+                                        break;
+                                    }
+                                    chunk.set(nx, vy, nz, state);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1383,7 +1852,7 @@ impl TerrainGenerator {
                 .iter()
                 .any(|&h| (h - top).abs() >= 3);
                 if let Version::V2(noise) = &self.version {
-                    let surface = SurfaceV2::new(noise, b, wx, wz, top, steep);
+                    let surface = SurfaceV2::new(noise, b, wx, wz, top, steep, self.wild());
                     Self::fill_column(chunk, (x, z), &line, top, filled_to, surface.ice, |y| {
                         surface.coating(b.depth, top, y, steep)
                     });
@@ -1487,6 +1956,11 @@ pub fn villages2_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2VillagesV2, seed).unwrap())
 }
 
+/// FNV-1a of generator 6 over the same chunks as `villages2_fingerprint`.
+pub fn wild_fingerprint(seed: i64) -> u64 {
+    fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Wild, seed).unwrap())
+}
+
 fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     let mut hash = Fnv64::new();
     // Central 5x5 plus 24 spaced probes include ocean floors and mountain caps.
@@ -1509,7 +1983,9 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     }
     let nearest = match terrain.generator() {
         Generator::Terrain2Villages => village_v1::nearest_village(terrain),
-        Generator::Terrain2VillagesV2 => village::nearest_village(terrain),
+        Generator::Terrain2VillagesV2 | Generator::Terrain2Wild => {
+            village::nearest_village(terrain)
+        }
         _ => None,
     };
     if let Some([x, _, z]) = nearest {
@@ -1568,12 +2044,14 @@ mod tests {
         assert_eq!(with_villages, Generator::Terrain2Villages);
         let with_villages2 = Generator::from_id(5);
         assert_eq!(with_villages2, Generator::Terrain2VillagesV2);
-        assert_eq!(Generator::default(), with_villages2);
-        for generator in [with_villages, with_villages2] {
-            assert!(generator.is_terrain());
+        assert_eq!(Generator::from_id(6), Generator::Terrain2Wild);
+        assert_eq!(Generator::default(), Generator::Terrain2Wild);
+        for generator in [with_villages, with_villages2, Generator::Terrain2Wild] {
+            assert!(generator.is_terrain() && generator.has_villages());
             let village_terrain = TerrainGenerator::for_generator(generator, 2026).unwrap();
             assert_eq!(village_terrain.generator(), generator);
         }
+        assert!(!gen.has_villages() && !with_villages.has_villages2());
         assert_eq!(TerrainGenerator::new(2026).generator(), Generator::Terrain);
         assert_eq!(Generator::from_id(u32::MAX), Generator::DebugHills);
         for gen in [Generator::Flat, Generator::DebugHills] {
@@ -1757,6 +2235,28 @@ mod tests {
             }
         }
         let missing: Vec<_> = biomes::iter_for(3)
+            .filter_map(|(id, b)| (counts[id as usize] == 0).then_some(b.name))
+            .collect();
+        assert!(missing.is_empty(), "missing biomes: {missing:?}");
+    }
+
+    #[test]
+    fn wild_visits_its_own_biomes() {
+        // Generator 6 adds biomes on top of generator 3's; check the additions
+        // appear and nothing outside the two sets is chosen.
+        let mut counts = [0usize; BIOMES.len()];
+        for seed in V2_SEEDS {
+            let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, seed).unwrap();
+            for z in (-8192..8192).step_by(64) {
+                for x in (-8192..8192).step_by(64) {
+                    let id = t.biome_at(x, z) as usize;
+                    assert!(matches!(BIOMES[id].generator, 3 | 6));
+                    counts[id] += 1;
+                }
+            }
+        }
+        let missing: Vec<_> = biomes::iter_for(6)
+            .filter(|(_, b)| b.generator == 6)
             .filter_map(|(id, b)| (counts[id as usize] == 0).then_some(b.name))
             .collect();
         assert!(missing.is_empty(), "missing biomes: {missing:?}");
@@ -2364,6 +2864,372 @@ mod tests {
     }
 
     #[test]
+    fn terrain2_water_plants_grow_on_submerged_floors() {
+        use blocks::*;
+
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let mut seen_capped_kelp = false;
+        for (name, cx, cz, expected) in [
+            ("blue_reach", 88, -512, [true, true, false, false]),
+            ("deep_basin", 92, -512, [false, true, false, false]),
+            ("warm_lagoon", 148, -512, [true, false, true, true]),
+            ("sunlit_shoal", 84, -512, [true, false, true, true]),
+            ("floe_sea", -334, -514, [false; 4]),
+        ] {
+            let chunk = t.generate(cx, cz);
+            let geology = t.generate_geology(cx, cz);
+            let mut seen = [false; 4];
+            let mut sampled_biome = false;
+            for z in 0..16 {
+                for x in 0..16 {
+                    let col = t.column_info(cx * 16 + x as i32, cz * 16 + z as i32);
+                    if BIOMES[col.biome as usize].name != name {
+                        continue;
+                    }
+                    sampled_biome = true;
+                    let top = col.surface_y;
+                    let floor = chunk.get(x, top, z);
+                    if matches!(
+                        floor,
+                        TUBE_CORAL_BLOCK
+                            | BRAIN_CORAL_BLOCK
+                            | BUBBLE_CORAL_BLOCK
+                            | FIRE_CORAL_BLOCK
+                            | HORN_CORAL_BLOCK
+                    ) {
+                        assert!(contains_water(chunk.get(x, top + 1, z)));
+                        seen[3] = true;
+                    }
+                    for y in top + 1..=SEA_LEVEL {
+                        let state = chunk.get(x, y, z);
+                        if !info(state).waterlogged {
+                            continue;
+                        }
+                        assert_eq!(geology.get(x, y, z), WATER);
+                        assert!(contains_water(state));
+                        let above = chunk.get(x, y + 1, z);
+                        match state {
+                            KELP | KELP_PLANT => {
+                                assert!(y <= SEA_LEVEL - 2);
+                                if y == top + 1 {
+                                    assert!(occludes(floor));
+                                } else {
+                                    assert_eq!(chunk.get(x, y - 1, z), KELP_PLANT);
+                                }
+                                if state == KELP_PLANT {
+                                    assert!(matches!(above, KELP_PLANT | KELP));
+                                } else {
+                                    assert_eq!(above, WATER);
+                                    seen[1] = true;
+                                    seen_capped_kelp |= y == SEA_LEVEL - 2;
+                                }
+                            }
+                            _ => {
+                                assert_eq!(y, top + 1);
+                                assert!(contains_water(above));
+                                if state == SEAGRASS {
+                                    assert!(matches!(floor, SAND | GRAVEL | CLAY | DIRT | MUD));
+                                    seen[0] = true;
+                                } else {
+                                    assert!(matches!(
+                                        state,
+                                        TUBE_CORAL
+                                            | BRAIN_CORAL
+                                            | BUBBLE_CORAL
+                                            | FIRE_CORAL
+                                            | HORN_CORAL
+                                    ));
+                                    assert!(matches!(
+                                        floor,
+                                        SAND | TUBE_CORAL_BLOCK
+                                            | BRAIN_CORAL_BLOCK
+                                            | BUBBLE_CORAL_BLOCK
+                                            | FIRE_CORAL_BLOCK
+                                            | HORN_CORAL_BLOCK
+                                    ));
+                                    seen[2] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(sampled_biome, "{name}");
+            assert_eq!(seen, expected, "{name}");
+        }
+        assert!(seen_capped_kelp);
+    }
+
+    #[test]
+    fn terrain2_kelp_stops_at_the_first_cell_without_source_water() {
+        use blocks::*;
+
+        let t = terrain2(0);
+        let (biome, b) = biomes::iter_for(3)
+            .find(|(_, b)| b.name == "blue_reach")
+            .unwrap();
+        let chance = b.kelp.unwrap().chance;
+        let (x, z) = (0..16)
+            .flat_map(|z| (0..16).map(move |x| (x, z)))
+            .find(|&(x, z)| lattice(t.seed, x as i64, z as i64, KELP_SALT) < chance)
+            .unwrap();
+        let top = 40;
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set(x, top, z, SAND);
+        chunk.set(x, top + 1, z, WATER);
+        chunk.set(x, top + 2, z, WATER);
+        chunk.set(x, top + 3, z, FLOWING_WATER);
+        chunk.set(x, top + 4, z, WATER);
+        t.plant_underwater(&mut chunk, &[[top; 18]; 18], &[[biome; 16]; 16]);
+        assert_eq!(chunk.get(x, top + 1, z), KELP_PLANT);
+        assert_eq!(chunk.get(x, top + 2, z), KELP);
+        assert_eq!(chunk.get(x, top + 3, z), FLOWING_WATER);
+        assert_eq!(chunk.get(x, top + 4, z), WATER);
+    }
+
+    #[test]
+    fn terrain2_water_plants_match_in_reverse_chunk_order() {
+        let t = terrain2(0);
+        let chunks: Vec<_> = (-513..=-511)
+            .flat_map(|cz| (147..=149).map(move |cx| (cx, cz)))
+            .map(|(cx, cz)| t.generate(cx, cz))
+            .collect();
+        for chunk in chunks.into_iter().rev() {
+            assert_eq!(chunk, t.generate(chunk.cx, chunk.cz));
+        }
+    }
+
+    #[test]
+    fn terrain2_wetland_plants_have_local_support_and_are_order_independent() {
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let pad = blocks::parse_state("lily_pad").unwrap();
+        // The centers sample both new water biomes and a mangrove wetland.
+        for (cx, cz, expected_biome) in [
+            (-420, -512, "mire_channel"),
+            (148, -502, "mire_shallows"),
+            (200, -512, "mire_flats"),
+        ] {
+            let chunks: Vec<_> = (cz - 1..=cz + 1)
+                .flat_map(|z| (cx - 1..=cx + 1).map(move |x| (x, z)))
+                .map(|(x, z)| t.generate(x, z))
+                .collect();
+            let (mut pads, mut attached, mut hanging) = (0, 0, 0);
+            for chunk in chunks.into_iter().rev() {
+                assert_eq!(chunk, t.generate(chunk.cx, chunk.cz));
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let wx = chunk.cx * 16 + x as i32;
+                        let wz = chunk.cz * 16 + z as i32;
+                        for y in MIN_Y..MIN_Y + world::HEIGHT {
+                            let state = chunk.get(x, y, z);
+                            if state == pad {
+                                assert_eq!(y, SEA_LEVEL + 1);
+                                assert_eq!(chunk.get(x, y - 1, z), blocks::WATER);
+                                let col = t.column_info(wx, wz);
+                                assert!(col.surface_y < SEA_LEVEL);
+                                pads +=
+                                    usize::from(BIOMES[col.biome as usize].name == expected_biome);
+                            }
+                            if let Some(face) = blocks::vine_face(state) {
+                                let [dx, _, dz] = blocks::FACE_NORMALS[face];
+                                let (nx, nz) = (x as i32 + dx, z as i32 + dz);
+                                assert!((0..16).contains(&nx) && (0..16).contains(&nz));
+                                let (nx, nz) = (nx as usize, nz as usize);
+                                if blocks::is_leaves(chunk.get(nx, y, nz)) {
+                                    attached += 1;
+                                    assert!(
+                                        BIOMES[t.biome_at(wx + dx, wz + dz) as usize].vines > 0.0
+                                    );
+                                } else {
+                                    hanging += 1;
+                                    assert_eq!(chunk.get(x, y + 1, z), state);
+                                    assert!((y + 1..=y + 4).any(|vy| {
+                                        chunk.get(x, vy, z) == state
+                                            && blocks::is_leaves(chunk.get(nx, vy, nz))
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if expected_biome == "mire_flats" {
+                assert!(attached > 0 && hanging > 0);
+            } else {
+                assert!(pads > 0, "{expected_biome}");
+            }
+        }
+    }
+
+    #[test]
+    fn published_generators_have_no_stage3_landscapes() {
+        use blocks::*;
+
+        let stage3 = |state: world::BlockState| {
+            blocks::info(state).waterlogged
+                || matches!(state, TUBE_CORAL_BLOCK..=HORN_CORAL_BLOCK)
+                || blocks::info(state).name == "lily_pad"
+                || blocks::info(state).name == "vine"
+                || matches!(state, DEEPSLATE | SCULK | DRIPSTONE_BLOCK | MOSS_CARPET)
+                || blocks::is_cave_vine(state)
+                || blocks::is_pointed_dripstone(state)
+        };
+        // Sea, reef, wetland and jungle chunks from the generator 6 tests.
+        let chunks = [
+            (88, -512),
+            (148, -512),
+            (84, -512),
+            (-420, -512),
+            (148, -502),
+            (200, -512),
+            (-15, -12),
+            (-12, -18),
+        ];
+        for gen in [Generator::Terrain2, Generator::Terrain2Villages] {
+            let t = TerrainGenerator::for_generator(gen, 0).unwrap();
+            for (cx, cz) in chunks {
+                let chunk = t.generate(cx, cz);
+                assert!(
+                    chunk
+                        .sections
+                        .iter()
+                        .all(|section| section.states.count(stage3) == 0),
+                    "{gen:?} chunk {cx},{cz}"
+                );
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let biome = t.biome_at(cx * 16 + x, cz * 16 + z);
+                        assert_ne!(BIOMES[biome as usize].generator, 6, "{gen:?}");
+                    }
+                }
+            }
+        }
+        let wild = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        assert!(chunks.iter().any(|&(cx, cz)| wild
+            .generate(cx, cz)
+            .sections
+            .iter()
+            .any(|section| section.states.count(stage3) > 0)));
+    }
+
+    #[test]
+    fn wild_caves_have_deepslate_depths_and_decorated_regions() {
+        use blocks::*;
+
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let stone_ores = [
+            COAL_ORE,
+            COPPER_ORE,
+            IRON_ORE,
+            GOLD_ORE,
+            DIAMOND_ORE,
+            EMERALD_ORE,
+        ];
+        let mut found = [false; 6];
+        for (cx, cz) in [(-15, -12), (-6, 0), (-12, -18), (-18, -18)] {
+            let chunk = t.generate(cx, cz);
+            assert_eq!(chunk, t.generate(cx, cz));
+            for z in 0..16 {
+                for x in 0..16 {
+                    for y in MIN_Y + 1..MIN_Y + world::HEIGHT - 1 {
+                        let state = chunk.get(x, y, z);
+                        if y < DEEPSLATE_TOP {
+                            assert!(
+                                state != STONE && !stone_ores.contains(&state),
+                                "{x},{y},{z}"
+                            );
+                        }
+                        if y >= DEEPSLATE_TOP + DEEPSLATE_BLEND {
+                            assert_ne!(state, DEEPSLATE, "{x},{y},{z}");
+                        }
+                        let (above, below) = (chunk.get(x, y + 1, z), chunk.get(x, y - 1, z));
+                        if state == cave_vine_head() {
+                            found[0] = true;
+                            assert_ne!(below, cave_vine_body());
+                        }
+                        if blocks::is_cave_vine(state) {
+                            assert!(above == cave_vine_body() || occludes(above), "{x},{y},{z}");
+                        }
+                        if state == MOSS_CARPET {
+                            found[1] = true;
+                            assert!(occludes(below));
+                        }
+                        if state == pointed_dripstone_down() {
+                            found[2] = true;
+                            assert!(occludes(above));
+                        }
+                        if state == pointed_dripstone_up() {
+                            assert!(occludes(below));
+                        }
+                        found[3] |= state == SCULK;
+                        found[4] |= state == DEEPSLATE_IRON_ORE || state == DEEPSLATE_COAL_ORE;
+                        found[5] |= state == DRIPSTONE_BLOCK;
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            found, [true; 6],
+            "head, carpet, dripstone, sculk, deep ore, dripstone block"
+        );
+        // Decorations are column-local, so neighbours agree in either generation order.
+        let order: Vec<_> = (-16..=-14)
+            .flat_map(|cz| (-13..=-11).map(move |cx| (cx, cz)))
+            .collect();
+        let forward: Vec<_> = order.iter().map(|&(cx, cz)| t.generate(cx, cz)).collect();
+        for (&(cx, cz), chunk) in order.iter().zip(&forward).rev() {
+            assert_eq!(*chunk, t.generate(cx, cz));
+        }
+    }
+
+    #[test]
+    fn wild_bamboo_stands_on_support_with_leaves_on_top() {
+        use blocks::*;
+
+        let t = TerrainGenerator::for_generator(Generator::Terrain2Wild, 0).unwrap();
+        let chunk = t.generate(20, 42);
+        assert_eq!(chunk, t.generate(20, 42));
+        let mut columns = 0;
+        for z in 0..16 {
+            for x in 0..16 {
+                let mut in_stalk = false;
+                for y in MIN_Y + 1..MIN_Y + world::HEIGHT - 1 {
+                    let state = chunk.get(x, y, z);
+                    if !is_bamboo(state) {
+                        in_stalk = false;
+                        continue;
+                    }
+                    let (below, above) = (chunk.get(x, y - 1, z), chunk.get(x, y + 1, z));
+                    assert!(supports_bamboo(below), "{x},{y},{z}");
+                    if !in_stalk {
+                        columns += 1;
+                        in_stalk = true;
+                    }
+                    if is_bamboo(above) {
+                        // Leaves only at the top: a leafy segment never has a bare one above.
+                        assert!(!(state == BAMBOO + 1 && above == BAMBOO), "{x},{y},{z}");
+                    } else {
+                        assert_eq!(state, BAMBOO + 1, "top segment {x},{y},{z}");
+                    }
+                }
+            }
+        }
+        assert!(columns > 20, "{columns}");
+        // Generator 4 has no bamboo here.
+        let villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, 0).unwrap();
+        assert!(villages
+            .generate(20, 42)
+            .sections
+            .iter()
+            .all(|s| s.states.count(is_bamboo) == 0));
+    }
+
+    #[test]
+    fn wild_reference_fingerprint() {
+        assert_eq!(wild_fingerprint(2026), 0x1efb_094d_1f63_008f);
+    }
+
+    #[test]
     fn terrain2_reference_fingerprint() {
         assert_eq!(terrain2_fingerprint(2026), 0x02aeef975cb69b49);
     }
@@ -2426,7 +3292,8 @@ mod tests {
         assert_eq!(Generator::from_id(0), Generator::Flat);
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
-        for id in [6, 99, u32::MAX] {
+        assert_eq!(Generator::from_id(6), Generator::Terrain2Wild);
+        for id in [7, 99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));

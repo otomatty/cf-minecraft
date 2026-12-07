@@ -45,7 +45,7 @@ impl Fluid {
     };
 
     fn for_state(state: u16) -> Option<Self> {
-        if blocks::is_water(state) {
+        if blocks::contains_water(state) {
             Some(Self::WATER)
         } else if blocks::is_lava(state) {
             Some(Self::LAVA)
@@ -116,7 +116,7 @@ impl Server {
             };
             if let Some(fluid) = Fluid::for_state(neighbor) {
                 self.schedule_tick(p, fluid.delay);
-            } else if blocks::is_water(state) {
+            } else if blocks::contains_water(state) {
                 self.harden_concrete_powder(p, neighbor);
             }
         }
@@ -168,7 +168,9 @@ impl Server {
         };
         let horizontal = [north, south, west, east];
         let water = fluid.source == blocks::WATER;
-        if !water && (blocks::is_water(above) || horizontal.into_iter().any(blocks::is_water)) {
+        if !water
+            && (blocks::contains_water(above) || horizontal.into_iter().any(blocks::contains_water))
+        {
             let cooled = if state == fluid.source {
                 blocks::OBSIDIAN
             } else {
@@ -178,12 +180,15 @@ impl Server {
             return;
         }
 
+        let state = blocks::fluid_state(state);
         if fluid.is_flowing(state) {
+            let above = blocks::fluid_state(above);
+            let horizontal = horizontal.map(blocks::fluid_state);
             let target = if above == fluid.source || fluid.is_flowing(above) {
                 fluid.falling
             } else if water
                 && horizontal.iter().filter(|&&s| s == fluid.source).count() >= 2
-                && (below == fluid.source || blocks::info(below).solid)
+                && (blocks::fluid_state(below) == fluid.source || blocks::info(below).solid)
             {
                 fluid.source
             } else {
@@ -330,6 +335,182 @@ mod tests {
 
     fn put(server: &mut Server, [x, y, z]: [i32; 3], state: u16) {
         server.world.set_block(x, y, z, state).unwrap();
+    }
+
+    #[test]
+    fn aquatic_plants_require_source_water_and_support() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            for (old, below, expected) in [
+                (blocks::AIR, blocks::SAND, blocks::AIR),
+                (blocks::FLOWING_WATER, blocks::SAND, blocks::FLOWING_WATER),
+                (blocks::FALLING_WATER, blocks::SAND, blocks::FALLING_WATER),
+                (blocks::WATER, blocks::GLASS, blocks::WATER),
+                (blocks::WATER, blocks::SAND, blocks::SEAGRASS),
+            ] {
+                let mut server = setup(mode);
+                put(&mut server, offset(SOURCE, BELOW), below);
+                put(&mut server, SOURCE, old);
+                hold(&mut server, "seagrass", 1);
+                let [x, y, z] = SOURCE;
+                server.handle_packet(
+                    1,
+                    &C2S::SetBlock {
+                        x,
+                        y,
+                        z,
+                        state: blocks::SEAGRASS,
+                    }
+                    .encode(),
+                );
+                server.tick();
+                assert_eq!(at(&server, SOURCE), expected);
+                let consumed = server.clients[&1].inventory.selected_stack().is_none();
+                assert_eq!(
+                    consumed,
+                    mode == GameMode::Survival && expected == blocks::SEAGRASS
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn two_creative_breaks_in_one_tick_leave_water_and_correct_the_second_player() {
+        let mut server = setup(GameMode::Creative);
+        server.connect(2);
+        let client = server.clients.get_mut(&2).unwrap();
+        client.joined = true;
+        client.pos = [8.5, 80.0, 8.5];
+        client.sent.insert((0, 0));
+        put(&mut server, SOURCE, blocks::KELP);
+
+        let [x, y, z] = SOURCE;
+        let packet = C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: blocks::AIR,
+        }
+        .encode();
+        server.handle_packet(1, &packet);
+        server.handle_packet(2, &packet);
+        server.tick();
+
+        assert_eq!(at(&server, SOURCE), blocks::WATER);
+        assert_eq!(server.stats.blocks_changed, 1);
+        assert_eq!(server.stats.edits_corrected, 1);
+        let update = S2C::BlockUpdate {
+            x,
+            y,
+            z,
+            state: blocks::WATER,
+        };
+        let updates: Vec<_> = server
+            .take_outbox()
+            .into_iter()
+            .map(|(id, bytes)| (id, S2C::decode(&bytes).unwrap()))
+            .filter(|(_, packet)| matches!(packet, S2C::BlockUpdate { .. }))
+            .collect();
+        assert_eq!(
+            updates,
+            [(1, update.clone()), (2, update.clone()), (2, update)]
+        );
+    }
+
+    #[test]
+    fn kelp_placement_converts_the_tip_and_breaking_the_floor_removes_the_column() {
+        let mut server = setup(GameMode::Survival);
+        hold(&mut server, "kelp", 3);
+        let [x, y, z] = SOURCE;
+        put(&mut server, [x, y - 1, z], blocks::DIRT);
+        for dy in 0..3 {
+            put(&mut server, [x, y + dy, z], blocks::WATER);
+            server.handle_packet(
+                1,
+                &C2S::SetBlock {
+                    x,
+                    y: y + dy,
+                    z,
+                    state: blocks::KELP,
+                }
+                .encode(),
+            );
+        }
+        server.tick();
+        assert!(server.clients[&1].inventory.selected_stack().is_none());
+        assert_eq!(at(&server, SOURCE), blocks::KELP_PLANT);
+        assert_eq!(at(&server, [x, y + 1, z]), blocks::KELP_PLANT);
+        assert_eq!(at(&server, [x, y + 2, z]), blocks::KELP);
+
+        server.change_block_naturally([x, y - 1, z], blocks::AIR);
+        for dy in 0..3 {
+            assert_eq!(at(&server, [x, y + dy, z]), blocks::WATER);
+        }
+        assert_eq!(server.entities.len(), 3);
+        assert!(server
+            .entities
+            .values()
+            .all(|drop| drop.item == items::by_name("kelp").unwrap() && drop.count == 1));
+    }
+
+    #[test]
+    fn breaking_waterlogged_plants_restores_water_and_placement_replaces_them() {
+        let [x, y, z] = SOURCE;
+        for (plant, drops) in [
+            (blocks::SEAGRASS, 0),
+            (blocks::KELP, 1),
+            (blocks::KELP_PLANT, 1),
+            (blocks::TUBE_CORAL, 1),
+        ] {
+            let mut server = setup(GameMode::Survival);
+            put(&mut server, SOURCE, plant);
+            server.handle_packet(1, &C2S::DigStart { x, y, z }.encode());
+            server.tick();
+            assert_eq!(at(&server, SOURCE), blocks::WATER);
+            assert_eq!(server.entities.len(), drops);
+        }
+
+        let mut server = setup(GameMode::Creative);
+        put(&mut server, SOURCE, blocks::SEAGRASS);
+        server.break_exploded_block(SOURCE, false);
+        assert_eq!(at(&server, SOURCE), blocks::WATER);
+        for plant in [blocks::SEAGRASS, blocks::KELP] {
+            for (state, expected) in [(blocks::STONE, blocks::STONE), (blocks::AIR, blocks::WATER)]
+            {
+                put(&mut server, SOURCE, plant);
+                server.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
+                server.tick();
+                assert_eq!(at(&server, SOURCE), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn waterlogged_cells_feed_flow_and_are_never_displaced() {
+        let mut server = setup(GameMode::Creative);
+        let downstream = offset(SOURCE, HORIZONTAL[0]);
+        let upstream = offset(SOURCE, HORIZONTAL[1]);
+        server.change_block_naturally(SOURCE, blocks::SEAGRASS);
+        advance(&mut server, WATER_FLOW_DELAY);
+        assert_eq!(at(&server, downstream), blocks::FLOWING_WATER);
+
+        for pos in [SOURCE, upstream] {
+            for delta in HORIZONTAL {
+                let side = offset(pos, delta);
+                if side != SOURCE && side != upstream {
+                    put(&mut server, offset(side, ABOVE), blocks::STONE);
+                }
+            }
+        }
+        server.change_block_naturally(offset(upstream, ABOVE), blocks::WATER);
+        server.change_block_naturally(offset(SOURCE, ABOVE), blocks::WATER);
+        advance(&mut server, WATER_FLOW_DELAY * 3);
+        assert_eq!(at(&server, upstream), blocks::FALLING_WATER);
+        assert_eq!(at(&server, SOURCE), blocks::SEAGRASS);
+        assert_eq!(at(&server, downstream), blocks::FLOWING_WATER);
+
+        hold(&mut server, "bucket", 1);
+        use_at(&mut server, SOURCE);
+        assert_eq!(at(&server, SOURCE), blocks::SEAGRASS);
     }
 
     #[test]

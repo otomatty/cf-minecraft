@@ -177,6 +177,29 @@ mod tests {
     }
 
     #[test]
+    fn smelts_normal_and_deepslate_ores_into_the_same_ingots() {
+        for (ore, deepslate, ingot) in [
+            ("copper_ore", "deepslate_copper_ore", "copper_ingot"),
+            ("iron_ore", "deepslate_iron_ore", "iron_ingot"),
+            ("gold_ore", "deepslate_gold_ore", "gold_ingot"),
+        ] {
+            for kind in [FurnaceKind::Furnace, FurnaceKind::BlastFurnace] {
+                for input in [ore, deepslate] {
+                    let mut f = Furnace {
+                        kind,
+                        slots: [stack(input, 1), stack("coal", 1), None],
+                        ..Furnace::default()
+                    };
+                    for _ in 0..kind.ticks() {
+                        f.tick();
+                    }
+                    assert_eq!(f.slots, [None, None, stack(ingot, 1)], "{kind:?}: {input}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn smelts_building_blocks_using_a_coal_block() {
         for (input, output) in [
             ("stone", "smooth_stone"),

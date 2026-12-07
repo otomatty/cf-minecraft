@@ -9,6 +9,8 @@
 //! word 0: x:9 | y:9 | z:9 | face:3 | ao:2 (position in sixteenths, 0..=256)
 //! word 1: texture layer:12 | tint:1 | sky:4 | block:4 | u:5 | v:5 | fluid_top:1
 //! ```
+//! Face codes 6 and 7 mark a sunflower head's front and back. Its section-local
+//! pivot in XY is encoded by x and y + v - 8; rotation leaves z unchanged.
 //! Four vertices per quad, counter-clockwise seen from outside. The index
 //! pattern `0 1 2, 0 2 3` is shared by all quads; when ambient occlusion asks
 //! for the other diagonal the vertices are emitted rotated by one.
@@ -33,6 +35,8 @@ pub const NORTH: usize = 2;
 pub const SOUTH: usize = 3;
 pub const WEST: usize = 4;
 pub const EAST: usize = 5;
+const SUNFLOWER_FRONT: usize = 6;
+const SUNFLOWER_BACK: usize = 7;
 
 struct Face {
     normal: [i32; 3],
@@ -221,7 +225,7 @@ struct FluidTop {
 }
 
 fn same_fluid(state: BlockState, neighbor: BlockState) -> bool {
-    (blocks::is_water(state) && blocks::is_water(neighbor))
+    (blocks::contains_water(state) && blocks::contains_water(neighbor))
         || (blocks::is_lava(state) && blocks::is_lava(neighbor))
 }
 
@@ -233,7 +237,7 @@ impl FluidTop {
                 lowered: false,
             }
         } else if matches!(
-            state,
+            blocks::fluid_state(state),
             blocks::WATER | blocks::FALLING_WATER | blocks::LAVA | blocks::FALLING_LAVA
         ) {
             Self {
@@ -301,16 +305,6 @@ pub fn mesh_section_layers(
                     continue;
                 }
                 let info = blocks::info(state);
-                let bed = blocks::bed_facing_part(state);
-                let door = blocks::door_side(state);
-                let torch = info.model == blocks::Model::Torch;
-                let backed_leaf_tex = if info.model == blocks::Model::Cube {
-                    blocks::backed_leaf_texture(state)
-                } else {
-                    None
-                };
-                let fluid_top =
-                    blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
                 if info.model.is_cross_plant() || info.model == blocks::Model::BrewingStand {
                     let out = &mut layers[info.layer as usize];
                     let idx = padded_index(x, y, z);
@@ -344,17 +338,18 @@ pub fn mesh_section_layers(
                         }
                     }
                     if let blocks::Model::SunflowerTop { front, back } = info.model {
-                        // A 16-unit square tilted east by about 22.5°, rounded to sixteenths.
-                        let plane = [[7, 1, 0], [13, 16, 0], [13, 16, 16], [7, 1, 16]];
-                        for (face, texture, order) in
-                            [(EAST, front, [0, 1, 2, 3]), (WEST, back, [3, 2, 1, 0])]
-                        {
+                        // An east-facing square centered on the stem at [8, 8, 8].
+                        let plane = [[8, 0, 0], [8, 16, 0], [8, 16, 16], [8, 0, 16]];
+                        for (marker, face, texture, order) in [
+                            (SUNFLOWER_FRONT, EAST, front, [0, 1, 2, 3]),
+                            (SUNFLOWER_BACK, WEST, back, [3, 2, 1, 0]),
+                        ] {
                             for j in order {
                                 let p = plane[j];
                                 let (u, _) = uv(face, p);
                                 out.extend(pack(
                                     [x * 16 + p[0], y * 16 + p[1], z * 16 + p[2]],
-                                    face,
+                                    marker,
                                     3,
                                     (u, if j == 0 || j == 3 { 16 } else { 0 }),
                                     texture,
@@ -366,10 +361,31 @@ pub fn mesh_section_layers(
                             }
                         }
                     }
-                    if info.model.is_cross_plant() {
+                    // Waterlogged plants add their water and bamboo adds its pole.
+                    if info.model.is_cross_plant()
+                        && !info.waterlogged
+                        && info.model != blocks::Model::BambooLeaves
+                    {
                         continue;
                     }
                 }
+                let state = blocks::fluid_state(state);
+                let info = blocks::info(state);
+                let bed = blocks::bed_facing_part(state);
+                let door = blocks::door_side(state);
+                let torch = info.model == blocks::Model::Torch;
+                let plate_face = if info.model == blocks::Model::LilyPad {
+                    Some(UP)
+                } else {
+                    blocks::vine_face(state)
+                };
+                let backed_leaf_tex = if info.model == blocks::Model::Cube {
+                    blocks::backed_leaf_texture(state)
+                } else {
+                    None
+                };
+                let fluid_top =
+                    blocks::is_fluid(state).then(|| FluidTop::at(padded, x, y, z, state));
                 boxes.clear();
                 blocks::shape_boxes(
                     state,
@@ -399,7 +415,9 @@ pub fn mesh_section_layers(
                     };
                     let out = &mut layers[layer as usize];
                     for (f, face) in FACES.iter().enumerate() {
-                        if surface && f != UP {
+                        if plate_face.is_some_and(|plate| plate / 2 != f / 2)
+                            || (surface && f != UP)
+                        {
                             continue;
                         }
                         let n = face.normal;
@@ -455,7 +473,8 @@ pub fn mesh_section_layers(
                             bounds.min[axis] == 0
                         } else {
                             bounds.max[axis] == 16
-                        }) && !(torch && state != blocks::TORCH)
+                        }) && plate_face.is_none()
+                            && !(torch && state != blocks::TORCH)
                             && !(f == UP && fluid_top.is_some_and(|top| top.height() < 144));
                         let same = state == neighbor
                             || joins_fluid
@@ -669,6 +688,49 @@ mod tests {
 
     fn position(v: &[u32]) -> [u32; 3] {
         [v[0] & 511, (v[0] >> 9) & 511, (v[0] >> 18) & 511]
+    }
+
+    #[test]
+    fn lily_pads_and_vines_render_both_faces_of_their_thin_plates() {
+        let pad = blocks::parse_state("lily_pad").unwrap();
+        let vines = ["north", "south", "west", "east"]
+            .map(|facing| blocks::parse_state(&format!("vine[facing={facing}]")).unwrap());
+        for (state, axis, face, low) in [
+            (pad, 1, DOWN, 0),
+            (vines[0], 2, NORTH, 0),
+            (vines[1], 2, NORTH, 15),
+            (vines[2], 0, WEST, 0),
+            (vines[3], 0, WEST, 15),
+        ] {
+            let mut padded = empty();
+            padded[padded_index(0, 0, 0)] = state;
+            // Check that the backing block leaves both quads in the mesh.
+            if let Some(support) = blocks::vine_face(state) {
+                let [dx, dy, dz] = blocks::FACE_NORMALS[support];
+                padded[padded_index(dx, dy, dz)] = blocks::STONE;
+            }
+            let mut out = Vec::new();
+            let [opaque, cutout, translucent] = mesh_section_layers(&padded, None, &mut out);
+            assert_eq!((cutout, translucent), (2, 0));
+            for (i, quad) in out.as_chunks::<WORDS_PER_QUAD>().0[opaque as usize..]
+                .iter()
+                .enumerate()
+            {
+                let vertices = quad.as_chunks::<2>().0;
+                for (j, vertex) in vertices.iter().enumerate() {
+                    assert_eq!((vertex[0] >> 27) & 7, (face + i) as u32);
+                    assert_eq!(
+                        vertex[1] & 4095,
+                        u32::from(blocks::info(state).tex[face + i])
+                    );
+                    assert_ne!(vertex[1] & (1 << 12), 0);
+                    assert_eq!(position(vertex)[axis], low + i as u32);
+                    for other in (0..3).filter(|&other| other != axis) {
+                        assert!([0, 16].contains(&position(vertex)[other]), "vertex {j}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -925,21 +987,29 @@ mod tests {
         let (quads, []) = out.as_chunks::<WORDS_PER_QUAD>() else {
             panic!("expected complete quads");
         };
-        assert!(quads[4..8]
+        assert!(quads[..8]
             .iter()
             .flat_map(|q| q.as_chunks::<2>().0)
-            .all(|v| { blocks::TEXTURES[(v[1] & 4095) as usize] == "sunflower_top" }));
+            .enumerate()
+            .all(|(i, v)| {
+                let texture = if i < 16 {
+                    "sunflower_bottom"
+                } else {
+                    "sunflower_top"
+                };
+                (v[0] >> 27) & 7 == UP as u32 && blocks::TEXTURES[(v[1] & 4095) as usize] == texture
+            }));
         let front = [
-            [247, 241, 240],
-            [253, 256, 240],
-            [253, 256, 256],
-            [247, 241, 256],
+            [248, 240, 240],
+            [248, 256, 240],
+            [248, 256, 256],
+            [248, 240, 256],
         ];
         let mut back = front;
         back.reverse();
         for (face, texture, positions, quad) in [
-            (EAST, "sunflower_front", front, &quads[8]),
-            (WEST, "sunflower_back", back, &quads[9]),
+            (SUNFLOWER_FRONT, "sunflower_front", front, &quads[8]),
+            (SUNFLOWER_BACK, "sunflower_back", back, &quads[9]),
         ] {
             for ((v, p), (u, tex_v)) in quad.as_chunks::<2>().0.iter().zip(positions).zip([
                 (16, 16),
@@ -955,6 +1025,10 @@ mod tests {
                 assert_eq!((v[1] >> 13) & 15, 7);
                 assert_eq!((v[1] >> 17) & 15, 11);
                 assert_eq!(((v[1] >> 21) & 31, (v[1] >> 26) & 31), (u, tex_v));
+                assert_eq!(
+                    [position(v)[0], position(v)[1] + ((v[1] >> 26) & 31) - 8],
+                    [248, 248]
+                );
             }
         }
     }
@@ -1009,6 +1083,45 @@ mod tests {
                 }
             }
             assert_eq!(lowered, 12); // Four top corners and two upper corners on each side.
+        }
+    }
+
+    #[test]
+    fn waterlogged_seagrass_adds_crosses_to_the_source_water_mesh() {
+        let center = padded_index(5, 5, 5);
+        let mut p = empty();
+        for [dx, dy, dz] in blocks::FACE_NORMALS {
+            p[padded_index(5 + dx, 5 + dy, 5 + dz)] = blocks::WATER;
+        }
+        for above in [blocks::WATER, blocks::AIR] {
+            p[padded_index(5, 6, 5)] = above;
+            p[center] = blocks::WATER;
+            let mut source = Vec::new();
+            let counts = mesh_section_layers(&p, None, &mut source);
+            p[center] = blocks::SEAGRASS;
+            let mut seagrass = Vec::new();
+            assert_eq!(
+                mesh_section_layers(&p, None, &mut seagrass),
+                [0, 4, counts[2]]
+            );
+            let (plant, water) = seagrass.split_at(4 * WORDS_PER_QUAD);
+            assert!(plant
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|v| { v[1] & 4095 == u32::from(blocks::info(blocks::SEAGRASS).tex[UP]) }));
+            assert_eq!(water, source);
+            let center_top = water.as_chunks::<WORDS_PER_QUAD>().0.iter().any(|q| {
+                (q[0] >> 27) & 7 == UP as u32
+                    && q.as_chunks::<2>().0.iter().all(|v| {
+                        let [x, y, z] = position(v);
+                        (80..=96).contains(&x)
+                            && y == 96
+                            && (80..=96).contains(&z)
+                            && v[1] >> 31 == 1
+                    })
+            });
+            assert_eq!(center_top, above == blocks::AIR);
         }
     }
 

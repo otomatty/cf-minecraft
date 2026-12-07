@@ -8,10 +8,11 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "lily_pad" | "vine" | "door" | "lantern" | "anvil" | "bell" | "ladder"
 		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
 	washesAway: boolean;
+	waterlogged?: boolean;
 	texture: string;
 	/** Texture names in mesher order: down, up, north, south, west, east. */
 	faces: [string, string, string, string, string, string];
@@ -33,6 +34,9 @@ export function isSapling(name: string): boolean {
 	return name.endsWith("_sapling") || name === "mangrove_propagule";
 }
 
+const bambooSupports = new Set([
+	"bamboo", "grass_block", "dirt", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "mud", "moss_block",
+]);
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
 const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
 const maxBuildY = MIN_Y + 384 - 1;
@@ -59,7 +63,7 @@ export function placementState(
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
 	hasFullFace?: (x: number, y: number, z: number, face: number) => boolean,
-): (BlockEdit & { upper?: BlockEdit }) | null {
+): (BlockEdit & { upper?: BlockEdit; lower?: BlockEdit }) | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
 	if (!block || block.name === "air" || !normal || !Number.isFinite(hit.hitY)) return null;
@@ -89,6 +93,72 @@ export function placementState(
 	const [x, y, z] = [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
 	const current = getBlock(x, y, z);
 	const currentName = registry[current]?.name;
+	if (block.name === "lily_pad" || block.name === "vine") {
+		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;
+		if (block.name === "lily_pad") {
+			return registry[getBlock(x, y - 1, z)]?.name === "water" ? { x, y, z, state: block.first } : null;
+		}
+		const support = registry[target];
+		if (hit.face >= 2 && (support?.occludes || support?.name.endsWith("_leaves"))) {
+			// The vine faces the clicked block, opposite the hit face normal.
+			return { x, y, z, state: block.first + ((hit.face ^ 1) - 2) };
+		}
+		const above = getBlock(x, y + 1, z);
+		if (registry[above]?.name === "vine") return { x, y, z, state: above };
+		return null;
+	}
+	if (block.name === "bamboo") {
+		// Mirrors blocks::supports_bamboo: bamboo, soil, sand and gravel.
+		if ((currentName !== "air" && currentName !== "short_grass") || y < MIN_Y || y > maxBuildY) return null;
+		const below = registry[getBlock(x, y - 1, z)]?.name;
+		return below !== undefined && bambooSupports.has(below) ? { x, y, z, state: block.first } : null;
+	}
+	if (block.name === "pointed_dripstone" || block.name === "moss_carpet" || block.name === "cave_vines") {
+		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;
+		if (block.name === "moss_carpet") {
+			return registry[getBlock(x, y - 1, z)]?.occludes ? { x, y, z, state: block.first } : null;
+		}
+		if (block.name === "pointed_dripstone") {
+			const down = registry.findIndex(state => state.stateName === "pointed_dripstone[direction=down]");
+			const up = registry.findIndex(state => state.stateName === "pointed_dripstone[direction=up]");
+			if (hit.face === 0) {
+				const above = registry[getBlock(x, y + 1, z)];
+				if (above?.occludes || above?.stateName === "pointed_dripstone[direction=down]") {
+					return { x, y, z, state: down };
+				}
+			} else if (hit.face === 1) {
+				const below = registry[getBlock(x, y - 1, z)];
+				if (below?.occludes || below?.stateName === "pointed_dripstone[direction=up]") {
+					return { x, y, z, state: up };
+				}
+			}
+			return null;
+		}
+		if (hit.face !== 0) return null;
+		const head = registry.findIndex(state => state.stateName === "cave_vines[part=head]");
+		const body = registry.findIndex(state => state.stateName === "cave_vines[part=body]");
+		const above = registry[getBlock(x, y + 1, z)];
+		if (above?.occludes) return { x, y, z, state: head };
+		if (above?.name === "cave_vines") {
+			const placed = { x, y, z, state: head };
+			return above.stateName.endsWith("[part=head]")
+				? { ...placed, upper: { x, y: y + 1, z, state: body } }
+				: placed;
+		}
+		return null;
+	}
+	if (block.waterlogged) {
+		if (currentName !== "water" || y < MIN_Y || y > maxBuildY || block.name === "kelp_plant") return null;
+		const below = registry[getBlock(x, y - 1, z)];
+		if (below?.occludes) return { x, y, z, state: block.first };
+		if (block.name !== "kelp") return null;
+		if (below?.name === "kelp_plant") return { x, y, z, state: block.first };
+		if (below?.name === "kelp") {
+			const stem = registry.findIndex(state => state.name === "kelp_plant");
+			if (stem >= 0) return { x, y, z, state: block.first, lower: { x, y: y - 1, z, state: stem } };
+		}
+		return null;
+	}
 	if (block.model === "torch") {
 		if (!["air", "short_grass", "water", "flowing_water"].includes(currentName)) return null;
 		const state = torchPlacement?.(hit);
@@ -151,7 +221,7 @@ export function canFertilize(heldName: string | undefined, blockName: string | u
 }
 
 export function usesFluidSourceRay(heldName: string | undefined): boolean {
-	return heldName === "bucket";
+	return heldName === "bucket" || heldName === "lily_pad";
 }
 
 /** Empty buckets use a fluid-source-inclusive hit. Filled buckets use a normal hit. */

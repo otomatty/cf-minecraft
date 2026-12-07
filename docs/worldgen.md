@@ -62,7 +62,9 @@ tint = ["top", "side"]
 `model` は省略時 `cube`。ほかに `bottom_slab`、`top_slab`、`cross`、`stairs`、`fence` がある。
 `layer` は省略時 `opaque`。ほかに `cutout`、`translucent` がある。
 花などの `cross` を cutout 描画する場合は `layer = "cutout"` を明示する。
-ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に、状態の `flower_textures`（表、裏の順）を使う東に傾いた花の面を重ねる。
+ヒマワリの上半分は `sunflower_top` モデルで、茎の十字面に `flower_textures`（表、裏の順）を使う花の面を重ねる。
+昼は頂点シェーダーが花の付け根を通る南北軸の周りに花の面を回し、表を太陽に向ける。
+夜は東の水平より約20°上を向き、太陽の高さが −0.2 から 0 の間で、夜の向きと地平線の向きをなめらかにつなぐ。
 箱の座標、草花の箱、階段の角とフェンス接続の計算は Rust に残す。
 
 | フィールド | 省略時の値 |
@@ -80,6 +82,8 @@ tint = ["top", "side"]
 `solid = false`、`opacity = 1` とする。
 葉も `layer = "cutout"`、`cull_same = true` を明示し、同じ葉の内部面だけを除く。
 葉の `opacity = 1` は維持し、光の計算や木を含む地形の生成結果は変わらない。
+
+`waterlogged = true` は衝突・遮蔽がなく、押し流されない `cross` モデルに指定できる。水源と同じ減衰値を使い、メッシュには水と植物の両方を描く。`contains_water` は水そのものと水を含むブロックを判定し、`is_water` は水の状態 ID だけを判定する。[設置と流れの規則](water.md#水を含むブロック)
 
 ### 複数状態
 
@@ -117,6 +121,21 @@ states = [
 
 葉には `backed_leaf_texture` で密な面の画像を指定する。隣り合う葉の間の面は省き、外に見える面の真裏にも葉があれば密な画像を使う。種類や状態の異なる葉にも同じ判定を適用する。
 
+湿地の水辺に置く `lily_pad` と `vine` は cutout の板モデルで、厚さは 1/16 ブロック。スイレンの葉はマスの底に上下の面を描き、同じ薄い箱を選択枠と当たり判定に使う。水源の上の空気に置ける。`waterlily` はパックの固定色 `#208030` で着色する。
+
+ツタは `facing`（北・南・西・東）が示す支持ブロック側に表裏の面を描く。薄い箱を選択枠に使い、プレイヤーは通り抜けられる。`vine` はその場所のバイオームの葉色で着色する。遮蔽するブロックや葉の側面、または同じ向きのツタの真下に置ける。
+
+### 洞窟のブロック
+
+深層岩（`deepslate`）、丸石深層岩（`cobbled_deepslate`）、深層岩の鉱石 6 種、鍾乳石ブロック（`dripstone_block`）、スカルク（`sculk`）は不透明な立方体である。深層岩の上面だけ `deepslate_top` で、側面と底は `deepslate` である。
+
+鍾乳石の先端（`pointed_dripstone`）は既存の `cross` モデルを cutout で描く。`direction=down` は天井から垂れ、`pointed_dripstone_tip` の 1 番目を使う。`direction=up` は床から立ち、2 番目を使う。当たり判定は無く、プレイヤーは通り抜けられる。
+
+苔の床（`moss_carpet`）は厚さ 1/16 の箱（`carpet` モデル）で、側面も描く。当たり判定はスイレンの葉と同じ。画像は `moss_block` である。板は固体で、プレイヤーは通り抜けられない。
+
+洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 2 番目である。当たり判定は無い。
+
+これらのブロックは方式 6 の洞窟で置く([地形生成 v2](worldgen-v2.md) の洞窟の節)。
 ### 村のブロック
 
 村 v2 で追加した状態 ID 299〜515 とアイテム ID 550〜577。名前と ID は `data/registry/blocks.toml` と `items.toml` の登録順。公式パックの画像は `textures/blocks/`、専用アイコンは `textures/items/` のファイル名 (拡張子は `.png`) を示す。専用アイコン欄が空のものはブロックの画像から描く。
@@ -362,6 +381,7 @@ seed=2026 の native 固定値は
 `server_terrain_fingerprint`、TypeScript の `terrainFingerprint` を用意した。
 方式 3 の `terrain2_fingerprint(2026)` は #149 と同じ **`02aeef975cb69b49`**。Terrain と同じ 49 チャンクの後に、ポドゾルの層を通る入口があるチャンク (cx=15, cz=-2) を走査する。
 方式 4 の `villages_fingerprint(2026)` は **`fe2a16c472f239fe`**、方式 5 の `villages2_fingerprint(2026)` は **`cdaf8107df3fdb80`**。どちらも方式 3 の走査範囲に各方式の最寄りの村の周辺 13 チャンクを重複なく追加する。村の範囲は [村の生成](villages.md) を参照。
+方式 6 の `wild_fingerprint(2026)` は **`1efb094d1f63008f`**。方式 5 と同じ村の設計を使い、同じ方法で走査する。`native-server wild [seed]`、WASM の `server_wild_fingerprint`(サーバーの ABI は 16)、`pnpm check:determinism` で比べる。
 `native-server terrain2 [seed]`、WASM の `server_terrain2_fingerprint`、
 TypeScript の `terrain2Fingerprint` で方式 3 の値を取得できる。方式 4 は `native-server villages [seed]`、WASM の `server_villages_fingerprint`、TypeScript の `villagesFingerprint` を使う。方式 5 は `native-server villages2 [seed]`、WASM の `server_villages2_fingerprint`、TypeScript の `villages2Fingerprint` を使う。サーバー WASM とホスト間の ABI は 14。
 `pnpm check:determinism` で native と Node のシナリオ・ノイズ・Terrain・Terrain2・Terrain2+Villages・Terrain2+Villages2 の一致を検査する。
@@ -426,7 +446,8 @@ seed=2026、x/z=-2048..2040 を8ブロック刻みで512×512点サンプルし�
 | 2 | Terrain | 従来の地形。`?gen=terrain` で選べる |
 | 3 | Terrain2 | #149 で公開した村なしの Terrain2。既存のワールドのために出力を固定 |
 | 4 | Terrain2+Villages | #150 で公開した村付き Terrain2。出力を固定 |
-| 5 | Terrain2+Villages2 | 新規ワールドの既定。村 v3 と初期住民 |
+| 5 | Terrain2+Villages2 | 村 v3 と初期住民。出力を固定。`?gen=villages2` |
+| 6 | Terrain2+Wild | 新規ワールドの既定。方式 5 に段階 3 の景色(水の中の植物、湿地の水辺、ツタ、洞窟の地域と深層岩、竹林、縞の台地)を足したもの。`?gen=wild` |
 
 番号 3 と 4 に共通する地形生成 v2 の設計は [worldgen-v2.md](worldgen-v2.md) にある。
 未知の数値 id は Rust 側で従来どおり DebugHills に解決する。

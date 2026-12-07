@@ -93,3 +93,15 @@ block = "brown_mushroom_block"
 item = "brown_mushroom"
 min = 0
 max = 2
+
+[[loot]]
+block = "seagrass"
+item = "seagrass"
+min = 0
+max = 0
+
+[[loot]]
+block = "vine"
+item = "vine"
+min = 0
+max = 0

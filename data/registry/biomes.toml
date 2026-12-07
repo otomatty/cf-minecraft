@@ -266,6 +266,7 @@ humidity = [0.45, 0.55]
 patches = [
   { block = "clay", min = 0.70 },
 ]
+kelp = { chance = 0.05, height = [6, 18] }
 
 [[biomes]]
 name = "ice_basin"
@@ -309,6 +310,8 @@ patches = [
   { block = "gravel", min = 0.62 },
   { block = "clay", min = 0.80 },
 ]
+water_plants = [{ block = "seagrass", chance = 0.15 }]
+kelp = { chance = 0.06, height = [5, 14] }
 
 [[biomes]]
 name = "floe_sea"
@@ -352,6 +355,17 @@ humidity = [0.45, 0.55]
 patches = [
   { block = "clay", min = 0.78 },
 ]
+reef = [
+  { block = "tube_coral_block", min = 0.50 },
+  { block = "brain_coral_block", min = 0.60 },
+  { block = "bubble_coral_block", min = 0.70 },
+  { block = "fire_coral_block", min = 0.80 },
+  { block = "horn_coral_block", min = 0.90 },
+]
+water_plants = [
+  { flowers = ["tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral"], chance = 0.30 },
+  { block = "seagrass", chance = 0.10 },
+]
 
 [[biomes]]
 name = "sunlit_shoal"
@@ -371,6 +385,15 @@ leaves_color = [97, 158, 76]
 water_color = [75, 180, 207]
 temperature = [0.65, 0.75]
 humidity = [0.45, 0.55]
+reef = [
+  { block = "brain_coral_block", min = 0.62 },
+  { block = "tube_coral_block", min = 0.76 },
+  { block = "horn_coral_block", min = 0.88 },
+]
+water_plants = [
+  { block = "seagrass", chance = 0.20 },
+  { flowers = ["brain_coral", "tube_coral", "horn_coral"], chance = 0.10 },
+]
 
 [[biomes]]
 name = "golden_shore"
@@ -432,6 +455,8 @@ patches = [
   { block = "gravel", min = 0.60 },
   { block = "clay", min = 0.78 },
 ]
+water_plants = [{ block = "seagrass", chance = 0.12 }]
+lily_pads = 0.02
 
 [[biomes]]
 name = "ice_river"
@@ -701,6 +726,7 @@ plants = [
   { block = "fern", chance = 0.05 },
   { flowers = ["blue_orchid"], chance = 0.03 },
 ]
+vines = 0.30
 
 [[biomes]]
 name = "amber_savanna"
@@ -762,6 +788,7 @@ plants = [
   { block = "fern", chance = 0.15 },
   { block = "large_fern", chance = 0.04 },
 ]
+vines = 0.35
 
 [[biomes]]
 name = "dune_waste"
@@ -1051,6 +1078,7 @@ plants = [
   { block = "fern", chance = 0.08 },
   { flowers = ["orange_tulip", "red_flower"], chance = 0.02 },
 ]
+vines = 0.20
 
 [[biomes]]
 name = "spire_badlands"
@@ -1313,3 +1341,77 @@ plants = [
   { block = "red_mushroom", chance = 0.02 },
   { block = "brown_mushroom", chance = 0.02 },
 ]
+
+[[biomes]]
+name = "mire_shallows"
+generator = 6
+terrain = "Shallows"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "mud"
+subsurface = "mud"
+underwater = "mud"
+slope = "mud"
+grass_color = [76, 118, 62]
+leaves_color = [64, 102, 55]
+water_color = [65, 107, 98]
+temperature = [0.65, 0.75]
+humidity = [0.85, 0.95]
+water_plants = [{ block = "seagrass", chance = 0.10 }]
+lily_pads = 0.12
+
+[[biomes]]
+name = "mire_channel"
+generator = 6
+terrain = "River"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "mud"
+slope = "gravel"
+grass_color = [74, 114, 58]
+leaves_color = [62, 99, 51]
+water_color = [63, 103, 94]
+temperature = [0.67, 0.77]
+humidity = [0.85, 0.95]
+patches = [{ block = "clay", min = 0.80 }]
+water_plants = [{ block = "seagrass", chance = 0.08 }]
+lily_pads = 0.10
+
+[[biomes]]
+name = "bamboo_grove"
+generator = 6
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.04
+tree_shape = "round"
+tree_height = [6, 10]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [92, 178, 60]
+leaves_color = [66, 150, 48]
+water_color = [52, 138, 156]
+temperature = [0.87, 0.95]
+humidity = [0.89, 0.97]
+patches = [
+  { block = "podzol", min = 0.55 },
+]
+trees = [
+  { wood = "jungle", shape = "round", height = [6, 10], weight = 1 },
+]
+plants = [
+  { block = "fern", chance = 0.10 },
+  { block = "large_fern", chance = 0.04 },
+  { block = "short_grass", chance = 0.10 },
+]
+bamboo = { chance = 0.30, height = [6, 16] }

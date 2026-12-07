@@ -466,7 +466,7 @@ impl Server {
                 && !updates.contains(&id)
                 && self.game_time.rem_euclid(JOB_INTERVAL) == offset
             {
-                let weights = if self.generator == worldgen::Generator::Terrain2VillagesV2 {
+                let weights = if self.generator.has_villages2() {
                     let biome = Self::biome_id_at_position(
                         self.terrain.as_ref(),
                         self.generator,

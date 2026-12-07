@@ -1,4 +1,5 @@
 import type { ArrowEntity, MobKind } from "../client-core.ts";
+import type { BlockStateInfo } from "../placement.ts";
 import type { InventoryScreenKind } from "../inventory-screen.ts";
 import { right, type Vec3 } from "../math.ts";
 
@@ -7,7 +8,7 @@ export type Material = "stone" | "wood" | "earth" | "sand" | "gravel" | "snow" |
 export function materialFor(block: string): Material {
 	if (/(^|_)water$/.test(block)) return "water";
 	if (/(^|_)lava$/.test(block)) return "lava";
-	if (/(leaves|flower|sapling|short_grass|tall_grass|wheat|fern|carrots|potatoes|beetroots|melon_vine|pumpkin_vine)(_|$)/.test(block)) return "plant";
+	if (block.endsWith("_coral") || /(seagrass|kelp|leaves|flower|sapling|short_grass|tall_grass|wheat|fern|carrots|potatoes|beetroots|melon_vine|pumpkin_vine)(_|$)/.test(block)) return "plant";
 	if (block === "sand" || block === "gravel") return block;
 	if (block === "snow_block") return "snow";
 	if (/(glass|ice)(_|$)/.test(block)) return "glass";
@@ -48,8 +49,8 @@ export function inventoryScreenSounds(before: InventoryScreenKind | null, after:
 	return sounds;
 }
 
-export function isWater(block?: string): boolean {
-	return block === "water" || block === "flowing_water";
+export function containsWater(block?: Pick<BlockStateInfo, "name" | "waterlogged">): boolean {
+	return block?.waterlogged === true || block?.name === "water" || block?.name === "flowing_water";
 }
 
 export function isLava(block?: string): boolean {

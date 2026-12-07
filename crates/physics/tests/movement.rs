@@ -15,7 +15,7 @@ fn grounded() -> Player {
 #[test]
 fn swimming_sinks_to_the_bottom_and_bobs_at_the_surface() {
     let mut source_swimmer = Player::default();
-    for water in [blocks::WATER, blocks::FLOWING_WATER] {
+    for water in [blocks::WATER, blocks::FLOWING_WATER, blocks::SEAGRASS] {
         let pool = BlockWorld(|_, y, _| {
             Some(match y {
                 ..0 => blocks::STONE,

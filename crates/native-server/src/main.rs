@@ -44,6 +44,10 @@ fn main() {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::villages2_fingerprint(seed));
         }
+        Some("wild" | "6") => {
+            let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
+            println!("{:016x}", worldgen::wild_fingerprint(seed));
+        }
         Some("noise") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", noise::fingerprint(seed));
@@ -57,6 +61,7 @@ fn main() {
                 Some("terrain2") => Generator::Terrain2,
                 Some("villages" | "4") => Generator::Terrain2Villages,
                 Some("villages2" | "5") => Generator::Terrain2VillagesV2,
+                Some("wild" | "6") => Generator::Terrain2Wild,
                 Some("flat") => Generator::Flat,
                 _ => Generator::DebugHills,
             };
