@@ -60,6 +60,16 @@ test("BurstTracker keeps the callback after the last growth when the limit cuts 
 	assert.equal(tracker.flush()?.chunks, 3);
 });
 
+test("BurstTracker closes a burst whose first callback gap reaches the limit", () => {
+	const tracker = new BurstTracker(0, 0, 1000, 500);
+	assert.equal(tracker.observe(600, 600, 2, 0), null);
+	const burst = tracker.observe(650, 50, 5, 0); // Ends the burst; its growth goes to the next one.
+	assert.equal(burst?.chunks, 2);
+	assert.equal(burst?.durationMs, 600);
+	assert.equal(burst?.timerGap.samples, 2);
+	assert.equal(tracker.flush()?.chunks, 3);
+});
+
 test("BurstTracker flushes an unfinished burst once", () => {
 	const tracker = new BurstTracker(0, 0);
 	assert.equal(tracker.flush(), null);

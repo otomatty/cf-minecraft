@@ -83,7 +83,8 @@ export class BurstTracker {
 	private start(now: number, gapMs: number, grew: number, skippedBefore: number, skipped: number): void {
 		this.active = {
 			startedAt: now - gapMs, lastGrowthAt: now, chunks: grew, gaps: [gapMs], keep: 2,
-			skippedAtStart: skippedBefore, skippedAtEnd: skipped, closing: false,
+			// A first callback gap of `maxMs` or more already reaches the limit.
+			skippedAtStart: skippedBefore, skippedAtEnd: skipped, closing: gapMs >= this.maxMs,
 		};
 	}
 
