@@ -13,7 +13,7 @@ mod village;
 mod village_v1;
 pub use terrain::{
     terrain2_fingerprint, terrain_fingerprint, villages2_fingerprint, villages_fingerprint,
-    ColumnInfo, TerrainGenerator, SEA_LEVEL,
+    wild_fingerprint, ColumnInfo, TerrainGenerator, SEA_LEVEL,
 };
 pub use village::{chest_loot, village_centers, village_villagers, VillagerSpawn};
 
@@ -27,12 +27,15 @@ pub enum Generator {
     Terrain,
     Terrain2,
     Terrain2Villages,
-    #[default]
     Terrain2VillagesV2,
+    /// Generator 5 with the stage 3 landscapes (water plants, swamp waters,
+    /// vines, caves, bamboo). Generators 0 to 5 keep their published output.
+    #[default]
+    Terrain2Wild,
 }
 
 impl Generator {
-    pub const MAX_ID: u8 = Self::Terrain2VillagesV2 as u8;
+    pub const MAX_ID: u8 = Self::Terrain2Wild as u8;
 
     pub fn from_id(id: u32) -> Self {
         match id {
@@ -42,6 +45,7 @@ impl Generator {
             3 => Generator::Terrain2,
             4 => Generator::Terrain2Villages,
             5 => Generator::Terrain2VillagesV2,
+            6 => Generator::Terrain2Wild,
             _ => Generator::DebugHills,
         }
     }
@@ -53,8 +57,21 @@ impl Generator {
     pub fn is_terrain2(self) -> bool {
         matches!(
             self,
-            Self::Terrain2 | Self::Terrain2Villages | Self::Terrain2VillagesV2
+            Self::Terrain2 | Self::Terrain2Villages | Self::Terrain2VillagesV2 | Self::Terrain2Wild
         )
+    }
+
+    /// Generators that place villages.
+    pub fn has_villages(self) -> bool {
+        matches!(
+            self,
+            Self::Terrain2Villages | Self::Terrain2VillagesV2 | Self::Terrain2Wild
+        )
+    }
+
+    /// Generators that use the second village design, villagers and trades.
+    pub fn has_villages2(self) -> bool {
+        matches!(self, Self::Terrain2VillagesV2 | Self::Terrain2Wild)
     }
 }
 
@@ -67,7 +84,8 @@ pub fn surface_y(gen: Generator, seed: i64, x: i32, z: i32) -> i32 {
         Generator::Terrain
         | Generator::Terrain2
         | Generator::Terrain2Villages
-        | Generator::Terrain2VillagesV2 => TerrainGenerator::for_generator(gen, seed)
+        | Generator::Terrain2VillagesV2
+        | Generator::Terrain2Wild => TerrainGenerator::for_generator(gen, seed)
             .unwrap()
             .surface_y(x, z),
     }
@@ -80,7 +98,8 @@ pub fn generate(gen: Generator, seed: i64, cx: i32, cz: i32) -> Chunk {
         Generator::Terrain
         | Generator::Terrain2
         | Generator::Terrain2Villages
-        | Generator::Terrain2VillagesV2 => TerrainGenerator::for_generator(gen, seed)
+        | Generator::Terrain2VillagesV2
+        | Generator::Terrain2Wild => TerrainGenerator::for_generator(gen, seed)
             .unwrap()
             .generate(cx, cz),
     }
@@ -200,7 +219,8 @@ pub fn biome_at(gen: Generator, seed: i64, x: i32, z: i32) -> world::biomes::Bio
         Generator::Terrain
         | Generator::Terrain2
         | Generator::Terrain2Villages
-        | Generator::Terrain2VillagesV2 => TerrainGenerator::for_generator(gen, seed)
+        | Generator::Terrain2VillagesV2
+        | Generator::Terrain2Wild => TerrainGenerator::for_generator(gen, seed)
             .unwrap()
             .biome_at(x, z),
         _ => 0,
@@ -214,7 +234,8 @@ pub fn biome_cells(gen: Generator, seed: i64, cx: i32, cz: i32) -> [BiomeId; 16]
         Generator::Terrain
         | Generator::Terrain2
         | Generator::Terrain2Villages
-        | Generator::Terrain2VillagesV2 => TerrainGenerator::for_generator(gen, seed)
+        | Generator::Terrain2VillagesV2
+        | Generator::Terrain2Wild => TerrainGenerator::for_generator(gen, seed)
             .unwrap()
             .biome_cells(cx, cz),
         _ => [0; 16],

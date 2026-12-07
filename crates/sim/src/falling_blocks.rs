@@ -16,7 +16,7 @@ impl Server {
     pub(super) fn harden_concrete_powder(&mut self, pos: [i32; 3], state: u16) -> bool {
         if !is_concrete_powder(state)
             || !neighbors(pos)
-                .any(|[x, y, z]| self.get_block(x, y, z).is_some_and(blocks::is_water))
+                .any(|[x, y, z]| self.get_block(x, y, z).is_some_and(blocks::contains_water))
         {
             return false;
         }

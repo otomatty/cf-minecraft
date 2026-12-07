@@ -180,7 +180,7 @@ fn registry_matches_pre_generation_snapshot() {
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
             298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
-            577, 14
+            612, 14
         ]
     );
     for state in 0..COUNT {
@@ -787,6 +787,65 @@ fn tall_plants_and_mushroom_island_states_are_appended() {
 }
 
 #[test]
+fn aquatic_blocks_and_items_are_appended() {
+    use world::items::{self, ToolKind};
+
+    for (name, texture, item) in [
+        ("seagrass", "seagrass_short", Some(525)),
+        ("kelp", "kelp_top", Some(526)),
+        ("kelp_plant", "kelp_a", None),
+        ("tube_coral_block", "tube_coral_block", Some(527)),
+        ("brain_coral_block", "brain_coral_block", Some(528)),
+        ("bubble_coral_block", "bubble_coral_block", Some(529)),
+        ("fire_coral_block", "fire_coral_block", Some(530)),
+        ("horn_coral_block", "horn_coral_block", Some(531)),
+        ("tube_coral", "tube_coral", Some(532)),
+        ("brain_coral", "brain_coral", Some(533)),
+        ("bubble_coral", "bubble_coral", Some(534)),
+        ("fire_coral", "fire_coral", Some(535)),
+        ("horn_coral", "horn_coral", Some(536)),
+    ] {
+        let state = parse_state(name).unwrap();
+        assert!(state >= LEGACY_COUNT);
+        let block = block(state).unwrap();
+        assert_eq!((block.name, block.first, block.count), (name, state, 1));
+        assert_eq!(state_name(state), name);
+        let info = info(state);
+        let waterlogged = !name.ends_with("_block");
+        assert_eq!(info.waterlogged, waterlogged);
+        assert_eq!(contains_water(state), waterlogged);
+        assert!(!is_water(state) && !info.washes_away);
+        assert_eq!(info.tex.map(|layer| TEXTURES[layer as usize]), [texture; 6]);
+        assert_eq!(info.tint, [false; 6]);
+        assert_eq!(info.min_tier, 0);
+        if waterlogged {
+            assert_eq!(info.model, Model::Cross);
+            assert_eq!(info.layer, RenderLayer::Cutout);
+            assert!(!info.occludes && !info.solid);
+            assert_eq!(info.opacity, self::info(WATER).opacity);
+            assert_eq!(info.dig_ticks, Some(0));
+            assert_eq!(info.tool, None);
+        } else {
+            assert!(is_full_opaque_cube(state));
+            assert_eq!(info.layer, RenderLayer::Opaque);
+            assert_eq!(info.dig_ticks, Some(16));
+            assert_eq!(info.tool, Some(ToolKind::Pickaxe));
+        }
+        assert_eq!(items::by_name(name), item);
+        if let Some(item) = item {
+            assert_eq!(items::info(item).unwrap().block, Some(state));
+        }
+        let drop = match state {
+            SEAGRASS => None,
+            KELP_PLANT => Some(526),
+            _ => item,
+        };
+        assert_eq!(items::mining_drop(state), drop);
+    }
+    assert_eq!(items::block_loot(SEAGRASS), &[(525, 0, 0)]);
+}
+
+#[test]
 fn terrain_v2_plants_follow_placement_support_rules() {
     for support in [SAND, RED_SAND, COARSE_DIRT, TERRACOTTA, ORANGE_TERRACOTTA] {
         assert!(can_place(AIR, DEAD_BUSH, support));
@@ -1376,4 +1435,150 @@ fn bed_is_appended_with_mining_stack_and_table_recipe() {
         };
         assert_eq!(*members, [planks, 121, 125, 129, 133, 137, 141, 145, 149]);
     }
+}
+
+#[test]
+fn wetland_plants_resolve_states_and_items_by_name() {
+    use world::items;
+
+    let pad = parse_state("lily_pad").unwrap();
+    let lily_item = items::by_name("lily_pad").unwrap();
+    assert_eq!(block(pad).unwrap().count, 1);
+    assert_eq!(info(pad).model, Model::LilyPad);
+    assert!(is_solid(pad));
+    assert!(!info(pad).washes_away);
+    assert_eq!(
+        items::info(lily_item).unwrap().texture,
+        Some("waterlily_carried")
+    );
+    assert_eq!(items::mining_drop(pad), Some(lily_item));
+
+    let vine_item = items::by_name("vine").unwrap();
+    assert_eq!(
+        items::info(vine_item).unwrap().texture,
+        Some("vine_carried")
+    );
+    for (offset, facing) in ["north", "south", "west", "east"].into_iter().enumerate() {
+        let name = format!("vine[facing={facing}]");
+        let vine = parse_state(&name).unwrap();
+        assert_eq!(state_name(vine), name);
+        assert_eq!(block(vine).unwrap().count, 4);
+        assert_eq!(info(vine).model, Model::Vine);
+        assert_eq!(vine_face(vine), Some(offset + 2));
+        assert_eq!(items::for_block(vine), Some(vine_item));
+        assert_eq!(items::mining_drop(vine), None);
+        assert!(!is_solid(vine));
+    }
+}
+
+#[test]
+fn cave_blocks_resolve_states_and_items_by_name() {
+    use world::items::{self, ToolKind};
+
+    let expect_ore = |stone_name: &str, same_drop: bool| {
+        let stone = parse_state(stone_name).unwrap();
+        let deep = parse_state(&format!("deepslate_{stone_name}")).unwrap();
+        let stone_info = info(stone);
+        let deep_info = info(deep);
+        assert_eq!(stone_info.tool, deep_info.tool);
+        assert_eq!(stone_info.min_tier, deep_info.min_tier);
+        assert_eq!(
+            u32::from(deep_info.dig_ticks.unwrap()) * 2,
+            u32::from(stone_info.dig_ticks.unwrap()) * 3
+        );
+        let stone_drop = items::mining_drop(stone).unwrap();
+        let deep_drop = items::mining_drop(deep).unwrap();
+        if same_drop {
+            assert_eq!(stone_drop, deep_drop);
+        } else {
+            assert_eq!(items::info(deep_drop).unwrap().block, Some(deep));
+            assert_ne!(stone_drop, deep_drop);
+        }
+    };
+    for (name, same_drop) in [
+        ("coal_ore", true),
+        ("copper_ore", false),
+        ("iron_ore", false),
+        ("gold_ore", false),
+        ("diamond_ore", true),
+        ("emerald_ore", true),
+    ] {
+        expect_ore(name, same_drop);
+    }
+
+    let deepslate = parse_state("deepslate").unwrap();
+    let cobbled = parse_state("cobbled_deepslate").unwrap();
+    assert_eq!(
+        u32::from(info(deepslate).dig_ticks.unwrap()) * 2,
+        u32::from(info(STONE).dig_ticks.unwrap()) * 3
+    );
+    assert_eq!(info(deepslate).min_tier, info(STONE).min_tier);
+    assert_eq!(info(deepslate).tool, Some(ToolKind::Pickaxe));
+    assert_eq!(
+        items::mining_drop(deepslate),
+        items::by_name("cobbled_deepslate")
+    );
+    assert_eq!(
+        items::mining_drop(cobbled),
+        items::by_name("cobbled_deepslate")
+    );
+    assert_eq!(
+        info(deepslate).tex[1],
+        TEXTURES.iter().position(|n| *n == "deepslate_top").unwrap() as u16
+    );
+    assert!(info(deepslate).tex[2..]
+        .iter()
+        .all(|t| *t == info(deepslate).tex[0]));
+
+    let dripstone = parse_state("dripstone_block").unwrap();
+    let down = parse_state("pointed_dripstone[direction=down]").unwrap();
+    let up = parse_state("pointed_dripstone[direction=up]").unwrap();
+    let tip = items::by_name("pointed_dripstone").unwrap();
+    assert_eq!(block(down).unwrap().count, 2);
+    assert_eq!(info(down).model, Model::Cross);
+    assert_eq!(info(up).model, Model::Cross);
+    assert!(!is_solid(down) && !is_solid(up));
+    assert!(collision_boxes(down, |_, _, _| AIR).is_empty());
+    assert!(collision_boxes(up, |_, _, _| AIR).is_empty());
+    assert!(info(down).dig_ticks < info(dripstone).dig_ticks);
+    assert_eq!(info(down).tool, Some(ToolKind::Pickaxe));
+    assert_eq!(info(down).min_tier, 0);
+    assert_eq!(items::for_block(down), Some(tip));
+    assert_eq!(items::for_block(up), Some(tip));
+    assert_eq!(
+        items::mining_drop(dripstone),
+        items::by_name("dripstone_block")
+    );
+
+    let carpet = parse_state("moss_carpet").unwrap();
+    let pad = parse_state("lily_pad").unwrap();
+    assert!(matches!(info(carpet).model, Model::Boxes(_)));
+    assert!(is_solid(carpet) && !occludes(carpet));
+    assert_eq!(
+        collision_boxes(carpet, |_, _, _| AIR),
+        collision_boxes(pad, |_, _, _| AIR)
+    );
+    assert_eq!(items::mining_drop(carpet), items::by_name("moss_carpet"));
+
+    let vine_body = parse_state("cave_vines[part=body]").unwrap();
+    let vine_head = parse_state("cave_vines[part=head]").unwrap();
+    assert_eq!(block(vine_body).unwrap().count, 2);
+    assert_eq!(info(vine_body).model, Model::Cross);
+    assert!(!is_solid(vine_body) && !is_solid(vine_head));
+    assert!(collision_boxes(vine_head, |_, _, _| AIR).is_empty());
+    assert_eq!(items::for_block(vine_body), None);
+    assert_eq!(items::for_block(vine_head), None);
+    assert_eq!(items::by_name("cave_vines"), None);
+    assert_eq!(items::mining_drop(vine_body), None);
+    assert_eq!(items::mining_drop(vine_head), None);
+
+    let sculk = parse_state("sculk").unwrap();
+    assert_eq!(info(sculk).tool, Some(ToolKind::Hoe));
+    assert_eq!(info(sculk).min_tier, 0);
+    assert_eq!(items::mining_drop(sculk), None);
+    assert_eq!(items::for_block(sculk), None);
+    let (hands, hand_drops) = items::mining(sculk, None).unwrap();
+    let (hoe, hoe_drops) = items::mining(sculk, items::by_name("wooden_hoe")).unwrap();
+    assert!(hand_drops && hoe_drops);
+    assert!(hoe < hands);
 }

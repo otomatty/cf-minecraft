@@ -2076,3 +2076,142 @@ name = "filled_map"
 id = 611
 texture = "map_filled"
 max_stack = 64
+
+[[items]]
+name = "seagrass"
+id = 525
+block = "seagrass"
+texture = "seagrass_short"
+
+[[items]]
+name = "kelp"
+id = 526
+block = "kelp"
+texture = "kelp_top"
+
+[[items]]
+name = "tube_coral_block"
+id = 527
+block = "tube_coral_block"
+
+[[items]]
+name = "brain_coral_block"
+id = 528
+block = "brain_coral_block"
+
+[[items]]
+name = "bubble_coral_block"
+id = 529
+block = "bubble_coral_block"
+
+[[items]]
+name = "fire_coral_block"
+id = 530
+block = "fire_coral_block"
+
+[[items]]
+name = "horn_coral_block"
+id = 531
+block = "horn_coral_block"
+
+[[items]]
+name = "tube_coral"
+id = 532
+block = "tube_coral"
+texture = "tube_coral"
+
+[[items]]
+name = "brain_coral"
+id = 533
+block = "brain_coral"
+texture = "brain_coral"
+
+[[items]]
+name = "bubble_coral"
+id = 534
+block = "bubble_coral"
+texture = "bubble_coral"
+
+[[items]]
+name = "fire_coral"
+id = 535
+block = "fire_coral"
+texture = "fire_coral"
+
+[[items]]
+name = "horn_coral"
+id = 536
+block = "horn_coral"
+texture = "horn_coral"
+
+[[items]]
+name = "lily_pad"
+id = 537
+block = "lily_pad"
+texture = "waterlily_carried"
+
+[[items]]
+name = "vine"
+id = 538
+block = "vine[facing=north]"
+texture = "vine_carried"
+
+[[items]]
+name = "deepslate"
+id = 539
+block = "deepslate"
+
+[[items]]
+name = "cobbled_deepslate"
+id = 540
+block = "cobbled_deepslate"
+
+[[items]]
+name = "deepslate_coal_ore"
+id = 541
+block = "deepslate_coal_ore"
+
+[[items]]
+name = "deepslate_copper_ore"
+id = 542
+block = "deepslate_copper_ore"
+
+[[items]]
+name = "deepslate_iron_ore"
+id = 543
+block = "deepslate_iron_ore"
+
+[[items]]
+name = "deepslate_gold_ore"
+id = 544
+block = "deepslate_gold_ore"
+
+[[items]]
+name = "deepslate_diamond_ore"
+id = 545
+block = "deepslate_diamond_ore"
+
+[[items]]
+name = "deepslate_emerald_ore"
+id = 546
+block = "deepslate_emerald_ore"
+
+[[items]]
+name = "dripstone_block"
+id = 547
+block = "dripstone_block"
+
+[[items]]
+name = "pointed_dripstone"
+id = 548
+block = "pointed_dripstone"
+
+[[items]]
+name = "moss_carpet"
+id = 549
+block = "moss_carpet"
+
+[[items]]
+name = "bamboo"
+id = 630
+block = "bamboo"

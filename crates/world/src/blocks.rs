@@ -38,16 +38,33 @@ const BED_BOX: [Box16; 1] = [Box16 {
     min: [0, 0, 0],
     max: [16, 9, 16],
 }];
+/// A full-width carpet, 1/16 high, drawn with its sides.
+const CARPET_BOX: [Box16; 1] = [Box16 {
+    min: [0, 0, 0],
+    max: [16, 1, 16],
+}];
+/// A thin bamboo pole: 3/16 wide, full height.
+const BAMBOO_BOX: [Box16; 1] = [Box16 {
+    min: [6, 0, 6],
+    max: [9, 16, 9],
+}];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Model {
     Cube,
     Boxes(&'static [Box16]),
     Cross,
-    SunflowerTop { front: u16, back: u16 },
+    SunflowerTop {
+        front: u16,
+        back: u16,
+    },
+    /// A bamboo pole with crossed leaves; the leaves use the down-face texture.
+    BambooLeaves,
     Stairs,
     Fence,
     Torch,
+    LilyPad,
+    Vine,
     Door,
     Lantern,
     Anvil,
@@ -63,7 +80,10 @@ pub enum Model {
 
 impl Model {
     pub const fn is_cross_plant(self) -> bool {
-        matches!(self, Self::Cross | Self::SunflowerTop { .. })
+        matches!(
+            self,
+            Self::Cross | Self::SunflowerTop { .. } | Self::BambooLeaves
+        )
     }
 }
 
@@ -80,6 +100,7 @@ pub struct BlockInfo {
     pub solid: bool,
     pub falls: bool,
     pub washes_away: bool,
+    pub waterlogged: bool,
     /// Suppress internal faces against the same block state.
     pub cull_same: bool,
     /// Light absorption and emission, each in 0..=15.
@@ -128,6 +149,14 @@ pub fn is_oak_leaves(state: BlockState) -> bool {
     matches!(state, OAK_LEAVES | PLACED_OAK_LEAVES)
 }
 
+pub fn is_leaves(state: BlockState) -> bool {
+    backed_leaf_texture(state).is_some()
+}
+
+pub fn supports_vine(state: BlockState) -> bool {
+    occludes(state) || is_leaves(state)
+}
+
 pub fn is_flower(state: BlockState) -> bool {
     matches!(state, RED_FLOWER | YELLOW_FLOWER | ALLIUM..=WHITE_TULIP)
 }
@@ -162,6 +191,37 @@ pub fn is_water(state: BlockState) -> bool {
     state == WATER || is_flowing_water(state)
 }
 
+/// Whether the cell contains water, including the water held by a plant.
+pub fn contains_water(state: BlockState) -> bool {
+    is_water(state) || info(state).waterlogged
+}
+
+pub fn contains_fluid(state: BlockState) -> bool {
+    contains_water(state) || is_lava(state)
+}
+
+/// The fluid state used for flow and rendering in a waterlogged cell.
+pub fn fluid_state(state: BlockState) -> BlockState {
+    if info(state).waterlogged {
+        WATER
+    } else {
+        state
+    }
+}
+
+/// Removing a waterlogged block releases its source water.
+pub fn replacement_state(old: BlockState, new: BlockState) -> BlockState {
+    if new == AIR && info(old).waterlogged {
+        WATER
+    } else {
+        new
+    }
+}
+
+pub fn supports_waterlogged_plant(plant: BlockState, below: BlockState) -> bool {
+    occludes(below) || (matches!(plant, KELP | KELP_PLANT) && matches!(below, KELP | KELP_PLANT))
+}
+
 pub const FALLING_LAVA: BlockState = FLOWING_LAVA + 3;
 
 pub fn is_flowing_lava(state: BlockState) -> bool {
@@ -178,8 +238,9 @@ pub fn is_fluid(state: BlockState) -> bool {
 
 /// Height of the fluid surface above the cell floor, in blocks.
 pub fn fluid_surface_height(state: BlockState, above: BlockState) -> Option<f64> {
+    let state = fluid_state(state);
     let (source, first, falling, same_fluid_above) = if is_water(state) {
-        (WATER, FLOWING_WATER, FALLING_WATER, is_water(above))
+        (WATER, FLOWING_WATER, FALLING_WATER, contains_water(above))
     } else if is_lava(state) {
         (LAVA, FLOWING_LAVA, FALLING_LAVA, is_lava(above))
     } else {
@@ -269,6 +330,57 @@ pub enum ShapePurpose {
 // keeps prediction, server validation and padded-section meshing in agreement.
 // Rules: https://minecraft.wiki/w/Stairs and https://minecraft.wiki/w/Fence
 const CARDINAL: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+
+/// Face index of the attachment, in down, up, north, south, west, east order.
+pub fn vine_face(state: BlockState) -> Option<usize> {
+    (VINE..VINE + 4)
+        .contains(&state)
+        .then(|| usize::from(state - VINE) + 2)
+}
+
+pub fn vine_state(face: usize) -> BlockState {
+    VINE + (face - 2) as BlockState
+}
+
+pub fn pointed_dripstone_down() -> BlockState {
+    POINTED_DRIPSTONE
+}
+
+pub fn pointed_dripstone_up() -> BlockState {
+    POINTED_DRIPSTONE + 1
+}
+
+pub fn is_pointed_dripstone(state: BlockState) -> bool {
+    (POINTED_DRIPSTONE..POINTED_DRIPSTONE + 2).contains(&state)
+}
+
+/// `down` hangs from the block above. `up` stands on the block below.
+pub fn pointed_dripstone_supported(state: BlockState, support: BlockState) -> bool {
+    (state == pointed_dripstone_down() || state == pointed_dripstone_up())
+        && (occludes(support) || support == state)
+}
+
+pub fn cave_vine_body() -> BlockState {
+    CAVE_VINES
+}
+
+pub fn cave_vine_head() -> BlockState {
+    CAVE_VINES + 1
+}
+
+pub fn is_cave_vine(state: BlockState) -> bool {
+    (CAVE_VINES..CAVE_VINES + 2).contains(&state)
+}
+
+/// A new head may hang from a solid block or from either part of a cave vine.
+pub fn cave_vine_can_hang_from(above: BlockState) -> bool {
+    occludes(above) || is_cave_vine(above)
+}
+
+/// After placement, only a body or a solid block keeps the vine below.
+pub fn cave_vine_supported_by(above: BlockState) -> bool {
+    occludes(above) || above == cave_vine_body()
+}
 
 pub fn is_bed(state: BlockState) -> bool {
     bed_offset(state).is_some()
@@ -566,6 +678,22 @@ pub fn shape_boxes(
         | Model::BrewingStand
         | Model::Composter => workstation_boxes(state, purpose, visit),
         Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
+        Model::BambooLeaves => BAMBOO_BOX.iter().copied().for_each(visit),
+        Model::LilyPad => visit(Box16 {
+            min: [0; 3],
+            max: [16, 1, 16],
+        }),
+        Model::Vine => {
+            let face = vine_face(state).unwrap();
+            let axis = if face < 4 { 2 } else { 0 };
+            let mut bounds = FULL_BOX;
+            if face.is_multiple_of(2) {
+                bounds.max[axis] = 1;
+            } else {
+                bounds.min[axis] = 15;
+            }
+            visit(bounds);
+        }
         Model::Door => visit(wall_panel(door_side(state).unwrap(), 3)),
         Model::Ladder => visit(wall_panel(attachment_face(state).unwrap() ^ 1, 1)),
         Model::Lantern => {
@@ -731,7 +859,39 @@ pub fn collision_boxes(
     boxes
 }
 /// Server placement policy for block states and plant supports.
+pub fn is_bamboo(state: BlockState) -> bool {
+    (BAMBOO..BAMBOO + 2).contains(&state)
+}
+
+/// Bamboo stands on bamboo or on soil, sand and gravel.
+pub fn supports_bamboo(below: BlockState) -> bool {
+    is_bamboo(below)
+        || matches!(
+            below,
+            GRASS_BLOCK | DIRT | COARSE_DIRT | PODZOL | SAND | RED_SAND | GRAVEL | MUD | MOSS_BLOCK
+        )
+}
+
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if is_bamboo(new) {
+        return matches!(old, AIR | SHORT_GRASS) && supports_bamboo(below);
+    }
+    if new == LILY_PAD {
+        return old == AIR && below == WATER;
+    }
+    if new == pointed_dripstone_up() {
+        return old == AIR && pointed_dripstone_supported(new, below);
+    }
+    if new == MOSS_CARPET {
+        return old == AIR && occludes(below);
+    }
+    // Down tips and cave vines need the block above, which this function cannot see.
+    if is_pointed_dripstone(new) || is_cave_vine(new) {
+        return false;
+    }
+    if info(new).waterlogged {
+        return new != KELP_PLANT && old == WATER && supports_waterlogged_plant(new, below);
+    }
     if let Some(upper) = tall_plant_is_upper(new) {
         return !upper && matches!(old, AIR | SHORT_GRASS) && occludes(below);
     }
@@ -848,7 +1008,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 577));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 612));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -886,7 +1046,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 577));
+        assert_eq!((BED, COUNT), (86, 612));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

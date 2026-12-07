@@ -31,7 +31,7 @@ esac
 		const wasm = spawnSync(process.execPath, [...args, "--no-native"], { stdio: ["ignore", log.fd, log.fd] });
 		const output = await readFile(logPath, "utf8");
 		assert.equal(wasm.status, 2, output);
-		assert.match(output, /villages2=[0-9a-f]{16}\s+node .* \(wasm\)/);
+		assert.match(output, /villages2=[0-9a-f]{16}\s+wild=[0-9a-f]{16}\s+node .* \(wasm\)/);
 		assert.match(output, /need at least two hosts to compare/);
 	} finally {
 		await log.close();

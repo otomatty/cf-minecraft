@@ -60,7 +60,7 @@ impl Weather {
         };
         (y.saturating_add(1).max(MIN_Y)..MIN_Y + HEIGHT).all(|by| {
             let state = chunk.get((x & 15) as usize, by, (z & 15) as usize);
-            !blocks::is_solid(state) && !blocks::is_fluid(state)
+            !blocks::is_solid(state) && !blocks::contains_fluid(state)
         }) && terrain.is_none_or(|terrain| {
             BIOMES[terrain.biome_at(x, z) as usize].precipitation == Precipitation::Rain
         })
@@ -436,6 +436,7 @@ mod tests {
             Generator::Terrain2,
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
+            Generator::Terrain2Wild,
         ] {
             let mut server = Server::new(2026, generator);
             assert!(server.set_weather_data(101));

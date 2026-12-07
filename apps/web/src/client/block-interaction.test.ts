@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ClientCore, gameTextureLayout, type RayHit } from "./client-core.ts";
+import { ClientCore, FACE_NORMALS, gameTextureLayout, type RayHit } from "./client-core.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import { missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
@@ -143,7 +143,7 @@ test("the fixture supplies workstation details, contents and item sprites", () =
 });
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 577);
+	assert.equal(registry.length, 612);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -413,6 +413,113 @@ test("tall plant placement predicts both halves and checks both cells and suppor
 	}
 });
 
+test("aquatic plants predict placement only in source water with support", () => {
+	const source = id("water");
+	const kelp = id("kelp");
+	const stem = id("kelp_plant");
+	const corals = ["tube", "brain", "bubble", "fire", "horn"];
+	for (const name of ["seagrass", "kelp", "kelp_plant", ...corals.flatMap(color => [color + "_coral", color + "_coral_block"])]) {
+		const selected = id(name);
+		const block = registry[selected];
+		const tile = packTile(block.texture);
+		const aquatic = !name.endsWith("_block");
+		assert.equal(block.waterlogged, aquatic);
+		assert.equal(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(block.texture)), aquatic);
+		assert.equal(tile.some((value, i) => i % 4 === 3 && value === 0), aquatic);
+		if (!aquatic) continue;
+		const expected = { x: 0, y: -1, z: 0, state: selected };
+		assert.deepEqual(placementState(registry, selected, hit(1), 0, world(stone, source)), selected === stem ? null : expected);
+		for (const current of [air, id("flowing_water"), id("seagrass")]) {
+			assert.equal(placementState(registry, selected, hit(1), 0, world(stone, current)), null);
+		}
+		assert.equal(placementState(registry, selected, hit(1), 0, world(id("glass"), source)), null);
+	}
+	const expected = { x: 0, y: -1, z: 0, state: kelp };
+	assert.deepEqual(placementState(registry, kelp, hit(1), 0, world(kelp, source)), {
+		...expected, lower: { x: 0, y: -2, z: 0, state: stem },
+	});
+	assert.deepEqual(placementState(registry, kelp, hit(1), 0, world(stem, source)), expected);
+	assert.equal(placementState(registry, id("seagrass"), hit(1), 0, world(kelp, source)), null);
+	assert.equal(pickBlockItem(registry[stem], core.itemRegistry())?.block, kelp);
+});
+
+test("lily pads predict placement on source water and use the fixed foliage tint", () => {
+	const pad = id("lily_pad");
+	assert.ok(usesFluidSourceRay("lily_pad"));
+	assert.deepEqual(registry[pad].boxes, [[[0, 0, 0], [16, 1, 16]]]);
+	assert.deepEqual(placementState(registry, pad, hit(1), 0, world(id("water"))),
+		{ x: 0, y: -1, z: 0, state: pad });
+	for (const below of [stone, id("ice"), id("flowing_water"), id("seagrass")]) {
+		assert.equal(placementState(registry, pad, hit(1), 0, world(below)), null);
+	}
+	assert.equal(placementState(registry, pad, hit(1), 0, world(id("water"), id("water"))), null);
+	assert.deepEqual(blockItemTint("waterlily", { leaves: [0, 0, 0], grass: [0, 0, 0] }), [0x20, 0x80, 0x30]);
+	assert.equal(pickBlockItem(registry[pad], core.itemRegistry())?.texture, "waterlily_carried");
+	assert.notDeepEqual(packTile("waterlily_carried"), missingTile);
+});
+
+test("vines face their clicked support and preserve facing when placed below a vine", () => {
+	const vine = id("vine[facing=north]");
+	for (const [i, facing] of ["south", "north", "east", "west"].entries()) {
+		const face = i + 2;
+		const state = id(`vine[facing=${facing}]`);
+		for (const support of [stone, id("oak_leaves"), id("jungle_leaves[persistent=true]")]) {
+			const [dx, , dz] = FACE_NORMALS[face];
+			assert.deepEqual(placementState(registry, vine, hit(face), 0, world(support)),
+				{ x: dx, y: -2, z: dz, state });
+		}
+		assert.equal(placementState(registry, vine, hit(face), 0, world(id("glass"))), null);
+		assert.equal(placementState(registry, vine, hit(face), 0, world(stone, id("water"))), null);
+		assert.deepEqual(placementState(registry, vine, hit(0), 0, world(state, air, air)),
+			{ x: 0, y: -3, z: 0, state });
+		assert.equal(pickBlockItem(registry[state], core.itemRegistry())?.texture, "vine_carried");
+	}
+	assert.equal(placementState(registry, vine, hit(1), 0, world()), null);
+	assert.equal(placementState(registry, vine, hit(0), 0, world(stone, air, air)), null);
+	assert.notDeepEqual(packTile("vine_carried"), missingTile);
+	for (const texture of ["waterlily", "vine"]) {
+		assert.ok(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(texture)));
+		assert.ok(packTile(texture).some((channel, i) => i % 4 === 3 && channel === 0));
+	}
+});
+
+test("cave blocks predict dripstone direction, carpet support and vine growth", () => {
+	const down = id("pointed_dripstone[direction=down]");
+	const up = id("pointed_dripstone[direction=up]");
+	const carpet = id("moss_carpet");
+	const body = id("cave_vines[part=body]");
+	const head = id("cave_vines[part=head]");
+	const glass = id("glass");
+	assert.deepEqual(placementState(registry, down, hit(0), 0, world(stone, air, air)),
+		{ x: 0, y: -3, z: 0, state: down });
+	assert.deepEqual(placementState(registry, down, hit(0), 0, world(down, air, air)),
+		{ x: 0, y: -3, z: 0, state: down });
+	assert.deepEqual(placementState(registry, down, hit(1), 0, world(stone)),
+		{ x: 0, y: -1, z: 0, state: up });
+	assert.deepEqual(placementState(registry, up, hit(1), 0, world(up)),
+		{ x: 0, y: -1, z: 0, state: up });
+	assert.equal(placementState(registry, down, hit(2), 0, world(stone)), null);
+	assert.equal(placementState(registry, carpet, hit(1), 0, world(glass)), null);
+	assert.deepEqual(placementState(registry, carpet, hit(1), 0, world(stone)),
+		{ x: 0, y: -1, z: 0, state: carpet });
+	assert.deepEqual(registry[carpet].boxes, registry[id("lily_pad")].boxes);
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(stone, air, air)),
+		{ x: 0, y: -3, z: 0, state: head });
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(head, air, air)),
+		{ x: 0, y: -3, z: 0, state: head, upper: { x: 0, y: -2, z: 0, state: body } });
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(body, air, air)),
+		{ x: 0, y: -3, z: 0, state: head });
+	assert.equal(placementState(registry, head, hit(1), 0, world(stone)), null);
+	assert.equal(placementState(registry, head, hit(0), 0, world(glass, air, air)), null);
+	assert.equal(pickBlockItem(registry[down], core.itemRegistry())?.name, "pointed_dripstone");
+	assert.equal(pickBlockItem(registry[up], core.itemRegistry())?.name, "pointed_dripstone");
+	assert.equal(core.itemRegistry().find(item => item.name === "cave_vines"), undefined);
+	assert.equal(pickBlockItem(registry[head], core.itemRegistry()), undefined);
+	for (const texture of ["pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head_berries"]) {
+		assert.ok(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(texture)), texture);
+	}
+});
+
 test("bed facing follows yaw and always returns the foot", () => {
 	const bed = id("bed");
 	const cases: [number, string][] = [
@@ -531,9 +638,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 546);
-	assert.equal(count, 548);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 36], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 580);
+	assert.equal(count, 582);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 70], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

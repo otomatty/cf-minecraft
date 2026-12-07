@@ -90,6 +90,7 @@ textures = [
   "brewing_stand", "brewing_stand_base",
   "composter_side", "composter_top", "composter_bottom", "compost", "compost_ready",
   "barrel_top", "barrel_top_open", "barrel_side", "barrel_bottom",
+  "seagrass_short", "kelp_top", "kelp_a", "tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block", "tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral", "waterlily", "vine", "deepslate", "deepslate_top", "cobbled_deepslate", "deepslate_coal_ore", "deepslate_copper_ore", "deepslate_iron_ore", "deepslate_gold_ore", "deepslate_diamond_ore", "deepslate_emerald_ore", "dripstone_block", "pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head_berries", "sculk", "bamboo_stem", "bamboo_leaf",
 ]
 legacy_count = 14
 
@@ -2933,4 +2934,274 @@ states = [
   { properties = [["facing", "west"], ["open", "true"]], west = "barrel_top_open", east = "barrel_bottom" },
   { properties = [["facing", "east"], ["open", "false"]], east = "barrel_top", west = "barrel_bottom" },
   { properties = [["facing", "east"], ["open", "true"]], east = "barrel_top_open", west = "barrel_bottom" },
+]
+
+[[blocks]]
+name = "seagrass"
+id = 577
+texture = "seagrass_short"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "kelp"
+id = 578
+texture = "kelp_top"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "kelp_plant"
+id = 579
+texture = "kelp_a"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+drop = "kelp"
+
+[[blocks]]
+name = "tube_coral_block"
+id = 580
+texture = "tube_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "brain_coral_block"
+id = 581
+texture = "brain_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "bubble_coral_block"
+id = 582
+texture = "bubble_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "fire_coral_block"
+id = 583
+texture = "fire_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "horn_coral_block"
+id = 584
+texture = "horn_coral_block"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 16
+
+[[blocks]]
+name = "tube_coral"
+id = 585
+texture = "tube_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "brain_coral"
+id = 586
+texture = "brain_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "bubble_coral"
+id = 587
+texture = "bubble_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "fire_coral"
+id = 588
+texture = "fire_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "horn_coral"
+id = 589
+texture = "horn_coral"
+model = "cross"
+layer = "cutout"
+waterlogged = true
+dig_ticks = 0
+
+[[blocks]]
+name = "lily_pad"
+id = 590
+texture = "waterlily"
+model = "lily_pad"
+layer = "cutout"
+tint = true
+dig_ticks = 0
+
+[[blocks]]
+name = "vine"
+id = 591
+texture = "vine"
+model = "vine"
+layer = "cutout"
+solid = false
+tint = true
+dig_ticks = 0
+states = [
+  { properties = [["facing", "north"]] },
+  { properties = [["facing", "south"]] },
+  { properties = [["facing", "west"]] },
+  { properties = [["facing", "east"]] },
+]
+
+[[blocks]]
+name = "deepslate"
+id = 595
+drop = "cobbled_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 105
+top = "deepslate_top"
+bottom = "deepslate"
+side = "deepslate"
+
+[[blocks]]
+name = "cobbled_deepslate"
+id = 596
+texture = "cobbled_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "deepslate_coal_ore"
+id = 597
+drop = "coal"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 135
+texture = "deepslate_coal_ore"
+
+[[blocks]]
+name = "deepslate_copper_ore"
+id = 598
+texture = "deepslate_copper_ore"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_iron_ore"
+id = 599
+texture = "deepslate_iron_ore"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_gold_ore"
+id = 600
+texture = "deepslate_gold_ore"
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_diamond_ore"
+id = 601
+drop = "diamond"
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 150
+texture = "deepslate_diamond_ore"
+
+[[blocks]]
+name = "deepslate_emerald_ore"
+id = 602
+drop = "emerald"
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 150
+texture = "deepslate_emerald_ore"
+
+[[blocks]]
+name = "dripstone_block"
+id = 603
+texture = "dripstone_block"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "pointed_dripstone"
+id = 604
+model = "cross"
+layer = "cutout"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 20
+states = [
+  { properties = [["direction", "down"]], texture = "pointed_dripstone_down_tip" },
+  { properties = [["direction", "up"]], texture = "pointed_dripstone_up_tip" },
+]
+
+[[blocks]]
+name = "moss_carpet"
+id = 606
+texture = "moss_block"
+model = "carpet"
+layer = "cutout"
+dig_ticks = 0
+
+[[blocks]]
+name = "cave_vines"
+id = 607
+model = "cross"
+layer = "cutout"
+dig_ticks = 0
+states = [
+  { properties = [["part", "body"]], texture = "cave_vines_body" },
+  { properties = [["part", "head"]], texture = "cave_vines_head_berries", emission = 10 },
+]
+
+[[blocks]]
+name = "sculk"
+id = 609
+texture = "sculk"
+tool = "hoe"
+min_tier = 0
+dig_ticks = 4
+
+[[blocks]]
+name = "bamboo"
+id = 610
+texture = "bamboo_stem"
+model = "bamboo"
+layer = "cutout"
+tool = "axe"
+min_tier = 0
+dig_ticks = 6
+states = [
+  { properties = [["leaves", "none"]] },
+  { properties = [["leaves", "yes"]], model = "bamboo_leaves", texture = "bamboo_leaf", top = "bamboo_stem", north = "bamboo_stem", south = "bamboo_stem", west = "bamboo_stem", east = "bamboo_stem" },
 ]

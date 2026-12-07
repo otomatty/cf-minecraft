@@ -17,7 +17,9 @@ impl VillagePlan {
     ) -> Self {
         match terrain.generator() {
             Generator::Terrain2Villages => Self::V1(village_v1::plan(terrain, cx, cz, surface)),
-            Generator::Terrain2VillagesV2 => Self::V2(village::plan(terrain, cx, cz, surface)),
+            Generator::Terrain2VillagesV2 | Generator::Terrain2Wild => {
+                Self::V2(village::plan(terrain, cx, cz, surface))
+            }
             _ => Self::None,
         }
     }

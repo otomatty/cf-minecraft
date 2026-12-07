@@ -555,11 +555,13 @@ test("pack glass and leaf textures contain holes; water stays grayscale and tran
 
 test("cutout mipmaps preserve threshold coverage to the nearest representable texel", () => {
 	const coverage = pixels => [...pixels].filter((v, i) => i % 4 === 3 && v >= 128).length / (pixels.length / 4);
-	for (const name of ["glass", "oak_leaves", "red_flower", "yellow_flower", "short_grass"]) {
+	for (const name of ["glass", "oak_leaves", "red_flower", "yellow_flower", "short_grass", "bamboo_leaf"]) {
 		let pixels = packTile(name);
+		const cutout = usesCutoutMips(coreLayout, coreLayout.names.indexOf(name));
+		assert.ok(cutout, name);
 		for (let size = 16; size > 1; size >>= 1) {
 			const expected = coverage(pixels);
-			pixels = downsample(pixels, size, true);
+			pixels = downsample(pixels, size, cutout);
 			assert.ok(Math.abs(coverage(pixels) - expected) <= 0.5 / (pixels.length / 4));
 		}
 	}

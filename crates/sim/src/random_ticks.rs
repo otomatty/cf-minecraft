@@ -103,7 +103,7 @@ impl Server {
                     (0..=1).any(|dy| {
                         self.world
                             .get_block(x + dx, y + dy, z + dz)
-                            .is_some_and(blocks::is_water)
+                            .is_some_and(blocks::contains_water)
                     })
                 })
             })
@@ -149,8 +149,15 @@ impl Server {
 
     pub(super) fn check_plant_above(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
         if let Some(plant) = self.world.get_block(x, y + 1, z).filter(|&plant| {
-            (blocks::is_crop(plant) && !blocks::is_farmland(state))
+            (plant == blocks::LILY_PAD && state != blocks::WATER)
+                || (blocks::is_crop(plant) && !blocks::is_farmland(state))
                 || (blocks::is_sapling(plant) && !blocks::supports_sapling(state))
+                || (blocks::info(plant).waterlogged
+                    && !blocks::supports_waterlogged_plant(plant, state))
+                || (plant == blocks::MOSS_CARPET && !blocks::occludes(state))
+                || (blocks::is_bamboo(plant) && !blocks::supports_bamboo(state))
+                || (plant == blocks::pointed_dripstone_up()
+                    && !blocks::pointed_dripstone_supported(plant, state))
         }) {
             self.break_unsupported_block([x, y + 1, z], plant, exploded);
         }
@@ -180,7 +187,7 @@ impl Server {
             let [x, y, z] = [x + dx, y + dy, z + dz];
             if self.world.get_block(x, y, z) == Some(blocks::DIRT)
                 && self.world.get_block(x, y + 1, z).is_some_and(|above| {
-                    !blocks::is_water(above) && !blocks::is_full_opaque_cube(above)
+                    !blocks::contains_water(above) && !blocks::is_full_opaque_cube(above)
                 })
             {
                 self.change_block_naturally([x, y, z], blocks::GRASS_BLOCK);
@@ -193,11 +200,11 @@ impl Server {
     }
 
     fn change_block_naturally_inner(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
-        if let Some(old) = self
-            .world
-            .set_block(x, y, z, state)
-            .filter(|&old| old != state)
-        {
+        let Some(old) = self.world.get_block(x, y, z) else {
+            return;
+        };
+        let state = blocks::replacement_state(old, state);
+        if self.world.set_block(x, y, z, state).is_some() && old != state {
             self.abort_digs_at([x, y, z]);
             let tall_plant = blocks::tall_plant_is_upper(old).is_some();
             let survival = self.game_mode == GameMode::Survival;

@@ -77,6 +77,21 @@ const bindings = new Map<string, Binding>([
 	["sunflower_back", ["sunflower_additional", "double_plant_sunflower_back", 1]],
 	["mushroom_block_skin_red", ["mushroom_block", "mushroom_block_skin_red", 1]],
 	["mushroom_block_skin_brown", ["mushroom_block", "mushroom_block_skin_brown", 0]],
+	["seagrass_short", ["seagrass_short", "seagrass"]],
+	["pointed_dripstone_down_tip", ["pointed_dripstone_tip", "pointed_dripstone_down_tip", 0]],
+	["pointed_dripstone_up_tip", ["pointed_dripstone_tip", "pointed_dripstone_up_tip", 1]],
+	["cave_vines_body", ["cave_vines_body", "cave_vines_body", 0]],
+	["cave_vines_head_berries", ["cave_vines_head", "cave_vines_head_berries", 1]],
+	["tube_coral_block", ["coral_block", "coral_blue", 0]],
+	["brain_coral_block", ["coral_block", "coral_pink", 1]],
+	["bubble_coral_block", ["coral_block", "coral_purple", 2]],
+	["fire_coral_block", ["coral_block", "coral_red", 3]],
+	["horn_coral_block", ["coral_block", "coral_yellow", 4]],
+	["tube_coral", ["coral", "coral_plant_blue", 0]],
+	["brain_coral", ["coral", "coral_plant_pink", 1]],
+	["bubble_coral", ["coral", "coral_plant_purple", 2]],
+	["fire_coral", ["coral", "coral_plant_red", 3]],
+	["horn_coral", ["coral", "coral_plant_yellow", 4]],
 	["mushroom_block_skin_stem", ["mushroom_block", "mushroom_block_skin_stem", 3]],
 	["snow_block", ["snow", "snow"]], ["sandstone", ["sandstone_side", "sandstone_normal"]],
 	["coarse_dirt", ["coarse_dirt", "coarse_dirt"]], ["crafting_table_bottom", ["crafting_table_bottom", "planks_oak"]],
@@ -577,7 +592,11 @@ export async function importTexturePack(
 		for (const name of wanted) {
 			if (bedFaces.some(([faceName]) => faceName === name)) continue;
 			const item = sprites.has(name);
-			const path = imagePath(name, item ? items : terrain, item);
+			// These carried sprites are catalogued in Bedrock's terrain atlas.
+			const carriedBlockSprite = item && (name === "waterlily_carried" || name === "vine_carried");
+			const path = carriedBlockSprite && Object.hasOwn(terrain, name)
+				? imagePath(name, terrain, false)
+				: imagePath(name, item ? items : terrain, item);
 			const entry = path && (files.get(resource + path + ".png") ?? files.get(resource + path + ".tga"));
 			if (!entry) continue;
 			const aliases = images.get(entry);

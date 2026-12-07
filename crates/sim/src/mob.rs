@@ -1080,10 +1080,10 @@ impl Mob {
         self.egg_knockback = false;
         self.body.on_ground = false;
         let center = block_at(world, before, self.spec().head_offset);
-        self.body.in_water = center.is_some_and(blocks::is_water);
+        self.body.in_water = center.is_some_and(blocks::contains_water);
         if bat_flight_cells(before)
             .into_iter()
-            .any(|[x, y, z]| world.get_block(x, y, z).is_some_and(blocks::is_fluid))
+            .any(|[x, y, z]| world.get_block(x, y, z).is_some_and(blocks::contains_fluid))
         {
             let delta = physics::resolve(&mob_collisions(world), self.bounds(), [0.0, 0.05, 0.0]);
             self.body.position[1] += delta[1];
@@ -1334,7 +1334,7 @@ fn mob_collisions(world: &World) -> impl CollisionWorld + '_ {
 fn sees_sunlight(world: &World, pos: [f64; 3], head_offset: f64) -> bool {
     let collisions = mob_collisions(world);
     if physics::in_water(&collisions, pos)
-        || block_at(world, pos, head_offset).is_some_and(blocks::is_water)
+        || block_at(world, pos, head_offset).is_some_and(blocks::contains_water)
     {
         return false;
     }
@@ -1345,7 +1345,7 @@ fn sees_sunlight(world: &World, pos: [f64; 3], head_offset: f64) -> bool {
     };
     (y.max(MIN_Y)..MIN_Y + HEIGHT).all(|by| {
         let state = chunk.get((x & 15) as usize, by, (z & 15) as usize);
-        if blocks::is_water(state) {
+        if blocks::contains_water(state) {
             return false;
         }
         let mut blocked = false;
@@ -1391,7 +1391,7 @@ fn safe_ahead(
     if blocks::is_lava(below) || enters_lava(world, spec, before, pos) {
         return None;
     }
-    if blocks::is_water(foot) || blocks::is_water(below) {
+    if blocks::contains_water(foot) || blocks::contains_water(below) {
         return Some(false);
     }
     // Probe actual surfaces in the next column, including slabs and fences.
@@ -1422,7 +1422,7 @@ fn safe_ahead(
         if floor < y && blocks::is_lava(state) {
             return None;
         }
-        if (blocks::is_water(state) && f64::from(floor + 1) > cutoff)
+        if (blocks::contains_water(state) && f64::from(floor + 1) > cutoff)
             || (blocks::is_solid(state) && top_at(floor).is_some_and(|top| top > cutoff))
         {
             return Some(false);
@@ -1482,7 +1482,7 @@ fn flee_target(pos: [f64; 3], seed: i64, id: u32, time: i64, away: Option<[f64; 
 }
 
 fn squid_in_water(world: &World, feet: [f64; 3]) -> bool {
-    block_at(world, feet, spec(MobKind::Squid).head_offset).is_some_and(blocks::is_water)
+    block_at(world, feet, spec(MobKind::Squid).head_offset).is_some_and(blocks::contains_water)
 }
 
 fn bat_flight_cells(feet: [f64; 3]) -> [[i32; 3]; 2] {
@@ -1495,7 +1495,7 @@ fn bat_can_occupy_cell(world: &World, [x, y, z]: [i32; 3]) -> bool {
     (MIN_Y..MIN_Y + HEIGHT).contains(&y)
         && world.get_block(x, y, z).is_some_and(|state| {
             state == blocks::AIR
-                || (!blocks::is_fluid(state)
+                || (!blocks::contains_fluid(state)
                     && blocks::collision_boxes(state, |dx, dy, dz| {
                         world
                             .get_block(x + dx, y + dy, z + dz)
@@ -1788,7 +1788,7 @@ fn squid_spawn_feet(world: &World, x: i32, z: i32, depth_roll: u64) -> Option<[f
         .find(|&y| get(y) != blocks::AIR)?;
     let depth = (MIN_Y..=surface)
         .rev()
-        .take_while(|&y| blocks::is_water(get(y)))
+        .take_while(|&y| blocks::contains_water(get(y)))
         .count();
     if depth < 3 {
         return None;
@@ -1817,11 +1817,11 @@ fn hostile_surface(world: &World, kind: MobKind, x: i32, z: i32) -> Option<[f64;
     // Reaching a fluid before the ground means the column is covered.
     let ground = (MIN_Y..MIN_Y + HEIGHT).rev().find(|&y| {
         let state = get(y);
-        blocks::is_solid(state) || blocks::is_fluid(state)
+        blocks::is_solid(state) || blocks::contains_fluid(state)
     })?;
     let state = get(ground);
     if blocks::is_oak_leaves(state)
-        || blocks::is_fluid(state)
+        || blocks::contains_fluid(state)
         || get(ground + 1) != blocks::AIR
         || (kind != MobKind::Spider && get(ground + 2) != blocks::AIR)
     {
@@ -1865,7 +1865,8 @@ fn hostile_dark_feet(
             continue;
         }
         let state = get(solid_y);
-        if !blocks::is_solid(state) || blocks::is_oak_leaves(state) || blocks::is_fluid(state) {
+        if !blocks::is_solid(state) || blocks::is_oak_leaves(state) || blocks::contains_fluid(state)
+        {
             continue;
         }
         if solid_y + 1 > top
@@ -1984,7 +1985,7 @@ impl Server {
     }
 
     pub(super) fn spawn_generated_villagers(&mut self, cx: i32, cz: i32) {
-        if self.generator != worldgen::Generator::Terrain2VillagesV2 {
+        if !self.generator.has_villages2() {
             return;
         }
         let spawns = self.terrain.as_ref().unwrap().village_villagers(cx, cz);
@@ -3084,7 +3085,7 @@ mod tests {
             };
             assert_eq!(bat.tick(&world, 5, 7, 1, None), None);
             assert_eq!(bat.pos(), [5.5, 2.05, 5.5]);
-            assert_eq!(bat.body.in_water, blocks::is_water(fluid));
+            assert_eq!(bat.body.in_water, blocks::contains_water(fluid));
             assert!(!bat.body.on_ground);
             assert!(matches!(
                 bat.ai,
@@ -3817,7 +3818,7 @@ mod tests {
                 .find_map(|_| {
                     let cause = cow.tick(world, 5, 7, time, None);
                     let landed = if water {
-                        block_at(world, cow.pos(), 0.0).is_some_and(blocks::is_water)
+                        block_at(world, cow.pos(), 0.0).is_some_and(blocks::contains_water)
                     } else {
                         cow.body.is_grounded(&mob_collisions(world))
                     };

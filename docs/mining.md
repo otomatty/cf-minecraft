@@ -39,6 +39,16 @@
 | fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | 0 |
 | sunflower, tall_grass, large_fern, rose_bush | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | 12 |
+| seagrass, kelp, kelp_plant, 各色の coral | 0 |
+| lily_pad, vine | 0 |
+| deepslate | 105 |
+| cobbled_deepslate, dripstone_block | 70 |
+| deepslate_coal_ore, deepslate_copper_ore, deepslate_iron_ore, deepslate_gold_ore | 135 |
+| deepslate_diamond_ore, deepslate_emerald_ore | 150 |
+| pointed_dripstone | 20 |
+| moss_carpet, cave_vines | 0 |
+| sculk | 4 |
+| 各色の coral_block | 16 |
 | coal_ore | 90 |
 | copper_ore | 90 |
 | iron_ore | 90 |
@@ -68,6 +78,8 @@ DigStart は前の採掘を中断し、参加済み、送信済みチャンク�
 クライアントID順の状態に対象位置、開始時のブロック状態、開始tick、必要tick、ドロップ可否、最後の通知段階を保存する。パケット処理後に毎tick確認する。対象状態が変化した場合、届かなくなった場合、チャンクが対象外になった場合は中断する。DigAbort、新しいDigStart、切断でも中断する。
 
 開始tickでは経過0。`経過 = 現在tick - 開始tick` が必要tick以上になるtickで破壊する。必要0なら開始を処理したtickで破壊する。ブロック変更、アイテム1個の生成、BlockUpdate、統計は従来の Survival の破壊処理を共有する。移動・拾得待ち・拾得は [entities.md](entities.md) の規則に従う。ドロップ可否は開始時の道具で決め、下記の段階条件に従う。
+
+スイレンの葉とツタは素手で即座に壊れる。サバイバルではスイレンの葉だけが自身を落とす。直下の水源が消えるとスイレンの葉も壊れる。ツタは貼り付く先の遮蔽ブロック・葉と、真上の同じ向きのツタのいずれからも支えられなくなると壊れる。下に続くツタも同じ条件で順に壊れる。
 
 ## プロトコル5
 
@@ -129,12 +141,20 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | diamond_ore, emerald_ore, diamond_block, obsidian | pickaxe | 4 |
 | ice | pickaxe | 0 |
 | packed_ice, blue_ice | pickaxe | 0 |
+| 各色の coral_block | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
 | podzol, red_sand, mud, clay, moss_block, mycelium | shovel | 0 |
 | fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | なし | 0 |
+| deepslate, cobbled_deepslate, dripstone_block, deepslate_coal_ore | pickaxe | 1 |
+| deepslate_copper_ore, deepslate_iron_ore | pickaxe | 2 |
+| deepslate_gold_ore | pickaxe | 3 |
+| deepslate_diamond_ore, deepslate_emerald_ore | pickaxe | 4 |
+| pointed_dripstone | pickaxe | 0 |
+| sculk | hoe | 0 |
+| moss_carpet, cave_vines | なし | 0 |
 | air, bedrock, water, lamp_block, glass, oak_leaves, red_flower, yellow_flower, short_grass, placed_oak_leaves, wheat, flowing_water, lava, flowing_lava | なし | 0 |
 
 表外の材質への追加割り当てはない。`min_tier` の省略値は0。1以上には `tool` が必須。種類・段階の範囲はビルド時に検証する。
@@ -152,6 +172,12 @@ DigStart 処理時に選択中のアイテムで時間とドロップ可否を�
 2 ブロックの植物は、片方を壊すか上書きすると両方が消える。片方が水に流されたときも同じ。サバイバルでは、ひまわりとバラの低木は同名のアイテムを 1 個落とし、背の高い草と大きなシダは短い草と同じ種の抽選を 1 回だけ行う。
 
 菌糸（`mycelium`）はシャベルで速く掘れ、土を 1 個落とす。赤色・茶色のキノコブロックとキノコの柄は斧で速く掘れる。キノコブロックは対応する色のキノコを 0〜2 個、柄は同名のアイテムを 1 個落とす。
+
+海草は何も落とさない。昆布の先端と茎は昆布を 1 個、サンゴの草状ブロックと立方体はそれぞれ同名のアイテムを 1 個落とす。水を含む植物のマスには水源が残る。[水を含むブロックの規則](water.md#水を含むブロック)
+
+深層岩（`deepslate`）はつるはし段階 1 で掘ると丸石深層岩（`cobbled_deepslate`）を 1 個落とす。深層岩の鉱石は、同じ種類の石の鉱石と同じ道具の段階と落とし物を使う。石炭・ダイヤモンド・エメラルドはそれぞれのアイテムを 1 個落とし、銅・鉄・金は深層岩の鉱石ブロック自身を 1 個落とす。段階が足りないつるはしでは、石の鉱石と同じくブロックは壊れるが何も落ちない。鍾乳石ブロック、鍾乳石の先端、苔の床は、条件を満たすと自分を 1 個落とす。洞窟のつる（`cave_vines`）とスカルク（`sculk`）は何も落とさない。スカルクは鍬でも素手でも短時間で壊せる。
+
+鍾乳石の先端は、`direction=down` なら真上が遮蔽するブロックか同じ down のときだけ残り、`direction=up` なら真下が遮蔽するブロックか同じ up のときだけ残る。苔の床は真下が遮蔽するブロックのときだけ残る。洞窟のつるは、真上が遮蔽するブロックか胴（`part=body`）のときだけ残る。支えが消えると、連なった先端やつるも順に壊れる。苔の床と鍾乳石の先端は自分を落とし、洞窟のつるは落とさない。
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
 

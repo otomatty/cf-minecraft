@@ -54,7 +54,12 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
             assert_eq!(s.get_block(x, y, z), Some(state));
             s.tick();
         }
-        assert_eq!(s.get_block(x, y, z), Some(blocks::AIR));
+        let remains = if blocks::info(state).waterlogged {
+            blocks::WATER
+        } else {
+            blocks::AIR
+        };
+        assert_eq!(s.get_block(x, y, z), Some(remains));
         assert!(s.clients[&1].dig.is_none());
         assert_eq!(s.stats.blocks_changed, 1);
         match state {
@@ -87,6 +92,14 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     assert_eq!(drop.item, items::block_loot(state)[0].0);
                     assert_eq!(drop.count, count);
                 }
+            }
+            state
+                if state == blocks::SEAGRASS
+                    || blocks::vine_face(state).is_some()
+                    || blocks::is_cave_vine(state)
+                    || state == blocks::SCULK =>
+            {
+                assert!(s.entities.is_empty());
             }
             state if blocks::is_wheat(state) => assert_wheat_drops(&s, state),
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
@@ -1317,5 +1330,117 @@ fn last_use_finishes_mining_or_tilling_and_sends_break_and_empty_slot() {
             *id == 1
                 && matches!(S2C::decode(p), Ok(S2C::Inventory { slots, .. }) if slots[0].is_none())
         }));
+    }
+}
+
+#[test]
+fn deepslate_ores_match_stone_ore_tiers_and_drops() {
+    for (stone_name, same_drop) in [
+        ("coal_ore", true),
+        ("copper_ore", false),
+        ("iron_ore", false),
+        ("gold_ore", false),
+        ("diamond_ore", true),
+        ("emerald_ore", true),
+    ] {
+        let stone = blocks::parse_state(stone_name).unwrap();
+        let deep = blocks::parse_state(&format!("deepslate_{stone_name}")).unwrap();
+        let stone_info = blocks::info(stone);
+        let deep_info = blocks::info(deep);
+        assert_eq!(stone_info.tool, deep_info.tool);
+        assert_eq!(stone_info.min_tier, deep_info.min_tier);
+        assert_eq!(
+            u32::from(deep_info.dig_ticks.unwrap()) * 2,
+            u32::from(stone_info.dig_ticks.unwrap()) * 3
+        );
+        let stone_drop = items::mining_drop(stone).unwrap();
+        let deep_drop = items::mining_drop(deep).unwrap();
+        if same_drop {
+            assert_eq!(stone_drop, deep_drop);
+        } else {
+            assert_eq!(items::info(deep_drop).unwrap().block, Some(deep));
+            assert_ne!(stone_drop, deep_drop);
+        }
+        for tool in [
+            None,
+            Some("wooden_pickaxe"),
+            Some("stone_pickaxe"),
+            Some("iron_pickaxe"),
+            Some("diamond_pickaxe"),
+        ] {
+            let held = tool.and_then(items::by_name);
+            let (_, stone_ok) = items::mining(stone, held).unwrap();
+            let (_, deep_ok) = items::mining(deep, held).unwrap();
+            assert_eq!(stone_ok, deep_ok, "{stone_name} {tool:?}");
+        }
+    }
+    let deepslate = blocks::parse_state("deepslate").unwrap();
+    assert_eq!(
+        u32::from(blocks::info(deepslate).dig_ticks.unwrap()) * 2,
+        u32::from(blocks::info(blocks::STONE).dig_ticks.unwrap()) * 3
+    );
+    assert_eq!(
+        blocks::info(deepslate).min_tier,
+        blocks::info(blocks::STONE).min_tier
+    );
+    assert_eq!(
+        items::mining_drop(deepslate),
+        items::by_name("cobbled_deepslate")
+    );
+
+    for (block_name, tool, drop) in [
+        (
+            "deepslate",
+            Some("wooden_pickaxe"),
+            Some("cobbled_deepslate"),
+        ),
+        ("deepslate", None, None),
+        ("deepslate_coal_ore", Some("wooden_pickaxe"), Some("coal")),
+        ("deepslate_iron_ore", Some("wooden_pickaxe"), None),
+        (
+            "deepslate_iron_ore",
+            Some("stone_pickaxe"),
+            Some("deepslate_iron_ore"),
+        ),
+        (
+            "deepslate_diamond_ore",
+            Some("iron_pickaxe"),
+            Some("diamond"),
+        ),
+        (
+            "deepslate_emerald_ore",
+            Some("diamond_pickaxe"),
+            Some("emerald"),
+        ),
+        ("deepslate_gold_ore", Some("stone_pickaxe"), None),
+        (
+            "deepslate_gold_ore",
+            Some("copper_pickaxe"),
+            Some("deepslate_gold_ore"),
+        ),
+    ] {
+        let block = blocks::parse_state(block_name).unwrap();
+        let (mut s, [x, y, z]) = setup();
+        if let Some(name) = tool {
+            s.clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .add(items::by_name(name).unwrap(), 1);
+        }
+        let (ticks, _) = items::mining(block, tool.and_then(items::by_name)).unwrap();
+        s.world.set_block(x, y, z, block);
+        start(&mut s, [x, y, z]);
+        s.tick();
+        for _ in 0..ticks {
+            assert_eq!(s.get_block(x, y, z), Some(block), "{block_name}");
+            s.tick();
+        }
+        assert_eq!(s.get_block(x, y, z), Some(blocks::AIR), "{block_name}");
+        assert_eq!(
+            s.entities.values().next().map(|entity| entity.item),
+            drop.and_then(items::by_name),
+            "{block_name} {tool:?}"
+        );
     }
 }

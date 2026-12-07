@@ -52,11 +52,12 @@ async function runRawWasm({ base64, seed, ticks, abiVersion }) {
 		terrain2: wasm.server_terrain2_fingerprint(wasmSeed),
 		villages: wasm.server_villages_fingerprint(wasmSeed),
 		villages2: wasm.server_villages2_fingerprint(wasmSeed),
+		wild: wasm.server_wild_fingerprint(wasmSeed),
 	};
 }
 
-function formatFingerprints({ hash, noise, terrain, terrain2, villages, villages2 }) {
-	return { hash: hashToHex(hash), noise: hashToHex(noise), terrain: hashToHex(terrain), terrain2: hashToHex(terrain2), villages: hashToHex(villages), villages2: hashToHex(villages2) };
+function formatFingerprints({ hash, noise, terrain, terrain2, villages, villages2, wild }) {
+	return { hash: hashToHex(hash), noise: hashToHex(noise), terrain: hashToHex(terrain), terrain2: hashToHex(terrain2), villages: hashToHex(villages), villages2: hashToHex(villages2), wild: hashToHex(wild) };
 }
 
 async function runBrowser(browserType, name, input) {
@@ -115,19 +116,21 @@ const native = join(root, "target/release/native-server");
 if (process.argv.includes("--no-native")) {
 	console.warn("skipped native: --no-native");
 } else if (existsSync(native)) {
-	const [scenario, probe, terrainProbe, terrain2Probe, villagesProbe, villages2Probe] = await Promise.all([
+	const [scenario, probe, terrainProbe, terrain2Probe, villagesProbe, villages2Probe, wildProbe] = await Promise.all([
 		run(native, ["scenario", seed, String(ticks)], { encoding: "utf8" }),
 		run(native, ["noise", seed], { encoding: "utf8" }),
 		run(native, ["terrain", seed], { encoding: "utf8" }),
 		run(native, ["terrain2", seed], { encoding: "utf8" }),
 		run(native, ["villages", seed], { encoding: "utf8" }),
 		run(native, ["villages2", seed], { encoding: "utf8" }),
+		run(native, ["wild", seed], { encoding: "utf8" }),
 	]);
 	const out = JSON.parse(scenario.stdout);
 	const noise = probe.stdout.trim();
 	results.push({
 		host: "native (x86-64)", hash: out.hash, noise,
 		terrain: terrainProbe.stdout.trim(), terrain2: terrain2Probe.stdout.trim(), villages: villagesProbe.stdout.trim(), villages2: villages2Probe.stdout.trim(),
+		wild: wildProbe.stdout.trim(),
 	});
 } else {
 	console.warn("skipped native: build it with `cargo build --release -p native-server`");
@@ -143,6 +146,7 @@ const nodeFingerprints = {
 	terrain2: core.terrain2Fingerprint(nodeSeed),
 	villages: core.villagesFingerprint(nodeSeed),
 	villages2: core.villages2Fingerprint(nodeSeed),
+	wild: core.wildFingerprint(nodeSeed),
 };
 results.push({ host: `node ${process.version} (wasm)`, ...nodeFingerprints });
 
@@ -150,7 +154,7 @@ if (edge) {
 	const res = await fetch(`${edge}/api/debug/scenario?seed=${seed}&ticks=${ticks}`);
 	if (!res.ok) throw new Error(`edge scenario failed: ${res.status} ${await res.text()}`);
 	const out = await res.json();
-	results.push({ host: "workerd Durable Object (wasm)", hash: out.hash, noise: out.noise, terrain: out.terrain, terrain2: out.terrain2, villages: out.villages, villages2: out.villages2 });
+	results.push({ host: "workerd Durable Object (wasm)", hash: out.hash, noise: out.noise, terrain: out.terrain, terrain2: out.terrain2, villages: out.villages, villages2: out.villages2, wild: out.wild });
 }
 
 if (browsers.length > 0) {
@@ -167,12 +171,12 @@ if (browsers.length > 0) {
 	}
 }
 
-for (const r of results) console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}  terrain2=${r.terrain2}  villages=${r.villages}  villages2=${r.villages2}  ${r.host}`);
+for (const r of results) console.log(`${r.hash}  noise=${r.noise}  terrain=${r.terrain}  terrain2=${r.terrain2}  villages=${r.villages}  villages2=${r.villages2}  wild=${r.wild}  ${r.host}`);
 if (results.length < 2) {
 	console.error("need at least two hosts to compare");
 	process.exit(2);
 }
-const fingerprints = Object.entries({ hash: "scenario", noise: "noise", terrain: "terrain", terrain2: "terrain2", villages: "villages", villages2: "villages2" })
+const fingerprints = Object.entries({ hash: "scenario", noise: "noise", terrain: "terrain", terrain2: "terrain2", villages: "villages", villages2: "villages2", wild: "wild" })
 	.map(([key, label]) => ({ label, values: new Set(results.map((r) => r[key])) }));
 if (fingerprints.some(({ values }) => values.size !== 1 || [...values].some((value) => !/^[0-9a-f]{16}$/.test(value)))) {
 	const counts = fingerprints.map(({ label, values }) => `${values.size} ${label}`).join(" / ");

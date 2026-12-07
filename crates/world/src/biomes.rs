@@ -52,6 +52,12 @@ pub struct Plant {
     pub chance: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Kelp {
+    pub chance: f64,
+    pub height: [u8; 2],
+}
+
 /// Free-standing columns rising from the surface (ice spikes, rock spires).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pillars {
@@ -95,10 +101,18 @@ pub struct Biome {
     pub temperature: [f64; 2],
     pub humidity: [f64; 2],
     pub patches: &'static [Patch],
+    /// Underwater top-layer patches used only by generator 6 (coral reefs).
+    pub reef: &'static [Patch],
     pub bands: &'static [BlockState],
     pub ice_floes: bool,
     pub trees: &'static [TreeKind],
     pub plants: &'static [Plant],
+    pub water_plants: &'static [Plant],
+    pub kelp: Option<Kelp>,
+    pub lily_pads: f64,
+    /// Bamboo stalks per column (generator 6); same shape as kelp.
+    pub bamboo: Option<Kelp>,
+    pub vines: f64,
     pub pillars: Option<Pillars>,
     pub huge_mushrooms: Option<HugeMushrooms>,
 }
@@ -110,6 +124,7 @@ pub fn iter_for(generator: u8) -> impl ExactSizeIterator<Item = (BiomeId, &'stat
     let ids = match generator {
         2 => BIOME_IDS_BY_GENERATOR[0],
         3 => BIOME_IDS_BY_GENERATOR[1],
+        6 => BIOME_IDS_BY_GENERATOR[2],
         _ => &[],
     };
     ids.iter().map(|&id| (id, &BIOMES[usize::from(id)]))
@@ -160,9 +175,12 @@ mod tests {
             "bare_ridge",
             "white_crest",
         ];
-        assert_eq!(BIOMES.len(), 54);
+        assert_eq!(BIOMES.len(), 57);
         assert_eq!(iter_for(2).len(), 13);
         assert_eq!(iter_for(3).len(), 41);
+        assert_eq!(iter_for(6).len(), 44);
+        // Generator 6 extends generator 3 and keeps its order.
+        assert!(iter_for(3).all(|(id, _)| iter_for(6).any(|(other, _)| other == id)));
         for (b, name) in BIOMES.iter().zip(original_names) {
             assert_eq!(b.name, name);
             assert_eq!(b.generator, 2);
@@ -208,11 +226,16 @@ mod tests {
                     assert_eq!(BIOMES[id].generator, 3);
                     assert_eq!(BIOMES[id].terrain, kind);
                     seen[id] = true;
+                    let wild = usize::from(select_for(6, t, h, kind));
+                    assert_ne!(wild, usize::from(MUSHROOM_ISLE));
+                    assert!(matches!(BIOMES[wild].generator, 3 | 6));
+                    assert_eq!(BIOMES[wild].terrain, kind);
+                    seen[wild] = true;
                 }
             }
         }
         for (id, b) in BIOMES.iter().enumerate().skip(13) {
-            assert_eq!(b.generator, 3);
+            assert!(matches!(b.generator, 3 | 6));
             assert_eq!(seen[id], b.climate_select, "{} ({:?})", b.name, b.terrain);
         }
     }

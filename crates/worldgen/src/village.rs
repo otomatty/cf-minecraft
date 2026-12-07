@@ -507,7 +507,7 @@ pub fn village_villagers(seed: i64, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
 impl TerrainGenerator {
     /// Initial occupants owned by a newly generated Terrain2+Villages2 chunk.
     pub fn village_villagers(&self, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
-        if self.generator() != Generator::Terrain2VillagesV2 {
+        if !self.generator().has_villages2() {
             return Vec::new();
         }
         let mut surface = self.surface_sampler();

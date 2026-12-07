@@ -1853,6 +1853,7 @@ impl Server {
                     };
                 if !self.can_edit(id, x, y, z, state)
                     || !survival_ok
+                    || (state == blocks::AIR && old.is_some_and(blocks::is_fluid))
                     || (tall_plant_lower
                         && (y == MIN_Y + HEIGHT - 1
                             || !matches!(
@@ -1863,6 +1864,11 @@ impl Server {
                     self.stats.packets_rejected += 1;
                     self.correct_block(id, x, y, z);
                     if tall_plant_lower {
+                        self.correct_block(id, x, y.saturating_add(1), z);
+                    } else if state == blocks::KELP {
+                        self.correct_block(id, x, y.saturating_sub(1), z);
+                    } else if state == blocks::cave_vine_head() {
+                        // The client turns a head above into a body before the server answers.
                         self.correct_block(id, x, y.saturating_add(1), z);
                     }
                     return;
@@ -1877,9 +1883,17 @@ impl Server {
                 }
                 let facing = bed::facing_from_yaw(self.clients[&id].yaw) ^ 1;
                 let state = blocks::workstation_for_facing(state, facing);
+                if state == blocks::cave_vine_head()
+                    && self.get_block(x, y + 1, z) == Some(blocks::cave_vine_head())
+                {
+                    self.change_block_naturally([x, y + 1, z], blocks::cave_vine_body());
+                }
                 self.change_block(id, [x, y, z], state, true);
                 if tall_plant_lower {
                     self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
+                } else if state == blocks::KELP && self.get_block(x, y - 1, z) == Some(blocks::KELP)
+                {
+                    self.change_block_naturally([x, y - 1, z], blocks::KELP_PLANT);
                 }
             }
         }
@@ -1898,42 +1912,44 @@ impl Server {
         consume: bool,
         clear_pair: bool,
     ) {
-        if let Some(old) = self.world.set_block(x, y, z, state) {
-            if old != state {
-                self.drop_block_contents([x, y, z], old);
-                if let Some(kind) = FurnaceKind::for_block(state) {
-                    self.furnaces.insert(
-                        [x, y, z],
-                        furnace::Furnace {
-                            kind,
-                            ..furnace::Furnace::default()
-                        },
-                    );
-                } else if is_storage_container(state) {
-                    self.chests.insert([x, y, z], ChestSlots::default());
-                }
-
-                self.abort_digs_at([x, y, z]);
-                if self.game_mode == GameMode::Survival {
-                    if drops && (state == blocks::AIR || blocks::tall_plant_is_upper(old).is_some())
-                    {
-                        self.spawn_mining_drops([x, y, z], old, false);
-                    }
-                    if state != blocks::AIR && consume {
-                        let client = self.clients.get_mut(&id).unwrap();
-                        client.inventory.take_selected();
-                        client.inventory_dirty = true;
-                    }
-                }
-                if clear_pair && blocks::is_bed(old) {
-                    self.on_bed_removed([x, y, z], old, false);
-                } else if clear_pair && blocks::is_door(old) {
-                    self.on_door_removed([x, y, z], old, false);
-                }
-                self.remove_tall_plant_partner([x, y, z], old, false);
-                self.finish_block_change([x, y, z], state, false);
-                self.harden_concrete_powder([x, y, z], state);
+        let Some(old) = self.world.get_block(x, y, z) else {
+            return;
+        };
+        let removing = state == blocks::AIR;
+        let state = blocks::replacement_state(old, state);
+        if old != state && self.world.set_block(x, y, z, state).is_some() {
+            self.drop_block_contents([x, y, z], old);
+            if let Some(kind) = FurnaceKind::for_block(state) {
+                self.furnaces.insert(
+                    [x, y, z],
+                    furnace::Furnace {
+                        kind,
+                        ..furnace::Furnace::default()
+                    },
+                );
+            } else if is_storage_container(state) {
+                self.chests.insert([x, y, z], ChestSlots::default());
             }
+
+            self.abort_digs_at([x, y, z]);
+            if self.game_mode == GameMode::Survival {
+                if drops && (removing || blocks::tall_plant_is_upper(old).is_some()) {
+                    self.spawn_mining_drops([x, y, z], old, false);
+                }
+                if !removing && consume {
+                    let client = self.clients.get_mut(&id).unwrap();
+                    client.inventory.take_selected();
+                    client.inventory_dirty = true;
+                }
+            }
+            if clear_pair && blocks::is_bed(old) {
+                self.on_bed_removed([x, y, z], old, false);
+            } else if clear_pair && blocks::is_door(old) {
+                self.on_door_removed([x, y, z], old, false);
+            }
+            self.remove_tall_plant_partner([x, y, z], old, false);
+            self.finish_block_change([x, y, z], state, false);
+            self.harden_concrete_powder([x, y, z], state);
         }
     }
 
@@ -1979,12 +1995,15 @@ impl Server {
     /// Break a block as a survival dig would, including its container contents,
     /// without taking an item from a player's hand.
     fn break_exploded_block(&mut self, [x, y, z]: [i32; 3], drops: bool) {
-        let Some(old) = self.world.set_block(x, y, z, blocks::AIR) else {
+        let Some(old) = self
+            .world
+            .get_block(x, y, z)
+            .filter(|&old| old != blocks::AIR)
+        else {
             return;
         };
-        if old == blocks::AIR {
-            return;
-        }
+        let state = blocks::replacement_state(old, blocks::AIR);
+        self.world.set_block(x, y, z, state);
         self.drop_block_contents([x, y, z], old);
         self.abort_digs_at([x, y, z]);
         // A tall plant uses its usual harvest once when either half is destroyed.
@@ -2002,7 +2021,7 @@ impl Server {
             self.on_door_removed([x, y, z], old, true);
         }
         self.remove_tall_plant_partner([x, y, z], old, true);
-        self.finish_block_change([x, y, z], blocks::AIR, true);
+        self.finish_block_change([x, y, z], state, true);
     }
 
     fn remove_tall_plant_partner(&mut self, [x, y, z]: [i32; 3], old: u16, exploded: bool) {
@@ -2029,6 +2048,8 @@ impl Server {
         self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
+        self.check_hanging_below([x, y, z], exploded);
+        self.check_vines_supported_by([x, y, z], state, exploded);
         self.check_attachments_supported_by([x, y, z], exploded);
         if let Some(door) = self.world.get_block(x, y + 1, z).filter(|&above| {
             matches!(blocks::door_facing_half_open(above), Some((_, false, _)))
@@ -2045,6 +2066,58 @@ impl Server {
                 .is_some_and(|s| blocks::info(s).model == blocks::Model::Stairs)
             {
                 self.check_attachments_supported_by(neighbor, exploded);
+            }
+        }
+    }
+
+    fn vine_side_support(&self, [x, y, z]: [i32; 3], face: usize) -> Option<bool> {
+        let [dx, _, dz] = blocks::FACE_NORMALS[face];
+        self.world
+            .get_block(x + dx, y, z + dz)
+            .map(blocks::supports_vine)
+    }
+
+    fn check_hanging_below(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
+        let Some(below) = self.world.get_block(x, y - 1, z) else {
+            return;
+        };
+        let above = self.world.get_block(x, y, z).unwrap_or(blocks::AIR);
+        let supported = if below == blocks::pointed_dripstone_down() {
+            blocks::pointed_dripstone_supported(below, above)
+        } else if blocks::is_cave_vine(below) {
+            blocks::cave_vine_supported_by(above)
+        } else {
+            return;
+        };
+        if !supported {
+            self.break_unsupported_block([x, y - 1, z], below, exploded);
+        }
+    }
+
+    fn check_vines_supported_by(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
+        if !blocks::supports_vine(state) {
+            for (face, [dx, _, dz]) in blocks::FACE_NORMALS.iter().copied().enumerate().skip(2) {
+                let pos = [x - dx, y, z - dz];
+                if let Some(vine) = self.world.get_block(pos[0], y, pos[2]) {
+                    if blocks::vine_face(vine) == Some(face)
+                        && self.world.get_block(pos[0], y + 1, pos[2]) != Some(vine)
+                    {
+                        self.break_unsupported_block(pos, vine, exploded);
+                    }
+                }
+            }
+        }
+        if let Some(vine) = self
+            .world
+            .get_block(x, y - 1, z)
+            .filter(|&vine| vine != state)
+        {
+            let pos = [x, y - 1, z];
+            if let Some(face) = blocks::vine_face(vine) {
+                // A side support in an unloaded chunk cannot be checked yet.
+                if self.vine_side_support(pos, face) == Some(false) {
+                    self.break_unsupported_block(pos, vine, exploded);
+                }
             }
         }
     }
@@ -2625,6 +2698,21 @@ impl Server {
                         || blocks::is_water(old))
                         && self.world.has_full_face([x - dx, y - dy, z - dz], face);
                 }
+                if let Some(face) = blocks::vine_face(state) {
+                    return old == blocks::AIR
+                        && (self.world.get_block(x, y + 1, z) == Some(state)
+                            || self.vine_side_support([x, y, z], face) == Some(true));
+                }
+                if state == blocks::pointed_dripstone_down() {
+                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+                    return old == blocks::AIR && blocks::pointed_dripstone_supported(state, above);
+                }
+                if blocks::is_cave_vine(state) {
+                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+                    return old == blocks::AIR
+                        && state == blocks::cave_vine_head()
+                        && blocks::cave_vine_can_hang_from(above);
+                }
                 blocks::can_place(
                     old,
                     state,
@@ -2749,10 +2837,7 @@ impl Server {
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if !matches!(
-            self.generator,
-            Generator::Terrain2Villages | Generator::Terrain2VillagesV2
-        ) {
+        if !self.generator.has_villages() {
             return;
         }
         let terrain = self.terrain.as_ref().unwrap();
@@ -4826,6 +4911,295 @@ mod tests {
     }
 
     #[test]
+    fn lily_pads_need_source_water_and_drop_when_broken_or_unsupported() {
+        let pad = blocks::parse_state("lily_pad").unwrap();
+        let item = items::by_name("lily_pad").unwrap();
+        for (old, below, places) in [
+            (blocks::AIR, blocks::WATER, true),
+            (blocks::AIR, blocks::FLOWING_WATER, false),
+            (blocks::AIR, blocks::ICE, false),
+            (blocks::AIR, blocks::SEAGRASS, false),
+            (blocks::SHORT_GRASS, blocks::WATER, false),
+            (blocks::WATER, blocks::WATER, false),
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 2, y + 1, z];
+            server.world.set_block(x + 2, y, z, below);
+            server.world.set_block(pos[0], pos[1], pos[2], old);
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 1);
+            edit(&mut server, pos, pad);
+            server.tick();
+            assert_eq!(
+                server.get_block(pos[0], pos[1], pos[2]),
+                Some(if places { pad } else { old })
+            );
+            if places {
+                let collisions = physics::BlockWorld(|x, y, z| server.get_block(x, y, z));
+                let player =
+                    physics::Player::new([x as f64 + 2.5, y as f64 + 1.0625, z as f64 + 0.5]);
+                assert!(player.is_clear(&collisions) && player.is_grounded(&collisions));
+
+                dig_start(&mut server, 1, pos);
+                server.tick();
+                assert_eq!(server.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+                assert_eq!(server.entities.len(), 1);
+                assert_eq!(server.entities.values().next().unwrap().item, item);
+                server.entities.clear();
+
+                server.world.set_block(pos[0], pos[1], pos[2], pad);
+                server.change_block_naturally([x + 2, y, z], blocks::AIR);
+                assert_eq!(server.get_block(pos[0], pos[1], pos[2]), Some(blocks::AIR));
+                assert_eq!(server.entities.len(), 1);
+                assert_eq!(server.entities.values().next().unwrap().item, item);
+            }
+        }
+    }
+
+    #[test]
+    fn bamboo_stands_on_soil_or_bamboo_and_falls_as_a_column() {
+        let stalk = blocks::parse_state("bamboo[leaves=none]").unwrap();
+        let leafy = blocks::parse_state("bamboo[leaves=yes]").unwrap();
+        let item = items::by_name("bamboo").unwrap();
+        assert_eq!(items::for_block(leafy), Some(item));
+        for (below, places) in [
+            (blocks::GRASS_BLOCK, true),
+            (blocks::SAND, true),
+            (stalk, true),
+            (blocks::STONE, false),
+            (blocks::WATER, false),
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 2, y + 1, z];
+            server.world.set_block(x + 2, y, z, below);
+            server.world.set_block(pos[0], pos[1], pos[2], blocks::AIR);
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 1);
+            edit(&mut server, pos, stalk);
+            server.tick();
+            let expected = if places { stalk } else { blocks::AIR };
+            assert_eq!(
+                server.get_block(pos[0], pos[1], pos[2]),
+                Some(expected),
+                "{below}"
+            );
+        }
+        // A column falls apart when its soil goes, dropping one item per segment.
+        let (mut server, [x, y, z]) = survival();
+        server.world.set_block(x + 2, y, z, blocks::DIRT);
+        for (dy, state) in [(1, stalk), (2, stalk), (3, leafy)] {
+            server.world.set_block(x + 2, y + dy, z, state);
+        }
+        let collisions = physics::BlockWorld(|x, y, z| server.get_block(x, y, z));
+        // The pole is thin: a player beside its center does not touch it.
+        let player = physics::Player::new([x as f64 + 2.5, y as f64 + 1.0, z as f64 + 1.3]);
+        assert!(player.is_clear(&collisions));
+        server.change_block_naturally([x + 2, y, z], blocks::AIR);
+        for dy in 1..=3 {
+            assert_eq!(server.get_block(x + 2, y + dy, z), Some(blocks::AIR));
+        }
+        let drops: u32 = server.entities.values().map(|e| u32::from(e.count)).sum();
+        assert_eq!(drops, 3);
+        assert!(server.entities.values().all(|e| e.item == item));
+    }
+
+    #[test]
+    fn vines_hang_from_matching_vines_and_fall_when_their_support_is_gone() {
+        let north = blocks::parse_state("vine[facing=north]").unwrap();
+        let south = blocks::parse_state("vine[facing=south]").unwrap();
+        let item = items::by_name("vine").unwrap();
+        for support in [
+            blocks::STONE,
+            blocks::parse_state("jungle_leaves[persistent=true]").unwrap(),
+        ] {
+            let (mut server, [sx, y, z]) = survival();
+            let x = sx + 2;
+            let top = [x, y + 2, z];
+            let middle = [x, y + 1, z];
+            let bottom = [x, y, z];
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 4);
+            edit(&mut server, top, north);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 2, z), Some(blocks::AIR));
+            server.world.set_block(x, y + 2, z - 1, support);
+            edit(&mut server, top, south);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 2, z), Some(blocks::AIR));
+            edit(&mut server, top, north);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 2, z), Some(north));
+            edit(&mut server, middle, south);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 1, z), Some(blocks::AIR));
+            edit(&mut server, middle, north);
+            edit(&mut server, bottom, north);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 1, z), Some(north));
+            assert_eq!(server.get_block(x, y, z), Some(north));
+            assert!(movement_clear(
+                &server.world,
+                [x as f64 + 0.5, y as f64, z as f64 + 1.5],
+                [x as f64 + 0.5, y as f64, z as f64 + 0.3],
+            ));
+
+            server.change_block_naturally([x, y + 2, z - 1], blocks::AIR);
+            for vy in y..=y + 2 {
+                assert_eq!(server.get_block(x, vy, z), Some(blocks::AIR));
+            }
+            assert!(server.entities.is_empty());
+
+            server.world.set_block(x, y + 2, z - 1, blocks::STONE);
+            edit(&mut server, top, north);
+            dig_start(&mut server, 1, top);
+            server.tick();
+            assert_eq!(server.get_block(x, y + 2, z), Some(blocks::AIR));
+            assert!(server.entities.is_empty());
+        }
+    }
+
+    #[test]
+    fn rejected_cave_vine_also_corrects_the_head_above() {
+        let head = blocks::cave_vine_head();
+        let (mut s, [sx, y, z]) = survival();
+        let x = sx + 2;
+        s.world.set_block(x, y + 4, z, blocks::STONE);
+        s.world.set_block(x, y + 3, z, head);
+        s.take_outbox();
+        // No cave vines in the inventory: the server rejects the placement.
+        edit(&mut s, [x, y + 2, z], head);
+        s.tick();
+        let mut updates: Vec<_> = decode_all(s.take_outbox())
+            .into_iter()
+            .filter_map(|(to, p)| match p {
+                S2C::BlockUpdate { x, y, z, state } => Some((to, [x, y, z], state)),
+                _ => None,
+            })
+            .collect();
+        updates.sort();
+        assert_eq!(
+            updates,
+            vec![(1, [x, y + 2, z], blocks::AIR), (1, [x, y + 3, z], head)]
+        );
+        assert_eq!(s.get_block(x, y + 3, z), Some(head));
+    }
+
+    #[test]
+    fn cave_blocks_place_on_their_supports_and_fall_in_a_chain() {
+        let down = blocks::parse_state("pointed_dripstone[direction=down]").unwrap();
+        let up = blocks::parse_state("pointed_dripstone[direction=up]").unwrap();
+        let body = blocks::parse_state("cave_vines[part=body]").unwrap();
+        let head = blocks::parse_state("cave_vines[part=head]").unwrap();
+        let carpet = blocks::parse_state("moss_carpet").unwrap();
+        let drip_item = items::by_name("pointed_dripstone").unwrap();
+        let carpet_item = items::by_name("moss_carpet").unwrap();
+
+        let (mut s, [sx, y, z]) = survival();
+        let x = sx + 2;
+        s.clients.get_mut(&1).unwrap().inventory.add(drip_item, 16);
+        s.world.set_block(x, y + 3, z, blocks::STONE);
+        edit(&mut s, [x, y + 2, z + 1], down);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 1), Some(blocks::AIR));
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z], down);
+            s.tick();
+            assert_eq!(s.get_block(x, y + dy, z), Some(down));
+        }
+        s.world.set_block(x, y, z + 2, blocks::STONE);
+        edit(&mut s, [x, y + 1, z + 3], up);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 3), Some(blocks::AIR));
+        for dy in [1, 2, 3] {
+            edit(&mut s, [x, y + dy, z + 2], up);
+            s.tick();
+            assert_eq!(s.get_block(x, y + dy, z + 2), Some(up));
+        }
+        s.entities.clear();
+        s.change_block_naturally([x, y + 3, z], blocks::AIR);
+        for dy in 0..=2 {
+            assert_eq!(s.get_block(x, y + dy, z), Some(blocks::AIR));
+        }
+        assert_eq!(s.entities.len(), 3);
+        assert!(s
+            .entities
+            .values()
+            .all(|e| e.item == drip_item && e.count == 1));
+        s.entities.clear();
+        s.change_block_naturally([x, y, z + 2], blocks::AIR);
+        for dy in 1..=3 {
+            assert_eq!(s.get_block(x, y + dy, z + 2), Some(blocks::AIR));
+        }
+        assert_eq!(s.entities.len(), 3);
+        assert!(s
+            .entities
+            .values()
+            .all(|e| e.item == drip_item && e.count == 1));
+
+        s.world.set_block(x, y, z + 4, blocks::GLASS);
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(
+                0,
+                Some(Stack {
+                    item: carpet_item,
+                    count: 2,
+                    damage: 0,
+                }),
+            )
+            .unwrap();
+        edit(&mut s, [x, y + 1, z + 4], carpet);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(blocks::AIR));
+        s.world.set_block(x, y, z + 4, blocks::STONE);
+        edit(&mut s, [x, y + 1, z + 4], carpet);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(carpet));
+        s.entities.clear();
+        s.change_block_naturally([x, y, z + 4], blocks::AIR);
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(blocks::AIR));
+        assert_eq!(s.entities.len(), 1);
+        assert_eq!(s.entities.values().next().unwrap().item, carpet_item);
+
+        s.set_game_mode(GameMode::Creative);
+        s.world.set_block(x, y + 3, z + 5, blocks::STONE);
+        edit(&mut s, [x, y + 2, z + 5], body);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(blocks::AIR));
+        s.world.set_block(x, y + 3, z + 6, blocks::GLASS);
+        edit(&mut s, [x, y + 2, z + 6], head);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 6), Some(blocks::AIR));
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z + 5], head);
+            s.tick();
+        }
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y + 1, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y, z + 5), Some(head));
+        s.set_game_mode(GameMode::Survival);
+        s.entities.clear();
+        s.change_block_naturally([x, y + 3, z + 5], blocks::AIR);
+        for dy in 0..=2 {
+            assert_eq!(s.get_block(x, y + dy, z + 5), Some(blocks::AIR));
+        }
+        assert!(s.entities.is_empty());
+
+        s.set_game_mode(GameMode::Creative);
+        s.world.set_block(x, y + 3, z + 5, blocks::STONE);
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z + 5], head);
+            s.tick();
+        }
+        s.set_game_mode(GameMode::Survival);
+        s.entities.clear();
+        s.change_block_naturally([x, y + 1, z + 5], blocks::AIR);
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y + 1, z + 5), Some(blocks::AIR));
+        assert_eq!(s.get_block(x, y, z + 5), Some(blocks::AIR));
+        assert!(s.entities.is_empty());
+    }
+
+    #[test]
     fn torches_place_only_against_full_faces_and_consume_the_held_item() {
         let torch = items::by_name("torch").unwrap();
         let run = || {
@@ -5294,7 +5668,7 @@ mod tests {
         assert_eq!(inventories(&mut s).len(), 1);
     }
     #[test]
-    fn creative_defaults_unrestricted_edits_and_inventory_batching() {
+    fn creative_defaults_edit_rules_and_inventory_batching() {
         let mut s = joined(2);
         s.tick();
         let packets = decode_all(s.take_outbox());
@@ -5304,17 +5678,21 @@ mod tests {
         let [x, y, z] = s.spawn();
         let pos = [x.floor() as i32, y as i32, z.floor() as i32];
         let before = s.inventory_data(1);
-        for state in [
-            blocks::WATER,
-            blocks::AIR,
-            blocks::BEDROCK,
-            blocks::AIR,
-            blocks::OAK_STAIRS + 6,
-        ] {
+        edit(&mut s, pos, blocks::WATER);
+        edit(&mut s, pos, blocks::AIR);
+        s.tick();
+        assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::WATER));
+        assert_eq!(s.stats.packets_rejected, 1);
+        assert_eq!(s.stats.edits_corrected, 1);
+        for state in [blocks::BEDROCK, blocks::AIR, blocks::OAK_STAIRS + 6] {
             edit(&mut s, pos, state);
         }
         s.tick();
-        assert_eq!(s.stats.packets_rejected, 0);
+        assert_eq!(s.stats.packets_rejected, 1);
+        assert_eq!(
+            s.get_block(pos[0], pos[1], pos[2]),
+            Some(blocks::OAK_STAIRS + 6)
+        );
         assert_eq!(s.inventory_data(1), before);
         assert!(inventories(&mut s).is_empty());
         for slot in [1, 2, 8] {
@@ -5401,6 +5779,7 @@ mod tests {
             Generator::Terrain2,
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
+            Generator::Terrain2Wild,
         ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
@@ -7018,6 +7397,7 @@ mod tests {
             Generator::Terrain2,
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
+            Generator::Terrain2Wild,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
