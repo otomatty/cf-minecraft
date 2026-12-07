@@ -44,6 +44,8 @@ impl PalettedContainer {
     /// Replaces every stored value with `f(value)`. Works on the palette when
     /// there is one, so a whole section is remapped without touching entries.
     /// The palette may then hold repeated values; reads stay correct.
+    /// `f` must keep air as air and non-air as non-air: callers such as
+    /// `Section` keep a non-air count that this does not update.
     pub fn map_values(&mut self, f: impl Fn(BlockState) -> BlockState) {
         if self.bits == DIRECT_BITS {
             for i in 0..SIZE {

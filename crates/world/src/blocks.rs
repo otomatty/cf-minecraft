@@ -38,6 +38,11 @@ const BED_BOX: [Box16; 1] = [Box16 {
     min: [0, 0, 0],
     max: [16, 9, 16],
 }];
+/// A full-width carpet, 1/16 high, drawn with its sides.
+const CARPET_BOX: [Box16; 1] = [Box16 {
+    min: [0, 0, 0],
+    max: [16, 1, 16],
+}];
 /// A thin bamboo pole: 3/16 wide, full height.
 const BAMBOO_BOX: [Box16; 1] = [Box16 {
     min: [6, 0, 6],

@@ -1163,7 +1163,7 @@ fn cave_blocks_resolve_states_and_items_by_name() {
 
     let carpet = parse_state("moss_carpet").unwrap();
     let pad = parse_state("lily_pad").unwrap();
-    assert_eq!(info(carpet).model, Model::LilyPad);
+    assert!(matches!(info(carpet).model, Model::Boxes(_)));
     assert!(is_solid(carpet) && !occludes(carpet));
     assert_eq!(
         collision_boxes(carpet, |_, _, _| AIR),

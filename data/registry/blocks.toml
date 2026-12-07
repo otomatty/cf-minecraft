@@ -2387,7 +2387,7 @@ states = [
 name = "moss_carpet"
 id = 328
 texture = "moss_block"
-model = "lily_pad"
+model = "carpet"
 layer = "cutout"
 dig_ticks = 0
 

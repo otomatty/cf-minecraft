@@ -131,7 +131,7 @@ states = [
 
 鍾乳石の先端（`pointed_dripstone`）は既存の `cross` モデルを cutout で描く。`direction=down` は天井から垂れ、`pointed_dripstone_tip` の 1 番目を使う。`direction=up` は床から立ち、2 番目を使う。当たり判定は無く、プレイヤーは通り抜けられる。
 
-苔の床（`moss_carpet`）は新しいモデルを足さず、スイレンの葉と同じ `lily_pad` の厚さ 1/16 の板を使う。画像は `moss_block` である。板は固体で、プレイヤーは通り抜けられない。
+苔の床（`moss_carpet`）は厚さ 1/16 の箱（`carpet` モデル）で、側面も描く。当たり判定はスイレンの葉と同じ。画像は `moss_block` である。板は固体で、プレイヤーは通り抜けられない。
 
 洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 1 番目である。当たり判定は無い。
 

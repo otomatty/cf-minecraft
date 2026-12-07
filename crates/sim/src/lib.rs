@@ -1710,6 +1710,9 @@ impl Server {
                         self.correct_block(id, x, y.saturating_add(1), z);
                     } else if state == blocks::KELP {
                         self.correct_block(id, x, y.saturating_sub(1), z);
+                    } else if state == blocks::cave_vine_head() {
+                        // The client turns a head above into a body before the server answers.
+                        self.correct_block(id, x, y.saturating_add(1), z);
                     }
                     return;
                 }
@@ -4494,6 +4497,32 @@ mod tests {
             assert_eq!(server.get_block(x, y + 2, z), Some(blocks::AIR));
             assert!(server.entities.is_empty());
         }
+    }
+
+    #[test]
+    fn rejected_cave_vine_also_corrects_the_head_above() {
+        let head = blocks::cave_vine_head();
+        let (mut s, [sx, y, z]) = survival();
+        let x = sx + 2;
+        s.world.set_block(x, y + 4, z, blocks::STONE);
+        s.world.set_block(x, y + 3, z, head);
+        s.take_outbox();
+        // No cave vines in the inventory: the server rejects the placement.
+        edit(&mut s, [x, y + 2, z], head);
+        s.tick();
+        let mut updates: Vec<_> = decode_all(s.take_outbox())
+            .into_iter()
+            .filter_map(|(to, p)| match p {
+                S2C::BlockUpdate { x, y, z, state } => Some((to, [x, y, z], state)),
+                _ => None,
+            })
+            .collect();
+        updates.sort();
+        assert_eq!(
+            updates,
+            vec![(1, [x, y + 2, z], blocks::AIR), (1, [x, y + 3, z], head)]
+        );
+        assert_eq!(s.get_block(x, y + 3, z), Some(head));
     }
 
     #[test]
