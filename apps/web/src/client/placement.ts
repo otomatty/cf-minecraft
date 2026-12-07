@@ -93,6 +93,40 @@ export function placementState(
 		if (registry[above]?.name === "vine") return { x, y, z, state: above };
 		return null;
 	}
+	if (block.name === "pointed_dripstone" || block.name === "moss_carpet" || block.name === "cave_vines") {
+		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;
+		if (block.name === "moss_carpet") {
+			return registry[getBlock(x, y - 1, z)]?.occludes ? { x, y, z, state: block.first } : null;
+		}
+		if (block.name === "pointed_dripstone") {
+			const down = registry.findIndex(state => state.stateName === "pointed_dripstone[direction=down]");
+			const up = registry.findIndex(state => state.stateName === "pointed_dripstone[direction=up]");
+			if (hit.face === 0) {
+				const above = registry[getBlock(x, y + 1, z)];
+				if (above?.occludes || above?.stateName === "pointed_dripstone[direction=down]") {
+					return { x, y, z, state: down };
+				}
+			} else if (hit.face === 1) {
+				const below = registry[getBlock(x, y - 1, z)];
+				if (below?.occludes || below?.stateName === "pointed_dripstone[direction=up]") {
+					return { x, y, z, state: up };
+				}
+			}
+			return null;
+		}
+		if (hit.face !== 0) return null;
+		const head = registry.findIndex(state => state.stateName === "cave_vines[part=head]");
+		const body = registry.findIndex(state => state.stateName === "cave_vines[part=body]");
+		const above = registry[getBlock(x, y + 1, z)];
+		if (above?.occludes) return { x, y, z, state: head };
+		if (above?.name === "cave_vines") {
+			const placed = { x, y, z, state: head };
+			return above.stateName.endsWith("[part=head]")
+				? { ...placed, upper: { x, y: y + 1, z, state: body } }
+				: placed;
+		}
+		return null;
+	}
 	if (block.waterlogged) {
 		if (currentName !== "water" || y < MIN_Y || y > maxBuildY || block.name === "kelp_plant") return null;
 		const below = registry[getBlock(x, y - 1, z)];

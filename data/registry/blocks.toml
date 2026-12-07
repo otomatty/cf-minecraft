@@ -71,6 +71,11 @@ textures = [
   "tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
   "sunflower_front", "sunflower_back",
   "waterlily", "vine",
+  "deepslate", "deepslate_top", "cobbled_deepslate",
+  "deepslate_coal_ore", "deepslate_copper_ore", "deepslate_iron_ore",
+  "deepslate_gold_ore", "deepslate_diamond_ore", "deepslate_emerald_ore",
+  "dripstone_block", "pointed_dripstone_down_tip", "pointed_dripstone_up_tip",
+  "cave_vines_body", "cave_vines_head", "sculk",
 ]
 legacy_count = 14
 
@@ -2285,3 +2290,121 @@ states = [
   { properties = [["facing", "west"]] },
   { properties = [["facing", "east"]] },
 ]
+
+[[blocks]]
+name = "deepslate"
+id = 317
+drop = "cobbled_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 105
+top = "deepslate_top"
+bottom = "deepslate"
+side = "deepslate"
+
+[[blocks]]
+name = "cobbled_deepslate"
+id = 318
+texture = "cobbled_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "deepslate_coal_ore"
+id = 319
+drop = "coal"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 135
+texture = "deepslate_coal_ore"
+
+[[blocks]]
+name = "deepslate_copper_ore"
+id = 320
+texture = "deepslate_copper_ore"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_iron_ore"
+id = 321
+texture = "deepslate_iron_ore"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_gold_ore"
+id = 322
+texture = "deepslate_gold_ore"
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 135
+
+[[blocks]]
+name = "deepslate_diamond_ore"
+id = 323
+drop = "diamond"
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 150
+texture = "deepslate_diamond_ore"
+
+[[blocks]]
+name = "deepslate_emerald_ore"
+id = 324
+drop = "emerald"
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 150
+texture = "deepslate_emerald_ore"
+
+[[blocks]]
+name = "dripstone_block"
+id = 325
+texture = "dripstone_block"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "pointed_dripstone"
+id = 326
+model = "cross"
+layer = "cutout"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 20
+states = [
+  { properties = [["direction", "down"]], texture = "pointed_dripstone_down_tip" },
+  { properties = [["direction", "up"]], texture = "pointed_dripstone_up_tip" },
+]
+
+[[blocks]]
+name = "moss_carpet"
+id = 328
+texture = "moss_block"
+model = "lily_pad"
+layer = "cutout"
+dig_ticks = 0
+
+[[blocks]]
+name = "cave_vines"
+id = 329
+model = "cross"
+layer = "cutout"
+dig_ticks = 0
+states = [
+  { properties = [["part", "body"]], texture = "cave_vines_body" },
+  { properties = [["part", "head"]], texture = "cave_vines_head" },
+]
+
+[[blocks]]
+name = "sculk"
+id = 331
+texture = "sculk"
+tool = "hoe"
+min_tier = 0
+dig_ticks = 4

@@ -151,6 +151,9 @@ impl Server {
                 || (blocks::is_sapling(plant) && !blocks::supports_sapling(state))
                 || (blocks::info(plant).waterlogged
                     && !blocks::supports_waterlogged_plant(plant, state))
+                || (plant == blocks::MOSS_CARPET && !blocks::occludes(state))
+                || (plant == blocks::pointed_dripstone_up()
+                    && !blocks::pointed_dripstone_supported(plant, state))
         }) {
             self.break_unsupported_block([x, y + 1, z], plant, exploded);
         }

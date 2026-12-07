@@ -41,6 +41,13 @@
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | 12 |
 | seagrass, kelp, kelp_plant, 各色の coral | 0 |
 | lily_pad, vine | 0 |
+| deepslate | 105 |
+| cobbled_deepslate, dripstone_block | 70 |
+| deepslate_coal_ore, deepslate_copper_ore, deepslate_iron_ore, deepslate_gold_ore | 135 |
+| deepslate_diamond_ore, deepslate_emerald_ore | 150 |
+| pointed_dripstone | 20 |
+| moss_carpet, cave_vines | 0 |
+| sculk | 4 |
 | 各色の coral_block | 16 |
 | coal_ore | 90 |
 | copper_ore | 90 |
@@ -141,6 +148,13 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
 | podzol, red_sand, mud, clay, moss_block, mycelium | shovel | 0 |
 | fern, dead_bush, short_dry_grass, brown_mushroom, red_mushroom | なし | 0 |
+| deepslate, cobbled_deepslate, dripstone_block, deepslate_coal_ore | pickaxe | 1 |
+| deepslate_copper_ore, deepslate_iron_ore | pickaxe | 2 |
+| deepslate_gold_ore | pickaxe | 3 |
+| deepslate_diamond_ore, deepslate_emerald_ore | pickaxe | 4 |
+| pointed_dripstone | pickaxe | 0 |
+| sculk | hoe | 0 |
+| moss_carpet, cave_vines | なし | 0 |
 | air, bedrock, water, lamp_block, glass, oak_leaves, red_flower, yellow_flower, short_grass, placed_oak_leaves, wheat, flowing_water, lava, flowing_lava | なし | 0 |
 
 表外の材質への追加割り当てはない。`min_tier` の省略値は0。1以上には `tool` が必須。種類・段階の範囲はビルド時に検証する。
@@ -160,6 +174,10 @@ DigStart 処理時に選択中のアイテムで時間とドロップ可否を�
 菌糸（`mycelium`）はシャベルで速く掘れ、土を 1 個落とす。赤色・茶色のキノコブロックとキノコの柄は斧で速く掘れる。キノコブロックは対応する色のキノコを 0〜2 個、柄は同名のアイテムを 1 個落とす。
 
 海草は何も落とさない。昆布の先端と茎は昆布を 1 個、サンゴの草状ブロックと立方体はそれぞれ同名のアイテムを 1 個落とす。水を含む植物のマスには水源が残る。[水を含むブロックの規則](water.md#水を含むブロック)
+
+深層岩（`deepslate`）はつるはし段階 1 で掘ると丸石深層岩（`cobbled_deepslate`）を 1 個落とす。深層岩の鉱石は、同じ種類の石の鉱石と同じ道具の段階と落とし物を使う。石炭・ダイヤモンド・エメラルドはそれぞれのアイテムを 1 個落とし、銅・鉄・金は深層岩の鉱石ブロック自身を 1 個落とす。段階が足りないつるはしでは、石の鉱石と同じくブロックは壊れるが何も落ちない。鍾乳石ブロック、鍾乳石の先端、苔の床は、条件を満たすと自分を 1 個落とす。洞窟のつる（`cave_vines`）とスカルク（`sculk`）は何も落とさない。スカルクは鍬でも素手でも短時間で壊せる。
+
+鍾乳石の先端は、`direction=down` なら真上が遮蔽するブロックか同じ down のときだけ残り、`direction=up` なら真下が遮蔽するブロックか同じ up のときだけ残る。苔の床は真下が遮蔽するブロックのときだけ残る。洞窟のつるは、真上が遮蔽するブロックか胴（`part=body`）のときだけ残る。支えが消えると、連なった先端やつるも順に壊れる。苔の床と鍾乳石の先端は自分を落とし、洞窟のつるは落とさない。
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
 

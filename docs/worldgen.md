@@ -125,6 +125,18 @@ states = [
 
 ツタは `facing`（北・南・西・東）が示す支持ブロック側に表裏の面を描く。薄い箱を選択枠に使い、プレイヤーは通り抜けられる。`vine` はその場所のバイオームの葉色で着色する。遮蔽するブロックや葉の側面、または同じ向きのツタの真下に置ける。
 
+### 洞窟のブロック
+
+深層岩（`deepslate`）、丸石深層岩（`cobbled_deepslate`）、深層岩の鉱石 6 種、鍾乳石ブロック（`dripstone_block`）、スカルク（`sculk`）は不透明な立方体である。深層岩の上面だけ `deepslate_top` で、側面と底は `deepslate` である。
+
+鍾乳石の先端（`pointed_dripstone`）は既存の `cross` モデルを cutout で描く。`direction=down` は天井から垂れ、`pointed_dripstone_tip` の 1 番目を使う。`direction=up` は床から立ち、2 番目を使う。当たり判定は無く、プレイヤーは通り抜けられる。
+
+苔の床（`moss_carpet`）は新しいモデルを足さず、スイレンの葉と同じ `lily_pad` の厚さ 1/16 の板を使う。画像は `moss_block` である。板は固体で、プレイヤーは通り抜けられない。
+
+洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 1 番目である。当たり判定は無い。
+
+これらのブロックはまだ地形生成では置かない。モデルの種類は増えていない。
+
 ### バイオーム
 
 `biomes.toml` に `[[biomes]]` を追加する。出力は `world::biomes::BIOMES`。

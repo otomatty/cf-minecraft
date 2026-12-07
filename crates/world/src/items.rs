@@ -215,6 +215,11 @@ mod tests {
                 assert_eq!(mining_drop(state), None);
                 continue;
             }
+            if blocks::is_cave_vine(state) {
+                assert_eq!(for_block(state), None);
+                assert_eq!(mining_drop(state), None);
+                continue;
+            }
             let id = for_block(state).unwrap();
             let name = match state {
                 blocks::OAK_LEAVES | blocks::PLACED_OAK_LEAVES => "oak_leaves",

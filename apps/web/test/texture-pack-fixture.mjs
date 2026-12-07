@@ -155,7 +155,7 @@ function fixturePng(name, item, color) {
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
 		else if (sunflowerHead) opaque = (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49;
 		else if (name === "waterlily") opaque = (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49 && (x < 9 || y > 5);
-		else if (name === "vine") opaque = (x + (y >> 2)) % 4 < 2;
+		else if (name === "vine" || name.startsWith("cave_vines_") || name.startsWith("pointed_dripstone_")) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (tallPlant) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
 		else if ((["short_grass", "fern", "deadbush", "short_dry_grass", "seagrass_short"].includes(name) || name.endsWith("_coral"))) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;

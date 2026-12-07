@@ -313,6 +313,46 @@ pub fn vine_state(face: usize) -> BlockState {
     VINE + (face - 2) as BlockState
 }
 
+pub fn pointed_dripstone_down() -> BlockState {
+    POINTED_DRIPSTONE
+}
+
+pub fn pointed_dripstone_up() -> BlockState {
+    POINTED_DRIPSTONE + 1
+}
+
+pub fn is_pointed_dripstone(state: BlockState) -> bool {
+    (POINTED_DRIPSTONE..POINTED_DRIPSTONE + 2).contains(&state)
+}
+
+/// `down` hangs from the block above. `up` stands on the block below.
+pub fn pointed_dripstone_supported(state: BlockState, support: BlockState) -> bool {
+    (state == pointed_dripstone_down() || state == pointed_dripstone_up())
+        && (occludes(support) || support == state)
+}
+
+pub fn cave_vine_body() -> BlockState {
+    CAVE_VINES
+}
+
+pub fn cave_vine_head() -> BlockState {
+    CAVE_VINES + 1
+}
+
+pub fn is_cave_vine(state: BlockState) -> bool {
+    (CAVE_VINES..CAVE_VINES + 2).contains(&state)
+}
+
+/// A new head may hang from a solid block or from either part of a cave vine.
+pub fn cave_vine_can_hang_from(above: BlockState) -> bool {
+    occludes(above) || is_cave_vine(above)
+}
+
+/// After placement, only a body or a solid block keeps the vine below.
+pub fn cave_vine_supported_by(above: BlockState) -> bool {
+    occludes(above) || above == cave_vine_body()
+}
+
 pub fn is_bed(state: BlockState) -> bool {
     bed_offset(state).is_some()
 }
@@ -596,6 +636,16 @@ pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
     if new == LILY_PAD {
         return old == AIR && below == WATER;
     }
+    if new == pointed_dripstone_up() {
+        return old == AIR && pointed_dripstone_supported(new, below);
+    }
+    if new == MOSS_CARPET {
+        return old == AIR && occludes(below);
+    }
+    // Down tips and cave vines need the block above, which this function cannot see.
+    if is_pointed_dripstone(new) || is_cave_vine(new) {
+        return false;
+    }
     if info(new).waterlogged {
         return new != KELP_PLANT && old == WATER && supports_waterlogged_plant(new, below);
     }
@@ -709,7 +759,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 317));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 332));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -747,7 +797,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 317));
+        assert_eq!((BED, COUNT), (86, 332));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

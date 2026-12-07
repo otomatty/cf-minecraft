@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 317);
+	assert.equal(registry.length, 332);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -437,6 +437,43 @@ test("vines face their clicked support and preserve facing when placed below a v
 	}
 });
 
+test("cave blocks predict dripstone direction, carpet support and vine growth", () => {
+	const down = id("pointed_dripstone[direction=down]");
+	const up = id("pointed_dripstone[direction=up]");
+	const carpet = id("moss_carpet");
+	const body = id("cave_vines[part=body]");
+	const head = id("cave_vines[part=head]");
+	const glass = id("glass");
+	assert.deepEqual(placementState(registry, down, hit(0), 0, world(stone, air, air)),
+		{ x: 0, y: -3, z: 0, state: down });
+	assert.deepEqual(placementState(registry, down, hit(0), 0, world(down, air, air)),
+		{ x: 0, y: -3, z: 0, state: down });
+	assert.deepEqual(placementState(registry, down, hit(1), 0, world(stone)),
+		{ x: 0, y: -1, z: 0, state: up });
+	assert.deepEqual(placementState(registry, up, hit(1), 0, world(up)),
+		{ x: 0, y: -1, z: 0, state: up });
+	assert.equal(placementState(registry, down, hit(2), 0, world(stone)), null);
+	assert.equal(placementState(registry, carpet, hit(1), 0, world(glass)), null);
+	assert.deepEqual(placementState(registry, carpet, hit(1), 0, world(stone)),
+		{ x: 0, y: -1, z: 0, state: carpet });
+	assert.deepEqual(registry[carpet].boxes, registry[id("lily_pad")].boxes);
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(stone, air, air)),
+		{ x: 0, y: -3, z: 0, state: head });
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(head, air, air)),
+		{ x: 0, y: -3, z: 0, state: head, upper: { x: 0, y: -2, z: 0, state: body } });
+	assert.deepEqual(placementState(registry, head, hit(0), 0, world(body, air, air)),
+		{ x: 0, y: -3, z: 0, state: head });
+	assert.equal(placementState(registry, head, hit(1), 0, world(stone)), null);
+	assert.equal(placementState(registry, head, hit(0), 0, world(glass, air, air)), null);
+	assert.equal(pickBlockItem(registry[down], core.itemRegistry())?.name, "pointed_dripstone");
+	assert.equal(pickBlockItem(registry[up], core.itemRegistry())?.name, "pointed_dripstone");
+	assert.equal(core.itemRegistry().find(item => item.name === "cave_vines"), undefined);
+	assert.equal(pickBlockItem(registry[head], core.itemRegistry()), undefined);
+	for (const texture of ["pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head"]) {
+		assert.ok(usesCutoutMips(gameTextureLayout(core), core.textureNames().indexOf(texture)), texture);
+	}
+});
+
 test("bed facing follows yaw and always returns the foot", () => {
 	const bed = id("bed");
 	const cases: [number, string][] = [
@@ -529,8 +566,8 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 473);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 217, requiredLimit: undefined });
+	assert.equal(count, 488);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 232, requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

@@ -1717,6 +1717,11 @@ impl Server {
                     self.place_bed(id, [x, y, z], state);
                     return;
                 }
+                if state == blocks::cave_vine_head()
+                    && self.get_block(x, y + 1, z) == Some(blocks::cave_vine_head())
+                {
+                    self.change_block_naturally([x, y + 1, z], blocks::cave_vine_body());
+                }
                 self.change_block(id, [x, y, z], state, true);
                 if tall_plant_lower {
                     self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
@@ -1863,6 +1868,7 @@ impl Server {
         self.schedule_fluid_neighbors([x, y, z], state);
         self.schedule_falling_blocks([x, y, z], state);
         self.check_plant_above([x, y, z], state, exploded);
+        self.check_hanging_below([x, y, z], exploded);
         self.check_vines_supported_by([x, y, z], state, exploded);
         self.check_torches_supported_by([x, y, z], exploded);
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
@@ -1883,6 +1889,23 @@ impl Server {
         self.world
             .get_block(x + dx, y, z + dz)
             .map(blocks::supports_vine)
+    }
+
+    fn check_hanging_below(&mut self, [x, y, z]: [i32; 3], exploded: bool) {
+        let Some(below) = self.world.get_block(x, y - 1, z) else {
+            return;
+        };
+        let above = self.world.get_block(x, y, z).unwrap_or(blocks::AIR);
+        let supported = if below == blocks::pointed_dripstone_down() {
+            blocks::pointed_dripstone_supported(below, above)
+        } else if blocks::is_cave_vine(below) {
+            blocks::cave_vine_supported_by(above)
+        } else {
+            return;
+        };
+        if !supported {
+            self.break_unsupported_block([x, y - 1, z], below, exploded);
+        }
     }
 
     fn check_vines_supported_by(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
@@ -2429,6 +2452,16 @@ impl Server {
                     return old == blocks::AIR
                         && (self.world.get_block(x, y + 1, z) == Some(state)
                             || self.vine_side_support([x, y, z], face) == Some(true));
+                }
+                if state == blocks::pointed_dripstone_down() {
+                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+                    return old == blocks::AIR && blocks::pointed_dripstone_supported(state, above);
+                }
+                if blocks::is_cave_vine(state) {
+                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+                    return old == blocks::AIR
+                        && state == blocks::cave_vine_head()
+                        && blocks::cave_vine_can_hang_from(above);
                 }
                 blocks::can_place(
                     old,
@@ -4415,6 +4448,124 @@ mod tests {
             assert_eq!(server.get_block(x, y + 2, z), Some(blocks::AIR));
             assert!(server.entities.is_empty());
         }
+    }
+
+    #[test]
+    fn cave_blocks_place_on_their_supports_and_fall_in_a_chain() {
+        let down = blocks::parse_state("pointed_dripstone[direction=down]").unwrap();
+        let up = blocks::parse_state("pointed_dripstone[direction=up]").unwrap();
+        let body = blocks::parse_state("cave_vines[part=body]").unwrap();
+        let head = blocks::parse_state("cave_vines[part=head]").unwrap();
+        let carpet = blocks::parse_state("moss_carpet").unwrap();
+        let drip_item = items::by_name("pointed_dripstone").unwrap();
+        let carpet_item = items::by_name("moss_carpet").unwrap();
+
+        let (mut s, [sx, y, z]) = survival();
+        let x = sx + 2;
+        s.clients.get_mut(&1).unwrap().inventory.add(drip_item, 16);
+        s.world.set_block(x, y + 3, z, blocks::STONE);
+        edit(&mut s, [x, y + 2, z + 1], down);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 1), Some(blocks::AIR));
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z], down);
+            s.tick();
+            assert_eq!(s.get_block(x, y + dy, z), Some(down));
+        }
+        s.world.set_block(x, y, z + 2, blocks::STONE);
+        edit(&mut s, [x, y + 1, z + 3], up);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 3), Some(blocks::AIR));
+        for dy in [1, 2, 3] {
+            edit(&mut s, [x, y + dy, z + 2], up);
+            s.tick();
+            assert_eq!(s.get_block(x, y + dy, z + 2), Some(up));
+        }
+        s.entities.clear();
+        s.change_block_naturally([x, y + 3, z], blocks::AIR);
+        for dy in 0..=2 {
+            assert_eq!(s.get_block(x, y + dy, z), Some(blocks::AIR));
+        }
+        assert_eq!(s.entities.len(), 3);
+        assert!(s
+            .entities
+            .values()
+            .all(|e| e.item == drip_item && e.count == 1));
+        s.entities.clear();
+        s.change_block_naturally([x, y, z + 2], blocks::AIR);
+        for dy in 1..=3 {
+            assert_eq!(s.get_block(x, y + dy, z + 2), Some(blocks::AIR));
+        }
+        assert_eq!(s.entities.len(), 3);
+        assert!(s
+            .entities
+            .values()
+            .all(|e| e.item == drip_item && e.count == 1));
+
+        s.world.set_block(x, y, z + 4, blocks::GLASS);
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(
+                0,
+                Some(Stack {
+                    item: carpet_item,
+                    count: 2,
+                    damage: 0,
+                }),
+            )
+            .unwrap();
+        edit(&mut s, [x, y + 1, z + 4], carpet);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(blocks::AIR));
+        s.world.set_block(x, y, z + 4, blocks::STONE);
+        edit(&mut s, [x, y + 1, z + 4], carpet);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(carpet));
+        s.entities.clear();
+        s.change_block_naturally([x, y, z + 4], blocks::AIR);
+        assert_eq!(s.get_block(x, y + 1, z + 4), Some(blocks::AIR));
+        assert_eq!(s.entities.len(), 1);
+        assert_eq!(s.entities.values().next().unwrap().item, carpet_item);
+
+        s.set_game_mode(GameMode::Creative);
+        s.world.set_block(x, y + 3, z + 5, blocks::STONE);
+        edit(&mut s, [x, y + 2, z + 5], body);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(blocks::AIR));
+        s.world.set_block(x, y + 3, z + 6, blocks::GLASS);
+        edit(&mut s, [x, y + 2, z + 6], head);
+        s.tick();
+        assert_eq!(s.get_block(x, y + 2, z + 6), Some(blocks::AIR));
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z + 5], head);
+            s.tick();
+        }
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y + 1, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y, z + 5), Some(head));
+        s.set_game_mode(GameMode::Survival);
+        s.entities.clear();
+        s.change_block_naturally([x, y + 3, z + 5], blocks::AIR);
+        for dy in 0..=2 {
+            assert_eq!(s.get_block(x, y + dy, z + 5), Some(blocks::AIR));
+        }
+        assert!(s.entities.is_empty());
+
+        s.set_game_mode(GameMode::Creative);
+        s.world.set_block(x, y + 3, z + 5, blocks::STONE);
+        for dy in [2, 1, 0] {
+            edit(&mut s, [x, y + dy, z + 5], head);
+            s.tick();
+        }
+        s.set_game_mode(GameMode::Survival);
+        s.entities.clear();
+        s.change_block_naturally([x, y + 1, z + 5], blocks::AIR);
+        assert_eq!(s.get_block(x, y + 2, z + 5), Some(body));
+        assert_eq!(s.get_block(x, y + 1, z + 5), Some(blocks::AIR));
+        assert_eq!(s.get_block(x, y, z + 5), Some(blocks::AIR));
+        assert!(s.entities.is_empty());
     }
 
     #[test]
