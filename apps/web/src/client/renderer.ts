@@ -20,7 +20,7 @@ import { leafTextures, tintedLeafTextures, vineTint } from "./block-tints.ts";
 import { flowerNames, isSapling } from "./placement.ts";
 import { quadCenters, sortSections, sortedQuadIndices, splitMeshLayers, updateTranslucentSort, type LayerCounts, type Point } from "./mesh-layers.ts";
 import { MAX_PARTICLES, particleVertices, type Particle } from "./particles.ts";
-import { skyState, lightmap } from "./sky.ts";
+import { DEFAULT_BRIGHTNESS, lightmap, skyState } from "./sky.ts";
 import { cloudMesh, CLOUD_TEXTURE_SIZE, CLOUD_VERTEX_FLOATS, visibleCloudTiles } from "./cloud-mesh.ts";
 import { MAX_PRECIPITATION_VERTICES, PRECIPITATION_VERTEX_FLOATS, PRECIPITATION_VERTICES_PER_DROP, precipitationVertices, type PrecipitationField } from "./precipitation.ts";
 import { type RayHit, MIN_Y, WORDS_PER_QUAD } from "./client-core.ts";
@@ -543,6 +543,7 @@ interface RendererOptions {
 
 export class Renderer {
 	readonly adapterInfo: string;
+	brightness = DEFAULT_BRIGHTNESS;
 	private readonly device: GPUDevice;
 	private readonly context: GPUCanvasContext;
 	private readonly canvas: HTMLCanvasElement;
@@ -1086,7 +1087,7 @@ export class Renderer {
 	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }): FrameStats {
 		this.resize();
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
-		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight), { bytesPerRow: 64 }, [16, 16]);
+		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight, this.brightness), { bytesPerRow: 64 }, [16, 16]);
 		const cloudFogEnd = Math.max(256, viewDistance * 16 * 2);
 		// Twice the fog radius covers the cloud volume through its entire fade, including diagonal views.
 		const far = Math.max((viewDistance + 2) * 16 * 2, cloudFogEnd * 2);

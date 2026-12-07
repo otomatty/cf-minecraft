@@ -937,9 +937,9 @@ async function main(): Promise<void> {
 		for (const [action, button] of bindingButtons) {
 			button.textContent = capturing === action ? "キーを押してください…" : keyLabel(settings.keys[action]);
 		}
-		for (const name of ["sensitivity", "fov"] as const) {
+		for (const name of ["sensitivity", "fov", "brightness"] as const) {
 			$<HTMLInputElement>(name).value = String(settings[name]);
-			$(name + "-value").textContent = `${settings[name]}${name === "sensitivity" ? "%" : "°"}`;
+			$(name + "-value").textContent = `${settings[name]}${name === "fov" ? "°" : "%"}`;
 		}
 		for (const channel of VOLUME_CONTROLS) {
 			$<HTMLInputElement>(`volume-${channel}`).value = String(settings.audio[channel]);
@@ -1071,7 +1071,7 @@ async function main(): Promise<void> {
 	$("controls-close").addEventListener("click", () => showMenuView("menu"));
 	$("settings-close").addEventListener("click", () => showMenuView("menu"));
 	$("settings-reset").addEventListener("click", () => { settings = defaultSettings(); capturing = null; persistSettings(); });
-	for (const name of ["sensitivity", "fov"] as const) {
+	for (const name of ["sensitivity", "fov", "brightness"] as const) {
 		$<HTMLInputElement>(name).addEventListener("input", event => {
 			settings[name] = Number((event.target as HTMLInputElement).value);
 			persistSettings();
@@ -2584,6 +2584,7 @@ async function main(): Promise<void> {
 				armor: core.armor.map(slot => slot ? armorSkins.get(slot.item) : undefined),
 			}];
 		}
+		renderer.brightness = settings.brightness;
 		frame = renderer.render(
 			view, viewDistance, target, fov, dayTime,
 			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, playersToDraw,

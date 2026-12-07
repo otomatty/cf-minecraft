@@ -38,9 +38,9 @@ test("old E bindings survive and inventory chooses the first free candidate", ()
 			const expected = { keys: { ...defaultSettings().keys, ...extra, forward: "KeyE", inventory }, sensitivity: 61, fov: 85 };
 			storage.setItem(key, JSON.stringify(withoutInventory(expected)));
 			const loaded = loadSettings(storage);
-			assert.deepEqual(loaded, { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
+			assert.deepEqual(loaded, { ...expected, brightness: 50, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 			assert.deepEqual(effectiveKeyConflicts(loaded), []);
-			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
+			assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), { ...expected, brightness: 50, audio: defaultSettings().audio, gamepad: defaultGamepadSettings() });
 		}
 	}
 });
@@ -148,6 +148,23 @@ test("settings round trip, including range endpoints", () => {
 		settings.keys.forward = "ArrowUp";
 		assert.equal(saveSettings(storage, settings), true);
 		assert.deepEqual(loadSettings(storage), settings);
+	}
+});
+test("brightness survives a settings round trip", () => {
+	const storage = memory();
+	for (const brightness of [0, 85, 100]) {
+		const settings = { ...defaultSettings(), brightness };
+		assert.equal(saveSettings(storage, settings), true);
+		assert.deepEqual(loadSettings(storage), settings);
+	}
+});
+test("missing or invalid brightness defaults to 50 while preserving other settings", () => {
+	const storage = memory();
+	const expected = { ...defaultSettings(), brightness: 50, sensitivity: 43, fov: 96, audio: { master: 50, effects: 76, music: 0 } };
+	expected.keys.forward = "ArrowUp";
+	for (const brightness of [-1, 101, "50", null, undefined]) {
+		storage.setItem(SETTINGS_KEY, JSON.stringify({ ...expected, brightness }));
+		assert.deepEqual(loadSettings(storage), expected);
 	}
 });
 test("corrupt, incomplete, out of range and duplicate saved data fall back", () => {
@@ -359,7 +376,7 @@ test("pre-audio settings preserve controls and get the default volumes", () => {
 	const old = { keys, sensitivity: 54, fov: 85 };
 	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
 	const loaded = loadSettings(storage);
-	assert.deepEqual(loaded, { ...old, audio: { master: 80, effects: 100, music: 60 }, gamepad: defaultGamepadSettings() });
+	assert.deepEqual(loaded, { ...old, brightness: 50, audio: { master: 80, effects: 100, music: 60 }, gamepad: defaultGamepadSettings() });
 	loaded.audio = { master: 50, effects: 76, music: 0 };
 	assert.equal(saveSettings(storage, loaded), true);
 	assert.deepEqual(loadSettings(storage), loaded);
@@ -381,7 +398,7 @@ test("pre-gamepad preferences keep custom controls and volumes when migrated", (
 		audio: { master: 50, effects: 76, music: 0 },
 	};
 	storage.setItem(SETTINGS_KEY, JSON.stringify(old));
-	const expected = { ...old, gamepad: defaultGamepadSettings() };
+	const expected = { ...old, brightness: 50, gamepad: defaultGamepadSettings() };
 	assert.deepEqual(loadSettings(storage), expected);
 	assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_KEY)!), expected);
 });
