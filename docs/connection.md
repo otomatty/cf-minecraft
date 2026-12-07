@@ -33,7 +33,7 @@ Hello は現在のプロトコル 44 を送る。生成方式 5 は既存のワ�
 | 41 | 道具の画面 8 種と `CartographyMap` を追加 |
 | 42 | 村人を `MobKind` 10 に追加し、`VillagerAppearance` を送る |
 | 43 | 村人の取引画面と `TradeOffers` を追加 |
-| 44 | 村人の出現・外見パケットに子供フラグを追加 |
+| 44 | 村人の外見パケット `VillagerAppearance` に子供フラグを追加 |
 
 サーバー WASM とホスト間の ABI は 14。生成方式 5 の指紋を返す `server_villages2_fingerprint` を追加した。
 

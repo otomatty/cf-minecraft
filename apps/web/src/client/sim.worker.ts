@@ -196,7 +196,9 @@ async function init(msg: Extract<WorkerRequest, { type: "init" }>): Promise<void
 	let spent: number[] = [];
 	tickTimer = setInterval(() => {
 		const due = pacer.due(performance.now());
-		for (let i = 0; i < due; i++) {
+		// Ticks can enqueue stored chunks faster than OPFS can read them. Let the
+		// save's read barrier drain the existing requests before ticking again.
+		for (let i = 0; i < due && !reads.flushing; i++) {
 			const start = performance.now();
 			pumpGeneration(c);
 			c.tick();

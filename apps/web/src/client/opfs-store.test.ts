@@ -409,14 +409,19 @@ test("the save barrier waits for in-flight and queued chunk reads", async () => 
 	const requests = [[5, 6] as const];
 	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
 	const active = reads.serve([[3, 4]], target);
+	assert.equal(reads.flushing, false);
+	const flush = reads.flush(target);
+	assert.equal(reads.flushing, true);
+	assert.equal(reads.flush(target), flush, "concurrent saves share the same read barrier");
 	let settled = false;
-	const snapshot = reads.flush(target).then(() => { settled = true; });
+	const snapshot = flush.then(() => { settled = true; });
 	await Promise.resolve();
 	assert.equal(settled, false);
 	assert.deepEqual(target.loaded, []);
 	release(newer);
 	await Promise.all([active, snapshot]);
 	assert.deepEqual(target.loaded, [[3, 4, newer], [5, 6, old]]);
+	assert.equal(reads.flushing, false);
 });
 
 test("a save with a failed chunk read can be retried without losing the pending request", async t => {
@@ -429,6 +434,7 @@ test("a save with a failed chunk read can be retried without losing the pending 
 	const requests = [[3, 4] as const];
 	const target = { ...readTarget(), takeRequests: () => requests.splice(0) };
 	await assert.rejects(reads.flush(target), /チャンクを読み込めない/);
+	assert.equal(reads.flushing, false);
 	assert.equal(reads.retrying, true);
 	assert.deepEqual(target.loaded, []);
 	available = true;

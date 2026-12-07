@@ -1,7 +1,7 @@
 // Runs the scripted scenario on every available host and compares the
 // fingerprints. A mismatch means the hosts would diverge in real play.
 //
-//   node tools/determinism.mjs [--seed 2026] [--ticks 600] [--edge http://localhost:5173] [--browsers chromium,firefox,webkit]
+//   node tools/determinism.mjs [--seed 2026] [--ticks 600] [--edge http://localhost:5173] [--browsers chromium,firefox,webkit] [--no-native]
 //
 // Hosts:
 //   native   target/release/native-server           (cargo build --release -p native-server)
@@ -112,7 +112,9 @@ const results = [];
 const run = promisify(execFile);
 
 const native = join(root, "target/release/native-server");
-if (existsSync(native)) {
+if (process.argv.includes("--no-native")) {
+	console.warn("skipped native: --no-native");
+} else if (existsSync(native)) {
 	const [scenario, probe, terrainProbe, terrain2Probe, villagesProbe, villages2Probe] = await Promise.all([
 		run(native, ["scenario", seed, String(ticks)], { encoding: "utf8" }),
 		run(native, ["noise", seed], { encoding: "utf8" }),

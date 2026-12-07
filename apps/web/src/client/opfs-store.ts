@@ -395,6 +395,7 @@ export class PendingChunkReads {
 	private readonly read: (cx: number, cz: number) => Promise<Uint8Array | null>;
 	private readonly pending = new Map<string, readonly [number, number]>();
 	private readonly active = new Map<string, Promise<void>>();
+	private flushInProgress: Promise<void> | null = null;
 
 	constructor(read: (cx: number, cz: number) => Promise<Uint8Array | null>) {
 		this.read = read;
@@ -404,8 +405,16 @@ export class PendingChunkReads {
 		return this.pending.size > 0;
 	}
 
+	get flushing(): boolean {
+		return this.flushInProgress !== null;
+	}
+
 	/** Resolve reads that may apply deferred chunk edits before the save snapshot. */
-	async flush(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
+	flush(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
+		return this.flushInProgress ??= this.flushReads(target).finally(() => { this.flushInProgress = null; });
+	}
+
+	private async flushReads(target: ChunkReadTarget & { takeRequests(): Array<readonly [number, number]> }): Promise<void> {
 		let retried = false;
 		while (true) {
 			if (this.active.size) {
