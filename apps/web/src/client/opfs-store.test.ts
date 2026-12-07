@@ -727,16 +727,20 @@ test("real WASM standalone compression uses the fixed native bytes and decodes e
 test("OPFS persists the requested generator for new worlds and keeps the saved choice", async () => {
 	const dir = new MemoryDirectory();
 	let store = await open(dir);
-	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2Villages);
+	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2VillagesV2);
 	dir.crash();
 	store = await open(dir);
-	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2Villages);
+	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2VillagesV2);
 	assert.equal((await store.readMeta())!.seed, "2026");
 	const legacy = new MemoryDirectory();
 	legacy.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42"})));
 	const oldStore = await open(legacy);
 	assert.equal((await oldStore.initializeMeta("7", parseGenerator(null))).generator, Generator.DebugHills);
 	assert.equal((await oldStore.readMeta())!.seed, "42");
+	const savedVillages = new MemoryDirectory();
+	savedVillages.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42", generator: 4})));
+	const villagesStore = await open(savedVillages);
+	assert.equal((await villagesStore.initializeMeta("7", parseGenerator(null))).generator, Generator.Terrain2Villages);
 	const freshFlat = await open(new MemoryDirectory());
 	assert.equal((await freshFlat.initializeMeta("1", Generator.Flat)).generator, Generator.Flat);
 	const freshTerrain = await open(new MemoryDirectory());

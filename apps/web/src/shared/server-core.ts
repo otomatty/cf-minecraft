@@ -50,10 +50,11 @@ interface ServerExports {
 	server_terrain_fingerprint(seed: bigint): bigint;
 	server_terrain2_fingerprint(seed: bigint): bigint;
 	server_villages_fingerprint(seed: bigint): bigint;
+	server_villages2_fingerprint(seed: bigint): bigint;
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
-export const SERVER_ABI_VERSION = 14;
+export const SERVER_ABI_VERSION = 15;
 
 // Matches MAX_SAVED_TICKS in crates/sim/src/weather.rs.
 const MAX_SAVED_WEATHER_TICKS = 20_000_000n;
@@ -65,8 +66,8 @@ export function parseWeather(value: unknown): bigint | null {
 	return ticks >= 1n && ticks <= MAX_SAVED_WEATHER_TICKS ? data : null;
 }
 
-export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4 } as const;
-export const DEFAULT_GENERATOR = Generator.Terrain2Villages;
+export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5 } as const;
+export const DEFAULT_GENERATOR = Generator.Terrain2VillagesV2;
 
 export function parseGenerator(value: string | null): number {
 	switch (value) {
@@ -75,12 +76,13 @@ export function parseGenerator(value: string | null): number {
 		case "terrain": return Generator.Terrain;
 		case "terrain2": return Generator.Terrain2;
 		case "villages": return Generator.Terrain2Villages;
+		case "villages2": return Generator.Terrain2VillagesV2;
 		default: return DEFAULT_GENERATOR;
 	}
 }
 
 export function isTerrainGenerator(generator: number | null): boolean {
-	return generator === Generator.Terrain || generator === Generator.Terrain2 || generator === Generator.Terrain2Villages;
+	return generator === Generator.Terrain || generator === Generator.Terrain2 || generator === Generator.Terrain2Villages || generator === Generator.Terrain2VillagesV2;
 }
 
 export interface PlayerSkin {
@@ -375,6 +377,10 @@ export class ServerCore {
 
 	villagesFingerprint(seed: bigint): string {
 		return hashToHex(this.x.server_villages_fingerprint(BigInt.asIntN(64, seed)));
+	}
+
+	villages2Fingerprint(seed: bigint): string {
+		return hashToHex(this.x.server_villages2_fingerprint(BigInt.asIntN(64, seed)));
 	}
 
 	noiseFingerprint(seed: bigint): string {

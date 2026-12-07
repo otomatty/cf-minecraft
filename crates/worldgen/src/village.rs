@@ -467,7 +467,7 @@ pub(crate) fn place(
 /// Village centers inside the inclusive rectangle, in region z/x order.
 /// A margin at the i32 limits is reserved for terrain and entrance queries.
 pub fn village_centers(seed: i64, x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<[i32; 3]> {
-    let terrain = TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap();
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2VillagesV2, seed).unwrap();
     let mut surface = terrain.surface_sampler();
     find_villages(
         &terrain,
@@ -495,14 +495,14 @@ pub struct VillagerSpawn {
 
 /// Each residence is assigned to the chunk containing its lower door block.
 pub fn village_villagers(seed: i64, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
-    let terrain = TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap();
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2VillagesV2, seed).unwrap();
     terrain.village_villagers(cx, cz)
 }
 
 impl TerrainGenerator {
-    /// Initial occupants owned by a newly generated Terrain2+Villages chunk.
+    /// Initial occupants owned by a newly generated Terrain2+Villages2 chunk.
     pub fn village_villagers(&self, cx: i32, cz: i32) -> Vec<VillagerSpawn> {
-        if self.generator() != Generator::Terrain2Villages {
+        if self.generator() != Generator::Terrain2VillagesV2 {
             return Vec::new();
         }
         let mut surface = self.surface_sampler();

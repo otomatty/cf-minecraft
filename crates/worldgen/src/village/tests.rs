@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use world::{blocks, HEIGHT, MIN_Y};
 
 fn village_terrain(seed: i64) -> TerrainGenerator {
-    TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap()
+    TerrainGenerator::for_generator(Generator::Terrain2VillagesV2, seed).unwrap()
 }
 
 #[test]

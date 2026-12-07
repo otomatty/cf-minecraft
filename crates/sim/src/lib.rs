@@ -2731,7 +2731,10 @@ impl Server {
     }
 
     fn fill_generated_chests(&mut self, chunk: &Chunk) {
-        if self.generator != Generator::Terrain2Villages {
+        if !matches!(
+            self.generator,
+            Generator::Terrain2Villages | Generator::Terrain2VillagesV2
+        ) {
             return;
         }
         let terrain = self.terrain.as_ref().unwrap();
@@ -5295,6 +5298,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
@@ -6911,6 +6915,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
@@ -6985,6 +6990,7 @@ mod tests {
             Generator::Terrain,
             Generator::Terrain2,
             Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
         ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
@@ -8538,10 +8544,17 @@ mod chest_server_tests {
 
     #[test]
     fn village_chests_are_filled_on_generation_and_restored_from_storage() {
+        for (generator, center, extent) in [
+            (Generator::Terrain2Villages, [469, 65, -626], 36),
+            (Generator::Terrain2VillagesV2, [-848, 61, -807], 40),
+        ] {
+            check_village_chests(generator, center, extent);
+        }
+    }
+
+    fn check_village_chests(generator: Generator, [x, _, z]: [i32; 3], extent: i32) {
         let seed = 2026;
-        let mut server = Server::new(seed, Generator::Terrain2Villages);
-        let [x, _, z] = [-848_i32, 61, -807_i32];
-        let extent = 40;
+        let mut server = Server::new(seed, generator);
         let (cx, cz) = ((z - extent).div_euclid(16)..=(z + extent).div_euclid(16))
             .flat_map(|cz| {
                 ((x - extent).div_euclid(16)..=(x + extent).div_euclid(16)).map(move |cx| (cx, cz))
@@ -8556,7 +8569,29 @@ mod chest_server_tests {
             server.get_block(pos[0], pos[1], pos[2]),
             Some(blocks::CHEST)
         );
-        let loot = worldgen::chest_loot(seed, pos);
+        let loot = server.terrain.as_ref().unwrap().chest_loot(pos);
+        if generator == Generator::Terrain2Villages {
+            assert_eq!(pos, [460, 64, -644]);
+            assert_eq!(
+                loot,
+                [
+                    (0, "wheat", 7),
+                    (1, "apple", 1),
+                    (3, "bread", 1),
+                    (15, "torch", 2),
+                    (24, "wheat_seeds", 2),
+                    (26, "carrot", 2),
+                ]
+            );
+            assert!(blocks::is_bed(server.get_block(460, 64, -645).unwrap()));
+            assert!(server.mobs.is_empty());
+        } else {
+            assert_eq!(pos, [-813, 63, -835]);
+            assert_eq!(
+                loot,
+                [(2, "feather", 2), (6, "arrow", 12), (22, "stick", 8)]
+            );
+        }
         assert!((3..=6).contains(&loot.len()));
         assert_eq!(slots.iter().flatten().count(), loot.len());
         for (slot, name, count) in loot {
@@ -8571,21 +8606,24 @@ mod chest_server_tests {
         }
 
         let raw = server.world.chunks[&(cx, cz)].to_bytes();
-        let mut worker_host = Server::new(seed, Generator::Terrain2Villages);
+        let mut worker_host = Server::new(seed, generator);
         worker_host.set_external_generation(1);
         assert!(!worker_host.ensure_chunk((cx, cz)));
         assert_eq!(worker_host.take_generation_requests(), vec![(cx, cz)]);
         assert!(worker_host.deliver_generated(cx, cz, &raw));
         assert_eq!(worker_host.chests, server.chests);
+        if generator == Generator::Terrain2Villages {
+            assert!(worker_host.mobs.is_empty());
+        }
 
         server.container_changed(pos, Screen::Chest { pos });
         let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
         assert_eq!((saved_cx, saved_cz), (cx, cz));
-        let mut restored = Server::new(seed, Generator::Terrain2Villages);
+        let mut restored = Server::new(seed, generator);
         assert!(restored.load_chunk(cx, cz, &saved));
         assert_eq!(restored.chests, server.chests);
 
-        let mut without_saved_loot = Server::new(seed, Generator::Terrain2Villages);
+        let mut without_saved_loot = Server::new(seed, generator);
         assert!(without_saved_loot.load_chunk(cx, cz, &raw));
         assert!(without_saved_loot.chests.is_empty());
 

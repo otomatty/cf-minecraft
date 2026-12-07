@@ -5,7 +5,7 @@ use world::{
     blocks, BlockState, Chunk, Fnv64, Section, HEIGHT, MIN_Y,
 };
 
-use crate::{column_hash, lattice, Generator};
+use crate::{column_hash, lattice, structures::VillagePlan, village, village_v1, Generator};
 
 pub const SEA_LEVEL: i32 = 56;
 pub(crate) const CELL_XZ: i32 = 4;
@@ -75,7 +75,7 @@ pub struct TerrainGenerator {
     temperature: Fbm,
     humidity: Fbm,
     version: Version,
-    villages: bool,
+    generator: Generator,
 }
 
 // Keep V1 inline so preparing a legacy generator does not add an allocation.
@@ -544,32 +544,30 @@ impl TerrainGenerator {
             temperature: field(seed, 0xa197_854b_32cd_601e, 2),
             humidity: field(seed, 0x732e_b190_4ac5_d86f, 3),
             version: Version::V1(NoiseV1::new(seed)),
-            villages: false,
+            generator: Generator::Terrain,
         }
     }
 
     pub fn for_generator(gen: Generator, seed: i64) -> Option<Self> {
         match gen {
             Generator::Terrain => Some(Self::new(seed)),
-            Generator::Terrain2 | Generator::Terrain2Villages => Some(Self {
-                seed,
-                caves: crate::caves::Caves::new(seed),
-                village_layouts: Default::default(),
-                temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
-                humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
-                version: Version::V2(Box::new(NoiseV2::new(seed))),
-                villages: gen == Generator::Terrain2Villages,
-            }),
+            Generator::Terrain2 | Generator::Terrain2Villages | Generator::Terrain2VillagesV2 => {
+                Some(Self {
+                    seed,
+                    caves: crate::caves::Caves::new(seed),
+                    village_layouts: Default::default(),
+                    temperature: field(seed, 0x9216_d5d9_8979_fb1b, 2),
+                    humidity: field(seed, 0xd131_0ba6_98df_b5ac, 3),
+                    version: Version::V2(Box::new(NoiseV2::new(seed))),
+                    generator: gen,
+                })
+            }
             _ => None,
         }
     }
 
     pub fn generator(&self) -> Generator {
-        match self.version {
-            Version::V1(_) => Generator::Terrain,
-            Version::V2(_) if self.villages => Generator::Terrain2Villages,
-            Version::V2(_) => Generator::Terrain2,
-        }
+        self.generator
     }
 
     pub(crate) fn biome_generator(&self) -> u8 {
@@ -1031,11 +1029,10 @@ impl TerrainGenerator {
         if ores && v2 {
             Self::place_emeralds(self.seed, &mut chunk, &heights, &biomes);
         }
-        let structures = self.villages && matches!(decorate, Decoration::All);
-        let villages = if structures {
-            crate::structures::plan(self, cx, cz, &mut surface)
+        let villages = if matches!(decorate, Decoration::All) {
+            VillagePlan::for_chunk(self, cx, cz, &mut surface)
         } else {
-            Vec::new()
+            VillagePlan::None
         };
         if v2 && decorate.enabled() {
             self.raise_pillars(&mut chunk, &entrances, &villages, &mut surface);
@@ -1047,20 +1044,14 @@ impl TerrainGenerator {
                 cz,
                 &entrances,
                 |x, z| surface(cx * 16 + x, cz * 16 + z),
-                |x, z| {
-                    villages
-                        .iter()
-                        .any(|village| village.clears_tree_root(x, z))
-                },
+                |x, z| villages.clears_tree_root(x, z),
             );
         }
         if v2 && decorate.enabled() {
             self.grow_huge_mushrooms(&mut chunk, &entrances, &villages, &mut surface);
             self.plant_ground_cover(&mut chunk, &heights, &biomes, &villages);
         }
-        if structures {
-            crate::structures::place(self, &villages, &mut chunk, cx, cz, &mut surface);
-        }
+        villages.place(self, &mut chunk, cx, cz, &mut surface);
         chunk
     }
 
@@ -1102,7 +1093,7 @@ impl TerrainGenerator {
         &self,
         chunk: &mut Chunk,
         entrances: &[crate::entrances::Entrance],
-        villages: &[crate::village::Village],
+        villages: &VillagePlan,
         surface: &mut impl FnMut(i32, i32) -> i32,
     ) {
         let Version::V2(noise) = &self.version else {
@@ -1154,7 +1145,7 @@ impl TerrainGenerator {
                 let radius = pick(p.radius, h >> 20);
                 // The plan's halo covers the village extent plus the pillar's
                 // diameter, so all chunks agree whether to omit the pillar.
-                if villages.iter().any(|v| v.overlaps_decoration(x, z, radius)) {
+                if villages.overlaps_decoration(x, z, radius) {
                     continue;
                 }
                 let band_offset = if p.block.is_none() {
@@ -1222,7 +1213,7 @@ impl TerrainGenerator {
         &self,
         chunk: &mut Chunk,
         entrances: &[crate::entrances::Entrance],
-        villages: &[crate::village::Village],
+        villages: &VillagePlan,
         surface: &mut impl FnMut(i32, i32) -> i32,
     ) {
         let max_chance = biomes::iter_for(3)
@@ -1251,7 +1242,7 @@ impl TerrainGenerator {
                 }
                 // Use the entire cap footprint. The village plan covers the
                 // cap's diameter beyond the village bounds in every chunk.
-                if villages.iter().any(|v| v.overlaps_decoration(x, z, radius)) {
+                if villages.overlaps_decoration(x, z, radius) {
                     continue;
                 }
                 let top = surface(x, z);
@@ -1317,7 +1308,7 @@ impl TerrainGenerator {
         chunk: &mut Chunk,
         heights: &[[i32; 18]; 18],
         biomes: &[[BiomeId; 16]; 16],
-        villages: &[crate::village::Village],
+        villages: &VillagePlan,
     ) {
         for (z, row) in biomes.iter().enumerate() {
             for (x, &biome) in row.iter().enumerate() {
@@ -1352,9 +1343,7 @@ impl TerrainGenerator {
                             if blocks::tall_plant_is_upper(state) == Some(false) {
                                 if top + 2 >= MIN_Y + HEIGHT
                                     || chunk.get(x, top + 2, z) != blocks::AIR
-                                    || villages
-                                        .iter()
-                                        .any(|v| v.overlaps_decoration(wx as i32, wz as i32, 0))
+                                    || villages.overlaps_decoration(wx as i32, wz as i32, 0)
                                 {
                                     break;
                                 }
@@ -1488,9 +1477,14 @@ pub fn terrain2_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap())
 }
 
-/// FNV-1a of Terrain2 with villages, including the nearest village.
+/// FNV-1a of generator 4, including the nearest #150 village.
 pub fn villages_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap())
+}
+
+/// FNV-1a of generator 5, including the nearest redesigned village.
+pub fn villages2_fingerprint(seed: i64) -> u64 {
+    fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2VillagesV2, seed).unwrap())
 }
 
 fn fingerprint(terrain: &TerrainGenerator) -> u64 {
@@ -1513,14 +1507,17 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
             probes.push(entrance);
         }
     }
-    if terrain.villages {
-        if let Some([x, _, z]) = crate::village::nearest_village(terrain) {
-            let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
-            for dz in -2_i32..=2 {
-                for dx in -2_i32..=2 {
-                    if (dx.abs() + dz.abs() <= 2) && !probes.contains(&(cx + dx, cz + dz)) {
-                        probes.push((cx + dx, cz + dz));
-                    }
+    let nearest = match terrain.generator() {
+        Generator::Terrain2Villages => village_v1::nearest_village(terrain),
+        Generator::Terrain2VillagesV2 => village::nearest_village(terrain),
+        _ => None,
+    };
+    if let Some([x, _, z]) = nearest {
+        let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
+        for dz in -2_i32..=2 {
+            for dx in -2_i32..=2 {
+                if dx.abs() + dz.abs() <= 2 && !probes.contains(&(cx + dx, cz + dz)) {
+                    probes.push((cx + dx, cz + dz));
                 }
             }
         }
@@ -1569,10 +1566,14 @@ mod tests {
         assert_eq!(t.generator(), gen);
         let with_villages = Generator::from_id(4);
         assert_eq!(with_villages, Generator::Terrain2Villages);
-        assert_eq!(Generator::default(), with_villages);
-        assert!(with_villages.is_terrain());
-        let village_terrain = TerrainGenerator::for_generator(with_villages, 2026).unwrap();
-        assert_eq!(village_terrain.generator(), with_villages);
+        let with_villages2 = Generator::from_id(5);
+        assert_eq!(with_villages2, Generator::Terrain2VillagesV2);
+        assert_eq!(Generator::default(), with_villages2);
+        for generator in [with_villages, with_villages2] {
+            assert!(generator.is_terrain());
+            let village_terrain = TerrainGenerator::for_generator(generator, 2026).unwrap();
+            assert_eq!(village_terrain.generator(), generator);
+        }
         assert_eq!(TerrainGenerator::new(2026).generator(), Generator::Terrain);
         assert_eq!(Generator::from_id(u32::MAX), Generator::DebugHills);
         for gen in [Generator::Flat, Generator::DebugHills] {
@@ -1586,14 +1587,18 @@ mod tests {
             assert_ne!(chunk, generate(gen, 2027, cx, cz));
             let cells = crate::biome_cells(gen, 2026, cx, cz);
             assert_eq!(cells, t.biome_cells(cx, cz));
-            assert_eq!(cells, crate::biome_cells(with_villages, 2026, cx, cz));
+            for generator in [with_villages, with_villages2] {
+                assert_eq!(cells, crate::biome_cells(generator, 2026, cx, cz));
+            }
             for (i, id) in cells.into_iter().enumerate() {
                 let x = cx * 16 + (i % 4) as i32 * 4 + 2;
                 let z = cz * 16 + (i / 4) as i32 * 4 + 2;
                 assert_eq!(id, crate::biome_at(gen, 2026, x, z));
                 assert_eq!(surface_y(gen, 2026, x, z), t.surface_y(x, z));
-                assert_eq!(id, crate::biome_at(with_villages, 2026, x, z));
-                assert_eq!(surface_y(with_villages, 2026, x, z), t.surface_y(x, z));
+                for generator in [with_villages, with_villages2] {
+                    assert_eq!(id, crate::biome_at(generator, 2026, x, z));
+                    assert_eq!(surface_y(generator, 2026, x, z), t.surface_y(x, z));
+                }
             }
         }
 
@@ -1973,9 +1978,24 @@ mod tests {
     #[test]
     fn terrain2_omits_whole_pillars_that_overlap_villages() {
         let t = terrain2(0);
-        let (cx, cz) = (141, -140);
+        let (cx, cz) = (186, -185);
         let without_village = t.generate(cx, cz);
         let with_village = generate(Generator::Terrain2Villages, 0, cx, cz);
+        // The village at (3006, -2918) begins at z = -2954. This spire
+        // touches the boundary and also extends two blocks outside it.
+        for z in -2956..=-2954 {
+            let (lx, lz) = ((2988 - cx * 16) as usize, (z - cz * 16) as usize);
+            assert_eq!(without_village.get(lx, 64, lz), blocks::BROWN_TERRACOTTA);
+            assert_eq!(with_village.get(lx, 64, lz), blocks::AIR);
+        }
+    }
+
+    #[test]
+    fn villages2_omits_whole_pillars_that_overlap_villages() {
+        let t = terrain2(0);
+        let (cx, cz) = (141, -140);
+        let without_village = t.generate(cx, cz);
+        let with_village = generate(Generator::Terrain2VillagesV2, 0, cx, cz);
         // The large village at (2203, -2162) begins at z = -2234.
         // Only the southern edge of this pillar touches its boundary.
         for z in -2238..=-2234 {
@@ -2050,6 +2070,32 @@ mod tests {
         let t = terrain2(2026);
         let probes: [([i32; 3], &[BlockState]); 3] = [
             (
+                [2502, 64, -8177],
+                &[blocks::ROSE_BUSH, blocks::ROSE_BUSH + 1][..],
+            ),
+            ([2569, 79, -6990], &[blocks::MOSSY_COBBLESTONE][..]),
+            // The cap reaches the village at (2603, -4513), but this
+            // part lies outside its boundary at z = -4549.
+            ([2609, 73, -4551], &[blocks::RED_MUSHROOM_BLOCK][..]),
+        ];
+        for ([x, y, z], states) in probes {
+            let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
+            let (lx, lz) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
+            let without_village = t.generate(cx, cz);
+            let with_village = generate(Generator::Terrain2Villages, 2026, cx, cz);
+            for (dy, &state) in states.iter().enumerate() {
+                let y = y + dy as i32;
+                assert_eq!(without_village.get(lx, y, lz), state, "({x}, {y}, {z})");
+                assert_eq!(with_village.get(lx, y, lz), blocks::AIR, "({x}, {y}, {z})");
+            }
+        }
+    }
+
+    #[test]
+    fn villages2_omits_stage_two_decorations_that_overlap_villages() {
+        let t = terrain2(2026);
+        let probes: [([i32; 3], &[BlockState]); 3] = [
+            (
                 [1086, 62, 2298],
                 &[blocks::ROSE_BUSH, blocks::ROSE_BUSH + 1][..],
             ),
@@ -2062,7 +2108,7 @@ mod tests {
             let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
             let (lx, lz) = (x.rem_euclid(16) as usize, z.rem_euclid(16) as usize);
             let without_village = t.generate(cx, cz);
-            let with_village = generate(Generator::Terrain2Villages, 2026, cx, cz);
+            let with_village = generate(Generator::Terrain2VillagesV2, 2026, cx, cz);
             for (dy, &state) in states.iter().enumerate() {
                 let y = y + dy as i32;
                 assert_eq!(without_village.get(lx, y, lz), state, "({x}, {y}, {z})");
@@ -2294,7 +2340,7 @@ mod tests {
                     }
                 }
             }
-            t.plant_ground_cover(&mut chunk, &[[top; 18]; 18], &biomes, &[]);
+            t.plant_ground_cover(&mut chunk, &[[top; 18]; 18], &biomes, &VillagePlan::None);
             chunk
         };
         let max_y = MIN_Y + HEIGHT - 1;
@@ -2324,7 +2370,12 @@ mod tests {
 
     #[test]
     fn villages_reference_fingerprint() {
-        assert_eq!(villages_fingerprint(2026), 0x5c47096ef4522f1e);
+        assert_eq!(villages_fingerprint(2026), 0xfe2a16c472f239fe);
+    }
+
+    #[test]
+    fn villages2_reference_fingerprint() {
+        assert_eq!(villages2_fingerprint(2026), 0x5c47096ef4522f1e);
     }
 
     fn underground_at(caves: &Caves, x: i32, z: i32) -> world::BlockState {
@@ -2375,7 +2426,7 @@ mod tests {
         assert_eq!(Generator::from_id(0), Generator::Flat);
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
-        for id in [5, 99, u32::MAX] {
+        for id in [6, 99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));

@@ -174,7 +174,7 @@ pub extern "C" fn client_abi_version() -> u32 {
 pub extern "C" fn client_cartography_map(generator: u32, x: i32, z: i32) -> usize {
     let st = state();
     st.out.clear();
-    if generator > 4 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+    if generator > 5 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
         return 0;
     }
     let generator = Generator::from_id(generator);
@@ -2948,6 +2948,7 @@ mod tests {
                     Generator::Terrain,
                     Generator::Terrain2,
                     Generator::Terrain2Villages,
+                    Generator::Terrain2VillagesV2,
                 ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
