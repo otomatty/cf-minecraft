@@ -2569,3 +2569,26 @@ test("DO writes an unfinished burst when the tick loop stops", async t => {
 	assert.equal(bursts().length, 1);
 });
 
+test("DO counts chunks loaded by the tick that stops the loop", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const writeDataPoint = t.mock.fn((_point: AnalyticsEngineDataPoint) => {});
+	const f = fixture(t, false, false, { writeDataPoint });
+	delete f.world.ensureCore;
+	delete f.world.startTicking;
+	f.world.env.GEN_OFFLOAD = "0";
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	assert.equal((await f.join("dev:player")).status, 101);
+	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+	f.world.core.packet(1, client.encodeHello(2));
+	now += 50;
+	// A tick that ran without onTimer observing it, as when step() stops the loop.
+	f.world.step();
+	assert.ok(f.world.core.loadedChunks > 0);
+	const bursts = () => writeDataPoint.mock.calls.map(call => call.arguments[0]).filter(point => point.blobs?.[2] === "burst");
+	f.world.stopTicking();
+	assert.equal(bursts().length, 1);
+	assert.equal(bursts()[0].doubles[2], f.world.core.loadedChunks);
+});
+

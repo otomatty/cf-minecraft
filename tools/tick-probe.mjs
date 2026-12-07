@@ -175,13 +175,18 @@ async function load() {
 	// server's generation queue to drain, and for silence to hold across the
 	// metrics request (chunks queued for sending can still arrive meanwhile).
 	let server;
+	const checkDeadline = (pending) => {
+		if (remaining() === 0) throw new Error(`timed out with ${pending ?? "unknown"} generation request(s) pending`);
+	};
 	for (;;) {
+		checkDeadline();
 		await waitFor(settled, "chunks to settle", remaining());
+		checkDeadline();
 		server = await metrics(remaining());
 		const pending = (server.generation?.inFlight ?? 0) + (server.generation?.queued ?? 0);
+		checkDeadline(pending);
 		if (pending === 0 && settled()) break;
-		if (remaining() === 0) throw new Error(`timed out with ${pending} generation request(s) pending`);
-		await sleep(200);
+		await sleep(Math.min(200, remaining()));
 	}
 	for (const p of all) p.ws.close();
 

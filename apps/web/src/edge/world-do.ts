@@ -813,6 +813,9 @@ export class WorldDO extends DurableObject<Env> {
 		clearInterval(this.timer);
 		this.timer = null;
 		this.lastMetrics = this.loopMetrics();
+		// The tick that stops the loop runs before onTimer observes it.
+		const pacer = this.pacer;
+		if (pacer) this.observeBurst(Date.now(), pacer.gaps.at(-1) ?? 0, pacer.skipped);
 		this.pacer = null;
 		// Record a load that was still in progress when the loop stopped.
 		const burst = this.bursts?.flush();
