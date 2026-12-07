@@ -73,6 +73,15 @@ const featuredColors = {
 	moss_block: [89, 115, 46], calcite: [223, 222, 212], tuff: [109, 112, 100],
 	fern: [171, 171, 171], deadbush: [126, 88, 41], short_dry_grass: [176, 143, 75],
 	mushroom_brown: [143, 105, 77], mushroom_red: [202, 46, 42],
+	blue_ice: [116, 168, 253], emerald_ore: [23, 221, 98],
+	sunflower_bottom: [87, 128, 53], sunflower_top: [105, 147, 62],
+	sunflower_front: [233, 182, 38], sunflower_back: [105, 147, 62],
+	tall_grass_bottom: [142, 142, 142], tall_grass_top: [184, 184, 184],
+	large_fern_bottom: [128, 128, 128], large_fern_top: [168, 168, 168],
+	rose_bush_bottom: [77, 113, 51], rose_bush_top: [192, 42, 61],
+	mycelium_top: [108, 91, 110], mycelium_side: [120, 94, 76],
+	mushroom_block_skin_red: [188, 47, 45], mushroom_block_skin_brown: [152, 116, 83],
+	mushroom_block_skin_stem: [193, 180, 161],
 	grass_path_top: [156, 122, 72], grass_path_side: [132, 99, 61], bookshelf: [153, 103, 62],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
@@ -80,6 +89,7 @@ const featuredColors = {
 	lava: [242, 95, 22],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
+const mushroomBlockVariants = ["skin_brown", "skin_red", "inside", "skin_stem"].map(part => "mushroom_block_" + part);
 const toolMaterials = ["wood", "stone", "iron", "gold", "diamond", "netherite", "copper"];
 const cropItemPaths = {
 	baked_potato: "potato_baked", beetroot_seeds: "seeds_beetroot",
@@ -119,7 +129,9 @@ function fixturePng(name, item, color) {
 	const stage = ["wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe"].indexOf(name);
 	const cropAge = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name)?.[2];
 	const stem = name.endsWith("_stem_disconnected");
-	const flower = flowerNames.has(name);
+	const flower = flowerNames.has(name) || name === "rose_bush_top";
+	const sunflowerHead = name === "sunflower_front" || name === "sunflower_back";
+	const tallPlant = /^(sunflower|tall_grass|large_fern|rose_bush)_(bottom|top)$/.test(name);
 	const leaves = leafTextures.includes(name);
 	const denseLeaf = leaves && name.endsWith("_dense");
 	const frameShades = water ? [0, 36, -20] : [0];
@@ -140,6 +152,8 @@ function fixturePng(name, item, color) {
 			opaque = x === 0 || x === 15 || y === 0 || y === 15 || Math.abs(x - y) <= 1;
 		}
 		else if (flower || isSapling(name)) opaque = (y < 8 && Math.abs(x - 7) + Math.abs(y - 4) < 6) || (y >= 7 && x >= 7 && x <= 8);
+		else if (sunflowerHead) opaque = (x - 7.5) ** 2 + (y - 7.5) ** 2 < 49;
+		else if (tallPlant) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
 		else if (["short_grass", "fern", "deadbush", "short_dry_grass"].includes(name)) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (name === "mushroom_brown" || name === "mushroom_red") opaque = (y >= 7 && y <= 10 && x >= 3 && x <= 12) || (y > 10 && x >= 7 && x <= 8);
@@ -513,8 +527,25 @@ export function fixtureEntityEntries() {
 		entries.push(["resource_pack/models/entity/" + (name === "bat" ? "bat_v2" : "fixture_" + name) + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
 		const geometry = base ? { default: id, sheared: base } : { default: id };
+		const textures = { [name === "villager" ? "base" : "default"]: texture };
+		if (name === "villager") {
+			geometry.baby = "geometry.villager.baby";
+			textures.baby_base = "textures/entity/villager2/villager_baby";
+			const babyBones = [
+				{ name: "body", pivot: [0, 5, 0], cubes: [{ origin: [-2, 5, -1], size: [4, 4, 2], uv: [0, 0] }] },
+				{ name: "head", parent: "body", pivot: [0, 9, 0], cubes: [{ origin: [-3, 9, -3], size: [6, 6, 6], uv: [0, 8] }] },
+				...[-1, 1].map((x, i) => ({ name: `leg${i}`, parent: "body", pivot: [x, 5, 0],
+					cubes: [{ origin: [x - 1, 0, -1], size: [2, 5, 2], uv: [0, 22] }] })),
+			];
+			entries.push(["resource_pack/models/entity/fixture_villager_baby.geo.json", JSON.stringify({
+				"minecraft:geometry": [{
+					description: { identifier: geometry.baby, texture_width: 32, texture_height: 32 }, bones: babyBones,
+				}],
+			})]);
+			entries.push(["resource_pack/" + textures.baby_base + ".png", rgbaPng(32, 32, () => [147, 110, 80, 255])]);
+		}
 		if (name !== "alex") entries.push(["resource_pack/entity/" + (name === "villager" ? "villager_v2" : name) + ".entity.json", "// Original test entity\n" + JSON.stringify({
-			"minecraft:client_entity": { description: { textures: { [name === "villager" ? "base" : "default"]: texture }, geometry } },
+			"minecraft:client_entity": { description: { textures, geometry } },
 		})]);
 		const skinBones = base ? [...fixtureModels.sheared[2], ...originalBones] : originalBones;
 		const pixels = fixtureSkin(name, width, height, skinBones);
@@ -526,6 +557,8 @@ export function fixtureEntityEntries() {
 		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
 		entries.push([path + ".png", rgbaPng(64, 64, (x, y) =>
 			x < 28 && y >= 38 && y < 62 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
+		entries.push([path + "_baby.png", rgbaPng(32, 32, (x, y) =>
+			x < 12 && y < 6 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
 	}
 	for (const [index, key] of villagerProfessionAssets.entries()) {
 		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
@@ -548,11 +581,11 @@ export function fixtureEffects() {
 		if (y >= 16) return [85 + Math.floor(x / 8) * 35, 175, 238, 255];
 		return Array(3).fill(fixtureSmokeShades[(u + v + Math.floor(x / 8)) % 3]).concat(255);
 	});
-	const particle = uv => JSON.stringify({
+	const particle = (uv, sheetPath = texture, width = 32, height = 32) => JSON.stringify({
 		particle_effect: {
-			description: { basic_render_parameters: { texture } },
+			description: { basic_render_parameters: { texture: sheetPath } },
 			components: { "minecraft:particle_appearance_billboard": {
-				uv: { texture_width: 32, texture_height: 32, ...uv },
+				uv: { texture_width: width, texture_height: height, ...uv },
 			} },
 		},
 	});
@@ -577,6 +610,9 @@ export function fixtureEffects() {
 		["resource_pack/particles/lava_particle.json", particle(cell(16, 24))],
 		["resource_pack/particles/explosion_death.json", particle(flipbook([0, 8], [8, 0]))],
 		["resource_pack/particles/basic_bubble.json", particle(cell(24, 24))],
+		["resource_pack/textures/particle/particles.png", rgbaPng(128, 128, (x, y) =>
+			x < 8 && y >= 40 && y < 48 ? [218, 46, 86, 255] : [0, 0, 0, 0])],
+		["resource_pack/particles/heart.json", particle(cell(0, 40), "textures/particle/particles", 128, 128)],
 	];
 }
 
@@ -628,6 +664,13 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
 		const crop = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name);
 		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);
+		if (name === "sunflower_front" || name === "sunflower_back") {
+			const paths = ["front", "back"].map(side => folder + `double_plant_sunflower_${side}`);
+			terrain.sunflower_additional ??= { textures: paths };
+			const path = paths[name === "sunflower_front" ? 0 : 1];
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, false, colors[name])]);
+			continue;
+		}
 		if (item && name === "ink_sac") {
 			const path = folder + "dye_powder_black";
 			items.dye_powder ??= { textures: dyePowderVariants.map(value => folder + "dye_powder_" + value) };
@@ -679,6 +722,8 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			images.push(["resource_pack/" + path + "_hanging.png", fixturePng(name, false, [105, 81, 44])]);
 		} else if (chestFaces.includes(name)) {
 			terrain.chest_inventory ??= { textures: chestFaces.map(face => folder + face) };
+		} else if (mushroomBlockVariants.includes(name)) {
+			terrain.mushroom_block ??= { textures: mushroomBlockVariants.map(variant => folder + variant) };
 		} else if (newTool) {
 			const tool = newTool[2];
 			items[tool] ??= { textures: toolMaterials.map(material => `${folder}${material}_${tool}`) };

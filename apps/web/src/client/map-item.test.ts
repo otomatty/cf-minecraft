@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applyMapData, decodeMapData } from "./map-item.ts";
 
-const header = [0x25, 0x12, 0x34, 0xff, 0xff, 0xfe, 0xdc, 0x01, 0x23, 0x45, 0x67];
+const header = [0x26, 0x12, 0x34, 0xff, 0xff, 0xfe, 0xdc, 0x01, 0x23, 0x45, 0x67];
 
 test("MapData decodes big-endian and signed coordinates from a packet view", () => {
 	const data = Uint8Array.of(99, ...header, 126, 127, 2, 1, 7, 127, 99).subarray(1, -1);
@@ -15,7 +15,7 @@ test("MapData decodes big-endian and signed coordinates from a packet view", () 
 test("MapData rejects malformed headers, dimensions and payloads", () => {
 	for (const data of [
 		header, [0x24, ...header.slice(1), 0, 0, 1, 1, 1],
-		[0x25, 0, 0, ...header.slice(3), 0, 0, 1, 1, 1],
+		[0x26, 0, 0, ...header.slice(3), 0, 0, 1, 1, 1],
 		[...header, 0, 0, 0, 1], [...header, 0, 0, 1, 0],
 		[...header, 127, 0, 2, 1, 1, 2], [...header, 0, 128, 1, 1, 1],
 		[...header, 0, 0, 2, 1, 1], [...header, 0, 0, 1, 1, 1, 2],

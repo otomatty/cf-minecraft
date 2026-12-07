@@ -6,7 +6,7 @@
 //! (`client_mesh_ptr`).
 
 use std::cell::UnsafeCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mesher::{padded_index, PADDED_LEN};
 use protocol::{
@@ -41,6 +41,11 @@ struct MobEntity {
     sheared: bool,
     profession: VillagerProfession,
     villager_biome: VillagerBiome,
+    baby: bool,
+}
+struct VillagerHearts {
+    id: u32,
+    pos: [f64; 3],
 }
 struct EggEntity {
     pos: [f64; 3],
@@ -70,6 +75,7 @@ struct State {
     mob_hurt_sequence: u32,
     chat: Option<(protocol::ChatKind, String, String)>,
     explosions: Vec<[f64; 3]>,
+    villager_hearts: VecDeque<VillagerHearts>,
     world: World,
     connectivity: BTreeMap<world::visibility::Key, u16>,
     connectivity_work: world::visibility::Connectivity,
@@ -168,7 +174,7 @@ pub extern "C" fn client_abi_version() -> u32 {
 pub extern "C" fn client_cartography_map(generator: u32, x: i32, z: i32) -> usize {
     let st = state();
     st.out.clear();
-    if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+    if generator > 4 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
         return 0;
     }
     let generator = Generator::from_id(generator);
@@ -301,6 +307,7 @@ pub extern "C" fn client_new() {
         mob_hurt_sequence: 0,
         chat: None,
         explosions: Vec::new(),
+        villager_hearts: VecDeque::new(),
         world: World::with_lighting(true),
         connectivity: BTreeMap::new(),
         connectivity_work: Default::default(),
@@ -361,6 +368,7 @@ pub extern "C" fn client_reset_world() {
     st.eggs.clear();
     st.players.clear();
     st.explosions.clear();
+    st.villager_hearts.clear();
     st.mob_hurt_sequence = 0;
     st.connectivity.clear();
     st.visibility_stale = true;
@@ -476,6 +484,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
                     sheared: false,
                     profession: VillagerProfession::Unemployed,
                     villager_biome: VillagerBiome::Plains,
+                    baby: false,
                 },
             );
         }
@@ -534,6 +543,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             id,
             profession,
             biome,
+            baby,
         } => {
             if let Some(mob) = st
                 .mobs
@@ -542,6 +552,13 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             {
                 mob.profession = profession;
                 mob.villager_biome = biome;
+                mob.baby = baby;
+            }
+        }
+        S2C::VillagerHearts { id } => {
+            if let Some(mob) = st.mobs.get(&id).filter(|mob| mob.kind == MobKind::Villager) {
+                st.villager_hearts
+                    .push_back(VillagerHearts { id, pos: mob.pos });
             }
         }
         S2C::SheepAppearance { id, color, sheared } => {
@@ -756,6 +773,23 @@ pub extern "C" fn client_take_explosion() -> usize {
     let center = st.explosions.remove(0);
     let mut w = world::io::Writer::new();
     for value in center {
+        w.f64(value);
+    }
+    st.out = w.finish();
+    st.out.len()
+}
+
+/// Takes one queued event. Writes the ID (u32) and feet position (three f64)
+/// in big-endian order to client_out_ptr. Returns 0 when no events remain.
+#[no_mangle]
+pub extern "C" fn client_take_villager_hearts() -> usize {
+    let st = state();
+    let Some(event) = st.villager_hearts.pop_front() else {
+        return 0;
+    };
+    let mut w = world::io::Writer::new();
+    w.i32(event.id as i32);
+    for value in event.pos {
         w.f64(value);
     }
     st.out = w.finish();
@@ -1381,6 +1415,45 @@ pub extern "C" fn client_get_block(x: i32, y: i32, z: i32) -> u32 {
         .map_or(u32::MAX, |b| b as u32)
 }
 
+/// Tests a world-space box against the same block shapes as player physics.
+#[no_mangle]
+pub extern "C" fn client_box_blocked(
+    min_x: f64,
+    min_y: f64,
+    min_z: f64,
+    max_x: f64,
+    max_y: f64,
+    max_z: f64,
+) -> u32 {
+    use physics::CollisionWorld;
+
+    let bounds = physics::Aabb {
+        min: [min_x, min_y, min_z],
+        max: [max_x, max_y, max_z],
+    };
+    if !(0..3).all(|a| {
+        bounds.min[a].is_finite() && bounds.max[a].is_finite() && bounds.min[a] < bounds.max[a]
+    }) {
+        return 0;
+    }
+    let [x0, y0, z0] = bounds.min.map(|v| v.floor() as i32);
+    let [x1, y1, z1] = bounds.max.map(|v| v.ceil() as i32);
+    let collisions = Collisions(&state().world);
+    // Fence collision boxes can reach half a block above their owner cell.
+    for y in y0.saturating_sub(1)..y1 {
+        for x in x0..x1 {
+            for z in z0..z1 {
+                let mut blocked = false;
+                collisions.collision_boxes(x, y, z, &mut |b| blocked |= bounds.intersects(b));
+                if blocked {
+                    return 1;
+                }
+            }
+        }
+    }
+    0
+}
+
 #[no_mangle]
 pub extern "C" fn client_torch_placement(x: i32, y: i32, z: i32, face: usize) -> u32 {
     blocks::torch_for_face(face)
@@ -1645,7 +1718,12 @@ pub extern "C" fn client_texture_names() -> usize {
     let names: Vec<_> = blocks::TEXTURES
         .iter()
         .copied()
-        .chain(world::items::ITEMS.iter().filter_map(|item| item.texture))
+        .chain(
+            world::items::ITEMS
+                .iter()
+                .filter_map(|item| item.texture)
+                .filter(|name| !blocks::TEXTURES.contains(name)),
+        )
         .collect();
     emit(state(), names.join("\n").into_bytes())
 }
@@ -1674,6 +1752,7 @@ pub extern "C" fn client_block_registry() -> usize {
             blocks::Model::Cube => "cube",
             blocks::Model::Boxes(_) => "boxes",
             blocks::Model::Cross => "cross",
+            blocks::Model::SunflowerTop { .. } => "sunflower_top",
             blocks::Model::Stairs => "stairs",
             blocks::Model::Fence => "fence",
             blocks::Model::Torch => "torch",
@@ -1901,7 +1980,7 @@ pub extern "C" fn client_entities() -> usize {
     st.out = w.finish();
     st.out.len()
 }
-/// Sorted packed records: ID u32, kind u8, yaw f32, current/previous f64 triples, hurt sequence u32, fuse u8, burning u8, wool color u8, sheared u8, profession u8, villager biome u8.
+/// Sorted packed records: ID u32, kind u8, yaw f32, current/previous f64 triples, hurt sequence u32, fuse u8, burning u8, wool color u8, sheared u8, profession u8, villager biome u8, baby u8.
 #[no_mangle]
 pub extern "C" fn client_mobs() -> usize {
     let st = state();
@@ -1920,6 +1999,7 @@ pub extern "C" fn client_mobs() -> usize {
         w.u8(u8::from(mob.sheared));
         w.u8(mob.profession as u8);
         w.u8(mob.villager_biome as u8);
+        w.u8(u8::from(mob.baby));
     }
     st.out = w.finish();
     st.out.len()
@@ -2078,7 +2158,7 @@ mod tests {
             0x0d,
         );
         for sequence in 0_u32..=2 {
-            assert_eq!(client_mobs(), 67);
+            assert_eq!(client_mobs(), 68);
             assert_eq!(state().out[57..61], sequence.to_be_bytes());
             if sequence < 2 {
                 receive(S2C::MobHurt { id: 7 }, 0x0f);
@@ -2104,7 +2184,7 @@ mod tests {
         }
         .encode();
         assert_eq!(unsafe { client_packet(spawn.as_ptr(), spawn.len()) }, 0x0d);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
         assert_eq!(state().out[4], 4);
         assert_eq!(state().out[61], 0);
 
@@ -2121,21 +2201,21 @@ mod tests {
             unsafe { client_packet(creeper.as_ptr(), creeper.len()) },
             0x0d
         );
-        assert_eq!(client_mobs(), 67 * 2);
-        assert_eq!(state().out[67 + 4], 6);
-        assert_eq!(state().out[67 + 61], 0);
+        assert_eq!(client_mobs(), 68 * 2);
+        assert_eq!(state().out[68 + 4], 6);
+        assert_eq!(state().out[68 + 61], 0);
         let fuse = S2C::MobFuse { id: 8, ticks: 12 }.encode();
         assert_eq!(unsafe { client_packet(fuse.as_ptr(), fuse.len()) }, 0x12);
-        assert_eq!(client_mobs(), 67 * 2);
-        assert_eq!(state().out[67 + 61], 12);
+        assert_eq!(client_mobs(), 68 * 2);
+        assert_eq!(state().out[68 + 61], 12);
         let cleared = S2C::MobFuse { id: 8, ticks: 0 }.encode();
         assert_eq!(
             unsafe { client_packet(cleared.as_ptr(), cleared.len()) },
             0x12
         );
-        assert_eq!(client_mobs(), 67 * 2);
-        assert_eq!(state().out[67 + 61], 0);
-        assert_eq!(state().out[67 + 62], 0);
+        assert_eq!(client_mobs(), 68 * 2);
+        assert_eq!(state().out[68 + 61], 0);
+        assert_eq!(state().out[68 + 62], 0);
         let burning = S2C::MobBurning {
             id: 8,
             burning: true,
@@ -2145,9 +2225,9 @@ mod tests {
             unsafe { client_packet(burning.as_ptr(), burning.len()) },
             0x15
         );
-        assert_eq!(client_mobs(), 67 * 2);
+        assert_eq!(client_mobs(), 68 * 2);
         assert_eq!(state().out[62], 0);
-        assert_eq!(state().out[67 + 62], 1);
+        assert_eq!(state().out[68 + 62], 1);
         let extinguished = S2C::MobBurning {
             id: 8,
             burning: false,
@@ -2157,8 +2237,8 @@ mod tests {
             unsafe { client_packet(extinguished.as_ptr(), extinguished.len()) },
             0x15
         );
-        assert_eq!(client_mobs(), 67 * 2);
-        assert_eq!(state().out[67 + 62], 0);
+        assert_eq!(client_mobs(), 68 * 2);
+        assert_eq!(state().out[68 + 62], 0);
 
         let death = protocol::PlayerVitals {
             health: 0,
@@ -2189,7 +2269,7 @@ mod tests {
         }
         .encode();
         assert_eq!(unsafe { client_packet(spawn.as_ptr(), spawn.len()) }, 0x0d);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
         assert_eq!(state().out[4], 7);
 
         let death = protocol::PlayerVitals {
@@ -2221,7 +2301,7 @@ mod tests {
         }
         .encode();
         assert_eq!(unsafe { client_packet(spawn.as_ptr(), spawn.len()) }, 0x0d);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
         assert_eq!(state().out[4], 8);
     }
 
@@ -2239,7 +2319,7 @@ mod tests {
         }
         .encode();
         assert_eq!(unsafe { client_packet(spawn.as_ptr(), spawn.len()) }, 0x0d);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
         assert_eq!(state().out[4], 9);
     }
 
@@ -2348,6 +2428,69 @@ mod tests {
     }
 
     #[test]
+    fn villager_baby_record_and_one_shot_hearts_use_current_position() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        let receive = |packet: S2C, tag| {
+            let bytes = packet.encode();
+            assert_eq!(unsafe { client_packet(bytes.as_ptr(), bytes.len()) }, tag);
+        };
+        receive(
+            S2C::MobSpawn {
+                id: 20,
+                kind: MobKind::Villager,
+                x: 1.5,
+                y: 2.25,
+                z: -3.5,
+                yaw: 0.0,
+            },
+            0x0d,
+        );
+        for baby in [true, false] {
+            receive(
+                S2C::VillagerAppearance {
+                    id: 20,
+                    profession: VillagerProfession::Unemployed,
+                    biome: VillagerBiome::Plains,
+                    baby,
+                },
+                0x23,
+            );
+            assert_eq!(client_mobs(), 68);
+            assert_eq!(state().out[67], u8::from(baby));
+        }
+
+        receive(S2C::VillagerHearts { id: 20 }, 0x25);
+        receive(
+            S2C::MobMove {
+                id: 20,
+                x: 4.5,
+                y: 2.25,
+                z: -3.5,
+                yaw: 0.0,
+            },
+            0x0e,
+        );
+        receive(S2C::VillagerHearts { id: 20 }, 0x25);
+        receive(S2C::VillagerHearts { id: 99 }, 0x25);
+        receive(S2C::EntityRemove { id: 20 }, 0x0a);
+        for x in [1.5, 4.5] {
+            assert_eq!(client_take_villager_hearts(), 28);
+            let mut reader = Reader::new(&state().out);
+            assert_eq!(reader.i32().unwrap(), 20);
+            assert_eq!(
+                [
+                    reader.f64().unwrap(),
+                    reader.f64().unwrap(),
+                    reader.f64().unwrap()
+                ],
+                [x, 2.25, -3.5]
+            );
+        }
+        assert_eq!(client_take_villager_hearts(), 0);
+    }
+
+    #[test]
     fn remote_players_keep_the_previous_position_and_reset_with_the_world() {
         let _guard = CLIENT_LOCK.lock().unwrap();
         client_new();
@@ -2432,7 +2575,7 @@ mod tests {
         let bytes = expected.finish();
         assert_eq!(client_players(), bytes.len());
         assert_eq!(state().out, bytes);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
 
         receive(S2C::EntityRemove { id: 2 }, 0x0a);
         assert_eq!(client_mobs(), 0);
@@ -2489,7 +2632,7 @@ mod tests {
         receive(S2C::PlayerRemove { id: 1 }, 0x19);
         receive(S2C::PlayerRemove { id: 2 }, 0x19);
         assert_eq!(client_players(), 0);
-        assert_eq!(client_mobs(), 67);
+        assert_eq!(client_mobs(), 68);
         receive(
             S2C::PlayerSpawn {
                 id: 2,
@@ -2801,7 +2944,11 @@ mod tests {
         assert!(BIOMES.len() <= u8::MAX as usize + 1);
         for seed in [2026, -71, 2026] {
             for (cx, cz) in [(0, 0), (-3, -1), (32, -64)] {
-                for generator in [Generator::Terrain, Generator::Terrain2] {
+                for generator in [
+                    Generator::Terrain,
+                    Generator::Terrain2,
+                    Generator::Terrain2Villages,
+                ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };
                     for (index, &id) in cells.iter().enumerate() {
@@ -3139,6 +3286,26 @@ mod tests {
                 expected_x
             );
         }
+    }
+
+    #[test]
+    fn box_blocked_uses_world_collision_shapes() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        state().world.set_lighting_enabled(false);
+        state().world.insert_chunk(Chunk::empty(0, 0));
+        state().world.set_block(2, 80, 2, blocks::OAK_FENCE);
+        assert_eq!(client_box_blocked(2.4, 80.0, 2.4, 2.6, 81.0, 2.6), 1);
+        assert_eq!(client_box_blocked(2.4, 81.0, 2.4, 2.6, 81.5, 2.6), 1);
+        assert_eq!(client_box_blocked(2.4, 81.5, 2.4, 2.6, 82.0, 2.6), 0);
+
+        state().world.set_block(2, 80, 2, blocks::STONE);
+        assert_eq!(client_box_blocked(2.4, 81.0, 2.4, 2.6, 81.5, 2.6), 0);
+        for block in [blocks::WATER, blocks::LAVA, blocks::RED_FLOWER] {
+            state().world.set_block(2, 80, 2, block);
+            assert_eq!(client_box_blocked(2.4, 80.1, 2.4, 2.6, 80.4, 2.6), 0);
+        }
+        assert_eq!(client_box_blocked(16.0, 80.1, 2.4, 16.4, 80.4, 2.6), 1);
     }
 
     #[test]

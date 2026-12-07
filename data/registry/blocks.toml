@@ -61,6 +61,12 @@ textures = [
   "redsandstone_top", "redsandstone_side", "redsandstone_bottom",
   "mud", "clay", "ice_packed", "moss_block", "calcite", "tuff",
   "fern", "deadbush", "short_dry_grass", "mushroom_brown", "mushroom_red",
+  "blue_ice", "emerald_ore",
+  "sunflower_bottom", "sunflower_top", "tall_grass_bottom", "tall_grass_top",
+  "large_fern_bottom", "large_fern_top", "rose_bush_bottom", "rose_bush_top",
+  "mycelium_top", "mycelium_side", "mushroom_block_skin_red", "mushroom_block_skin_brown",
+  "mushroom_block_skin_stem",
+  "sunflower_front", "sunflower_back",
   "grass_path_top", "grass_path_side", "bookshelf",
   "door_wood_lower", "door_wood_upper",
   "door_spruce_lower", "door_spruce_upper",
@@ -2060,11 +2066,113 @@ washes_away = true
 dig_ticks = 0
 
 [[blocks]]
+name = "blue_ice"
+id = 285
+texture = "blue_ice"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 14
+
+[[blocks]]
+name = "emerald_ore"
+id = 286
+tool = "pickaxe"
+min_tier = 4
+dig_ticks = 100
+drop = "emerald"
+texture = "emerald_ore"
+
+[[blocks]]
+name = "sunflower"
+id = 287
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+states = [
+  { properties = [["half", "lower"]], texture = "sunflower_bottom" },
+  { properties = [["half", "upper"]], model = "sunflower_top", texture = "sunflower_top", flower_textures = ["sunflower_front", "sunflower_back"] },
+]
+
+[[blocks]]
+name = "tall_grass"
+id = 289
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+tint = true
+states = [
+  { properties = [["half", "lower"]], texture = "tall_grass_bottom" },
+  { properties = [["half", "upper"]], texture = "tall_grass_top" },
+]
+
+[[blocks]]
+name = "large_fern"
+id = 291
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+tint = true
+states = [
+  { properties = [["half", "lower"]], texture = "large_fern_bottom" },
+  { properties = [["half", "upper"]], texture = "large_fern_top" },
+]
+
+[[blocks]]
+name = "rose_bush"
+id = 293
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+states = [
+  { properties = [["half", "lower"]], texture = "rose_bush_bottom" },
+  { properties = [["half", "upper"]], texture = "rose_bush_top" },
+]
+
+[[blocks]]
+name = "mycelium"
+id = 295
+top = "mycelium_top"
+side = "mycelium_side"
+bottom = "dirt"
+tool = "shovel"
+min_tier = 0
+dig_ticks = 12
+drop = "dirt"
+
+[[blocks]]
+name = "red_mushroom_block"
+id = 296
+texture = "mushroom_block_skin_red"
+tool = "axe"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
+name = "brown_mushroom_block"
+id = 297
+texture = "mushroom_block_skin_brown"
+tool = "axe"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
+name = "mushroom_stem"
+id = 298
+texture = "mushroom_block_skin_stem"
+tool = "axe"
+min_tier = 0
+dig_ticks = 12
+
+[[blocks]]
 name = "spruce_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 285
+id = 299
 model = "stairs"
 texture = "spruce_planks"
 states = [
@@ -2083,7 +2191,7 @@ name = "birch_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 293
+id = 307
 model = "stairs"
 texture = "birch_planks"
 states = [
@@ -2102,7 +2210,7 @@ name = "jungle_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 301
+id = 315
 model = "stairs"
 texture = "jungle_planks"
 states = [
@@ -2121,7 +2229,7 @@ name = "acacia_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 309
+id = 323
 model = "stairs"
 texture = "acacia_planks"
 states = [
@@ -2140,7 +2248,7 @@ name = "dark_oak_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 317
+id = 331
 model = "stairs"
 texture = "dark_oak_planks"
 states = [
@@ -2159,7 +2267,7 @@ name = "cherry_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 325
+id = 339
 model = "stairs"
 texture = "cherry_planks"
 states = [
@@ -2178,7 +2286,7 @@ name = "mangrove_stairs"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 333
+id = 347
 model = "stairs"
 texture = "mangrove_planks"
 states = [
@@ -2197,7 +2305,7 @@ name = "spruce_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 341
+id = 355
 texture = "spruce_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2210,7 +2318,7 @@ name = "birch_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 344
+id = 358
 texture = "birch_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2223,7 +2331,7 @@ name = "jungle_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 347
+id = 361
 texture = "jungle_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2236,7 +2344,7 @@ name = "acacia_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 350
+id = 364
 texture = "acacia_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2249,7 +2357,7 @@ name = "dark_oak_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 353
+id = 367
 texture = "dark_oak_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2262,7 +2370,7 @@ name = "cherry_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 356
+id = 370
 texture = "cherry_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2275,7 +2383,7 @@ name = "mangrove_slab"
 tool = "axe"
 min_tier = 0
 dig_ticks = 40
-id = 359
+id = 373
 texture = "mangrove_planks"
 states = [
   { properties = [["type", "bottom"]], model = "bottom_slab" },
@@ -2285,7 +2393,7 @@ states = [
 
 [[blocks]]
 name = "dirt_path"
-id = 362
+id = 376
 top = "grass_path_top"
 side = "grass_path_side"
 bottom = "dirt"
@@ -2296,7 +2404,7 @@ drop = "dirt"
 
 [[blocks]]
 name = "bookshelf"
-id = 363
+id = 377
 texture = "oak_planks"
 side = "bookshelf"
 tool = "axe"
@@ -2305,7 +2413,7 @@ dig_ticks = 40
 
 [[blocks]]
 name = "oak_door"
-id = 364
+id = 378
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2335,7 +2443,7 @@ states = [
 
 [[blocks]]
 name = "spruce_door"
-id = 380
+id = 394
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2365,7 +2473,7 @@ states = [
 
 [[blocks]]
 name = "birch_door"
-id = 396
+id = 410
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2395,7 +2503,7 @@ states = [
 
 [[blocks]]
 name = "jungle_door"
-id = 412
+id = 426
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2425,7 +2533,7 @@ states = [
 
 [[blocks]]
 name = "acacia_door"
-id = 428
+id = 442
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2455,7 +2563,7 @@ states = [
 
 [[blocks]]
 name = "dark_oak_door"
-id = 444
+id = 458
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2485,7 +2593,7 @@ states = [
 
 [[blocks]]
 name = "cherry_door"
-id = 460
+id = 474
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2515,7 +2623,7 @@ states = [
 
 [[blocks]]
 name = "mangrove_door"
-id = 476
+id = 490
 tool = "axe"
 dig_ticks = 40
 model = "door"
@@ -2545,7 +2653,7 @@ states = [
 
 [[blocks]]
 name = "lantern"
-id = 492
+id = 506
 tool = "pickaxe"
 min_tier = 2
 dig_ticks = 100
@@ -2562,7 +2670,7 @@ states = [
 
 [[blocks]]
 name = "anvil"
-id = 494
+id = 508
 tool = "pickaxe"
 min_tier = 2
 dig_ticks = 100
@@ -2578,7 +2686,7 @@ states = [
 
 [[blocks]]
 name = "bell"
-id = 496
+id = 510
 tool = "pickaxe"
 min_tier = 3
 dig_ticks = 100
@@ -2595,7 +2703,7 @@ states = [
 
 [[blocks]]
 name = "ladder"
-id = 498
+id = 512
 tool = "axe"
 dig_ticks = 40
 model = "ladder"
@@ -2612,7 +2720,7 @@ states = [
 
 [[blocks]]
 name = "blast_furnace"
-id = 502
+id = 516
 tool = "pickaxe"
 dig_ticks = 70
 min_tier = 1
@@ -2632,7 +2740,7 @@ states = [
 
 [[blocks]]
 name = "smoker"
-id = 510
+id = 524
 tool = "pickaxe"
 dig_ticks = 70
 min_tier = 1
@@ -2652,7 +2760,7 @@ states = [
 
 [[blocks]]
 name = "grindstone"
-id = 518
+id = 532
 tool = "pickaxe"
 dig_ticks = 70
 min_tier = 1
@@ -2671,7 +2779,7 @@ states = [
 
 [[blocks]]
 name = "smithing_table"
-id = 522
+id = 536
 tool = "axe"
 dig_ticks = 50
 side = "smithing_table_side"
@@ -2682,7 +2790,7 @@ bottom = "smithing_table_bottom"
 
 [[blocks]]
 name = "stonecutter"
-id = 523
+id = 537
 tool = "pickaxe"
 dig_ticks = 70
 min_tier = 1
@@ -2701,7 +2809,7 @@ states = [
 
 [[blocks]]
 name = "loom"
-id = 527
+id = 541
 tool = "axe"
 dig_ticks = 50
 side = "loom_side"
@@ -2716,7 +2824,7 @@ states = [
 
 [[blocks]]
 name = "fletching_table"
-id = 531
+id = 545
 tool = "axe"
 dig_ticks = 50
 side = "fletcher_table_side1"
@@ -2727,7 +2835,7 @@ bottom = "birch_planks"
 
 [[blocks]]
 name = "cartography_table"
-id = 532
+id = 546
 tool = "axe"
 dig_ticks = 50
 side = "cartography_table_side2"
@@ -2739,7 +2847,7 @@ bottom = "dark_oak_planks"
 
 [[blocks]]
 name = "lectern"
-id = 533
+id = 547
 tool = "axe"
 dig_ticks = 50
 model = "lectern"
@@ -2756,7 +2864,7 @@ states = [
 
 [[blocks]]
 name = "cauldron"
-id = 537
+id = 551
 tool = "pickaxe"
 dig_ticks = 70
 min_tier = 1
@@ -2775,7 +2883,7 @@ states = [
 
 [[blocks]]
 name = "brewing_stand"
-id = 541
+id = 555
 tool = "pickaxe"
 dig_ticks = 40
 min_tier = 1
@@ -2786,7 +2894,7 @@ detail = "brewing_stand"
 
 [[blocks]]
 name = "composter"
-id = 542
+id = 556
 tool = "axe"
 dig_ticks = 40
 model = "composter"
@@ -2808,7 +2916,7 @@ states = [
 
 [[blocks]]
 name = "barrel"
-id = 551
+id = 565
 tool = "axe"
 dig_ticks = 50
 texture = "barrel_side"

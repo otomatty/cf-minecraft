@@ -33,8 +33,9 @@ Hello は現在のプロトコル版 45 を送る。
 | 41 | 道具の画面 8 種と `CartographyMap` を追加 |
 | 42 | 村人を `MobKind` 10 に追加し、`VillagerAppearance` を送る |
 | 43 | 村人の取引画面と `TradeOffers` を追加 |
-| 45 | S2C `MapData`（0x25）を追加。[地図](maps.md) |
+| 44 | 村人の子供と繁殖、S2C `VillagerHearts`（0x25）を追加 |
+| 45 | S2C `MapData`（0x26）を追加。[地図](maps.md) |
 
-サーバー WASM ABI 13 では、地図の保存用に `server_take_dirty_maps` と `server_load_map` を追加した。[地図の保存](maps.md#保存)
+サーバー WASM ABI 14 では、地図の保存用に `server_take_dirty_maps` と `server_load_map` を追加した。[地図の保存](maps.md#保存)
 
 ブラウザーと `client.wasm` の間にクライアント WASM ABI 1 を追加した。ブラウザーは初期化の前に `client_abi_version()` の戻り値を検証する。製図台の地図は `client_cartography_map(generator, x, z)` が RGBA を返す。[道具のブロック](crafting.md#道具のブロック)・[村人と取引](mobs.md#村人)

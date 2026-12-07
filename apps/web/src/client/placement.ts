@@ -1,5 +1,5 @@
-import type { RayHit } from "./client-core.ts";
-import { FACE_NORMALS } from "./client-core.ts";
+import type { MobKind, RayHit } from "./client-core.ts";
+import { FACE_NORMALS, MIN_Y } from "./client-core.ts";
 import { JOB_SITE_BLOCKS } from "./inventory-screen.ts";
 
 export interface BlockStateInfo {
@@ -8,7 +8,7 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
 		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
 	washesAway: boolean;
@@ -19,6 +19,7 @@ export interface BlockStateInfo {
 }
 
 const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
+const villagerFoodNames = new Set(["bread", "apple", "carrot", "potato", "beetroot"]);
 const workstationFacing = new Map([
 	["blast_furnace", 2], ["smoker", 2], ["grindstone", 1], ["stonecutter", 1], ["loom", 1], ["lectern", 1],
 ]);
@@ -34,6 +35,14 @@ export function isSapling(name: string): boolean {
 
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
 const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
+const maxBuildY = MIN_Y + 384 - 1;
+
+interface BlockEdit {
+	x: number;
+	y: number;
+	z: number;
+	state: number;
+}
 
 /**
  * Returns a concrete edit, or null if the client cannot place here.
@@ -50,7 +59,7 @@ export function placementState(
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
 	hasFullFace?: (x: number, y: number, z: number, face: number) => boolean,
-): { x: number; y: number; z: number; state: number } | null {
+): (BlockEdit & { upper?: BlockEdit }) | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
 	if (!block || block.name === "air" || !normal || !Number.isFinite(hit.hitY)) return null;
@@ -62,6 +71,17 @@ export function placementState(
 	const facingStride = workstationFacing.get(block.name);
 	if ((stairs || bed || door || axial || facingStride) && !Number.isFinite(yaw)) return null;
 	const target = getBlock(hit.x, hit.y, hit.z);
+	if (registry[block.first].stateName.endsWith("[half=lower]")) {
+		const [x, y, z] = registry[target]?.name === "short_grass"
+			? [hit.x, hit.y, hit.z]
+			: [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
+		const replaceable = ["air", "short_grass"];
+		if (y < MIN_Y || y >= maxBuildY
+			|| !replaceable.includes(registry[getBlock(x, y, z)]?.name)
+			|| !replaceable.includes(registry[getBlock(x, y + 1, z)]?.name)
+			|| !registry[getBlock(x, y - 1, z)]?.occludes) return null;
+		return { x, y, z, state: block.first, upper: { x, y: y + 1, z, state: block.first + 1 } };
+	}
 	if (slab && registry[target]?.first === block.first
 		&& ((target === block.first && hit.face === 1) || (target === block.first + 1 && hit.face === 0))) {
 		return { x: hit.x, y: hit.y, z: hit.z, state: block.first + 2 };
@@ -154,7 +174,13 @@ export function bucketTarget(
     return current?.name === "air" || current?.name === flow || current?.washesAway ? adjacent : null;
 }
 
-/** Employed villagers and shears take priority over block and item actions. */
-export function useEntityTarget(held: string | undefined, aimedMob: number | null, employedVillager = false): number | null {
-	return employedVillager || held === "shears" ? aimedMob : null;
+/** Feeding, trading and shearing take priority over block and item actions. */
+export function useEntityTarget(held: string | undefined,
+	target?: { id: number; kind: MobKind; baby?: boolean; profession?: number }): number | null {
+	if (!target) return null;
+	if (target.kind === 10) {
+		if (target.baby) return null;
+		if (target.profession || (held !== undefined && villagerFoodNames.has(held))) return target.id;
+	}
+	return held === "shears" ? target.id : null;
 }

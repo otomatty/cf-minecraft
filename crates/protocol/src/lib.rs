@@ -610,11 +610,16 @@ pub enum S2C {
         color: WoolColor,
         sheared: bool,
     },
-    /// Sent after a villager spawns and whenever its profession changes.
+    /// Sent after a villager spawns and whenever its profession or age group changes.
     VillagerAppearance {
         id: u32,
         profession: VillagerProfession,
         biome: VillagerBiome,
+        baby: bool,
+    },
+    /// Sent once per parent when a villager is born.
+    VillagerHearts {
+        id: u32,
     },
     /// Blast center. Sent once on the tick the explosion happens.
     Explosion {
@@ -764,7 +769,8 @@ pub mod id {
     pub const S2C_CARTOGRAPHY_MAP: u8 = 0x22;
     pub const S2C_VILLAGER_APPEARANCE: u8 = 0x23;
     pub const S2C_TRADE_OFFERS: u8 = 0x24;
-    pub const S2C_MAP_DATA: u8 = 0x25;
+    pub const S2C_VILLAGER_HEARTS: u8 = 0x25;
+    pub const S2C_MAP_DATA: u8 = 0x26;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1173,11 +1179,17 @@ impl S2C {
                 id: entity,
                 profession,
                 biome,
+                baby,
             } => {
                 w.u8(id::S2C_VILLAGER_APPEARANCE);
                 w.i32(*entity as i32);
                 w.u8(*profession as u8);
                 w.u8(*biome as u8);
+                w.u8(u8::from(*baby));
+            }
+            S2C::VillagerHearts { id: entity } => {
+                w.u8(id::S2C_VILLAGER_HEARTS);
+                w.i32(*entity as i32);
             }
             S2C::Explosion { center } => {
                 w.u8(id::S2C_EXPLOSION);
@@ -1515,6 +1527,14 @@ impl S2C {
                 id: entity_id(&mut r)?,
                 profession: VillagerProfession::from_wire_id(r.u8()?)?,
                 biome: VillagerBiome::from_wire_id(r.u8()?)?,
+                baby: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError),
+                },
+            },
+            id::S2C_VILLAGER_HEARTS => S2C::VillagerHearts {
+                id: entity_id(&mut r)?,
             },
             id::S2C_EXPLOSION => S2C::Explosion {
                 center: entity_pos(&mut r)?,
@@ -1572,7 +1592,7 @@ impl S2C {
             }
             id::S2C_CARTOGRAPHY_MAP => {
                 let (generator, x, z) = (r.u8()?, r.i32()?, r.i32()?);
-                if generator > 3 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
+                if generator > 4 || x.unsigned_abs() > 30_000_000 || z.unsigned_abs() > 30_000_000 {
                     return Err(DecodeError);
                 }
                 S2C::CartographyMap { generator, x, z }
@@ -2569,7 +2589,7 @@ mod tests {
                     .collect(),
             };
             let bytes = packet.encode();
-            assert_eq!(bytes[0], 0x25);
+            assert_eq!(bytes[0], 0x26);
             assert_eq!(S2C::decode(&bytes), Ok(packet));
         }
     }
@@ -2630,7 +2650,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_42_villager_spawn_and_appearance_round_trip() {
+    fn protocol_44_villager_spawn_and_appearance_round_trip() {
+        assert_eq!(PROTOCOL_VERSION, 45);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2644,18 +2665,32 @@ mod tests {
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
         for profession in 0..=13 {
             for biome in 0..=6 {
-                let packet = S2C::VillagerAppearance {
-                    id: 12,
-                    profession: VillagerProfession::from_wire_id(profession).unwrap(),
-                    biome: VillagerBiome::from_wire_id(biome).unwrap(),
-                };
-                let bytes = [0x23, 0, 0, 0, 12, profession, biome];
-                assert_eq!(packet.encode(), bytes);
-                assert_eq!(S2C::decode(&bytes), Ok(packet));
+                for baby in [false, true] {
+                    let packet = S2C::VillagerAppearance {
+                        id: 12,
+                        profession: VillagerProfession::from_wire_id(profession).unwrap(),
+                        biome: VillagerBiome::from_wire_id(biome).unwrap(),
+                        baby,
+                    };
+                    let bytes = [0x23, 0, 0, 0, 12, profession, biome, u8::from(baby)];
+                    assert_eq!(packet.encode(), bytes);
+                    assert_eq!(S2C::decode(&bytes), Ok(packet));
+                }
             }
         }
-        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 14, 0]).is_err());
-        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 7]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 14, 0, 0]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 7, 0]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 0, 2]).is_err());
+        assert!(S2C::decode(&[0x23, 0, 0, 0, 12, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn villager_hearts_round_trip_and_validate_id() {
+        let packet = S2C::VillagerHearts { id: 0x89ab_cdef };
+        let bytes = [0x25, 0x89, 0xab, 0xcd, 0xef];
+        assert_eq!(packet.encode(), bytes);
+        assert_eq!(S2C::decode(&bytes), Ok(packet));
+        assert!(S2C::decode(&[0x25, 0, 0, 0, 0]).is_err());
     }
 
     #[test]
@@ -2983,7 +3018,7 @@ mod tests {
     #[test]
     fn cartography_map_coordinates_round_trip_and_validate() {
         let packet = S2C::CartographyMap {
-            generator: 3,
+            generator: 4,
             x: -412,
             z: 87,
         };
@@ -2994,7 +3029,7 @@ mod tests {
             assert!(S2C::decode(&bytes[..end]).is_err());
         }
         let mut bad = bytes;
-        bad[1] = 4;
+        bad[1] = 5;
         assert!(S2C::decode(&bad).is_err());
         bad[1] = 0;
         bad[2..6].copy_from_slice(&i32::MIN.to_be_bytes());

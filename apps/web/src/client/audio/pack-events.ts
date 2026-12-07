@@ -49,6 +49,7 @@ const effects = {
 	eggBreak: "block.turtle_egg.break",
 	fuse: "random.fuse",
 	explosion: "random.explode",
+	villagerYes: "mob.villager.yes",
 	toolBreak: "random.break",
 	shear: "mob.sheep.shear",
 	click: "random.click",

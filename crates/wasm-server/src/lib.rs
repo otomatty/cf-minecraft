@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    13
+    14
 }
 
 #[no_mangle]
@@ -404,6 +404,12 @@ pub extern "C" fn server_terrain2_fingerprint(seed: i64) -> i64 {
     worldgen::terrain2_fingerprint(seed) as i64
 }
 
+/// Terrain2 with villages, including probes around the nearest village.
+#[no_mangle]
+pub extern "C" fn server_villages_fingerprint(seed: i64) -> i64 {
+    worldgen::villages_fingerprint(seed) as i64
+}
+
 /// Output: UTF-8 name of the biome at the accepted player position.
 #[no_mangle]
 pub extern "C" fn server_client_biome(client: u32) -> usize {
@@ -491,6 +497,7 @@ mod tests {
             for generator in [
                 Generator::Terrain,
                 Generator::Terrain2,
+                Generator::Terrain2Villages,
                 Generator::Flat,
                 Generator::DebugHills,
             ] {
@@ -503,6 +510,9 @@ mod tests {
             }
         }
         let (seed, terrain) = state().terrain.as_ref().unwrap();
-        assert_eq!((*seed, terrain.generator()), (2026, Generator::Terrain2));
+        assert_eq!(
+            (*seed, terrain.generator()),
+            (2026, Generator::Terrain2Villages)
+        );
     }
 }

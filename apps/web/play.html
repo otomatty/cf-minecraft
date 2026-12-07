@@ -63,6 +63,18 @@
 				pointer-events: none;
 				mix-blend-mode: difference;
 			}
+			#gamepad-notice {
+				position: fixed;
+				top: 12px;
+				right: 12px;
+				z-index: 40;
+				margin: 0;
+				padding: 6px 10px;
+				color: #fff;
+				background: rgba(12, 18, 28, .9);
+				pointer-events: none;
+			}
+			#gamepad-notice:empty { display: none; }
 			#crosshair::before,
 			#crosshair::after {
 				content: "";
@@ -289,7 +301,7 @@
 			#menu-world, #menu-hint, .controls-note { font-size: 12px; color: #c3cedd; }
 			.world-kind { display: inline-block; font-size: 11px; border: 1px solid #6c7686; padding: 0 5px; margin-left: 8px; }
 			#menu-message:empty, #archive-status:empty { display: none; }
-			#key-bindings label, #mouse-tab-panel label, #audio-tab-panel label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 6px 0; }
+			#key-bindings label, #mouse-tab-panel label, #gamepad-tab-panel label, #audio-tab-panel label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 6px 0; }
 			#key-bindings label { margin: 0; }
 			#key-bindings .btn { min-width: 100px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
 			#settings-warning { color: #ffcf80; min-height: 1.7em; }
@@ -409,6 +421,7 @@
 			#block-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
 			#block-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; color: white; background: #333; border: 1px solid #888; cursor: pointer; }
 			#block-grid button:focus-visible { outline: 3px solid white; }
+			[data-pad-nav] :focus, [data-pad-nav] #block-grid button:focus { outline: 3px solid #ffd45c; outline-offset: 2px; }
 			#block-grid canvas { width: 40px; height: 40px; image-rendering: pixelated; }
 			#block-grid span { overflow-wrap: anywhere; }
 
@@ -418,6 +431,7 @@
 		<canvas id="view"></canvas>
 		<div id="player-names"></div>
 		<pre id="hud">読み込み中…</pre>
+		<p id="gamepad-notice" role="status"></p>
 		<div id="crosshair"></div>
 		<progress id="eat-progress" role="progressbar" aria-label="食事" max="1600" value="0" hidden></progress>
 		<div id="hotbar"></div>
@@ -485,6 +499,7 @@
 				<div role="tablist" aria-label="設定の種類">
 					<button id="keys-tab" type="button" role="tab" aria-selected="true" aria-controls="keys-tab-panel">キー割り当て</button>
 					<button id="mouse-tab" type="button" role="tab" aria-selected="false" aria-controls="mouse-tab-panel" tabindex="-1">マウス・視点</button>
+					<button id="gamepad-tab" type="button" role="tab" aria-selected="false" aria-controls="gamepad-tab-panel" tabindex="-1">コントローラー</button>
 					<button id="audio-tab" type="button" role="tab" aria-selected="false" aria-controls="audio-tab-panel" tabindex="-1">音量</button>
 					<button id="textures-tab" type="button" role="tab" aria-selected="false" aria-controls="textures-tab-panel" tabindex="-1">テクスチャ</button>
 					<button id="skin-tab" type="button" role="tab" aria-selected="false" aria-controls="skin-tab-panel" tabindex="-1">スキン</button>
@@ -497,6 +512,12 @@
 				<div id="mouse-tab-panel" role="tabpanel" aria-labelledby="mouse-tab" hidden>
 					<label>マウス感度 <span><input id="sensitivity" type="range" min="0" max="200" step="1" /><output id="sensitivity-value"></output></span></label>
 					<label>視野角（縦） <span><input id="fov" type="range" min="30" max="110" step="1" /><output id="fov-value"></output></span></label>
+				</div>
+				<div id="gamepad-tab-panel" role="tabpanel" aria-labelledby="gamepad-tab" hidden>
+					<label>視点の速さ <span><input id="gamepad-look-speed" type="range" min="25" max="300" step="5" /><output id="gamepad-look-speed-value"></output></span></label>
+					<label>上下の反転 <input id="gamepad-invert-y" type="checkbox" /></label>
+					<label>デッドゾーン <span><input id="gamepad-deadzone" type="range" min="5" max="40" step="1" /><output id="gamepad-deadzone-value"></output></span></label>
+					<p>標準配置のコントローラーに対応します。何かボタンを押すと認識されます。</p>
 				</div>
 				<div id="audio-tab-panel" role="tabpanel" aria-labelledby="audio-tab" hidden>
 					<label>全体 <span><input id="volume-master" type="range" min="0" max="100" step="1" /><output id="volume-master-value"></output></span></label>

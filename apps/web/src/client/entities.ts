@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -29,6 +29,12 @@ const mobHitboxes = [
 	{ width: 0.6, height: 1.95 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
+const babyVillagerHitbox = { width: 0.4, height: 0.95 };
+
+function mobHitbox({ kind, baby }: { kind: MobKind; baby?: boolean }) {
+	return kind === 10 && baby ? babyVillagerHitbox : mobHitboxes[kind];
+}
+
 interface TargetPosition {
 	id: number;
 	position: readonly [number, number, number];
@@ -36,11 +42,12 @@ interface TargetPosition {
 
 interface MobPosition extends TargetPosition {
 	kind: MobKind;
+	baby?: boolean;
 }
 
 /** Find the first mob hit by a unit ray, using the server's foot-centered hitbox. */
 export function aimedMob(origin: readonly number[], dir: readonly number[], mobs: readonly MobPosition[], reach: number): { id: number; distance: number } | null {
-	return aimedEntity(origin, dir, mobs, reach, mob => mobHitboxes[mob.kind]);
+	return aimedEntity(origin, dir, mobs, reach, mobHitbox);
 }
 
 function aimedEntity<T extends TargetPosition>(origin: readonly number[], dir: readonly number[], entities: readonly T[], reach: number, hitbox: (entity: T) => { width: number; height: number }): { id: number; distance: number } | null {
@@ -116,10 +123,9 @@ export interface RenderSprite {
 export const MAX_RENDER_ITEMS = 1024;
 export const ITEM_VERTEX_FLOATS = 10;
 
-/** Biome-tinted block drops use the block's own face materials. */
+/** Biome-tinted drops use the item texture or the block's face materials. */
 export function dropBlockFaces(item: ItemInfo, registry: readonly BlockStateInfo[], textureNames: readonly string[]): RenderItem["blockFaces"] {
-	if (item.texture !== null || item.block === null) return undefined;
-	const faces = registry[item.block]?.faces;
+	const faces = item.texture !== null ? [item.texture] : item.block === null ? undefined : registry[item.block]?.faces;
 	if (!faces?.some(name => blockItemTint(name))) return undefined;
 	return faces.map(name => ({ name, texture: textureNames.indexOf(name) }));
 }
@@ -176,7 +182,7 @@ export function itemVertices(items: readonly RenderItem[], camera: readonly numb
 		const itemFaces = item.flat ? [[0,1,2,3],[1,0,3,2]] : faces;
 		const y = item.position[1] - camera[1];
 		for (const [face, indices] of itemFaces.entries()) {
-			const material = item.blockFaces?.[item.flat ? 1 : face];
+			const material = item.flat ? item.blockFaces?.[1] ?? item.blockFaces?.[0] : item.blockFaces?.[face];
 			const rgb = material && blockItemTint(material.name, item.cellTint);
 			// Zero marks untinted vertices. All RGB8 values plus one fit exactly in f32.
 			const tint = rgb ? 1 + (rgb[0] | rgb[1] << 8 | rgb[2] << 16) : 0;
@@ -215,18 +221,21 @@ export interface RenderMob extends RenderPose {
 	sheared?: boolean;
 	profession?: number;
 	villagerBiome?: number;
+	baby?: boolean;
 }
 
 export interface RenderPlayer extends RenderPose {
 	id: number;
+	self?: boolean;
 	name: string;
 	pitch: number;
 	skin: PlayerSkin;
 	armor?: readonly (ArmorSkin | undefined)[];
 }
 
-export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
-	const { width, height } = mobHitboxes[kind];
+export function mobInFrustum(mob: RenderMob, eye: readonly number[], planes: Float32Array): boolean {
+	const { kind, position: [x, y, z] } = mob;
+	const { width, height } = mobHitbox(mob);
 	// Animated limbs, held items and swelling can extend past the hitbox.
 	const half = width / 2 + 1;
 	const below = kind === 8 ? 1.25 : 0.125;
@@ -238,10 +247,11 @@ export function mobInFrustum({ kind, position: [x, y, z] }: RenderMob, eye: read
 export function flameVertices(mobs: readonly RenderMob[], camera: readonly number[], timeMs: number, firstFrame: number, frameCount: number): Float32Array {
 	const out: number[] = [];
 	const frame = Math.floor(timeMs / 90);
-	for (const { burning, kind, position } of mobs) {
+	for (const mob of mobs) {
+		const { burning, position } = mob;
 		if (!burning) continue;
 		const [x, y, z] = position.map((value, axis) => value - camera[axis]);
-		const { width, height } = mobHitboxes[kind];
+		const { width, height } = mobHitbox(mob);
 		const half = width * 0.62;
 		for (const direction of [-1, 1]) {
 			const dz = direction * half;
@@ -351,7 +361,7 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 	// Blend the outer layer over the opaque body, while keeping the bone hierarchy in pose order.
 	const drawOrder = bones.map((_, index) => index);
 	if (custom) drawOrder.sort((a, b) => Number(playerOverlays.has(bones[a].bone.name)) - Number(playerOverlays.has(bones[b].bone.name)));
-	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, hasBow: name === "skeleton" && !marker };
+	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, headScale: 1, hasBow: name === "skeleton" && !marker };
 }
 
 const markerSkin = { width: TEX_SIZE, height: TEX_SIZE, pixels: missingTile };
@@ -399,14 +409,19 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" || name === "villager" });
 	};
 	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
-	const clothingLayer = (key: string) => {
+	const adultVillager = mobs[10];
+	const babyVillager = assets.has("villager/baby") || adultVillager.marker
+		? compile("villager", babyVillagerHitbox, "villager/baby")
+		: { ...adultVillager, scale: adultVillager.scale * 0.5, headScale: 1.4 };
+	const clothingLayer = (key: string, baseKey = "villager") => {
 		const texture = assets.get(key)?.texture;
-		const base = assets.get("villager")?.texture;
+		const base = assets.get(baseKey)?.texture;
 		if (!texture || !base || texture.width !== base.width || texture.height !== base.height) return undefined;
 		return skins.push(texture) - 1;
 	};
-	const villagerBiomes = villagerBiomeAssets.map(clothingLayer);
-	const villagerProfessions = villagerProfessionAssets.map(clothingLayer);
+	const babyVillagerBiomes = babyVillagerBiomeAssets.map(key => clothingLayer(key, "villager/baby"));
+	const villagerBiomes = villagerBiomeAssets.map(key => clothingLayer(key));
+	const villagerProfessions = villagerProfessionAssets.map(key => clothingLayer(key));
 	const player = compile("player", playerHitbox, "player", classicAsset);
 	const slimPlayer = slimAsset ? compile("player", playerHitbox, "player/slim", slimAsset) : player;
 	const shearedSheep = compile("sheep", mobHitboxes[3], "sheep/sheared");
@@ -433,7 +448,8 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		armorLayers.set(path, skins.length);
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
-	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, shearedSheep, villagerBiomes, villagerProfessions };
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy,
+		shearedSheep, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
 }
 
 export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
@@ -452,6 +468,10 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
 		if (!("kind" in mob)) return { ...(playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin)), overlays: [] };
+		if (mob.kind === 10 && mob.baby) {
+			const model = models.babyVillager;
+			return { model, layer: model.layer, overlays: [models.babyVillagerBiomes[mob.villagerBiome ?? 0]] };
+		}
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
 		const overlays = mob.kind === 10 && mob.profession ? [
 			models.villagerBiomes[mob.villagerBiome ?? 0], models.villagerProfessions[mob.profession - 1],
@@ -461,7 +481,7 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 	const out = new Float32Array(draws.reduce((sum, { model, overlays }) => sum + model.floats * (1 + overlays.filter(layer => layer !== undefined).length), 0));
 	let i = 0;
 	for (const [index, mob] of mobs.entries()) {
-		const { model: { bones, drawOrder, scale, floor, centerZ, marker, hasBow }, layer: skinLayer, overlays } = draws[index];
+		const { model: { bones, drawOrder, scale, floor, centerZ, marker, headScale, hasBow }, layer: skinLayer, overlays } = draws[index];
 		const headPitch = "pitch" in mob ? mob.pitch : 0;
 		const fuse = Math.min(("fuse" in mob ? mob.fuse : undefined) ?? 0, 30);
 		const swell = marker ? 1 : 1 + 0.2 * fuse / 30;
@@ -489,6 +509,11 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 				pose = rotate(bone.pivot, rotation, 0, radial);
 			} else {
 				pose = rotate(bone.pivot, rotation, pitch, base, walkYaw * stride);
+			}
+			if (headScale !== 1 && bone.name === "head") {
+				const headPose = pose;
+				const [px, py, pz] = bone.pivot;
+				pose = ([x, y, z]) => headPose([px + (x - px) * headScale, py + (y - py) * headScale, pz + (z - pz) * headScale]);
 			}
 			poses.push(pose);
 			if (sprites && hasBow && bone.name === skeletonBow.bone) {

@@ -27,6 +27,7 @@ const batches = [
 	[{ kind: "lavaSmoke", position }, 1, 700, 900],
 	[{ kind: "deathPuff", position }, 8, 500, 800],
 	[{ kind: "bubble", position }, 1, 1500, 1500],
+	[{ kind: "heart", position }, 5, 900, 1300],
 ] as const satisfies ReadonlyArray<readonly [ParticleEvent, number, number, number]>;
 
 test("each particle event uses its count, lifetime range and light at emission", () => {
@@ -46,6 +47,45 @@ test("each particle event uses its count, lifetime range and light at emission",
 	assert.equal(explosion.filter(particle => particle.kind === "explosionSmoke").length, 16);
 	assert.deepEqual(explosion.slice(0, 5).map(p => [p.startedAt, p.lifetime, p.light]), Array(5).fill([150, 195, EMISSIVE_LIGHT]));
 	assert.deepEqual(explosion.slice(5).map(p => [p.startedAt, p.lifetime, p.light]), Array(16).fill([245, 1200, light]));
+});
+
+test("WASM queues each parent's feet position and hearts rise from above it", async () => {
+	const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../wasm/client.wasm", import.meta.url)), {});
+	const core = new ClientCore(instance);
+	const parents = [
+		{ id: 0x80000002, position: [29999998.25, 70, -3.5] },
+		{ id: 3, position: [29999998.5, 70, -2.75] },
+	] as const;
+	assert.equal(core.takeVillagerHearts(), null);
+	for (const { id, position } of parents) {
+		const spawn = new Uint8Array(34);
+		const view = new DataView(spawn.buffer);
+		spawn[0] = S2C.MobSpawn;
+		view.setUint32(1, id);
+		spawn[5] = 10;
+		position.forEach((value, axis) => view.setFloat64(6 + axis * 8, value));
+		assert.equal(core.packet(spawn), S2C.MobSpawn);
+		assert.equal(core.packet(Uint8Array.of(S2C.VillagerHearts, ...spawn.subarray(1, 5))), S2C.VillagerHearts);
+	}
+	for (const parent of parents) {
+		const event = core.takeVillagerHearts()!;
+		assert.deepEqual(event, parent);
+		const [x, y, z] = event.position;
+		const hearts = spawnParticles({ kind: "heart", position: event.position }, 100, middle, {
+			...source, frameCount: effect => Number(effect === "heart"),
+		});
+		assert.equal(hearts.length, 5);
+		for (const heart of hearts) {
+			assert.deepEqual(heart.position, [x, y + 1.9, z]);
+			assert.equal(heart.velocity[1], 0.8);
+			assert.equal(Math.hypot(heart.velocity[0], heart.velocity[2]), 0.15);
+			assert.equal(heart.gravity, 0);
+			assert.equal(heart.size, 0.3);
+			assert.deepEqual(heart.art, { effect: "heart", frame: undefined });
+			assert.deepEqual(heart.light, light);
+		}
+	}
+	assert.equal(core.takeVillagerHearts(), null);
 });
 
 test("gravity uses seconds and bubbles expire in the first dry cell", () => {

@@ -52,9 +52,30 @@ pub struct Plant {
     pub chance: f64,
 }
 
+/// Free-standing columns rising from the surface (ice spikes, rock spires).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pillars {
+    /// None: each block follows the biome's bands at its height.
+    pub block: Option<BlockState>,
+    pub accent: BlockState,
+    pub accent_chance: f64,
+    /// Probability per 8x8-block plot.
+    pub chance: f64,
+    pub height: [u8; 2],
+    pub radius: [u8; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HugeMushrooms {
+    /// Probability per 8x8-block plot.
+    pub chance: f64,
+    pub height: [u8; 2],
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Biome {
     pub generator: u8,
+    pub climate_select: bool,
     pub precipitation: Precipitation,
     pub tree_density: f64,
     pub tree_shape: TreeShape,
@@ -78,6 +99,8 @@ pub struct Biome {
     pub ice_floes: bool,
     pub trees: &'static [TreeKind],
     pub plants: &'static [Plant],
+    pub pillars: Option<Pillars>,
+    pub huge_mushrooms: Option<HugeMushrooms>,
 }
 
 include!(concat!(env!("OUT_DIR"), "/biomes.rs"));
@@ -102,7 +125,7 @@ pub fn select(temperature: f64, humidity: f64, kind: TerrainKind) -> BiomeId {
 /// Registry order breaks ties. Panics if the generator or terrain kind is unsupported.
 pub fn select_for(generator: u8, temperature: f64, humidity: f64, kind: TerrainKind) -> BiomeId {
     iter_for(generator)
-        .filter(|(_, b)| b.terrain == kind)
+        .filter(|(_, b)| b.climate_select && b.terrain == kind)
         .min_by(|(_, a), (_, b)| {
             let distance = |b: &Biome| {
                 let dt = temperature - (b.temperature[0] + b.temperature[1]) * 0.5;
@@ -137,9 +160,9 @@ mod tests {
             "bare_ridge",
             "white_crest",
         ];
-        assert_eq!(BIOMES.len(), 42);
+        assert_eq!(BIOMES.len(), 54);
         assert_eq!(iter_for(2).len(), 13);
-        assert_eq!(iter_for(3).len(), 29);
+        assert_eq!(iter_for(3).len(), 41);
         for (b, name) in BIOMES.iter().zip(original_names) {
             assert_eq!(b.name, name);
             assert_eq!(b.generator, 2);
@@ -181,6 +204,7 @@ mod tests {
                         assert_eq!(BIOMES[id].terrain, kind);
                     }
                     let id = usize::from(select_for(3, t, h, kind));
+                    assert_ne!(id, usize::from(MUSHROOM_ISLE));
                     assert_eq!(BIOMES[id].generator, 3);
                     assert_eq!(BIOMES[id].terrain, kind);
                     seen[id] = true;
@@ -189,7 +213,7 @@ mod tests {
         }
         for (id, b) in BIOMES.iter().enumerate().skip(13) {
             assert_eq!(b.generator, 3);
-            assert!(seen[id], "missing {} ({:?})", b.name, b.terrain);
+            assert_eq!(seen[id], b.climate_select, "{} ({:?})", b.name, b.terrain);
         }
     }
 }

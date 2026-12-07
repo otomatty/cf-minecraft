@@ -44,6 +44,7 @@ pub enum Model {
     Cube,
     Boxes(&'static [Box16]),
     Cross,
+    SunflowerTop { front: u16, back: u16 },
     Stairs,
     Fence,
     Torch,
@@ -58,6 +59,12 @@ pub enum Model {
     Cauldron,
     BrewingStand,
     Composter,
+}
+
+impl Model {
+    pub const fn is_cross_plant(self) -> bool {
+        matches!(self, Self::Cross | Self::SunflowerTop { .. })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -127,6 +134,14 @@ pub fn is_flower(state: BlockState) -> bool {
 
 pub fn has_grass_seed_drops(state: BlockState) -> bool {
     matches!(state, SHORT_GRASS | FERN | SHORT_DRY_GRASS)
+        || (TALL_GRASS..=LARGE_FERN + 1).contains(&state)
+}
+
+/// Whether a two-block plant state is its upper half.
+pub fn tall_plant_is_upper(state: BlockState) -> Option<bool> {
+    (SUNFLOWER..=ROSE_BUSH + 1)
+        .contains(&state)
+        .then(|| (state - SUNFLOWER) % 2 == 1)
 }
 
 pub fn is_sapling(state: BlockState) -> bool {
@@ -303,7 +318,12 @@ pub fn door_state(first: BlockState, facing: usize, upper: bool, open: bool) -> 
 
 pub fn door_partner([x, y, z]: [i32; 3], state: BlockState) -> Option<([i32; 3], BlockState)> {
     let (_, upper, _) = door_facing_half_open(state)?;
-    Some(([x, y + if upper { -1 } else { 1 }, z], state ^ 2))
+    let (y, partner) = if upper {
+        (y - 1, state - 2)
+    } else {
+        (y + 1, state + 2)
+    };
+    Some(([x, y, z], partner))
 }
 
 /// The face of the cell along which the door panel lies.
@@ -545,7 +565,7 @@ pub fn shape_boxes(
         | Model::Cauldron
         | Model::BrewingStand
         | Model::Composter => workstation_boxes(state, purpose, visit),
-        Model::Cross => PLANT.iter().copied().for_each(visit),
+        Model::Cross | Model::SunflowerTop { .. } => PLANT.iter().copied().for_each(visit),
         Model::Door => visit(wall_panel(door_side(state).unwrap(), 3)),
         Model::Ladder => visit(wall_panel(attachment_face(state).unwrap() ^ 1, 1)),
         Model::Lantern => {
@@ -712,6 +732,9 @@ pub fn collision_boxes(
 }
 /// Server placement policy for block states and plant supports.
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if let Some(upper) = tall_plant_is_upper(new) {
+        return !upper && matches!(old, AIR | SHORT_GRASS) && occludes(below);
+    }
     if let Some(base) = crop_base(new) {
         return new == base && old == AIR && is_farmland(below);
     }
@@ -733,7 +756,7 @@ pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
             || (new >= BARREL && !(new - BARREL).is_multiple_of(2));
         return !active && (matches!(old, AIR | SHORT_GRASS) || is_water(old));
     }
-    is_valid(new) && (info(new).model != Model::Cross || occludes(below))
+    is_valid(new) && (!info(new).model.is_cross_plant() || occludes(below))
 }
 
 #[cfg(test)]
@@ -825,7 +848,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH), (77, 78));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 577));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -863,7 +886,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!(BED, 86);
+        assert_eq!((BED, COUNT), (86, 577));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {
