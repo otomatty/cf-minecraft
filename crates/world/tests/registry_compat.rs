@@ -1187,7 +1187,7 @@ fn cave_blocks_resolve_states_and_items_by_name() {
     assert_eq!(info(sculk).tool, Some(ToolKind::Hoe));
     assert_eq!(info(sculk).min_tier, 0);
     assert_eq!(items::mining_drop(sculk), None);
-    assert!(items::for_block(sculk).is_some());
+    assert_eq!(items::for_block(sculk), None);
     let (hands, hand_drops) = items::mining(sculk, None).unwrap();
     let (hoe, hoe_drops) = items::mining(sculk, items::by_name("wooden_hoe")).unwrap();
     assert!(hand_drops && hoe_drops);

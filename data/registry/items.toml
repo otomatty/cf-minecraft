@@ -1926,8 +1926,3 @@ block = "pointed_dripstone"
 name = "moss_carpet"
 id = 549
 block = "moss_carpet"
-
-[[items]]
-name = "sculk"
-id = 550
-block = "sculk"
