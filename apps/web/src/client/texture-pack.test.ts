@@ -16,7 +16,7 @@ import { crackPaths, importTexturePack, isPackVersion, missingEntityArt, moonShe
 import { installedPack } from "./texture-pack-settings.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
 import { mobVertices, prepareEntityModels, type RenderPlayer } from "./entities.ts";
-import { armorSkins } from "./mobs/catalog.ts";
+import { armorSkins, babyVillagerAssets, babyVillagerBiomeAssets, entityAssetKeys } from "./mobs/catalog.ts";
 import { missingTile, textureIconPixels } from "./textures.ts";
 import { preparePackTextures } from "./renderer.ts";
 import { crc32 } from "../shared/world-archive.ts";
@@ -662,7 +662,8 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.equal(pack.waterFrames.get("water")?.length, 3);
 	assert.equal(pack.waterFrames.get("water_flow")?.length, 3);
 	assert.equal(pack.art.size, packArtDimensions.size);
-	assert.equal(pack.entities.size, 34);
+	assert.equal(pack.entities.size, entityAssetKeys.length);
+	assert.ok(pack.sounds?.has("mob.villager.yes"));
 	assert.ok(pack.entities.has("spider"));
 	const squid = pack.entities.get("squid")!;
 	assert.deepEqual([squid.texture.width, squid.texture.height, squid.uvWidth, squid.uvHeight], [64, 32, 64, 32]);
@@ -682,7 +683,7 @@ test("generated browser fixture covers every registry name through the importer"
 	assert.ok(pack.requested?.includes("entity:player/slim"));
 	assert.deepEqual([...pack.effects].map(([name, frames]) => [name, frames.length]), [
 		["fire", 3], ["explosion", 3], ["smoke", 3], ["waterSplash", 4], ["rainSplash", 4],
-		["flame", 1], ["crit", 3], ["lavaSpark", 1], ["deathPuff", 3], ["bubble", 1],
+		["flame", 1], ["crit", 3], ["lavaSpark", 1], ["deathPuff", 3], ["bubble", 1], ["heart", 1],
 	]);
 	assert.deepEqual(missingEntityArt(pack), []);
 	assert.equal(packMissingNotice(pack, layout.names), "");
@@ -760,7 +761,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	const missingArt = packArtDimensions.size - pack.art.size;
-	const missing = `この版のパックに無い素材が ${23 + missingArt + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${25 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -827,6 +828,7 @@ test("particle frames use their declared texture, UV origin, dimensions and nega
 	assert.deepEqual(readPixel(smoke[1], 4, 2), [208, 208, 208, 255]);
 	assert.deepEqual(readPixel(smoke[2], 4, 2), [167, 167, 167, 255]);
 	assert.equal(readPixel(smoke[0], 0, 0)[3], 0);
+	assert.deepEqual(readPixel(pack.effects.get("heart")![0], 4, 2), [218, 46, 86, 255]);
 });
 
 test("splash UV expressions select four distinct cells and reject unsupported expressions", async () => {
@@ -843,19 +845,45 @@ test("splash UV expressions select four distinct cells and reject unsupported ex
 	assert.ok(missingEntityArt(pack).includes("rainSplash"));
 });
 
-test("installed packs from before the new effects load and report the seven new assets", async () => {
+test("baby villager art uses the baby geometry and matching clothing dimensions", async () => {
+	const entries = fixtureEntityEntries().filter(([path]) => path.includes("villager")).map(([path, data]) => [
+		"sample/" + path,
+		path.endsWith("biome_snow_baby.png") ? solidPng([42, 53, 64], { width: 64, height: 64 }) : data,
+	]);
+	const pack = await importTexturePack(await file([...testEntries, ...entries]), blocksOnly(["stone"]), undefined,
+		async () => tile, decodeFixtureArt);
+	const baby = pack.entities.get("villager/baby")!;
+	assert.deepEqual([baby.texture.width, baby.texture.height, baby.uvWidth, baby.uvHeight], [32, 32, 32, 32]);
+	assert.deepEqual(baby.bones.find(bone => bone.name === "head")?.cubes?.[0].size, [6, 6, 6]);
+	for (const key of babyVillagerBiomeAssets) {
+		const clothing = pack.entities.get(key);
+		if (key === "villager/baby/biome_snow") {
+			assert.equal(clothing, undefined);
+		} else {
+			assert.equal(clothing?.bones, baby.bones, key);
+			assert.deepEqual([clothing.texture.width, clothing.texture.height], [32, 32], key);
+		}
+	}
+	assert.ok(missingEntityArt(pack).includes("villager/baby"));
+});
+
+test("installed packs from before the new effects and baby villagers report the additional assets", async () => {
 	const { instance } = await WebAssembly.instantiate(await readFile(new URL("../wasm/client.wasm", import.meta.url)), {});
 	const layout = gameTextureLayout(new ClientCore(instance));
 	const pack = await importTexturePack(new File([await fixturePack()], "fixture.zip"), layout,
 		undefined, async () => tile, decodeFixtureArt);
 	const legacyEffects = new Set(["fire", "explosion", "smoke"]);
+	const babyKeys = new Set<string>(babyVillagerAssets);
 	const old = {
 		...pack,
+		entities: new Map([...pack.entities].filter(([name]) => !babyKeys.has(name))),
 		effects: new Map([...pack.effects].filter(([name]) => legacyEffects.has(name))),
-		requested: pack.requested!.filter(key => !key.startsWith("effect:") || legacyEffects.has(key.slice(7))),
+		requested: pack.requested!.filter(key => (!key.startsWith("effect:") || legacyEffects.has(key.slice(7)))
+			&& (!key.startsWith("entity:") || !babyKeys.has(key.slice(7))) && key !== "sound:mob.villager.yes"),
+		sounds: new Map([...pack.sounds!].filter(([event]) => event !== "mob.villager.yes")),
 	};
 	const installed = installedPack(structuredClone({ pack: old }), layout.names)!;
 	assert.deepEqual(installed, old);
-	assert.deepEqual(missingEntityArt(installed), ["waterSplash", "rainSplash", "flame", "crit", "lavaSpark", "deathPuff", "bubble"]);
-	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい素材が 7 件増えました。同じ ZIP を入れ直すと使えます");
+	assert.deepEqual(missingEntityArt(installed), ["villager/baby", "waterSplash", "rainSplash", "flame", "crit", "lavaSpark", "deathPuff", "bubble", "heart"]);
+	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい素材が 10 件増えました。同じ ZIP を入れ直すと使えます");
 });

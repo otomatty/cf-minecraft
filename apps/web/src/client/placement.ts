@@ -1,4 +1,4 @@
-import type { RayHit } from "./client-core.ts";
+import type { MobKind, RayHit } from "./client-core.ts";
 import { FACE_NORMALS, MIN_Y } from "./client-core.ts";
 import { JOB_SITE_BLOCKS } from "./inventory-screen.ts";
 
@@ -19,6 +19,7 @@ export interface BlockStateInfo {
 }
 
 const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
+const villagerFoodNames = new Set(["bread", "apple", "carrot", "potato", "beetroot"]);
 const workstationFacing = new Map([
 	["blast_furnace", 2], ["smoker", 2], ["grindstone", 1], ["stonecutter", 1], ["loom", 1], ["lectern", 1],
 ]);
@@ -173,7 +174,13 @@ export function bucketTarget(
     return current?.name === "air" || current?.name === flow || current?.washesAway ? adjacent : null;
 }
 
-/** Employed villagers and shears take priority over block and item actions. */
-export function useEntityTarget(held: string | undefined, aimedMob: number | null, employedVillager = false): number | null {
-	return employedVillager || held === "shears" ? aimedMob : null;
+/** Feeding, trading and shearing take priority over block and item actions. */
+export function useEntityTarget(held: string | undefined,
+	target?: { id: number; kind: MobKind; baby?: boolean; profession?: number }): number | null {
+	if (!target) return null;
+	if (target.kind === 10) {
+		if (target.baby) return null;
+		if (target.profession || (held !== undefined && villagerFoodNames.has(held))) return target.id;
+	}
+	return held === "shears" ? target.id : null;
 }

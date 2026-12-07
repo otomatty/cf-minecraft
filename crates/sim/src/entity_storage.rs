@@ -18,6 +18,7 @@ const SHEEP: u8 = 3;
 const VILLAGER: u8 = 4;
 const TRADING_VILLAGER: u8 = 5;
 const VILLAGE_RESIDENT: u8 = 6;
+const BREEDING_VILLAGER: u8 = 7;
 const MIN_RECORD_BYTES: usize = 1 + 2 + 1 + 6 * 8 + 2 * 4;
 
 pub(super) enum SavedEntity<M = Mob, I = Entity> {
@@ -64,16 +65,22 @@ pub(super) fn read_saved_entities(
     let mut entities = Vec::new();
     for _ in 0..count {
         entities.push(match r.u8()? {
-            tag @ (ANIMAL | SHEEP | VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT) => {
+            tag @ (ANIMAL | SHEEP | VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT
+            | BREEDING_VILLAGER) => {
                 let mut mob = Mob::read_saved(
                     chunk,
                     r,
                     tag == SHEEP,
-                    matches!(tag, VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT),
-                    matches!(tag, TRADING_VILLAGER | VILLAGE_RESIDENT),
+                    matches!(
+                        tag,
+                        VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT | BREEDING_VILLAGER
+                    ),
+                    matches!(tag, TRADING_VILLAGER | VILLAGE_RESIDENT | BREEDING_VILLAGER),
                 )?;
                 if tag == VILLAGE_RESIDENT {
                     mob.read_village_plaza(r)?;
+                } else if tag == BREEDING_VILLAGER {
+                    mob.read_breeding(r)?;
                 }
                 SavedEntity::Animal(mob)
             }
@@ -142,6 +149,7 @@ impl Server {
                 SavedEntity::Animal(mob) => {
                     w.u8(match mob.kind {
                         MobKind::Sheep => SHEEP,
+                        MobKind::Villager if mob.has_breeding_state() => BREEDING_VILLAGER,
                         MobKind::Villager if mob.village_plaza().is_some() => VILLAGE_RESIDENT,
                         MobKind::Villager => TRADING_VILLAGER,
                         _ => ANIMAL,

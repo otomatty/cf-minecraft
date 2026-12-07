@@ -4456,6 +4456,34 @@ async function villagers() {
 		await page.waitForSelector(`${trading}[hidden]`);
 		await page.waitForFunction(() => Array.from(document.querySelectorAll("#hotbar canvas")).some(canvas => canvas.title === "iron_helmet"));
 		check(true, "villager: five emeralds bought an iron helmet and reduced the offer stock");
+
+		// Leave space between the armorer and the child so the armorer cannot block the aiming ray.
+		await page.evaluate(([x, y, z]) => window.__mc.setCamera(x - 5, y + 1.62, z - 2, 0, 0), position);
+		await resumePointerLock(page, "villager: summon child");
+		await page.keyboard.press("Slash");
+		await page.waitForFunction(() => document.activeElement?.id === "chat-input", { timeout: 3000 });
+		await page.keyboard.type("summon villager baby");
+		await page.keyboard.press("Enter");
+		const child = await page.waitForFunction(() => window.__mc.stats().mobs.find(mob => mob.kind === 10 && mob.baby === true),
+			{ timeout: 5000 });
+		const { id: childId } = await child.jsonValue();
+		await child.dispose();
+		await page.waitForFunction(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			if (stats.aimedMob === id && stats.babyVillagersDrawn >= 1 && document.pointerLockElement?.id === "view") return true;
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return false;
+			const [x, y, z] = mob.position;
+			const yaw = mob.yaw * Math.PI / 180;
+			const pitch = Math.atan2(1.62 - 0.55, 2) * 180 / Math.PI;
+			api.setCamera(x - 2 * Math.sin(yaw), y + 1.62, z + 2 * Math.cos(yaw), mob.yaw + 180, pitch);
+			return false;
+		}, { timeout: 5000, polling: 100 }, childId);
+		check(true, "villager: the summoned child was drawn and its hitbox was aimed at", `id ${childId}`);
+		await page.mouse.click(640, 360, { button: "right" });
+		await new Promise(resolve => setTimeout(resolve, 500));
+		check(await page.$eval(trading, screen => screen.hidden), "villager: right-clicking the child kept trading closed");
 		check(errors.length === 0, "villager: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "villager", err);
