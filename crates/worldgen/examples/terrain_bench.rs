@@ -1,41 +1,53 @@
 use std::{hint::black_box, time::Instant};
-use worldgen::{generate, Generator, TerrainGenerator};
+use worldgen::{generate, village_centers, Generator, TerrainGenerator};
 
-fn main() {
-    let terrain = TerrainGenerator::new(2026);
-    let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, 2026).unwrap();
-    for (name, prepared) in [
-        ("Terrain", Some(&terrain)),
-        ("Terrain2", Some(&terrain2)),
-        ("DebugHills", None),
-    ] {
-        let mut total = 0.0f64;
-        let mut max = 0.0f64;
-        for cz in -12..=12 {
-            for cx in -12..=12 {
-                let start = Instant::now();
-                black_box(if let Some(prepared) = prepared {
-                    prepared.generate(cx, cz)
-                } else {
-                    generate(Generator::DebugHills, 2026, cx, cz)
-                });
-                let ms = start.elapsed().as_secs_f64() * 1000.0;
-                total += ms;
-                max = max.max(ms);
-            }
-        }
-        println!("{name}: mean={:.3} ms/chunk max={max:.3} ms/chunk (625 chunks, seed=2026; initialization excluded)", total / 625.0);
-    }
+const SEED: i64 = 2026;
+
+fn measure<T>(name: &str, cx: i32, cz: i32, radius: i32, mut sample: impl FnMut(i32, i32) -> T) {
     let mut total = 0.0f64;
     let mut max = 0.0f64;
-    for cz in -12..=12 {
-        for cx in -12..=12 {
+    for z in cz - radius..=cz + radius {
+        for x in cx - radius..=cx + radius {
             let start = Instant::now();
-            black_box(terrain.biome_cells(black_box(cx), black_box(cz)));
+            black_box(sample(black_box(x), black_box(z)));
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             total += ms;
             max = max.max(ms);
         }
     }
-    println!("biome_cells: mean={:.3} ms/chunk max={max:.3} ms/chunk (625 chunks, seed=2026; initialization excluded)", total / 625.0);
+    let count = (2 * radius + 1).pow(2);
+    println!("{name}: mean={:.3} ms/chunk max={max:.3} ms/chunk ({count} chunks, seed={SEED}; initialization excluded)", total / f64::from(count));
+}
+
+fn main() {
+    let terrain = TerrainGenerator::new(SEED);
+    let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, SEED).unwrap();
+    let with_villages = TerrainGenerator::for_generator(Generator::Terrain2Villages, SEED).unwrap();
+    let [x, y, z] = village_centers(SEED, -4096, -4096, 4096, 4096)
+        .into_iter()
+        .min_by_key(|&[x, _, z]| (x * x + z * z, z, x))
+        .expect("benchmark seed must have a village");
+    let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
+    println!("Nearest village: ({x}, {y}, {z})");
+
+    for (area, x, z, radius) in [("origin", 0, 0, 12), ("village", cx, cz, 3)] {
+        measure(&format!("Terrain2 ({area})"), x, z, radius, |cx, cz| {
+            terrain2.generate(cx, cz)
+        });
+        measure(
+            &format!("Terrain2+Villages ({area})"),
+            x,
+            z,
+            radius,
+            |cx, cz| with_villages.generate(cx, cz),
+        );
+    }
+
+    measure("Terrain", 0, 0, 12, |cx, cz| terrain.generate(cx, cz));
+    measure("DebugHills", 0, 0, 12, |cx, cz| {
+        generate(Generator::DebugHills, SEED, cx, cz)
+    });
+    measure("biome_cells", 0, 0, 12, |cx, cz| {
+        terrain.biome_cells(cx, cz)
+    });
 }

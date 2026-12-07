@@ -1,11 +1,20 @@
 use world::Chunk;
 
-use crate::TerrainGenerator;
+use crate::{
+    village::{self, Village},
+    TerrainGenerator,
+};
 
-/// Places V2 structures after trees and plants. Structures may overwrite both,
-/// but their footprints should avoid cave entrances.
-///
-/// Derive each structure's position from the seed and its world-aligned plot.
-/// Check nearby plots for structures that cross chunk boundaries, and write
-/// only blocks inside the chunk being generated. Keep no shared mutable state.
-pub(crate) fn place(_terrain: &TerrainGenerator, _chunk: &mut Chunk, _cx: i32, _cz: i32) {}
+pub(crate) use village::plan;
+
+/// Places structures in world coordinates after trees and plants.
+pub(crate) fn place(
+    terrain: &TerrainGenerator,
+    villages: &[Village],
+    chunk: &mut Chunk,
+    cx: i32,
+    cz: i32,
+    surface: &mut impl FnMut(i32, i32) -> i32,
+) {
+    village::place(terrain, villages, chunk, cx, cz, surface);
+}

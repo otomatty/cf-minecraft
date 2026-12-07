@@ -9,19 +9,24 @@ mod ores;
 mod structures;
 mod terrain;
 mod trees;
+mod village;
 pub use terrain::{
-    terrain2_fingerprint, terrain_fingerprint, ColumnInfo, TerrainGenerator, SEA_LEVEL,
+    terrain2_fingerprint, terrain_fingerprint, villages_fingerprint, ColumnInfo, TerrainGenerator,
+    SEA_LEVEL,
 };
+pub use village::{chest_loot, village_centers};
 
 use jmath::mix_stafford13;
 use world::{biomes::BiomeId, blocks, Chunk, Section, MIN_Y};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Generator {
     Flat,
     DebugHills,
     Terrain,
     Terrain2,
+    #[default]
+    Terrain2Villages,
 }
 
 impl Generator {
@@ -31,12 +36,17 @@ impl Generator {
             1 => Generator::DebugHills,
             2 => Generator::Terrain,
             3 => Generator::Terrain2,
+            4 => Generator::Terrain2Villages,
             _ => Generator::DebugHills,
         }
     }
 
     pub fn is_terrain(self) -> bool {
-        matches!(self, Self::Terrain | Self::Terrain2)
+        self == Self::Terrain || self.is_terrain2()
+    }
+
+    pub fn is_terrain2(self) -> bool {
+        matches!(self, Self::Terrain2 | Self::Terrain2Villages)
     }
 }
 
@@ -46,9 +56,11 @@ pub fn surface_y(gen: Generator, seed: i64, x: i32, z: i32) -> i32 {
         // Classic Flat: bedrock, two dirt, one grass block, starting at the world bottom.
         Generator::Flat => MIN_Y + 3,
         Generator::DebugHills => hills_height(seed, x, z),
-        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
-            .unwrap()
-            .surface_y(x, z),
+        Generator::Terrain | Generator::Terrain2 | Generator::Terrain2Villages => {
+            TerrainGenerator::for_generator(gen, seed)
+                .unwrap()
+                .surface_y(x, z)
+        }
     }
 }
 
@@ -56,9 +68,11 @@ pub fn generate(gen: Generator, seed: i64, cx: i32, cz: i32) -> Chunk {
     match gen {
         Generator::Flat => generate_flat(cx, cz),
         Generator::DebugHills => generate_hills(seed, cx, cz),
-        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
-            .unwrap()
-            .generate(cx, cz),
+        Generator::Terrain | Generator::Terrain2 | Generator::Terrain2Villages => {
+            TerrainGenerator::for_generator(gen, seed)
+                .unwrap()
+                .generate(cx, cz)
+        }
     }
 }
 
@@ -173,9 +187,11 @@ fn generate_hills(seed: i64, cx: i32, cz: i32) -> Chunk {
 /// Column biome; legacy generators retain the meadow default.
 pub fn biome_at(gen: Generator, seed: i64, x: i32, z: i32) -> world::biomes::BiomeId {
     match gen {
-        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
-            .unwrap()
-            .biome_at(x, z),
+        Generator::Terrain | Generator::Terrain2 | Generator::Terrain2Villages => {
+            TerrainGenerator::for_generator(gen, seed)
+                .unwrap()
+                .biome_at(x, z)
+        }
         _ => 0,
     }
 }
@@ -184,9 +200,11 @@ pub fn biome_at(gen: Generator, seed: i64, x: i32, z: i32) -> world::biomes::Bio
 /// Retain a `TerrainGenerator` and call its method to reuse seed-specific tables.
 pub fn biome_cells(gen: Generator, seed: i64, cx: i32, cz: i32) -> [BiomeId; 16] {
     match gen {
-        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
-            .unwrap()
-            .biome_cells(cx, cz),
+        Generator::Terrain | Generator::Terrain2 | Generator::Terrain2Villages => {
+            TerrainGenerator::for_generator(gen, seed)
+                .unwrap()
+                .biome_cells(cx, cz)
+        }
         _ => [0; 16],
     }
 }
