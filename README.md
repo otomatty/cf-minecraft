@@ -117,11 +117,19 @@ cf r2 buckets create --name cf-minecraft-skins
 cf r2 buckets create --name cf-minecraft-backups
 ```
 
+Worker 名を変えても、D1 と R2 は設定にあるリソース名で参照するため、既存のデータベースとバケットが使われます。旧 Worker を稼働させたままにすると、旧 URL と新 URL に同じ D1 のワールド一覧が表示されます。ワールドの中身は Worker ごとに別々の Durable Object に保存されます。新しい Worker ではワールドの中身が空から始まり、旧 URL でワールドに加えた変更は新 URL に反映されません。
+
+バックアップは R2 の `worlds/<ワールド名>/<instance>/` に保存されます。`instance` は最初のバックアップで作り、Durable Object の SQLite の `meta` に保存します。新しい Worker の Durable Object には最初は `instance` がないため、API のバックアップ一覧は空です。旧バックアップは R2 に残ります。新しい Worker の API からは取得できないため、必要なバックアップは切り替える前に [旧 Worker の「メンバー」画面または API からダウンロード](docs/storage.md#durable-object-のバックアップ)しておきます。旧 Worker を削除すると、その API からも旧バックアップを参照できなくなります。
+
+新しい Worker の動作を確かめたら、Cloudflare ダッシュボードの「Workers & Pages」で旧 Worker を選び、「Settings」から削除するか、「Settings」→「Domains & Routes」で旧 `workers.dev` URL を無効にします。
+
 Cloudflare アカウントで Workers Analytics Engine を有効にしておきます。[ワールドの計測用データセット](docs/metrics.md)は最初の書き込みで作られます。
 
 Google Cloud で OAuth クライアント（ウェブアプリケーション）を作ります。承認済みリダイレクト URI に `https://<デプロイ先>/api/auth/callback/google` を登録します。
 
 Cloudflare ダッシュボードで Turnstile のウィジェットを作ります。ホスト名にデプロイ先を登録します。
+
+Worker 名を変えると公開先 URL（`https://<Worker 名>.<サブドメイン>.workers.dev`）も変わるため、Google OAuth の承認済みリダイレクト URI と Turnstile のホスト名を新しい公開先に合わせて登録し直します。
 
 次の値を Worker の secret に登録します。値はリポジトリに入れません。
 
@@ -135,6 +143,49 @@ Cloudflare ダッシュボードで Turnstile のウィジェットを作りま�
 | `WORLD_CREATORS` | ワールドを作れるメールアドレス。カンマ区切りで、大小文字と前後の空白は無視します |
 | `ACCESS_TOKEN` | tick-probe 用の運用者トークン。`openssl rand -base64 32` で別の値を生成します |
 
+### Worker を初めて公開するとき
+
+Worker 名を変えたときも、この手順で公開します。まず、リポジトリの外に一時ファイルを作ります。
+
+```sh
+secrets_file=$(mktemp /tmp/edgeblocks-secrets.XXXXXX)
+printf '%s\n' "$secrets_file"
+```
+
+表示されたファイルに、上の表の7つの値を `KEY=value` の形式で1行に1つずつ書きます。
+
+```dotenv
+BETTER_AUTH_SECRET=<生成した値>
+GOOGLE_CLIENT_ID=<クライアント ID>
+GOOGLE_CLIENT_SECRET=<クライアントシークレット>
+TURNSTILE_SITE_KEY=<サイトキー>
+TURNSTILE_SECRET_KEY=<検証用キー>
+WORLD_CREATORS=owner@example.com
+ACCESS_TOKEN=<運用者トークン>
+```
+
+同じシェルで、リポジトリのルートから WASM をビルドし、secret と一緒に Worker を公開します。
+`cf deploy --secrets-file` はファイルより同名のプロセス環境変数を優先するため、公開コマンドでは `env -u` で7つの環境変数を外します。
+
+```sh
+pnpm build:wasm &&
+  env -u BETTER_AUTH_SECRET -u GOOGLE_CLIENT_ID -u GOOGLE_CLIENT_SECRET \
+    -u TURNSTILE_SITE_KEY -u TURNSTILE_SECRET_KEY -u WORLD_CREATORS -u ACCESS_TOKEN \
+    pnpm --filter web exec cf deploy --mode production --secrets-file "$secrets_file"
+```
+
+公開が終わったら、一時ファイルを削除します。
+
+```sh
+rm -- "$secrets_file"
+```
+
+登録した secret は Worker に残るので、自動公開の設定が済んでいれば、その後の GitHub Actions の Deploy はそのまま通ります。
+
+### 公開済みの Worker の secret を変えるとき
+
+変更する secret に対応するコマンドを実行します。
+
 ```sh
 cf workers secrets update BETTER_AUTH_SECRET --worker edgeblocks --type secret_text --text '<生成した値>'
 cf workers secrets update GOOGLE_CLIENT_ID --worker edgeblocks --type secret_text --text '<クライアント ID>'
@@ -143,7 +194,11 @@ cf workers secrets update TURNSTILE_SITE_KEY --worker edgeblocks --type secret_t
 cf workers secrets update TURNSTILE_SECRET_KEY --worker edgeblocks --type secret_text --text '<検証用キー>'
 cf workers secrets update WORLD_CREATORS --worker edgeblocks --type secret_text --text 'owner@example.com'
 cf workers secrets update ACCESS_TOKEN --worker edgeblocks --type secret_text --text '<運用者トークン>'
-pnpm run deploy
+```
+
+### 公開後の動作確認
+
+```sh
 MC_ACCESS_TOKEN='<運用者トークン>' node tools/tick-probe.mjs --edge https://<デプロイ先> --players 8 --seconds 60
 # 新しいワールドで周囲の読み込み時間を測る（地形生成の外部化の比較、docs/metrics.md）
 MC_ACCESS_TOKEN='<運用者トークン>' node tools/tick-probe.mjs --edge https://<デプロイ先> --mode load --world probe-gen-$(date +%s) --view 6
@@ -155,7 +210,7 @@ MC_ACCESS_TOKEN='<運用者トークン>' node tools/tick-probe.mjs --edge https
 
 接続中も WorldDO が60秒ごとに、Better Auth のセッション ID（トークンではありません）を使って D1 のセッションの存在・有効期限と、そのワールドのメンバー資格をまとめて確かめ直します。オーナーもメンバー登録が必要です。資格を失った接続は `ACCESS_REVOKED`（4001）で切断され、自動再接続しません。ログアウト・メンバー削除時の即時 revoke も継続します。ログアウト時はセッション行の削除を D1 で確認し、行が残っている場合や確認に失敗した場合は Cookie を消さずに503を返して、再試行できるようにします。失敗した revoke を記録して後で再実行する案 A ではなく、セッション期限切れやメンバー資格の喪失も検出できる案 B（接続中の再検証）を選びました。D1 が正常なら次の検証で切断します。問い合わせは tick を止めずに非同期で実行し、重複させません。D1 障害時は接続を維持してログに残し、次の60秒間隔で再試行します。認証なしの開発接続と運用者トークンによる接続は対象外です。
 
-ローカルの `pnpm dev` は開発モードで起動します。ログインは省略でき、初回はタイトル画面で仮パックをインストールします。`pnpm deploy` は pnpm 本体のコマンドなので、デプロイは `pnpm run deploy` です。手元から公開するときも、先にマイグレーションを適用してください。
+ローカルの `pnpm dev` は開発モードで起動します。ログインは省略でき、初回はタイトル画面で仮パックをインストールします。公開済みの Worker を手元から再公開するときは、先にマイグレーションを適用してから `pnpm run deploy` を実行します。
 
 ### マルチプレイのゲームモード
 
@@ -180,7 +235,7 @@ Worker の公開前に D1 マイグレーション `apps/web/migrations/0002_wor
 
 1. Cloudflare で API トークンを作ります。権限は Worker の公開と D1 の編集に必要なものにし、対象のアカウントを1つに絞ります（[作り方](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)）。
 2. GitHub の Settings → Environments で `production` を作り、その secret に `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を置きます。公開できるブランチは `main` だけにします。値はリポジトリにも issue にも書きません。
-3. 上の手順で D1 と OAuth、Turnstile を用意し、Worker の secret を登録しておきます。
+3. 上の手順で D1 と OAuth、Turnstile を用意し、secret と一緒に Worker を初回公開します。
 4. Settings → Secrets and variables → Actions → Variables で、`D1_DATABASE_ID` に D1 の ID を設定し、`DEPLOY_ENABLED` を `true` にします。
 
 自動公開を止めるときは、`DEPLOY_ENABLED` を消すか `true` 以外にします。
@@ -197,7 +252,7 @@ Actions の「Deploy」から「Run workflow」を選び、`run_id` に公開し
 - 手動での公開は、`DEPLOY_ENABLED` に関係なく動きます。
 - 前の版に戻すときは、先に `DEPLOY_ENABLED` を止めてください。有効なままだと、次に `main` の CI が通ったときに、最新のコミットで上書きされます。
 
-手元からの公開（`pnpm run deploy`）も、これまでどおり使えます。
+公開済みの Worker は、手元から `pnpm run deploy` でも再公開できます。
 
 ## 設計上のルール
 
