@@ -1,5 +1,6 @@
-import type { RayHit } from "./client-core.ts";
+import type { MobKind, RayHit } from "./client-core.ts";
 import { FACE_NORMALS, MIN_Y } from "./client-core.ts";
+import { JOB_SITE_BLOCKS } from "./inventory-screen.ts";
 
 export interface BlockStateInfo {
 	digTicks?: number | null;
@@ -7,7 +8,8 @@ export interface BlockStateInfo {
 	stateName: string;
 	first: number;
 	count: number;
-	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch";
+	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "door" | "lantern" | "anvil" | "bell" | "ladder"
+		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
 	washesAway: boolean;
 	texture: string;
@@ -17,6 +19,10 @@ export interface BlockStateInfo {
 }
 
 const farmlandCrops = new Set(["wheat", "carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"]);
+const villagerFoodNames = new Set(["bread", "apple", "carrot", "potato", "beetroot"]);
+const workstationFacing = new Map([
+	["blast_furnace", 2], ["smoker", 2], ["grindstone", 1], ["stonecutter", 1], ["loom", 1], ["lectern", 1],
+]);
 
 export const flowerNames = new Set([
 	"red_flower", "yellow_flower", "allium", "azure_bluet", "blue_orchid", "cornflower", "lily_of_the_valley",
@@ -46,11 +52,13 @@ interface BlockEdit {
  * The high step faces away from the player. Bottom faces place top stairs;
  * top faces place bottom stairs; side hits at local Y >= 0.5 place top stairs.
  * A bed uses the same yaw quadrants and returns the foot state.
+ * A door faces the player and returns the closed lower half.
  */
 export function placementState(
 	registry: readonly BlockStateInfo[], selected: number, hit: RayHit, yaw: number,
 	getBlock: (x: number, y: number, z: number) => number,
 	torchPlacement?: (hit: RayHit) => number,
+	hasFullFace?: (x: number, y: number, z: number, face: number) => boolean,
 ): (BlockEdit & { upper?: BlockEdit }) | null {
 	const block = registry[selected];
 	const normal = FACE_NORMALS[hit.face];
@@ -58,7 +66,10 @@ export function placementState(
 	const slab = block.count === 3;
 	const stairs = block.model === "stairs";
 	const bed = block.name === "bed";
-	if ((stairs || bed) && !Number.isFinite(yaw)) return null;
+	const door = block.model === "door";
+	const axial = block.model === "anvil" || block.model === "bell";
+	const facingStride = workstationFacing.get(block.name);
+	if ((stairs || bed || door || axial || facingStride) && !Number.isFinite(yaw)) return null;
 	const target = getBlock(hit.x, hit.y, hit.z);
 	if (registry[block.first].stateName.endsWith("[half=lower]")) {
 		const [x, y, z] = registry[target]?.name === "short_grass"
@@ -83,16 +94,30 @@ export function placementState(
 		const state = torchPlacement?.(hit);
 		return state ? { x, y, z, state } : null;
 	}
-	let state = block.stateName.endsWith("[persistent=true]") ? selected : block.first;
-	if (stairs || bed) {
-		const normalized = ((yaw % 360) + 360) % 360;
-		// State offsets for south, west, north, east; stairs then own bottom and top.
-		state += [2, 4, 0, 6][Math.floor((normalized + 45) / 90) % 4];
+	if (block.model === "ladder" || block.model === "lantern") {
+		if (!["air", "short_grass", "water", "flowing_water"].includes(currentName)) return null;
+		if (block.model === "ladder") {
+			if (hit.face < 2 || !hasFullFace?.(hit.x, hit.y, hit.z, hit.face)) return null;
+			return { x, y, z, state: block.first + hit.face - 2 };
+		}
+		const hanging = hit.face === 0;
+		if (!hasFullFace?.(x, y + (hanging ? 1 : -1), z, hanging ? 0 : 1)) return null;
+		return { x, y, z, state: block.first + Number(hanging) };
 	}
+	let state = block.stateName.endsWith("[persistent=true]") ? selected : block.first;
+	if (stairs || bed || door || axial || facingStride) {
+		const normalized = ((yaw % 360) + 360) % 360;
+		const quadrant = Math.floor((normalized + 45) / 90) % 4;
+		// Door offsets reverse the facing used by stairs and beds.
+		state += axial ? 1 - quadrant % 2 : door || facingStride
+			? [0, 3, 1, 2][quadrant] * (facingStride ?? 4) : [2, 4, 0, 6][quadrant];
+	}
+	if (block.name === "barrel") state += (hit.face < 2 ? hit.face ^ 1 : hit.face) * 2;
+	if (door && (y < MIN_Y || y >= maxBuildY || getBlock(x, y + 1, z) !== 0)) return null;
 	if (slab || stairs) state += hit.face === 0 || (hit.face > 1 && hit.hitY >= 0.5) ? 1 : 0;
 	if (slab && registry[current]?.first === block.first && current < block.first + 2 && current !== state) {
 		state = block.first + 2;
-	} else if (!["air", "water", "flowing_water"].includes(currentName)) {
+	} else if (!["air", "water", "flowing_water"].includes(currentName) && !(door && currentName === "short_grass")) {
 		return null;
 	}
 	if (block.model === "cross") {
@@ -108,9 +133,11 @@ export function placementState(
 	return { x, y, z, state };
 }
 
-/** Right-click uses a crafting table, furnace, chest, or bed before attempting placement, including with an empty hand. */
+/** Right-click uses interactive blocks before placement, including with an empty hand. */
 export function blockInteraction(blockName: string | undefined, shift: boolean): "open" | "place" {
-    return (blockName === "crafting_table" || blockName === "furnace" || blockName === "chest" || blockName === "bed") && !shift ? "open" : "place";
+    return (blockName === "crafting_table" || blockName === "furnace" || blockName === "chest"
+        || blockName === "blast_furnace" || blockName === "smoker" || blockName === "barrel"
+        || blockName === "bed" || blockName?.endsWith("_door") || JOB_SITE_BLOCKS.has(blockName ?? "")) && !shift ? "open" : "place";
 }
 
 export function canTill(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {
@@ -136,6 +163,7 @@ export function bucketTarget(
     if (!hit) return null;
     const { x, y, z, face } = hit;
     const target = blockAt(x, y, z);
+    if (!shift && target?.name === "cauldron" && (heldName === "bucket" || heldName === "water_bucket")) return [x, y, z];
     if (heldName === "bucket") return target?.name === "water" || target?.name === "lava" ? [x, y, z] : null;
     const normal = FACE_NORMALS[face];
     const flow = heldName === "water_bucket" ? "flowing_water" : heldName === "lava_bucket" ? "flowing_lava" : null;
@@ -146,7 +174,13 @@ export function bucketTarget(
     return current?.name === "air" || current?.name === flow || current?.washesAway ? adjacent : null;
 }
 
-/** Only shears take priority over the usual right-click actions when a mob is in reach. */
-export function useEntityTarget(held: string | undefined, aimedMob: number | null): number | null {
-	return held === "shears" ? aimedMob : null;
+/** Feeding, trading and shearing take priority over block and item actions. */
+export function useEntityTarget(held: string | undefined,
+	target?: { id: number; kind: MobKind; baby?: boolean; profession?: number }): number | null {
+	if (!target) return null;
+	if (target.kind === 10) {
+		if (target.baby) return null;
+		if (target.profession || (held !== undefined && villagerFoodNames.has(held))) return target.id;
+	}
+	return held === "shears" ? target.id : null;
 }

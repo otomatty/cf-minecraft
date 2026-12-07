@@ -129,6 +129,8 @@ export class WorldAudio {
 			} else if (before?.name.endsWith("_slab") && before.stateName !== after?.stateName
 				&& before.first === after?.first && state === before.first + 2) {
 				audio.play({ kind: "place", material: materialFor(before.name) }, source);
+			} else if (after?.model === "door" && (state ^ priorBlock) === 1 && ((state - after.first) & 2) === 0) {
+				audio.play({ kind: (state - after.first) & 1 ? "doorOpen" : "doorClose", cherry: after.name === "cherry_door" }, source);
 			}
 		} else if (id === S2C.EggSound) {
 			const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

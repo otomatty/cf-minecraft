@@ -32,6 +32,7 @@ const mobs: Record<typeof mobNames[number], readonly [ambient: string, hurt: str
 	spider: ["mob.spider.say", "mob.spider.say", "mob.spider.death"],
 	squid: ["mob.squid.ambient", "mob.squid.hurt", "mob.squid.death"],
 	bat: ["mob.bat.idle", "mob.bat.hurt", "mob.bat.death"],
+	villager: ["mob.villager.idle", "mob.villager.hit", "mob.villager.death"],
 };
 const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
@@ -48,6 +49,7 @@ const effects = {
 	eggBreak: "block.turtle_egg.break",
 	fuse: "random.fuse",
 	explosion: "random.explode",
+	villagerYes: "mob.villager.yes",
 	toolBreak: "random.break",
 	shear: "mob.sheep.shear",
 	click: "random.click",
@@ -62,6 +64,8 @@ const effects = {
 	cave: "ambient.cave",
 	chestOpen: "random.chestopen",
 	chestClose: "random.chestclosed",
+	doorOpen: "open.wooden_door",
+	doorClose: "close.wooden_door",
 	bubblePop: "hud.bubble.pop",
 	screenOpen: "ui.drawer_open",
 	screenClose: "ui.drawer_close",
@@ -69,16 +73,19 @@ const effects = {
 } satisfies Record<Exclude<Sound["kind"], keyof typeof blockIndex | keyof typeof mobIndex | typeof movementKinds[number] | "armorEquip">, string | null>;
 
 export const rainPackEvent = "ambient.weather.rain";
+const cherryDoor = { doorOpen: "open.cherry_wood_door", doorClose: "close.cherry_wood_door" };
 export const packSoundEvents: readonly string[] = [...new Set([
 	...Object.values(blocks).flat(),
 	...Object.values(mobs).flat(),
 	...Object.values(effects),
+	...Object.values(cherryDoor),
 	...[...Object.values(armorMaterials), "generic"].map(material => `armor.equip_${material}`),
 	rainPackEvent,
 	...Object.values(movementMaterials).flatMap(material => material === null ? [] : movementKinds.map(kind => `${kind}.${material}`)),
 ].filter(event => event !== null))];
 
 export function packSoundEvent(sound: Sound): string | null {
+	if ((sound.kind === "doorOpen" || sound.kind === "doorClose") && sound.cherry) return cherryDoor[sound.kind];
 	if (sound.kind === "armorEquip") return `armor.equip_${sound.material}`;
 	if ("material" in sound) {
 		if (sound.kind === "jump" || sound.kind === "land") {

@@ -124,7 +124,7 @@ function fixture(t, synchronousClose = false, legacy = false, metrics?: Analytic
 							if (value instanceof Uint8Array) row[column] = Uint8Array.from(value).buffer;
 						}
 					}
-					return { toArray: () => rows, one: () => { assert.equal(rows.length, 1); return rows[0]; } };
+					return { [Symbol.iterator]: () => rows.values(), toArray: () => rows, one: () => { assert.equal(rows.length, 1); return rows[0]; } };
 				},
 			},
 		},
@@ -153,6 +153,7 @@ function fixture(t, synchronousClose = false, legacy = false, metrics?: Analytic
 		setGameMode() {},
 		flushEntityChanges() {},
 		takeDirty() { return null; },
+		takeDirtyMaps() { return []; },
 		gameTime: 1n,
 		dayTime: 1n,
 		weather: 24_001n,
@@ -716,6 +717,7 @@ function storageCore(world, requests: Array<[number, number]>, dirty = []) {
 		takeProtocolMismatches() { return []; },
 		loadChunk(cx, cz, data) { loaded.push([cx, cz, data]); },
 		chunkMissing(cx, cz) { missing.push([cx, cz]); },
+		takeDirtyMaps() { return []; },
 		flushEntityChanges() {}, takeDirty() { return dirty.shift() ?? null; }, gameTime: 1n, dayTime: 1n, weather: 24_001n,
 	};
 	return { loaded, missing };
@@ -1264,6 +1266,70 @@ function playerStorageFixture(t) {
 	return { ...f, client, editPlayer };
 }
 
+test("DO rolls back map writes, retries after eviction, and restores the WASM state on restart", t => {
+	const { world, sqlite, context, client } = playerStorageFixture(t);
+	const core = world.ensureCore();
+	core.setExternalGeneration(8);
+	core.connect(1);
+	core.packet(1, client.encodeHello(2));
+	const emptyMap = client.itemRegistry().find(({ name }) => name === "empty_map")!;
+	core.packet(1, client.encodeCreativeSetSlot(0, emptyMap.id, 1));
+	core.packet(1, client.encodeUseItem());
+	core.tick();
+	core.disconnect(1);
+	const hash = core.stateHash();
+
+	const warnings = t.mock.method(console, "warn", () => {});
+	const sql = context.storage.sql;
+	const exec = sql.exec.bind(sql);
+	const failure = t.mock.method(sql, "exec", (query, ...args) => {
+		const result = exec(query, ...args);
+		if (query.startsWith("INSERT OR REPLACE INTO maps")) throw new Error("write rolled back");
+		return result;
+	});
+	world.evict();
+	failure.mock.restore();
+	assert.deepEqual(sqlite.prepare("SELECT number FROM maps").all(), []);
+	assert.equal(world.meta("gameTime"), null);
+	assert.equal(world.ensureCore().stateHash(), hash, "pending map is available before a retry commits");
+	assert.equal(world.save(), 0);
+	const saved = sqlite.prepare("SELECT number, data, saved_at FROM maps").get();
+	assert.equal(saved.number, 1);
+	assert.ok(saved.data.length > 0);
+	assert.ok(saved.saved_at > 0);
+
+	sqlite.prepare("INSERT INTO maps VALUES (?, ?, ?)").run(2, Uint8Array.of(1), saved.saved_at);
+	const restarted = new WorldDO(context, world.env);
+	assert.equal(restarted.ensureCore().stateHash(), hash);
+	assert.deepEqual(restarted.core.takeDirtyMaps(), []);
+	assert.equal(warnings.mock.callCount(), 2);
+	assert.deepEqual(warnings.mock.calls[1].arguments, ["Corrupt stored map; skipping", null, 2]);
+});
+
+test("DO retries map writes with the newest record for each number", t => {
+	const { world, sqlite, context } = fixture(t);
+	storageCore(world, []);
+	const original = { number: 1, data: Uint8Array.of(4, 5) };
+	const other = { number: 2, data: Uint8Array.of(6, 7) };
+	const updated = { ...original, data: Uint8Array.of(8, 9) };
+	const dirty = [original, other];
+	world.core.takeDirtyMaps = () => dirty.splice(0);
+	t.mock.method(console, "warn", () => {});
+	const sql = context.storage.sql;
+	const exec = sql.exec.bind(sql);
+	const failure = t.mock.method(sql, "exec", (query, ...args) => {
+		if (query.startsWith("INSERT INTO meta")) throw new Error("clock write failed");
+		return exec(query, ...args);
+	});
+	assert.equal(world.save(), null);
+	const rows = () => sqlite.prepare("SELECT number, data FROM maps ORDER BY number").all().map(row => ({ ...row }));
+	assert.deepEqual(rows(), []);
+	failure.mock.restore();
+	dirty.push(updated);
+	assert.equal(world.save(), 0);
+	assert.deepEqual(rows(), [updated, other]);
+});
+
 for (const prefix of ["dev:", "ops:"]) {
 	test(`DO skips player storage for ${prefix} connections`, async t => {
 		const f = playerStorageFixture(t);
@@ -1462,20 +1528,21 @@ test("real WASM ABI restores a normal user's position and exposes only accepted 
 });
 
 
-test("DO saves Terrain2+Villages for new worlds and keeps saved generator IDs", t => {
+test("DO saves Terrain2+Villages2 for new worlds and keeps saved generator IDs", t => {
 	const f = fixture(t);
 	delete f.world.ensureCore;
 	const get = key => f.sqlite.prepare("SELECT value FROM meta WHERE key = ?").get(key)?.value;
 	for (const [seed, generator, expected] of [
-		[null, null, Generator.Terrain2Villages],
+		[null, null, Generator.Terrain2VillagesV2],
 		["2026", null, Generator.DebugHills],
 		["2026", "0", Generator.Flat],
 		["2026", "1", Generator.DebugHills],
 		["2026", "2", Generator.Terrain],
 		["2026", "3", Generator.Terrain2],
 		["2026", "4", Generator.Terrain2Villages],
+		["2026", "5", Generator.Terrain2VillagesV2],
 		["2026", "99", 99],
-		[null, "1", Generator.Terrain2Villages],
+		[null, "1", Generator.Terrain2VillagesV2],
 	]) {
 		f.sqlite.exec("DELETE FROM meta");
 		if (seed !== null) f.world.setMeta("seed", seed);
@@ -1510,7 +1577,7 @@ test("DO announces the saved generator to clients", async t => {
 	assert.deepEqual(JSON.parse(f.world.sockets.get(1).sent[0]), { type: "worldInfo", generator: Generator.Terrain });
 });
 
-test("DO debug scenario reports the scenario, noise and all three terrain fingerprints", t => {
+test("DO debug scenario reports the scenario, noise and all four terrain fingerprints", t => {
 	const { world } = fixture(t);
 	assert.deepEqual(world.scenario("2026", 600), {
 		host: "workerd-durable-object",
@@ -1521,6 +1588,7 @@ test("DO debug scenario reports the scenario, noise and all three terrain finger
 		terrain: "d8a5af4b4cc23828",
 		terrain2: "02aeef975cb69b49",
 		villages: "fe2a16c472f239fe",
+		villages2: "cdaf8107df3fdb80",
 	});
 });
 
@@ -1708,13 +1776,13 @@ test("ChunkGen validates RPC arguments and reuses a generation-only WASM core", 
 	const entry = new ChunkGen();
 	for (const args of [
 		["9223372036854775808", 0, 0, 0], ["-9223372036854775809", 0, 0, 0],
-		["1.5", 0, 0, 0], ["", 0, 0, 0], ["1", 5, 0, 0],
+		["1.5", 0, 0, 0], ["", 0, 0, 0], ["1", 6, 0, 0],
 		["1", 0, 0.5, 0], ["1", 0, NaN, 0], ["1", 0, 1_875_012, 0],
 	]) await assert.rejects(() => entry.generate(...args));
 	const expected = ChunkGenCore.fromModule(storageModule);
 	for (const seed of ["-9223372036854775808", "9223372036854775807", "2026"])
 		assert.deepEqual(await entry.generate(seed, Generator.Flat, -2, 3), expected.generate(BigInt(seed), Generator.Flat, -2, 3));
-	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Terrain2Villages]) {
+	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Terrain2Villages, Generator.Terrain2VillagesV2]) {
 		assert.deepEqual(await entry.generate("2026", generator, -2, 3), expected.generate(2026n, generator, -2, 3));
 	}
 });
@@ -2179,6 +2247,10 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	const newest = { ...first, data: Uint8Array.of(4, 5, 6) };
 	const dirty = [first];
 	storageCore(world, [], dirty);
+	const firstMap = { number: 1, data: Uint8Array.of(7, 8) };
+	const nextMap = { ...firstMap, data: Uint8Array.of(9, 10) };
+	const dirtyMaps = [firstMap];
+	world.core.takeDirtyMaps = () => dirtyMaps.splice(0);
 	const gameCodec = t.mock.method(world.codec, "call");
 	const gate = Promise.withResolvers<void>();
 	const put = bucket.put.bind(bucket);
@@ -2190,6 +2262,7 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	try {
 		assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "busy" });
 		dirty.push(newest);
+		dirtyMaps.push(nextMap);
 		world.core.gameTime = 2n;
 		world.core.dayTime = 3n;
 		world.core.weather = 24_003n;
@@ -2216,7 +2289,8 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	assert.equal(archive.data.length, size);
 	assert.deepEqual(archive.customMetadata, { chunks: "1" });
 	const entries = decodeArchive(archive.data);
-	assert.deepEqual(entries.map(({ name }) => name), ["meta.json", "r.-1.1"]);
+	assert.deepEqual(entries.map(({ name }) => name), ["meta.json", "r.-1.1", "map.1.dat"]);
+	assert.deepEqual(Uint8Array.from(entries[2].data), firstMap.data);
 	const decoder = new TextDecoder();
 	assert.deepEqual(JSON.parse(decoder.decode(entries[0].data)), {
 		seed: "42", generator: Generator.Terrain, gameMode: "survival", gameTime: "1", dayTime: "1", weather: "24001",
@@ -2238,6 +2312,7 @@ test("DO backs up a stable SQLite snapshot and saves changes made during the upl
 	assert.equal(world.meta("dayTime"), "3");
 	assert.equal(world.meta("weather"), "24003");
 	assert.deepEqual(world.codec.call(3, sqlite.prepare("SELECT data FROM chunks").get().data), newest.data);
+	assert.deepEqual(sqlite.prepare("SELECT data FROM maps WHERE number = 1").get().data, nextMap.data);
 	now += BACKUP_MIN_INTERVAL_MS - 1;
 	assert.deepEqual(await world.backup("lobby"), { ok: false, reason: "too-soon" });
 	now++;

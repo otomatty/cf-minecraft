@@ -6,6 +6,8 @@ pub const WIDTH: f64 = 0.6_f32 as f64;
 pub const HEIGHT: f64 = 1.8_f32 as f64;
 pub const EYE_HEIGHT: f64 = 1.62;
 pub const STEP_HEIGHT: f64 = 0.6_f32 as f64;
+pub const LADDER_CLIMB_SPEED: f64 = 0.20;
+pub const LADDER_DESCENT_SPEED: f64 = 0.08;
 const KNOCKBACK_MAX_VY: f64 = 0.4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +39,10 @@ pub trait CollisionWorld {
     fn collision_boxes(&self, x: i32, y: i32, z: i32, visit: &mut dyn FnMut(Aabb));
 
     fn is_fluid(&self, _x: i32, _y: i32, _z: i32) -> bool {
+        false
+    }
+
+    fn is_climbable(&self, _x: i32, _y: i32, _z: i32) -> bool {
         false
     }
 }
@@ -80,6 +86,10 @@ impl<F: Fn(i32, i32, i32) -> Option<u16>> CollisionWorld for BlockWorld<F> {
     fn is_fluid(&self, x: i32, y: i32, z: i32) -> bool {
         self.0(x, y, z).is_some_and(world::blocks::is_fluid)
     }
+
+    fn is_climbable(&self, x: i32, y: i32, z: i32) -> bool {
+        self.0(x, y, z).is_some_and(world::blocks::is_ladder)
+    }
 }
 /// Per-box escape filtering preserves overlapping-placement behaviour.
 pub struct EscapeWorld<'a, W>(pub &'a W, pub Aabb);
@@ -94,6 +104,10 @@ impl<W: CollisionWorld> CollisionWorld for EscapeWorld<'_, W> {
 
     fn is_fluid(&self, x: i32, y: i32, z: i32) -> bool {
         self.0.is_fluid(x, y, z)
+    }
+
+    fn is_climbable(&self, x: i32, y: i32, z: i32) -> bool {
+        self.0.is_climbable(x, y, z)
     }
 }
 
@@ -194,6 +208,20 @@ impl Player {
     pub fn is_clear(&self, world: &impl CollisionWorld) -> bool {
         !occupied(world, self.bounds())
     }
+    /// A ladder is usable anywhere the body overlaps its cell.
+    pub fn on_ladder(&self, world: &impl CollisionWorld) -> bool {
+        let bounds = self.bounds();
+        for y in bounds.min[1].floor() as i32..bounds.max[1].ceil() as i32 {
+            for x in bounds.min[0].floor() as i32..bounds.max[0].ceil() as i32 {
+                for z in bounds.min[2].floor() as i32..bounds.max[2].ceil() as i32 {
+                    if world.is_climbable(x, y, z) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
     /// Checks the footprint immediately below the feet with prediction's
     /// collision boxes. Boxes intersecting the player's sides are not support.
     pub fn is_grounded(&self, world: &impl CollisionWorld) -> bool {
@@ -230,7 +258,8 @@ impl Player {
     }
     pub fn tick(&mut self, input: Input, world: &impl CollisionWorld) {
         self.in_water = in_water(world, self.position);
-        let swimming = self.in_water && !input.flying;
+        let on_ladder = !input.flying && self.on_ladder(world);
+        let swimming = self.in_water && !input.flying && !on_ladder;
         let grounded = self.on_ground;
         let sprint = input.sprint && (input.flying || !input.sneak);
         let friction = if grounded && !input.flying {
@@ -251,6 +280,14 @@ impl Player {
         if input.flying {
             let vertical = i32::from(input.jump) - i32::from(input.sneak);
             self.velocity[1] += (vertical as f32 * 0.05_f32 * 3.0_f32) as f64;
+        } else if on_ladder {
+            self.velocity[1] = if input.sneak {
+                0.0
+            } else if input.jump || f64::from(input.forward) > 0.0 {
+                LADDER_CLIMB_SPEED
+            } else {
+                -LADDER_DESCENT_SPEED
+            };
         } else if swimming {
             if input.jump {
                 self.velocity[1] += 0.04;
@@ -321,6 +358,7 @@ impl Player {
         }
         let mut actual = resolve(world, bounds, desired);
         if !input.flying
+            && !on_ladder
             && (grounded || desired[1] < 0.0 && actual[1] != desired[1])
             && (actual[0] != desired[0] || actual[2] != desired[2])
         {
@@ -361,7 +399,7 @@ impl Player {
             self.velocity[2] *= friction as f64;
             if input.flying {
                 self.velocity[1] *= 0.6_f64;
-            } else {
+            } else if !on_ladder {
                 self.velocity[1] = (self.velocity[1] - 0.08_f64) * 0.98_f32 as f64;
             }
         }

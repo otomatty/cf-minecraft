@@ -1,7 +1,7 @@
 // World backups in R2.
 //
 // A backup is two objects under worlds/<world>/<instance>/:
-//   <id>.mcworld       the archive that single player imports: meta.json and region files
+//   <id>.mcworld       the archive that single player imports: meta.json, region files, and maps
 //   <id>.players.json  every player's saved position and inventory
 // <instance> is a random id kept in the world's own storage. A world that is
 // deleted and created again under the same name starts with a new one, so it
@@ -193,13 +193,16 @@ export interface ArchiveSource {
 	chunks: readonly (readonly [number, number])[];
 	/** The stored rows of one region, read in one synchronous step. */
 	readRegion(rx: number, rz: number): StoredChunk[];
+	/** Map numbers in ascending order. */
+	maps: readonly number[];
+	readMap(number: number): Uint8Array;
 	codec: RegionCodec;
 	write(bytes: Uint8Array): Promise<void>;
 	/** Awaited after each region, so the caller can let other work run. */
 	pause(): Promise<void>;
 }
 
-/** Streams a .mcworld archive: meta.json, then one region file after another. */
+/** Streams a .mcworld archive with metadata, regions, and maps. */
 export async function writeWorldArchive(source: ArchiveSource): Promise<{ size: number; skipped: [number, number][] }> {
 	const regions = new Map<string, [number, number]>();
 	for (const [cx, cz] of source.chunks) {
@@ -219,7 +222,7 @@ export async function writeWorldArchive(source: ArchiveSource): Promise<{ size: 
 	};
 	let header: Uint8Array;
 	try {
-		header = archiveHeader(1 + regions.size);
+		header = archiveHeader(1 + regions.size + source.maps.length);
 	} catch {
 		throw new BackupTooLargeError();
 	}
@@ -231,6 +234,9 @@ export async function writeWorldArchive(source: ArchiveSource): Promise<{ size: 
 		skipped.push(...region.skipped);
 		await entry(`r.${rx}.${rz}`, region.file);
 		await source.pause();
+	}
+	for (const number of source.maps) {
+		await entry(`map.${number}.dat`, source.readMap(number));
 	}
 	return { size, skipped };
 }

@@ -8,6 +8,9 @@ pub use protocol::MobKind;
 use protocol::{DeathCause, WoolColor, S2C};
 use world::{blocks, items, smelting, Fnv64, World, HEIGHT, MIN_Y};
 
+mod villager;
+pub(crate) use villager::{OpenedDoor, WorkplaceClaim};
+
 use crate::{
     arrow::{clear_sight, Arrow},
     health::{
@@ -149,6 +152,19 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             takes_fall_damage: false,
             burns_in_sunlight: false,
             loot: items::SQUID_LOOT,
+        },
+        MobKind::Villager => &MobSpec {
+            width: 0.6,
+            height: 1.95,
+            head_offset: 1.62,
+            health: 20,
+            walk_forward: 0.5,
+            flee_forward: 0.75,
+            chase_forward: None,
+            max_fall_speed: None,
+            takes_fall_damage: true,
+            burns_in_sunlight: false,
+            loot: &[],
         },
         MobKind::Bat => &MobSpec {
             width: 0.5,
@@ -310,6 +326,7 @@ pub struct Mob {
     pub(super) wool_color: WoolColor,
     pub(super) wool_ticks: u16,
     hostile: Option<Hostile>,
+    villager: Option<villager::Villager>,
     /// Visual flame. Derived each tick from sunlight and lava, so it is not hashed or saved.
     burning: bool,
 }
@@ -339,7 +356,16 @@ impl Mob {
                 fuse: (kind == MobKind::Creeper).then_some(0),
                 ..Hostile::default()
             }),
+            villager: (kind == MobKind::Villager).then(|| villager::Villager::new(pos)),
             burning: false,
+        }
+    }
+
+    fn spec(&self) -> &'static MobSpec {
+        if self.is_baby_villager() {
+            &villager::CHILD_SPEC
+        } else {
+            spec(self.kind)
         }
     }
 
@@ -354,6 +380,10 @@ impl Mob {
 
     pub(super) fn is_animal(&self) -> bool {
         HERD_KINDS.contains(&self.kind)
+    }
+
+    pub(super) fn is_persistent(&self) -> bool {
+        self.is_animal() || self.villager.is_some()
     }
 
     pub(super) fn is_hostile(&self) -> bool {
@@ -382,12 +412,36 @@ impl Mob {
             w.u8(self.wool_color as u8);
             w.u16(self.wool_ticks);
         }
+        if let Some(villager) = &self.villager {
+            villager.write(w);
+            villager.write_residence(w);
+        }
+    }
+
+    pub(super) fn village_plaza(&self) -> Option<[i32; 3]> {
+        self.villager.as_ref()?.plaza
+    }
+
+    pub(super) fn read_village_plaza(
+        &mut self,
+        r: &mut world::io::Reader,
+    ) -> Result<(), world::io::DecodeError> {
+        let [x, y, z] = [r.i32()?, r.i32()?, r.i32()?];
+        if x.unsigned_abs().max(z.unsigned_abs()) > 30_000_000
+            || !(world::MIN_Y..world::MIN_Y + world::HEIGHT).contains(&y)
+        {
+            return Err(world::io::DecodeError);
+        }
+        self.villager.as_mut().unwrap().plaza = Some([x, y, z]);
+        Ok(())
     }
 
     pub(super) fn read_saved(
         chunk: crate::ChunkPos,
         r: &mut world::io::Reader,
         has_wool: bool,
+        has_villager: bool,
+        has_trades: bool,
     ) -> Result<Self, world::io::DecodeError> {
         use crate::entity_storage::read_motion;
         use world::io::DecodeError;
@@ -397,6 +451,7 @@ impl Mob {
             1 => MobKind::Pig,
             2 => MobKind::Chicken,
             3 => MobKind::Sheep,
+            10 if has_villager => MobKind::Villager,
             _ => return Err(DecodeError),
         };
         let (pos, velocity) = read_motion(chunk, r)?;
@@ -433,6 +488,12 @@ impl Mob {
             if mob.wool_ticks > WOOL_REGROW_TICKS {
                 return Err(DecodeError);
             }
+        }
+        if has_villager {
+            if kind != MobKind::Villager {
+                return Err(DecodeError);
+            }
+            mob.villager = Some(villager::Villager::read(r, has_trades)?);
         }
         Ok(mob)
     }
@@ -512,7 +573,7 @@ impl Mob {
             (dx / largest, dz / largest)
         };
         let length = (dx * dx + dz * dz).sqrt().max(1.0);
-        if self.is_animal() || self.is_ambient() {
+        if self.is_persistent() || self.is_ambient() {
             let away = (flee_along_hit && largest != 0.0).then(|| [dx / length, dz / length]);
             self.start_fleeing(&mut DriftHabitat::new(world), seed, id, time, away);
         }
@@ -531,7 +592,7 @@ impl Mob {
         let [x, z] = away.unwrap_or([0.0; 2]);
         self.body.velocity = [x * 0.3, 0.2, z * 0.3];
         self.egg_knockback = true;
-        if self.is_animal() {
+        if self.is_persistent() {
             self.ai = Wander::Fleeing {
                 target: flee_target(self.pos(), seed, id, time, away),
                 ticks_left: FLEE_TICKS,
@@ -654,7 +715,7 @@ impl Mob {
 
         let damage = self.environment_damage(world, before);
         if damage.is_some() {
-            if self.health != 0 && (self.is_animal() || self.is_ambient()) {
+            if self.health != 0 && (self.is_persistent() || self.is_ambient()) {
                 self.start_fleeing(&mut habitat, seed, id, time, None);
             }
         } else if turn {
@@ -672,7 +733,7 @@ impl Mob {
         daytime: bool,
         rain_reaches: impl FnOnce(i32, i32, i32) -> bool,
     ) -> bool {
-        if !spec(self.kind).burns_in_sunlight || self.hostile.is_none() {
+        if !self.spec().burns_in_sunlight || self.hostile.is_none() {
             return false;
         }
         daytime && self.exposed_to_sky(world) && {
@@ -683,9 +744,7 @@ impl Mob {
 
     fn exposed_to_sky(&self, world: &World) -> bool {
         let pos = self.pos();
-        self.health != 0
-            && pos[1] >= VOID_Y
-            && sees_sunlight(world, pos, spec(self.kind).head_offset)
+        self.health != 0 && pos[1] >= VOID_Y && sees_sunlight(world, pos, self.spec().head_offset)
     }
 
     fn can_target(&self, world: &World, night: bool) -> bool {
@@ -738,7 +797,7 @@ impl Mob {
 
     fn eye(&self) -> [f64; 3] {
         let [x, y, z] = self.pos();
-        [x, y + spec(self.kind).head_offset, z]
+        [x, y + self.spec().head_offset, z]
     }
 
     fn shoot(&mut self, world: &World, mut target: [f64; 3]) -> Option<Arrow> {
@@ -763,7 +822,7 @@ impl Mob {
         let pos = self.pos();
         let collisions = mob_collisions(world);
         let grounded = self.body.is_grounded(&collisions);
-        let spec = spec(self.kind);
+        let spec = self.spec();
         let fall = track_fall(world, before, pos, &mut self.fall_start_y, grounded);
         let mut cause = None;
         if spec.takes_fall_damage && self.take_damage(fall) {
@@ -834,7 +893,8 @@ impl Mob {
         let chasing = chase.is_some();
         if chasing {
             self.ai = Wander::Idle;
-        } else if !knockback && !egg_knockback && self.ai == Wander::Idle {
+        } else if self.villager.is_none() && !knockback && !egg_knockback && self.ai == Wander::Idle
+        {
             let random = sample(seed, id, time, 0);
             if random.is_multiple_of(WALK_CHANCE) {
                 let [dx, dz] = direction(sample(seed, id, time, 1));
@@ -847,7 +907,7 @@ impl Mob {
             }
         }
 
-        let spec = spec(self.kind);
+        let spec = self.spec();
         let idle_input = input;
         let movement = if egg_knockback {
             None
@@ -1019,7 +1079,7 @@ impl Mob {
         let before = self.pos();
         self.egg_knockback = false;
         self.body.on_ground = false;
-        let center = block_at(world, before, spec(self.kind).head_offset);
+        let center = block_at(world, before, self.spec().head_offset);
         self.body.in_water = center.is_some_and(blocks::is_water);
         if bat_flight_cells(before)
             .into_iter()
@@ -1228,6 +1288,9 @@ impl Mob {
             h.u8(self.wool_color as u8);
             h.u8(u8::from(self.sheared()));
             h.bytes(&self.wool_ticks.to_be_bytes());
+        }
+        if let Some(villager) = &self.villager {
+            villager.hash_into(h);
         }
         if let Some(egg_ticks) = self.egg_ticks {
             h.bytes(&egg_ticks.to_be_bytes());
@@ -1856,6 +1919,12 @@ impl Server {
         let Some(mob) = self.mob_in_reach(player, id) else {
             return;
         };
+        if mob.kind == MobKind::Villager {
+            if !mob.is_baby_villager() && !self.feed_villager(player, id) {
+                self.open_trading(player, id);
+            }
+            return;
+        }
         if mob.kind != MobKind::Sheep
             || mob.sheared()
             || self.clients[&player]
@@ -1880,10 +1949,13 @@ impl Server {
     }
 
     pub(crate) fn drop_mob_loot(&mut self, id: u32, mob: Mob, burned: bool) {
-        if mob.is_animal() {
+        if mob.is_persistent() {
             self.dirty_entity_chunk(mob.chunk());
         }
-        let spec = spec(mob.kind);
+        if let Some((pos, birth)) = mob.workplace_release() {
+            self.release_workplace(pos, birth);
+        }
+        let spec = mob.spec();
         let pos = if burned { mob.last_dry_pos } else { mob.pos() };
         for (index, &(item, min, max)) in spec.loot.iter().enumerate() {
             let item = if mob.kind == MobKind::Sheep && Some(item) == items::by_name("white_wool") {
@@ -1911,25 +1983,54 @@ impl Server {
         }
     }
 
-    pub(super) fn spawn_mob(&mut self, kind: MobKind, pos: [f64; 3]) {
-        if let Some(id) = self.allocate_entity_id() {
-            let mut mob = Mob::new(kind, pos);
-            if kind == MobKind::Chicken {
-                mob.egg_ticks = Some(egg_interval(self.seed, id, self.game_time));
-            } else if kind == MobKind::Sheep {
-                mob.wool_color = match sample(self.seed, id, self.game_time, WOOL_COLOR_SALT) % 100
-                {
-                    0..=69 => WoolColor::White,
-                    70..=84 => WoolColor::Gray,
-                    85..=94 => WoolColor::Brown,
-                    _ => WoolColor::Black,
-                };
-            }
-            if mob.is_animal() {
-                self.dirty_entity_chunk(mob.chunk());
-            }
-            self.mobs.insert(id, mob);
+    pub(super) fn spawn_generated_villagers(&mut self, cx: i32, cz: i32) {
+        if self.generator != worldgen::Generator::Terrain2VillagesV2 {
+            return;
         }
+        let spawns = self.terrain.as_ref().unwrap().village_villagers(cx, cz);
+        for spawn in spawns {
+            let center =
+                |[x, y, z]: [i32; 3]| [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+            self.spawn_mob_at(MobKind::Villager, center(spawn.position), Some(spawn));
+        }
+    }
+
+    pub(super) fn spawn_mob(&mut self, kind: MobKind, pos: [f64; 3]) {
+        self.spawn_mob_at(kind, pos, None);
+    }
+
+    fn spawn_mob_at(
+        &mut self,
+        kind: MobKind,
+        pos: [f64; 3],
+        residence: Option<worldgen::VillagerSpawn>,
+    ) -> Option<u32> {
+        let id = self.allocate_entity_id()?;
+        let mut mob = Mob::new(kind, pos);
+        if kind == MobKind::Chicken {
+            mob.egg_ticks = Some(egg_interval(self.seed, id, self.game_time));
+        } else if kind == MobKind::Sheep {
+            mob.wool_color = match sample(self.seed, id, self.game_time, WOOL_COLOR_SALT) % 100 {
+                0..=69 => WoolColor::White,
+                70..=84 => WoolColor::Gray,
+                85..=94 => WoolColor::Brown,
+                _ => WoolColor::Black,
+            };
+        }
+        if let Some(villager) = &mut mob.villager {
+            villager.biome = villager::clothing_biome(self.biome_at_position(pos));
+            villager.birth = (self.game_time, id);
+            if let Some(residence) = residence {
+                let [x, y, z] = residence.bed.map(f64::from);
+                villager.home = [x + 0.5, y, z + 0.5];
+                villager.plaza = Some(residence.plaza);
+            }
+        }
+        if mob.is_persistent() {
+            self.dirty_entity_chunk(mob.chunk());
+        }
+        self.mobs.insert(id, mob);
+        Some(id)
     }
 
     #[cfg(test)]
@@ -2183,6 +2284,7 @@ impl Server {
                 self.spawn_ambient(MobKind::Bat, id, pos, &players);
             }
         }
+        self.prepare_villagers(night);
         let mut hits = Vec::new();
         let mut player_deaths = Vec::new();
         let mut shots = Vec::new();
@@ -2231,14 +2333,14 @@ impl Server {
                 target.map(|(_, pos)| pos),
             );
             // Outside the build height, the collision world has no chunk walls.
-            if mob.is_animal() && !self.world.chunks.contains_key(&mob.chunk()) {
+            if mob.is_persistent() && !self.world.chunks.contains_key(&mob.chunk()) {
                 for axis in [0, 2] {
                     mob.body.position[axis] = before[axis];
                     mob.body.velocity[axis] = 0.0;
                 }
             }
             let to = mob.chunk();
-            if self.entity_persistence && mob.is_animal() && from != to {
+            if self.entity_persistence && mob.is_persistent() && from != to {
                 changed.extend([from, to]);
             }
             let after_fuse = mob.fuse_ticks();
@@ -2311,7 +2413,7 @@ impl Server {
             .filter_map(|&id| {
                 let mob = self.mobs.get(&id)?;
                 let [x, y, z] = mob.pos();
-                Some([x, y + spec(mob.kind).height / 2.0, z])
+                Some([x, y + mob.spec().height / 2.0, z])
             })
             .collect();
         for id in &explosions {
@@ -2342,10 +2444,11 @@ impl Server {
             }
         }
         let mut eggs = Vec::new();
+        let mut workplace_releases = Vec::new();
         self.mobs.retain(|&id, mob| {
             let stays = mob.pos()[1] >= VOID_Y
                 && self.world.chunks.contains_key(&mob.chunk())
-                && (mob.is_animal()
+                && (mob.is_persistent()
                     || players
                         .iter()
                         .any(|&(_, pos)| distance_squared(mob.pos(), pos) <= 128.0 * 128.0));
@@ -2356,14 +2459,23 @@ impl Server {
                     eggs.push(mob.pos());
                 }
             }
-            if self.entity_persistence && mob.is_animal() && !stays {
-                changed.push(mob.chunk());
+            if !stays {
+                if self.entity_persistence && mob.is_persistent() {
+                    changed.push(mob.chunk());
+                }
+                if let Some(release) = mob.workplace_release() {
+                    workplace_releases.push(release);
+                }
             }
             stays
         });
         for chunk in changed {
             self.dirty_entity_chunk(chunk);
         }
+        for (pos, birth) in workplace_releases {
+            self.release_workplace(pos, birth);
+        }
+        self.close_villager_doors();
         for pos in eggs {
             self.spawn_item(items::by_name("egg").unwrap(), 1, pos, [0.0, 0.1, 0.0], 10);
         }
@@ -2404,6 +2516,9 @@ impl Server {
                     if self.mobs[&id].kind == MobKind::Sheep {
                         self.outbox
                             .push((client, self.mobs[&id].sheep_appearance(id).encode()));
+                    }
+                    if let Some(villager) = &self.mobs[&id].villager {
+                        self.outbox.push((client, villager.appearance(id).encode()));
                     }
                     if self.mobs[&id].burning {
                         self.outbox
@@ -2508,7 +2623,7 @@ impl Server {
                 let bounds = mob.bounds();
                 let body = [
                     mob.pos()[0],
-                    mob.pos()[1] + spec(mob.kind).height / 2.0,
+                    mob.pos()[1] + mob.spec().height / 2.0,
                     mob.pos()[2],
                 ];
                 let distance = spatial_distance(center, body);

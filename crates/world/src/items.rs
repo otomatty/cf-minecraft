@@ -1,5 +1,8 @@
 //! Generated stable item definitions; block state IDs are a separate namespace.
 use crate::{blocks, BlockState};
+
+pub const EMPTY_MAP: u16 = 610;
+pub const FILLED_MAP: u16 = 611;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolKind {
     Pickaxe,
@@ -47,6 +50,8 @@ pub struct Armor {
 pub struct ItemInfo {
     pub fuel: Option<u32>,
     pub food: Option<u8>,
+    pub food_healing: Option<u8>,
+    pub compost_chance: Option<u8>,
     pub texture: Option<&'static str>,
     pub tool: Option<Tool>,
     pub armor: Option<Armor>,
@@ -56,6 +61,13 @@ pub struct ItemInfo {
     pub durability: Option<u16>,
     pub block: Option<BlockState>,
 }
+
+impl ItemInfo {
+    pub fn accepts_damage(&self, damage: u16) -> bool {
+        self.id == FILLED_MAP || self.durability.map_or(damage == 0, |max| damage < max)
+    }
+}
+
 include!(concat!(env!("OUT_DIR"), "/items.rs"));
 pub fn info(id: u16) -> Option<&'static ItemInfo> {
     ITEMS.iter().find(|item| item.id == id)
@@ -114,6 +126,21 @@ fn explicit_mining_drop(state: BlockState) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_ids_match_the_registry() {
+        assert_eq!(by_name("empty_map"), Some(EMPTY_MAP));
+        assert_eq!(by_name("filled_map"), Some(FILLED_MAP));
+        for (id, texture) in [(EMPTY_MAP, "map_empty"), (FILLED_MAP, "map_filled")] {
+            let item = info(id).unwrap();
+            assert_eq!(
+                (item.max_stack, item.block, item.durability),
+                (64, None, None)
+            );
+            assert_eq!(item.texture, Some(texture));
+        }
+    }
+
     #[test]
     fn armor_has_stable_ids_parts_and_stats() {
         assert_eq!(by_name("leather"), Some(206));
@@ -175,11 +202,12 @@ mod tests {
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
                 67 | 71 | 100 | 102 => Some(2),
-                68 | 72 => Some(6),
+                68 | 72 | 592 => Some(6),
                 98 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);
+            assert_eq!(item.food_healing, (item.id == 592).then_some(2));
         }
         assert_eq!(food(0), None);
     }

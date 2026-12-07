@@ -1,6 +1,7 @@
 // Original, deterministic tile patterns for host and browser tests.
 import { readFile } from "node:fs/promises";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
+import { villagerBiomeAssets, villagerProfessionAssets } from "../src/client/mobs/catalog.ts";
 import { packSoundEvents } from "../src/client/audio/pack-events.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
@@ -81,6 +82,7 @@ const featuredColors = {
 	mycelium_top: [108, 91, 110], mycelium_side: [120, 94, 76],
 	mushroom_block_skin_red: [188, 47, 45], mushroom_block_skin_brown: [152, 116, 83],
 	mushroom_block_skin_stem: [193, 180, 161],
+	grass_path_top: [156, 122, 72], grass_path_side: [132, 99, 61], bookshelf: [153, 103, 62],
 	torch: [245, 171, 65],
 	string: [233, 226, 213],
 	ink_sac: [43, 37, 56],
@@ -158,6 +160,15 @@ function fixturePng(name, item, color) {
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
 		else if (cropAge !== undefined) opaque = y > 11 - Number(cropAge) * 3 && x % 4 < 2;
 		else if (stem) opaque = y > 3 && (x === 7 || x === 8);
+		else if (name === "ladder") opaque = x === 2 || x === 3 || x === 12 || x === 13
+			|| (x > 0 && x < 15 && (y % 4 === 1 || y % 4 === 2));
+		else if (name === "brewing_stand") opaque = x === 7 || x === 8 || (y >= 5 && y <= 10 && x >= 3 && x <= 12);
+		else if (name === "stonecutter2_side") opaque = y >= 7;
+		else if (name === "stonecutter2_saw") opaque = y >= 9 && Math.abs(x - 7.5) < y - 7;
+		else if (name === "cauldron_top" || name === "composter_top") {
+			const rim = name === "cauldron_top" ? 3 : 2;
+			opaque = Math.min(x, y, 15 - x, 15 - y) < rim;
+		} else if (name === "compost" || name === "compost_ready") opaque = Math.min(x, y, 15 - x, 15 - y) >= 2;
 		if (!opaque) return [0, 0, 0, 0];
 		const shade = frameShades[Math.floor(row / size)] + (color ? 0 : ((x * 13 + y * 7 + hash) % 31) - 15);
 		if (leaves && tintedLeafTextures.includes(name) && !color) {
@@ -372,6 +383,21 @@ const fixtureModels = {
 			];
 		}),
 	]],
+	villager: [64, 64, [
+		{name: "body", pivot: [0, 12, 0], cubes: [
+			{origin: [-4, 12, -3], size: [8, 12, 6], uv: [16, 20]},
+			{origin: [-4, 6, -3], size: [8, 18, 6], uv: [0, 38], inflate: 0.5},
+		]},
+		{name: "head", parent: "body", pivot: [0, 24, 0], cubes: [{origin: [-4, 24, -4], size: [8, 10, 8], uv: [0, 0]}]},
+		{name: "nose", parent: "head", pivot: [0, 26, 0], cubes: [{origin: [-1, 23, -6], size: [2, 4, 2], uv: [24, 0]}]},
+		{name: "arms", parent: "body", pivot: [0, 22, 0], cubes: [
+			{origin: [-4, 16, -2], size: [8, 4, 4], uv: [40, 38]},
+			{origin: [-8, 16, -2], size: [4, 8, 4], uv: [44, 22]},
+			{origin: [4, 16, -2], size: [4, 8, 4], uv: [44, 22], mirror: true},
+		]},
+		...[-2, 2].map((x, i) => ({name: "leg" + i, parent: "body", pivot: [x, 12, 0],
+			cubes: [{origin: [x - 2, 0, -2], size: [4, 12, 4], uv: [0, 22], mirror: i === 1}]})),
+	]],
 	player: [64, 64, [
 		{name: "waist", pivot: [0, 12, 0]},
 		{name: "body", parent: "waist", pivot: [0, 24, 0], cubes: [{origin: [-4, 12, -2], size: [8, 12, 4], uv: [16, 16]}]},
@@ -415,7 +441,7 @@ function faceRects({ uv: [u, v], size, uvSize }) {
 export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
-	spider: [216, 54, 145], squid: [246, 78, 35], bat: [75, 240, 253], alex: [237, 127, 44],
+	spider: [216, 54, 145], squid: [246, 78, 35], bat: [75, 240, 253], villager: [183, 130, 97], alex: [237, 127, 44],
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -438,6 +464,7 @@ function fixtureSkin(name, width, height, bones) {
 			spider: fixtureMobColors.spider,
 			squid: fixtureMobColors.squid,
 			bat: fixtureMobColors.bat,
+			villager: bone.name === "head" || bone.name === "nose" ? fixtureMobColors.villager : [97, 73, 56],
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
 			alex: bone.name === "head" ? [244, 182, 122] : bone.name.endsWith("Leg") ? [71, 82, 126] : fixtureMobColors.alex,
 		}[name];
@@ -482,8 +509,8 @@ function rleSkin(width, height, pixels) {
 export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
-		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2" }[name] ?? "geometry.fixture." + name;
-		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2" }[name] ?? "fixture_" + name);
+		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2", villager: "geometry.villager_v2" }[name] ?? "geometry.fixture." + name;
+		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2", villager: "villager2/villager" }[name] ?? "fixture_" + name);
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -500,14 +527,46 @@ export function fixtureEntityEntries() {
 		entries.push(["resource_pack/models/entity/" + (name === "bat" ? "bat_v2" : "fixture_" + name) + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
 		const geometry = base ? { default: id, sheared: base } : { default: id };
-		if (name !== "alex") entries.push(["resource_pack/entity/" + name + ".entity.json", "// Original test entity\n" + JSON.stringify({
-			"minecraft:client_entity": { description: { textures: { default: texture }, geometry } },
+		const textures = { [name === "villager" ? "base" : "default"]: texture };
+		if (name === "villager") {
+			geometry.baby = "geometry.villager.baby";
+			textures.baby_base = "textures/entity/villager2/villager_baby";
+			const babyBones = [
+				{ name: "body", pivot: [0, 5, 0], cubes: [{ origin: [-2, 5, -1], size: [4, 4, 2], uv: [0, 0] }] },
+				{ name: "head", parent: "body", pivot: [0, 9, 0], cubes: [{ origin: [-3, 9, -3], size: [6, 6, 6], uv: [0, 8] }] },
+				...[-1, 1].map((x, i) => ({ name: `leg${i}`, parent: "body", pivot: [x, 5, 0],
+					cubes: [{ origin: [x - 1, 0, -1], size: [2, 5, 2], uv: [0, 22] }] })),
+			];
+			entries.push(["resource_pack/models/entity/fixture_villager_baby.geo.json", JSON.stringify({
+				"minecraft:geometry": [{
+					description: { identifier: geometry.baby, texture_width: 32, texture_height: 32 }, bones: babyBones,
+				}],
+			})]);
+			entries.push(["resource_pack/" + textures.baby_base + ".png", rgbaPng(32, 32, () => [147, 110, 80, 255])]);
+		}
+		if (name !== "alex") entries.push(["resource_pack/entity/" + (name === "villager" ? "villager_v2" : name) + ".entity.json", "// Original test entity\n" + JSON.stringify({
+			"minecraft:client_entity": { description: { textures, geometry } },
 		})]);
 		const skinBones = base ? [...fixtureModels.sheared[2], ...originalBones] : originalBones;
 		const pixels = fixtureSkin(name, width, height, skinBones);
 		entries.push(name === "sheep" || name === "spider" ? ["resource_pack/" + texture + ".tga", rleSkin(width, height, pixels)]
 			: ["resource_pack/" + texture + ".png", rgbaPng(width, height, (x, y) =>
 				pixels.subarray((y * width + x) * 4, (y * width + x + 1) * 4))]);
+	}
+	for (const [index, key] of villagerBiomeAssets.entries()) {
+		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
+		entries.push([path + ".png", rgbaPng(64, 64, (x, y) =>
+			x < 28 && y >= 38 && y < 62 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
+		entries.push([path + "_baby.png", rgbaPng(32, 32, (x, y) =>
+			x < 12 && y < 6 ? [37, 89 + 15 * index, 134, 255] : [0, 0, 0, 0])]);
+	}
+	for (const [index, key] of villagerProfessionAssets.entries()) {
+		const path = "resource_pack/textures/entity/" + key.replace("villager/", "villager2/");
+		const pixels = Buffer.alloc(64 * 64 * 4);
+		for (let y = 44; y < 55; y++) for (let x = 6; x < 14; x++) {
+			pixels.set([180, 43 + 13 * index, 69, 255], (y * 64 + x) * 4);
+		}
+		entries.push([path + ".tga", rleSkin(64, 64, pixels)]);
 	}
 	return entries;
 }
@@ -522,11 +581,11 @@ export function fixtureEffects() {
 		if (y >= 16) return [85 + Math.floor(x / 8) * 35, 175, 238, 255];
 		return Array(3).fill(fixtureSmokeShades[(u + v + Math.floor(x / 8)) % 3]).concat(255);
 	});
-	const particle = uv => JSON.stringify({
+	const particle = (uv, sheetPath = texture, width = 32, height = 32) => JSON.stringify({
 		particle_effect: {
-			description: { basic_render_parameters: { texture } },
+			description: { basic_render_parameters: { texture: sheetPath } },
 			components: { "minecraft:particle_appearance_billboard": {
-				uv: { texture_width: 32, texture_height: 32, ...uv },
+				uv: { texture_width: width, texture_height: height, ...uv },
 			} },
 		},
 	});
@@ -551,6 +610,9 @@ export function fixtureEffects() {
 		["resource_pack/particles/lava_particle.json", particle(cell(16, 24))],
 		["resource_pack/particles/explosion_death.json", particle(flipbook([0, 8], [8, 0]))],
 		["resource_pack/particles/basic_bubble.json", particle(cell(24, 24))],
+		["resource_pack/textures/particle/particles.png", rgbaPng(128, 128, (x, y) =>
+			x < 8 && y >= 40 && y < 48 ? [218, 46, 86, 255] : [0, 0, 0, 0])],
+		["resource_pack/particles/heart.json", particle(cell(0, 40), "textures/particle/particles", 128, 128)],
 	];
 }
 
@@ -593,6 +655,12 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const item = itemNames.has(name);
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
+		if (item && ["lantern_item", "cauldron_item", "brewing_stand_item"].includes(name)) {
+			const key = name.slice(0, -5);
+			items[key] = { textures: folder + key };
+			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);
 		const crop = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name);
 		const vine = /^(melon|pumpkin)_vine_([0-3])$/.exec(name);

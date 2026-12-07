@@ -26,6 +26,6 @@ pnpm exec playwright install chromium firefox webkit
 pnpm check:determinism:browsers
 ```
 
-Linux でブラウザのシステム依存パッケージも入れる場合は、`pnpm exec playwright install --with-deps chromium firefox webkit` を使います。ブラウザを個別に指定する場合は、例えば `node tools/determinism.mjs --browsers firefox` を実行します。
+Linux でブラウザのシステム依存パッケージも入れる場合は、`pnpm exec playwright install --with-deps chromium firefox webkit` を使います。`pnpm check:determinism:browsers` は `--no-native` を指定して Node とブラウザを比較します。ブラウザを個別に指定する場合は、例えば `node tools/determinism.mjs --browsers firefox --no-native` を実行します。
 
 決定論チェックはサーバーの WASM を空のページで実行し、台本・ノイズ・地形のフィンガープリントを Node と比較します。実機の Safari（macOS・iOS）、WebGPU の描画、入力、OPFS、Durable Object への接続はこのチェックの対象外です。
