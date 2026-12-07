@@ -2468,6 +2468,7 @@ impl Server {
             }) => {
                 self.furnaces.extend(furnaces);
                 self.chests.extend(chests);
+                self.fill_generated_chests(&chunk);
                 self.world.insert_chunk(chunk);
                 self.stats.chunks_generated += 1;
                 self.stats.chunks_generated_externally += 1;
@@ -2491,8 +2492,43 @@ impl Server {
             Some(terrain) => terrain.generate(c.0, c.1),
             None => worldgen::generate(self.generator, self.seed, c.0, c.1),
         };
+        self.fill_generated_chests(&chunk);
         self.world.insert_chunk(chunk);
         self.stats.chunks_generated += 1;
+    }
+
+    fn fill_generated_chests(&mut self, chunk: &Chunk) {
+        if self.generator != Generator::Terrain2Villages {
+            return;
+        }
+        let seed = self.seed;
+        for (sy, section) in chunk.sections.iter().enumerate() {
+            if !section.states.may_contain(blocks::CHEST) {
+                continue;
+            }
+            for index in 0..world::palette::SIZE {
+                if section.states.get(index) != blocks::CHEST {
+                    continue;
+                }
+                let pos = [
+                    (chunk.cx << 4) | (index as i32 & 15),
+                    MIN_Y + (sy * 16 + (index >> 8)) as i32,
+                    (chunk.cz << 4) | ((index as i32 >> 4) & 15),
+                ];
+                self.chests.entry(pos).or_insert_with(|| {
+                    let mut slots = ChestSlots::default();
+                    for (slot, name, count) in worldgen::chest_loot(seed, pos) {
+                        let item = items::by_name(name).expect("village loot item must exist");
+                        slots[slot] = Some(Stack {
+                            item,
+                            count,
+                            damage: 0,
+                        });
+                    }
+                    slots
+                });
+            }
+        }
     }
 
     fn stream_chunks(&mut self) {
@@ -4801,7 +4837,11 @@ mod tests {
 
     #[test]
     fn terrain_spawn_and_prepared_chunks_match_worldgen() {
-        for generator in [Generator::Terrain, Generator::Terrain2] {
+        for generator in [
+            Generator::Terrain,
+            Generator::Terrain2,
+            Generator::Terrain2Villages,
+        ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
                 let [x, y, z] = worldgen::spawn_point(generator, seed);
@@ -6416,6 +6456,7 @@ mod tests {
             Generator::DebugHills,
             Generator::Terrain,
             Generator::Terrain2,
+            Generator::Terrain2Villages,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
@@ -6489,6 +6530,7 @@ mod tests {
             Generator::DebugHills,
             Generator::Terrain,
             Generator::Terrain2,
+            Generator::Terrain2Villages,
         ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
@@ -8038,6 +8080,72 @@ mod chest_server_tests {
         assert_eq!(server.chests[&POS][26], Some(tool()));
         assert_eq!(server.entities.len(), 1);
         assert_eq!(server.entities.values().next().unwrap().damage, 1);
+    }
+
+    #[test]
+    fn village_chests_are_filled_on_generation_and_restored_from_storage() {
+        let seed = 2026;
+        let mut server = Server::new(seed, Generator::Terrain2Villages);
+        let [x, _, z] = [469_i32, 65, -626_i32];
+        let (cx, cz) = ((z - 36).div_euclid(16)..=(z + 36).div_euclid(16))
+            .flat_map(|cz| {
+                ((x - 36).div_euclid(16)..=(x + 36).div_euclid(16)).map(move |cx| (cx, cz))
+            })
+            .find(|&(cx, cz)| {
+                server.generate_now(cx, cz);
+                !server.chests.is_empty()
+            })
+            .expect("nearest village must have a chest");
+        let (&pos, slots) = server.chests.first_key_value().unwrap();
+        assert_eq!(
+            server.get_block(pos[0], pos[1], pos[2]),
+            Some(blocks::CHEST)
+        );
+        let loot = worldgen::chest_loot(seed, pos);
+        assert!((3..=6).contains(&loot.len()));
+        assert_eq!(slots.iter().flatten().count(), loot.len());
+        for (slot, name, count) in loot {
+            assert_eq!(
+                slots[slot],
+                Some(Stack {
+                    item: items::by_name(name).unwrap(),
+                    count,
+                    damage: 0,
+                })
+            );
+        }
+
+        let raw = server.world.chunks[&(cx, cz)].to_bytes();
+        let mut worker_host = Server::new(seed, Generator::Terrain2Villages);
+        worker_host.set_external_generation(1);
+        assert!(!worker_host.ensure_chunk((cx, cz)));
+        assert_eq!(worker_host.take_generation_requests(), vec![(cx, cz)]);
+        assert!(worker_host.deliver_generated(cx, cz, &raw));
+        assert_eq!(worker_host.chests, server.chests);
+
+        server.container_changed(pos, Screen::Chest { pos });
+        let (saved_cx, saved_cz, saved) = server.take_dirty().unwrap();
+        assert_eq!((saved_cx, saved_cz), (cx, cz));
+        let mut restored = Server::new(seed, Generator::Terrain2Villages);
+        assert!(restored.load_chunk(cx, cz, &saved));
+        assert_eq!(restored.chests, server.chests);
+
+        let mut without_saved_loot = Server::new(seed, Generator::Terrain2Villages);
+        assert!(without_saved_loot.load_chunk(cx, cz, &raw));
+        assert!(without_saved_loot.chests.is_empty());
+
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            let mut terrain = Server::new(seed, generator);
+            terrain.generate_now(cx, cz);
+            assert_ne!(
+                terrain.get_block(pos[0], pos[1], pos[2]),
+                Some(blocks::CHEST)
+            );
+            assert!(terrain.chests.is_empty());
+            // Even a worker payload containing a chest receives no village loot.
+            terrain.fill_generated_chests(&server.world.chunks[&(cx, cz)]);
+            assert!(terrain.chests.is_empty());
+        }
     }
 
     #[test]

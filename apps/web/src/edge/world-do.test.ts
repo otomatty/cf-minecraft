@@ -1463,19 +1463,20 @@ test("real WASM ABI restores a normal user's position and exposes only accepted 
 });
 
 
-test("DO saves Terrain2 for new worlds and keeps saved generator IDs", t => {
+test("DO saves Terrain2+Villages for new worlds and keeps saved generator IDs", t => {
 	const f = fixture(t);
 	delete f.world.ensureCore;
 	const get = key => f.sqlite.prepare("SELECT value FROM meta WHERE key = ?").get(key)?.value;
 	for (const [seed, generator, expected] of [
-		[null, null, Generator.Terrain2],
+		[null, null, Generator.Terrain2Villages],
 		["2026", null, Generator.DebugHills],
 		["2026", "0", Generator.Flat],
 		["2026", "1", Generator.DebugHills],
 		["2026", "2", Generator.Terrain],
 		["2026", "3", Generator.Terrain2],
+		["2026", "4", Generator.Terrain2Villages],
 		["2026", "99", 99],
-		[null, "1", Generator.Terrain2],
+		[null, "1", Generator.Terrain2Villages],
 	]) {
 		f.sqlite.exec("DELETE FROM meta");
 		if (seed !== null) f.world.setMeta("seed", seed);
@@ -1510,7 +1511,7 @@ test("DO announces the saved generator to clients", async t => {
 	assert.deepEqual(JSON.parse(f.world.sockets.get(1).sent[0]), { type: "worldInfo", generator: Generator.Terrain });
 });
 
-test("DO debug scenario reports the scenario, noise and both terrain fingerprints", t => {
+test("DO debug scenario reports the scenario, noise and all three terrain fingerprints", t => {
 	const { world } = fixture(t);
 	assert.deepEqual(world.scenario("2026", 600), {
 		host: "workerd-durable-object",
@@ -1520,6 +1521,7 @@ test("DO debug scenario reports the scenario, noise and both terrain fingerprint
 		noise: "d5166400c68a1c45",
 		terrain: "d8a5af4b4cc23828",
 		terrain2: "02aeef975cb69b49",
+		villages: "fe2a16c472f239fe",
 	});
 });
 
@@ -1715,13 +1717,13 @@ test("ChunkGen validates RPC arguments and reuses a generation-only WASM core", 
 	const entry = new ChunkGen();
 	for (const args of [
 		["9223372036854775808", 0, 0, 0], ["-9223372036854775809", 0, 0, 0],
-		["1.5", 0, 0, 0], ["", 0, 0, 0], ["1", 4, 0, 0],
+		["1.5", 0, 0, 0], ["", 0, 0, 0], ["1", 5, 0, 0],
 		["1", 0, 0.5, 0], ["1", 0, NaN, 0], ["1", 0, 1_875_012, 0],
 	]) await assert.rejects(() => entry.generate(...args));
 	const expected = ChunkGenCore.fromModule(storageModule);
 	for (const seed of ["-9223372036854775808", "9223372036854775807", "2026"])
 		assert.deepEqual(await entry.generate(seed, Generator.Flat, -2, 3), { bytes: expected.generate(BigInt(seed), Generator.Flat, -2, 3), isolate: isolateId() });
-	for (const generator of [Generator.Terrain, Generator.Terrain2]) {
+	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Terrain2Villages]) {
 		assert.deepEqual(await entry.generate("2026", generator, -2, 3), { bytes: expected.generate(2026n, generator, -2, 3), isolate: isolateId() });
 	}
 });
