@@ -144,14 +144,14 @@ pub(super) fn table(kind: Kind) -> &'static [Entry] {
 /// Finds the generating building from the same terrain and layout used by
 /// chunk generation. Unknown positions and watchtowers have no loot.
 pub fn chest_loot(seed: i64, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u8)> {
-    let terrain = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
+    let terrain = TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap();
     terrain.chest_loot([x, y, z])
 }
 
 impl TerrainGenerator {
     /// Initial contents for the generated village chest at this position.
     pub fn chest_loot(&self, [x, y, z]: [i32; 3]) -> Vec<(usize, &'static str, u8)> {
-        if self.generator() != Generator::Terrain2 {
+        if self.generator() != Generator::Terrain2Villages {
             return Vec::new();
         }
         let mut surface = self.surface_sampler();

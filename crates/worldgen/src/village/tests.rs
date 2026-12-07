@@ -3,8 +3,28 @@ use buildings::Kind;
 use std::collections::{BTreeMap, BTreeSet};
 use world::{blocks, HEIGHT, MIN_Y};
 
-fn terrain2(seed: i64) -> TerrainGenerator {
-    TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap()
+fn village_terrain(seed: i64) -> TerrainGenerator {
+    TerrainGenerator::for_generator(Generator::Terrain2Villages, seed).unwrap()
+}
+
+#[test]
+fn village_search_reserves_space_at_coordinate_limits() {
+    for (min, max) in [
+        (i32::MIN, i32::MIN + CENTER_MARGIN - 1),
+        (i32::MAX - CENTER_MARGIN + 1, i32::MAX),
+    ] {
+        for [x0, z0, x1, z1] in [[min, -384, max, 384], [-384, min, 384, max]] {
+            assert!(village_centers(2026, x0, z0, x1, z1).is_empty());
+        }
+    }
+    for [min, max] in [[i32::MIN, i32::MIN + 384], [i32::MAX - 384, i32::MAX]] {
+        let clipped_min = min.max(i32::MIN + CENTER_MARGIN);
+        let clipped_max = max.min(i32::MAX - CENTER_MARGIN);
+        assert_eq!(
+            village_centers(2026, min, min, max, max),
+            village_centers(2026, clipped_min, clipped_min, clipped_max, clipped_max),
+        );
+    }
 }
 
 fn nearest_first(terrain: &TerrainGenerator) -> impl Iterator<Item = Village> + '_ {
@@ -130,8 +150,9 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
     let mut sizes = BTreeSet::new();
     let mut tree_removed = false;
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
-        let reverse = terrain2(seed);
+        let terrain = village_terrain(seed);
+        let reverse = village_terrain(seed);
+        let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, seed).unwrap();
         let mut found = BTreeSet::new();
         let villages: Vec<_> = nearest_first(&terrain)
             .filter(|village| found.insert(village.size))
@@ -180,7 +201,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
             for expected in forward.into_iter().rev() {
                 let (cx, cz) = (expected.cx, expected.cz);
                 let chunk = reverse.generate(cx, cz);
-                let baseline = terrain.generate_without_structures(cx, cz);
+                let baseline = terrain2.generate(cx, cz);
                 assert_eq!(expected, chunk, "seed {seed}, chunk {cx} {cz}");
                 let at = |n: i32| n.rem_euclid(16) as usize;
                 for (&(_, _, bx, y, bz), &state) in reference.range(
@@ -217,7 +238,7 @@ fn blocks_match_across_chunk_borders_and_keep_their_bounds() {
 #[test]
 fn village_surface_sampler_matches_geological_height() {
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
+        let terrain = village_terrain(seed);
         let mut sample = terrain.surface_sampler();
         for z in (-1536..=1536).step_by(127) {
             for x in (-1536..=1536).step_by(97) {
@@ -269,7 +290,7 @@ fn buildings_and_loot_appear_in_generated_villages() {
     let mut distribution = BTreeMap::new();
     let mut per_seed = Vec::new();
     for seed in [2026, 0, -71] {
-        let terrain = terrain2(seed);
+        let terrain = village_terrain(seed);
         let mut seed_counts = [0; Kind::ALL.len()];
         let mut decor = [0; 2];
         for village in nearest_first(&terrain).take(6) {
@@ -391,7 +412,7 @@ fn buildings_and_loot_appear_in_generated_villages() {
 
 #[test]
 fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
-    let terrain = terrain2(2026);
+    let terrain = village_terrain(2026);
     let village = &nearest_first(&terrain).next().unwrap();
     let [x, _, z] = village.center;
     let range = Bounds::square([x, z], village.extent());
@@ -464,7 +485,7 @@ fn villager_spawns_match_beds_and_belong_to_the_lower_door_chunk() {
 
 #[test]
 fn nearest_villages_for_seed_2026() {
-    let terrain = terrain2(2026);
+    let terrain = village_terrain(2026);
     let villages: Vec<_> = nearest_first(&terrain).take(3).collect();
     let centers: Vec<_> = villages
         .iter()
@@ -486,6 +507,7 @@ fn nearest_villages_for_seed_2026() {
         ]
     );
     let village = &villages[0];
+    assert_eq!(nearest_village(&terrain), Some(village.center));
     let mut names = BTreeSet::new();
     village.blocks(
         &terrain,
@@ -499,7 +521,12 @@ fn nearest_villages_for_seed_2026() {
         assert!(names.contains(name), "nearest village is missing {name}");
     }
     assert!(names.iter().any(|name| name.ends_with("_door")));
-    for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+    for generator in [
+        Generator::Flat,
+        Generator::DebugHills,
+        Generator::Terrain,
+        Generator::Terrain2,
+    ] {
         for [cx, cz] in around_chunks(Bounds::square(village.position(), village.extent())) {
             let chunk = crate::generate(generator, 2026, cx, cz);
             for section in &chunk.sections {
@@ -516,7 +543,7 @@ fn nearest_villages_for_seed_2026() {
 
 #[test]
 fn village_rejects_passage_with_root_outside_its_bounds() {
-    let terrain = terrain2(2026);
+    let terrain = village_terrain(2026);
     let [x, y, z] = [629, 65, -658];
     let extent = 56;
     let mut surface = terrain.surface_sampler();

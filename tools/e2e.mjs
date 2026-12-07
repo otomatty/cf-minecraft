@@ -528,7 +528,7 @@ async function playthrough(kind) {
 	// Let the orbiting camera draw a few frames, then look at what is on screen.
 	await new Promise((r) => setTimeout(r, 1500));
 	const drawn = await page.evaluate(() => window.__mc.stats());
-	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2 autopilot moves the camera`);
+	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Villages autopilot moves the camera`);
 	check(drawn.drawn > 0 && drawn.quads > 1000, `${kind}: sections drawn`, `${drawn.drawn} sections, ${drawn.quads} quads`);
 	// Server clock is advancing at 20 ticks per second. Measured before the
 	// screenshot below, which blocks the page for more than a second.
@@ -540,7 +540,7 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === 3 && drawn.generatorName === "Terrain2", `${kind}: new world uses Terrain2`, drawn.generatorName);
+	check(drawn.generator === Generator.Terrain2Villages && drawn.generatorName === "Terrain2+Villages", `${kind}: new world uses Terrain2+Villages`, drawn.generatorName);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
@@ -839,7 +839,7 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === 3, "input: movement and mouse placement run on Terrain2");
+	check(stats.generator === Generator.Terrain2Villages, "input: movement and mouse placement run on Terrain2+Villages");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
 	const hudHidden = () => page.evaluate(() => document.getElementById("hud").hidden);
 	const hudBefore = await hudHidden();
@@ -1736,10 +1736,10 @@ async function biomeTints() {
 	}
 }
 
-async function checkTerrain2Village(page) {
+async function checkTerrain2Villages(page) {
 	// Seed 2026: [x, y, z, extent] from nearest_villages_for_seed_2026.
 	const village = [-848, 61, -807, 40];
-	check(await page.evaluate(() => window.__mc.stats().generator === 3), "village: world uses Terrain2");
+	check(await page.evaluate(() => window.__mc.stats().generator) === Generator.Terrain2Villages, "village: world uses Terrain2+Villages");
 	await page.evaluate(([x, y, z]) => window.__mc.setCamera(x, y + 20, z, 0, 0), village);
 	await page.waitForFunction(([x, y, z, extent]) => {
 		for (let cz = Math.floor((z - extent) / 16); cz <= Math.floor((z + extent) / 16); cz++) {
@@ -1818,7 +1818,7 @@ async function sectionCulling() {
 					return changed / (pixels[0].length / 4);
 				}, images);
 				check(fraction < 0.005, "culling: fewer than 0.5% different pixels", `${(fraction * 100).toFixed(3)}%`);
-				await checkTerrain2Village(page);
+				await checkTerrain2Villages(page);
 				check(errors.length === 0, "village: no page errors", errors.join(" | "));
 			}
 		} catch (err) {

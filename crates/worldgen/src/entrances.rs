@@ -7,6 +7,10 @@ use crate::{caves::ENTRANCE_THRESHOLD, TerrainGenerator, SEA_LEVEL};
 
 const PLOT_SIZE: i32 = 32;
 pub(crate) const MAX_ENTRANCE_REACH: i32 = 40;
+const CONFLICT_PLOT_RADIUS: i32 = 3;
+// Account for the search plots, conflict plots, their bounds, and water checks.
+pub(crate) const ENTRANCE_QUERY_MARGIN: i32 =
+    2 * MAX_ENTRANCE_REACH + (CONFLICT_PLOT_RADIUS + 1) * PLOT_SIZE + 1;
 const SALT: u64 = 0x6e31_a954_b807_2dda;
 const CHANCE: f64 = 0.65;
 const MAX_STEPS: i32 = 36;
@@ -381,8 +385,8 @@ impl<S: FnMut(i32, i32) -> i32> EntranceQuery<'_, S> {
 
     fn entrance(&mut self, qx: i32, qz: i32) -> Option<Rc<Entrance>> {
         let candidate = self.fitted(qx, qz)?;
-        for nz in qz - 3..=qz + 3 {
-            for nx in qx - 3..=qx + 3 {
+        for nz in qz - CONFLICT_PLOT_RADIUS..=qz + CONFLICT_PLOT_RADIUS {
+            for nx in qx - CONFLICT_PLOT_RADIUS..=qx + CONFLICT_PLOT_RADIUS {
                 if (nz, nx) >= (qz, qx) {
                     continue;
                 }
