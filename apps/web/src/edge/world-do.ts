@@ -247,7 +247,7 @@ export class WorldDO extends DurableObject<Env> {
 
 	private loadStoredMaps(core: ServerCore): void {
 		const load = (number: number, data: Uint8Array) => {
-			if (!core.loadMap(data)) console.warn("Corrupt stored map; skipping", this.worldName, number);
+			if (!core.loadMap(number, data)) console.warn("Corrupt stored map; skipping", this.worldName, number);
 		};
 		// After a failed eviction save, a pending record takes precedence over SQLite.
 		const pending = [...this.pendingMaps].sort(([a], [b]) => a - b).values();

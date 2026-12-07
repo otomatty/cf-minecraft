@@ -323,7 +323,7 @@ export class OpfsStore {
 		for (const number of numbers) {
 			const name = `map.${number}.dat`;
 			const file = await (await this.dir.getFileHandle(name)).getFile();
-			if (!core.loadMap(new Uint8Array(await file.arrayBuffer()))) console.warn(`Corrupt OPFS map ${name}; skipping`);
+			if (!core.loadMap(number, new Uint8Array(await file.arrayBuffer()))) console.warn(`Corrupt OPFS map ${name}; skipping`);
 		}
 	}
 

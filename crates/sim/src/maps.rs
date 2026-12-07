@@ -35,6 +35,7 @@ static STATE_COLORS: LazyLock<Vec<u8>> = LazyLock::new(|| {
 pub(super) struct Maps {
     records: BTreeMap<u16, MapRecord>,
     areas: BTreeMap<(i32, i32), u16>,
+    reserved_max: u16,
 }
 
 struct MapRecord {
@@ -98,6 +99,7 @@ impl Maps {
             .records
             .last_key_value()
             .map_or(0, |(&n, _)| n)
+            .max(self.reserved_max)
             .checked_add(1)?;
         let (ax, az) = area;
         self.records.insert(
@@ -290,16 +292,20 @@ impl Server {
         records
     }
 
-    /// Loads a compressed map record. Both map numbers and areas must be unique.
-    pub fn load_map(&mut self, compressed: &[u8]) -> Result<(), DecodeError> {
+    /// Reserves the stored number even if decoding fails. Map numbers and areas must be unique.
+    pub fn load_map(&mut self, number: u16, compressed: &[u8]) -> Result<(), DecodeError> {
+        if number == 0 {
+            return Err(DecodeError);
+        }
+        self.maps.reserved_max = self.maps.reserved_max.max(number);
         let mut data = vec![0; RECORD_LEN];
         storage::decompress_record(compressed, &mut data).map_err(|_| DecodeError)?;
         let mut reader = Reader::new(&data);
         if reader.u8()? != RECORD_VERSION {
             return Err(DecodeError);
         }
-        let (number, ax, az) = (reader.u16()?, reader.i32()?, reader.i32()?);
-        if number == 0
+        let (stored_number, ax, az) = (reader.u16()?, reader.i32()?, reader.i32()?);
+        if stored_number != number
             || self.maps.records.contains_key(&number)
             || self.maps.areas.contains_key(&(ax, az))
         {
@@ -563,7 +569,7 @@ mod tests {
         );
 
         server
-            .load_map(&saved_record(1, u16::MAX, (9, 9), &[]))
+            .load_map(u16::MAX, &saved_record(1, u16::MAX, (9, 9), &[]))
             .unwrap();
         server.clients.get_mut(&1).unwrap().pos[0] = 256.5;
         use_item(&mut server, 1);
@@ -817,8 +823,8 @@ mod tests {
 
         let mut restored = Server::new(1, Generator::Flat);
         assert!(restored.set_weather_data(200));
-        for (_, record) in records.iter().rev() {
-            restored.load_map(record).unwrap();
+        for (number, record) in records.iter().rev() {
+            restored.load_map(*number, record).unwrap();
         }
         assert_eq!(restored.maps.areas, original.maps.areas);
         assert_eq!(restored.maps.records[&1].area(), (-1, 2));
@@ -835,22 +841,42 @@ mod tests {
         trailing.push(0);
         let mut bad_checksum = valid.clone();
         *bad_checksum.last_mut().unwrap() ^= 1;
-        for invalid in [
-            valid.clone(),
-            valid[..valid.len() - 1].to_vec(),
-            trailing,
-            bad_checksum,
-            saved_record(2, 7, (7, 8), &[]),
-            saved_record(1, 0, (7, 8), &[]),
-            saved_record(1, 7, (-1, 2), &[]),
-            saved_record(1, 2, (7, 8), &[]),
-            saved_record(1, 7, (7, 8), &[0]),
-            storage::compress_record(&[1]),
+        for (number, invalid) in [
+            (1, valid.clone()),
+            (1, valid[..valid.len() - 1].to_vec()),
+            (1, trailing),
+            (1, bad_checksum),
+            (7, saved_record(2, 7, (7, 8), &[])),
+            (0, saved_record(1, 0, (7, 8), &[])),
+            (7, saved_record(1, 7, (-1, 2), &[])),
+            (2, saved_record(1, 2, (7, 8), &[])),
+            (7, saved_record(1, 7, (7, 8), &[0])),
+            (7, storage::compress_record(&[1])),
         ] {
             let hash = restored.state_hash();
-            assert!(restored.load_map(&invalid).is_err());
+            assert!(restored.load_map(number, &invalid).is_err());
             assert_eq!(restored.state_hash(), hash);
         }
+    }
+
+    #[test]
+    fn failed_map_loads_reserve_the_storage_number() {
+        let mut server = Server::new(1, Generator::Flat);
+        server
+            .load_map(1, &saved_record(1, 1, (0, 0), &[]))
+            .unwrap();
+        let hash = server.state_hash();
+        assert!(server.load_map(2, &[1]).is_err());
+        assert_eq!(server.state_hash(), hash);
+        assert!(server.take_dirty_maps().is_empty());
+        assert_eq!(server.maps.number_for((1, 0)), Some(3));
+
+        let hash = server.state_hash();
+        assert!(server
+            .load_map(4, &saved_record(1, 9, (2, 0), &[]))
+            .is_err());
+        assert_eq!(server.state_hash(), hash);
+        assert_eq!(server.maps.number_for((2, 0)), Some(5));
     }
 
     #[test]

@@ -36,7 +36,7 @@ interface ServerExports {
 	server_chunk_missing(cx: number, cz: number): void;
 	server_take_dirty(): number;
 	server_take_dirty_maps(): number;
-	server_load_map(ptr: number, len: number): number;
+	server_load_map(number: number, ptr: number, len: number): number;
 	server_set_entity_persistence(enabled: number): void;
 	server_flush_entity_changes(): void;
 	server_dirty_chunks(): number;
@@ -326,8 +326,9 @@ export class ServerCore {
 		return maps;
 	}
 
-	loadMap(data: Uint8Array): boolean {
-		return this.withInput(data, (ptr, len) => this.x.server_load_map(ptr, len)) === 1;
+	loadMap(number: number, data: Uint8Array): boolean {
+		if (!Number.isInteger(number) || number < 1 || number > 0xffff) return false;
+		return this.withInput(data, (ptr, len) => this.x.server_load_map(number, ptr, len)) === 1;
 	}
 
 	get dirtyChunks(): number {

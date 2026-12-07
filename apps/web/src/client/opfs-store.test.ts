@@ -568,12 +568,13 @@ test("OPFS retries failed map writes with the newest snapshot and loads in numer
 	assert.equal(saves.retrying, false);
 	dir.seed("map.07.dat", Uint8Array.of(7));
 	dir.seed("map.3.dat", Uint8Array.of(3));
-	const loaded: Uint8Array[] = [];
-	await store.loadMaps({ loadMap(data) {
-		loaded.push(data);
+	const loaded: { number: number; data: Uint8Array }[] = [];
+	await store.loadMaps({ loadMap(number, data) {
+		loaded.push({ number, data });
 		return data.length !== 1;
 	} });
-	assert.deepEqual(loaded, [old, Uint8Array.of(3), newer]);
+	assert.deepEqual(loaded.map(({ number }) => number), [2, 3, 10]);
+	assert.deepEqual(loaded.map(({ data }) => data), [old, Uint8Array.of(3), newer]);
 	assert.equal(warnings.mock.callCount(), 2);
 	assert.match(warnings.mock.calls[1].arguments[0], /map\.3\.dat/);
 });

@@ -320,8 +320,11 @@ pub extern "C" fn server_take_dirty_maps() -> usize {
 /// # Safety
 /// `ptr..ptr+len` must be readable.
 #[no_mangle]
-pub unsafe extern "C" fn server_load_map(ptr: *const u8, len: usize) -> u32 {
-    u32::from(server().load_map(input(ptr, len)).is_ok())
+pub unsafe extern "C" fn server_load_map(number: u32, ptr: *const u8, len: usize) -> u32 {
+    let Ok(number) = u16::try_from(number) else {
+        return 0;
+    };
+    u32::from(server().load_map(number, input(ptr, len)).is_ok())
 }
 
 #[no_mangle]
