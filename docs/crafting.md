@@ -140,6 +140,7 @@ result = { item = "oak_planks", count = 4 }
 | `stone_bricks` ×2 | 縦2枠 | `chiseled_stone_bricks` ×1 |
 | `cobblestone` ×1 + `gravel` ×1 | 形なし | `andesite` ×2 |
 | `cobblestone` ×1 + `sand` ×1 | 形なし | `diorite` ×2 |
+| `red_sand` ×4 | 2×2 | `red_sandstone` ×1 |
 | `diorite` ×1 + `coarse_dirt` ×1 | 形なし | `granite` ×2 |
 | `andesite` ×4 | 2×2 | `polished_andesite` ×4 |
 | `diorite` ×4 | 2×2 | `polished_diorite` ×4 |

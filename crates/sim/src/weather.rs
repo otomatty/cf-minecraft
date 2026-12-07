@@ -431,26 +431,28 @@ mod tests {
 
     #[test]
     fn terrain_uses_column_biomes_to_allow_only_rain() {
-        let mut server = Server::new(2026, Generator::Terrain);
-        assert!(server.set_weather_data(101));
-        let mut seen = [false; 3];
-        for (x, z) in (-32..=32).flat_map(|z| (-32..=32).map(move |x| (x * 256, z * 256))) {
-            let id = server.terrain.as_ref().unwrap().biome_at(x, z);
-            let biome = &BIOMES[id as usize];
-            let index = match biome.precipitation {
-                Precipitation::None => 0,
-                Precipitation::Rain => 1,
-                Precipitation::Snow => 2,
-            };
-            if !seen[index] {
-                seen[index] = true;
-                server.world.insert_chunk(Chunk::empty(x >> 4, z >> 4));
-                assert_eq!(server.rain_reaches(x, 70, z), index == 1, "{}", biome.name);
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            let mut server = Server::new(2026, generator);
+            assert!(server.set_weather_data(101));
+            let mut seen = [false; 3];
+            for (x, z) in (-32..=32).flat_map(|z| (-32..=32).map(move |x| (x * 256, z * 256))) {
+                let id = server.terrain.as_ref().unwrap().biome_at(x, z);
+                let biome = &BIOMES[id as usize];
+                let index = match biome.precipitation {
+                    Precipitation::None => 0,
+                    Precipitation::Rain => 1,
+                    Precipitation::Snow => 2,
+                };
+                if !seen[index] {
+                    seen[index] = true;
+                    server.world.insert_chunk(Chunk::empty(x >> 4, z >> 4));
+                    assert_eq!(server.rain_reaches(x, 70, z), index == 1, "{}", biome.name);
+                }
+                if seen == [true; 3] {
+                    break;
+                }
             }
-            if seen == [true; 3] {
-                break;
-            }
+            assert_eq!(seen, [true; 3]);
         }
-        assert_eq!(seen, [true; 3]);
     }
 }

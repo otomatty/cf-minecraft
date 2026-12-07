@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Generator, ServerCore } from "../shared/server-core.ts";
+import { Generator, parseGenerator, ServerCore } from "../shared/server-core.ts";
 import { ClientCore } from "./client-core.ts";
 import { OpfsStore, PendingChunkReads, PendingChunkSaves } from "./opfs-store.ts";
 import { decodeArchive, encodeArchive } from "../shared/world-archive.ts";
@@ -655,21 +655,24 @@ test("real WASM standalone compression uses the fixed native bytes and decodes e
 });
 
 
-test("OPFS selects Terrain only for new worlds and persists the saved choice", async () => {
+test("OPFS persists the requested generator for new worlds and keeps the saved choice", async () => {
 	const dir = new MemoryDirectory();
 	let store = await open(dir);
-	assert.equal((await store.initializeMeta("2026", Generator.Terrain)).generator, Generator.Terrain);
+	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2);
 	dir.crash();
 	store = await open(dir);
-	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain);
+	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2);
 	assert.equal((await store.readMeta())!.seed, "2026");
 	const legacy = new MemoryDirectory();
 	legacy.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42"})));
 	const oldStore = await open(legacy);
-	assert.equal((await oldStore.initializeMeta("7", Generator.Terrain)).generator, Generator.DebugHills);
+	assert.equal((await oldStore.initializeMeta("7", parseGenerator(null))).generator, Generator.DebugHills);
 	assert.equal((await oldStore.readMeta())!.seed, "42");
 	const freshFlat = await open(new MemoryDirectory());
 	assert.equal((await freshFlat.initializeMeta("1", Generator.Flat)).generator, Generator.Flat);
+	const freshTerrain = await open(new MemoryDirectory());
+	assert.equal((await freshTerrain.initializeMeta("2026", parseGenerator("terrain"))).generator, Generator.Terrain);
+	assert.equal((await freshTerrain.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain);
 });
 
 test("concurrent stores initialize one world's metadata under the shared lock", async () => {

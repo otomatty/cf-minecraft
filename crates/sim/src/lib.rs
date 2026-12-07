@@ -399,8 +399,7 @@ fn grass_seed_drop(mut random: jmath::JavaRandom) -> Option<u16> {
 
 impl Server {
     pub fn new(seed: i64, generator: Generator) -> Self {
-        let terrain =
-            (generator == Generator::Terrain).then(|| worldgen::TerrainGenerator::new(seed));
+        let terrain = worldgen::TerrainGenerator::for_generator(generator, seed);
         let [x, y, z] = worldgen::spawn_point(generator, seed);
         Self {
             scheduled_blocks: BTreeSet::new(),
@@ -1676,6 +1675,7 @@ impl Server {
             C2S::StopSleeping => self.stop_sleeping(id),
             C2S::SetBlock { x, y, z, state } => {
                 let old = self.world.get_block(x, y, z);
+                let tall_plant_lower = blocks::tall_plant_is_upper(state) == Some(false);
                 let survival_ok = self.game_mode == GameMode::Creative
                     || if state == blocks::AIR {
                         false
@@ -1695,9 +1695,20 @@ impl Server {
                                         && blocks::torch_face(state).is_some())
                             })
                     };
-                if !self.can_edit(id, x, y, z, state) || !survival_ok {
+                if !self.can_edit(id, x, y, z, state)
+                    || !survival_ok
+                    || (tall_plant_lower
+                        && (y == MIN_Y + HEIGHT - 1
+                            || !matches!(
+                                self.world.get_block(x, y + 1, z),
+                                Some(blocks::AIR | blocks::SHORT_GRASS)
+                            )))
+                {
                     self.stats.packets_rejected += 1;
                     self.correct_block(id, x, y, z);
+                    if tall_plant_lower {
+                        self.correct_block(id, x, y.saturating_add(1), z);
+                    }
                     return;
                 }
                 if blocks::is_bed(state) {
@@ -1705,6 +1716,9 @@ impl Server {
                     return;
                 }
                 self.change_block(id, [x, y, z], state, true);
+                if tall_plant_lower {
+                    self.edit_block(id, [x, y + 1, z], state + 1, false, false, false);
+                }
             }
         }
     }
@@ -1737,11 +1751,11 @@ impl Server {
 
                 self.abort_digs_at([x, y, z]);
                 if self.game_mode == GameMode::Survival {
-                    if state == blocks::AIR {
-                        if drops {
-                            self.spawn_mining_drops([x, y, z], old, false);
-                        }
-                    } else if consume {
+                    if drops && (state == blocks::AIR || blocks::tall_plant_is_upper(old).is_some())
+                    {
+                        self.spawn_mining_drops([x, y, z], old, false);
+                    }
+                    if state != blocks::AIR && consume {
                         let client = self.clients.get_mut(&id).unwrap();
                         client.inventory.take_selected();
                         client.inventory_dirty = true;
@@ -1750,6 +1764,7 @@ impl Server {
                 if clear_pair && blocks::is_bed(old) {
                     self.on_bed_removed([x, y, z], old, false);
                 }
+                self.remove_tall_plant_partner([x, y, z], old, false);
                 self.finish_block_change([x, y, z], state, false);
                 self.harden_concrete_powder([x, y, z], state);
             }
@@ -1798,13 +1813,37 @@ impl Server {
         }
         self.drop_block_contents([x, y, z], old);
         self.abort_digs_at([x, y, z]);
+        // A tall plant uses its usual harvest once when either half is destroyed.
+        let drops = if blocks::tall_plant_is_upper(old).is_some() {
+            self.game_mode == GameMode::Survival
+        } else {
+            drops
+        };
         if drops {
             self.spawn_mining_drops([x, y, z], old, true);
         }
         if blocks::is_bed(old) {
             self.on_bed_removed([x, y, z], old, true);
         }
+        self.remove_tall_plant_partner([x, y, z], old, true);
         self.finish_block_change([x, y, z], blocks::AIR, true);
+    }
+
+    fn remove_tall_plant_partner(&mut self, [x, y, z]: [i32; 3], old: u16, exploded: bool) {
+        let Some(upper) = blocks::tall_plant_is_upper(old) else {
+            return;
+        };
+        let (partner_y, partner_state) = if upper {
+            (y - 1, old - 1)
+        } else {
+            (y + 1, old + 1)
+        };
+        if self.world.get_block(x, partner_y, z) == Some(partner_state) {
+            self.world.set_block(x, partner_y, z, blocks::AIR);
+            let partner = [x, partner_y, z];
+            self.abort_digs_at(partner);
+            self.finish_block_change(partner, blocks::AIR, exploded);
+        }
     }
 
     fn finish_block_change(&mut self, [x, y, z]: [i32; 3], state: u16, exploded: bool) {
@@ -1862,9 +1901,24 @@ impl Server {
         height: f64,
     ) {
         let mut blast_random = exploded.then(|| self.block_drop_random(pos));
-        if state == blocks::SHORT_GRASS {
+        let loot = items::block_loot(state);
+        if blocks::has_grass_seed_drops(state) {
             if let Some(item) = grass_seed_drop(self.block_drop_random(pos)) {
                 self.spawn_block_drop_with_random(item, 1, pos, height, blast_random.as_mut());
+            }
+        } else if !loot.is_empty() {
+            let mut random = self.block_drop_random(pos);
+            for &(item, min, max) in loot {
+                let count = min + random.next_int_bound(i32::from(max) - i32::from(min) + 1) as u8;
+                if count != 0 {
+                    self.spawn_block_drop_with_random(
+                        item,
+                        count,
+                        pos,
+                        height,
+                        blast_random.as_mut(),
+                    );
+                }
             }
         } else if let Some(mut item) = items::mining_drop(state) {
             let count = match state {
@@ -4747,19 +4801,21 @@ mod tests {
 
     #[test]
     fn terrain_spawn_and_prepared_chunks_match_worldgen() {
-        for seed in [0, 2026, -71] {
-            let mut server = Server::new(seed, Generator::Terrain);
-            let [x, y, z] = worldgen::spawn_point(Generator::Terrain, seed);
-            assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
-            assert!(y > worldgen::SEA_LEVEL + 1);
-            let coords = (x.div_euclid(16), z.div_euclid(16));
-            assert!(server.ensure_chunk(coords));
-            assert_eq!(
-                server.world.chunks[&coords],
-                worldgen::generate(Generator::Terrain, seed, coords.0, coords.1)
-            );
-            assert_eq!(server.spawn(), server.spawn);
-            assert!(server.terrain.is_some());
+        for generator in [Generator::Terrain, Generator::Terrain2] {
+            for seed in [0, 2026, -71] {
+                let mut server = Server::new(seed, generator);
+                let [x, y, z] = worldgen::spawn_point(generator, seed);
+                assert_eq!(server.spawn(), [x as f64 + 0.5, y as f64, z as f64 + 0.5]);
+                assert!(y > worldgen::SEA_LEVEL + 1);
+                let coords = (x.div_euclid(16), z.div_euclid(16));
+                assert!(server.ensure_chunk(coords));
+                assert_eq!(
+                    server.world.chunks[&coords],
+                    worldgen::generate(generator, seed, coords.0, coords.1)
+                );
+                assert_eq!(server.spawn(), server.spawn);
+                assert_eq!(server.terrain.as_ref().unwrap().generator(), generator);
+            }
         }
         assert!(Server::new(2026, Generator::DebugHills).terrain.is_none());
     }
@@ -6355,7 +6411,12 @@ mod tests {
 
     #[test]
     fn external_stream_matches_synchronous_chunk_bytes() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);
             external.set_external_generation(4);
@@ -6423,7 +6484,12 @@ mod tests {
 
     #[test]
     fn external_delivery_fallback_and_chunk_state_match_local_generation() {
-        for generator in [Generator::Flat, Generator::DebugHills, Generator::Terrain] {
+        for generator in [
+            Generator::Flat,
+            Generator::DebugHills,
+            Generator::Terrain,
+            Generator::Terrain2,
+        ] {
             let mut s = Server::new(2026, generator);
             s.set_external_generation(1);
             assert!(!s.ensure_chunk((-2, 3)));

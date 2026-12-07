@@ -97,7 +97,7 @@ const world = (target = stone, adjacent = air, support = stone) => (x: number, y
 };
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 271);
+	assert.equal(registry.length, 299);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -241,9 +241,20 @@ test("ordinary placement replaces air or water, and rejects occupied or unloaded
 });
 
 test("plants require an occluding block directly beneath the destination", () => {
-	for (const name of ["red_flower", "yellow_flower", "short_grass"]) {
+	for (const name of ["red_flower", "yellow_flower", "short_grass", "fern", "short_dry_grass", "brown_mushroom", "red_mushroom"]) {
 		for (const support of [stone, slab + 2]) assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, support))?.state, id(name));
 		for (const support of [air, slab, slab + 1, id("glass"), id("water"), -1]) assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, support)), null);
+	}
+});
+
+test("dead bushes require dry ground, and short dry grass can grow on it", () => {
+	for (const name of ["dead_bush", "short_dry_grass"]) {
+		for (const support of ["sand", "red_sand", "coarse_dirt", "terracotta", "orange_terracotta"]) {
+			assert.equal(placementState(registry, id(name), hit(5), 0, world(stone, air, id(support)))?.state, id(name));
+		}
+	}
+	for (const support of [air, stone, id("dirt")]) {
+		assert.equal(placementState(registry, id("dead_bush"), hit(5), 0, world(stone, air, support)), null);
 	}
 });
 
@@ -329,6 +340,31 @@ test("right-click opens a chest unless Shift requests placement", () => {
 test("right-click uses a bed unless Shift requests placement", () => {
     assert.equal(blockInteraction("bed", false), "open");
     assert.equal(blockInteraction("bed", true), "place");
+});
+
+test("tall plant placement predicts both halves and checks both cells and support", () => {
+	const shortGrass = id("short_grass");
+	for (const [i, name] of ["sunflower", "tall_grass", "large_fern", "rose_bush"].entries()) {
+		const lower = id(name + "[half=lower]");
+		const upper = id(name + "[half=upper]");
+		assert.equal(lower, 287 + i * 2);
+		assert.equal(upper, lower + 1);
+		assert.equal(registry[lower].model, "cross");
+		assert.equal(registry[upper].model, name === "sunflower" ? "sunflower_top" : "cross");
+		assert.deepEqual(registry[upper].boxes, registry[lower].boxes);
+		assert.deepEqual(pickBlockItem(registry[upper], core.itemRegistry()), core.itemRegistry().find(item => item.id === 517 + i));
+		const expected = { x: 0, y: -1, z: 0, state: lower, upper: { x: 0, y: 0, z: 0, state: upper } };
+		assert.deepEqual(placementState(registry, lower, hit(1), 0, world()), expected);
+		assert.deepEqual(placementState(registry, upper, hit(1), 0, world(stone, shortGrass)), expected);
+		const grassHit = { ...hit(5), y: -1 };
+		assert.deepEqual(placementState(registry, lower, grassHit, 0, (_x, y) => y === -1 ? shortGrass : y === -2 ? stone : air), expected);
+		for (const occupied of [stone, id("water"), id("red_flower"), -1]) {
+			assert.equal(placementState(registry, lower, hit(1), 0, (_x, y) => y === -2 ? stone : y === 0 ? occupied : air), null);
+			assert.equal(placementState(registry, lower, hit(1), 0, (_x, y) => y === -2 ? stone : y === -1 ? occupied : air), null);
+		}
+		assert.equal(placementState(registry, lower, hit(1), 0, world(id("glass"))), null);
+		assert.equal(placementState(registry, lower, { ...hit(1), y: 318 }, 0, (_x, y) => y === 318 ? stone : air), null);
+	}
 });
 
 test("bed facing follows yaw and always returns the foot", () => {
@@ -423,8 +459,19 @@ test("texture array layer count includes cracks, optional water frames and the m
 	assert.equal(textureArrayLayerCount(["stone", "water_flow"]), 77);
 	assert.equal(textureArrayLayerCount(["water", "water_flow"]), 77);
 	const count = textureArrayLayerCount(gameTextureLayout(core).names);
-	assert.equal(count, 421);
-	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 165, requiredLimit: undefined });
+	assert.equal(count, 456);
+	assert.deepEqual(planTextureArrays(count, 256), { firstLayers: 256, secondLayers: 200, requiredLimit: undefined });
+});
+
+test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {
+	const layout = gameTextureLayout(core);
+	const front = packTile("sunflower_front");
+	const back = packTile("sunflower_back");
+	assert.notDeepEqual(front, back);
+	for (const name of ["sunflower_front", "sunflower_back"]) {
+		assert.ok(usesCutoutMips(layout, layout.names.indexOf(name)));
+	}
+	assert.equal(core.itemRegistry().find(item => item.name === "sunflower")?.texture, "sunflower_front");
 });
 
 test("new crops plant at age zero on the top face of either farmland state", () => {
@@ -641,7 +688,9 @@ test("lava buckets place into air, flowing lava, or flowers", () => {
 test("filled buckets can target a washable block directly or next to the hit face", () => {
 	const target = hit(5);
 	const washed = [...flowerNames, "short_grass", "wheat", "torch", "wall_torch",
-		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine"];
+		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine",
+		"fern", "dead_bush", "short_dry_grass", "brown_mushroom", "red_mushroom",
+		"sunflower", "tall_grass", "large_fern", "rose_bush"];
 	for (const block of registry) {
 		assert.equal(block.washesAway, washed.includes(block.name) || isSapling(block.name), block.stateName);
 		if (!block.washesAway) continue;

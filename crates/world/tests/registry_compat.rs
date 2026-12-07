@@ -128,6 +128,30 @@ fn registry_matches_pre_generation_snapshot() {
             IRON_BLOCK,
             GOLD_BLOCK,
             DIAMOND_BLOCK,
+            PODZOL,
+            RED_SAND,
+            RED_SANDSTONE,
+            MUD,
+            CLAY,
+            PACKED_ICE,
+            MOSS_BLOCK,
+            CALCITE,
+            TUFF,
+            FERN,
+            DEAD_BUSH,
+            SHORT_DRY_GRASS,
+            BROWN_MUSHROOM,
+            RED_MUSHROOM,
+            BLUE_ICE,
+            EMERALD_ORE,
+            SUNFLOWER,
+            TALL_GRASS,
+            LARGE_FERN,
+            ROSE_BUSH,
+            MYCELIUM,
+            RED_MUSHROOM_BLOCK,
+            BROWN_MUSHROOM_BLOCK,
+            MUSHROOM_STEM,
             COUNT,
             LEGACY_COUNT
         ],
@@ -137,11 +161,248 @@ fn registry_matches_pre_generation_snapshot() {
             115, 116, 117, 118, 119, 121, 123, 124, 125, 127, 129, 130, 131, 133, 135, 136, 137,
             139, 141, 142, 143, 145, 147, 148, 149, 151, 153, 154, 155, 157, 159, 160, 161, 163,
             165, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182,
-            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 14
+            183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
+            277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
+            298, 299, 14
         ]
     );
     for state in 0..COUNT {
         assert_eq!(parse_state(&state_name(state)), Some(state));
+    }
+}
+
+#[test]
+fn terrain_v2_items_place_the_appended_states() {
+    use world::items;
+
+    for (offset, (name, texture)) in [
+        ("podzol", "dirt_podzol_side"),
+        ("red_sand", "red_sand"),
+        ("red_sandstone", "redsandstone_side"),
+        ("mud", "mud"),
+        ("clay", "clay"),
+        ("packed_ice", "ice_packed"),
+        ("moss_block", "moss_block"),
+        ("calcite", "calcite"),
+        ("tuff", "tuff"),
+        ("fern", "fern"),
+        ("dead_bush", "deadbush"),
+        ("short_dry_grass", "short_dry_grass"),
+        ("brown_mushroom", "mushroom_brown"),
+        ("red_mushroom", "mushroom_red"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let state = 271 + offset as u16;
+        let id = 500 + offset as u16;
+        let block = info(state);
+        let (bottom, top) = match state {
+            PODZOL => ("dirt", "dirt_podzol_top"),
+            RED_SANDSTONE => ("redsandstone_bottom", "redsandstone_top"),
+            _ => (texture, texture),
+        };
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [bottom, top, texture, texture, texture, texture]
+        );
+        let plant = state >= FERN;
+        assert_eq!(block.model, if plant { Model::Cross } else { Model::Cube });
+        assert_eq!(
+            block.layer,
+            if plant {
+                RenderLayer::Cutout
+            } else {
+                RenderLayer::Opaque
+            }
+        );
+        assert_eq!(block.washes_away, plant);
+        assert_eq!(block.falls, state == RED_SAND);
+        assert_eq!(block.tint, [state == FERN; 6]);
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::info(id).unwrap().block, Some(state));
+        assert_eq!(items::for_block(state), Some(id));
+        let drop = match state {
+            PODZOL => items::by_name("dirt"),
+            FERN | DEAD_BUSH | SHORT_DRY_GRASS => None,
+            _ => Some(id),
+        };
+        assert_eq!(items::mining_drop(state), drop);
+    }
+    assert!(is_full_opaque_cube(PACKED_ICE));
+    assert_eq!(info(PACKED_ICE).opacity, 15);
+    assert_eq!(
+        items::block_loot(DEAD_BUSH),
+        &[(items::by_name("stick").unwrap(), 0, 1)]
+    );
+
+    let recipe = world::recipes::RECIPES
+        .iter()
+        .find(|recipe| recipe.item == 502)
+        .unwrap();
+    assert_eq!(
+        (recipe.width, recipe.height, recipe.table_only, recipe.count),
+        (2, 2, false, 1)
+    );
+    assert_eq!(recipe.ingredients, &[Item(501); 4]);
+}
+
+#[test]
+fn terrain_v2_ice_and_emerald_blocks_are_appended() {
+    use world::items;
+
+    for (state, name, texture, id) in [
+        (BLUE_ICE, "blue_ice", "blue_ice", 514),
+        (EMERALD_ORE, "emerald_ore", "emerald_ore", 515),
+    ] {
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty());
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[layer as usize]),
+            [texture; 6]
+        );
+        assert_eq!(
+            (block.model, block.layer),
+            (Model::Cube, RenderLayer::Opaque)
+        );
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(items::by_name(name), Some(id));
+        assert_eq!(items::for_block(state), Some(id));
+    }
+    assert_eq!((BLUE_ICE, EMERALD_ORE), (285, 286));
+    assert_eq!(items::mining_drop(BLUE_ICE), Some(514));
+    let emerald = items::by_name("emerald").unwrap();
+    assert_eq!(emerald, 516);
+    assert_eq!(items::info(emerald).unwrap().block, None);
+    assert_eq!(items::mining_drop(EMERALD_ORE), Some(emerald));
+}
+
+#[test]
+fn tall_plants_and_mushroom_island_states_are_appended() {
+    use world::items::{self, ToolKind};
+
+    for (lower, name, item, tinted) in [
+        (287, "sunflower", 517, false),
+        (289, "tall_grass", 518, true),
+        (291, "large_fern", 519, true),
+        (293, "rose_bush", 520, false),
+    ] {
+        let top = format!("{name}_top");
+        for (offset, half, texture) in [
+            (0, "lower", format!("{name}_bottom")),
+            (1, "upper", top.clone()),
+        ] {
+            let state = lower + offset;
+            let info = info(state);
+            assert_eq!(info.name, name);
+            assert_eq!(block(state).unwrap().count, 2);
+            assert_eq!(properties(state), [("half", half)]);
+            assert_eq!(
+                info.tex.map(|layer| TEXTURES[layer as usize]),
+                [texture.as_str(); 6]
+            );
+            if name == "sunflower" && half == "upper" {
+                let Model::SunflowerTop { front, back } = info.model else {
+                    panic!("expected sunflower_top model");
+                };
+                assert_eq!(TEXTURES[front as usize], "sunflower_front");
+                assert_eq!(TEXTURES[back as usize], "sunflower_back");
+            } else {
+                assert_eq!(info.model, Model::Cross);
+            }
+            assert_eq!(info.layer, RenderLayer::Cutout);
+            assert!(!info.solid && !info.occludes && info.washes_away);
+            assert_eq!((info.opacity, info.emission), (0, 0));
+            assert_eq!(info.dig_ticks, Some(0));
+            assert_eq!(info.tint, [tinted; 6]);
+            assert_eq!(has_grass_seed_drops(state), tinted);
+            assert_eq!(items::for_block(state), Some(item));
+            assert_eq!(items::mining_drop(state), (!tinted).then_some(item));
+        }
+        let item = items::info(item).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.block, Some(lower));
+        assert_eq!(
+            item.texture,
+            Some(if name == "sunflower" {
+                "sunflower_front"
+            } else {
+                top.as_str()
+            })
+        );
+    }
+
+    for (state, name, item, faces, tool) in [
+        (
+            295,
+            "mycelium",
+            521,
+            [
+                "dirt",
+                "mycelium_top",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+                "mycelium_side",
+            ],
+            ToolKind::Shovel,
+        ),
+        (
+            296,
+            "red_mushroom_block",
+            522,
+            ["mushroom_block_skin_red"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            297,
+            "brown_mushroom_block",
+            523,
+            ["mushroom_block_skin_brown"; 6],
+            ToolKind::Axe,
+        ),
+        (
+            298,
+            "mushroom_stem",
+            524,
+            ["mushroom_block_skin_stem"; 6],
+            ToolKind::Axe,
+        ),
+    ] {
+        let info = info(state);
+        assert_eq!(info.name, name);
+        assert!(properties(state).is_empty());
+        assert!(is_full_opaque_cube(state));
+        assert_eq!(info.tex.map(|layer| TEXTURES[layer as usize]), faces);
+        assert_eq!(info.tool, Some(tool));
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(state));
+    }
+    assert_eq!(items::mining_drop(MYCELIUM), items::by_name("dirt"));
+    assert_eq!(items::block_loot(RED_MUSHROOM_BLOCK), &[(513, 0, 2)]);
+    assert_eq!(items::block_loot(BROWN_MUSHROOM_BLOCK), &[(512, 0, 2)]);
+    assert_eq!(items::mining_drop(MUSHROOM_STEM), Some(524));
+}
+
+#[test]
+fn terrain_v2_plants_follow_placement_support_rules() {
+    for support in [SAND, RED_SAND, COARSE_DIRT, TERRACOTTA, ORANGE_TERRACOTTA] {
+        assert!(can_place(AIR, DEAD_BUSH, support));
+        assert!(can_place(AIR, SHORT_DRY_GRASS, support));
+    }
+    for support in [AIR, STONE, DIRT] {
+        assert!(!can_place(AIR, DEAD_BUSH, support));
+    }
+    for state in [FERN, SHORT_DRY_GRASS, BROWN_MUSHROOM, RED_MUSHROOM] {
+        for support in [AIR, GLASS, STONE, PODZOL, MOSS_BLOCK] {
+            assert_eq!(
+                can_place(AIR, state, support),
+                can_place(AIR, SHORT_GRASS, support)
+            );
+        }
     }
 }
 
@@ -473,7 +734,7 @@ fn snapshot() -> String {
 
 #[test]
 fn biome_ids_and_original_tint_palette_match() {
-    use world::biomes::BIOMES;
+    use world::biomes::iter_for;
 
     let expected = [
         ("mild_meadow", [124, 184, 84], [88, 152, 70], [62, 128, 200]),
@@ -515,8 +776,8 @@ fn biome_ids_and_original_tint_palette_match() {
             [58, 100, 176],
         ),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (biome, (name, grass, leaves, water)) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, biome), (name, grass, leaves, water)) in iter_for(2).zip(expected) {
         assert_eq!(biome.name, name);
         assert_eq!(biome.grass_color, grass);
         assert_eq!(biome.leaves_color, leaves);
@@ -526,7 +787,7 @@ fn biome_ids_and_original_tint_palette_match() {
 
 #[test]
 fn biome_tree_recipes_match_original_specification() {
-    use world::biomes::{TreeShape::*, BIOMES};
+    use world::biomes::{iter_for, TreeShape::*};
     let expected = [
         (0.03, Round, [4, 6]),
         (0.0, None, [0, 0]),
@@ -542,8 +803,8 @@ fn biome_tree_recipes_match_original_specification() {
         (0.01, Cone, [5, 7]),
         (0.0, None, [0, 0]),
     ];
-    assert_eq!(BIOMES.len(), expected.len());
-    for (b, recipe) in BIOMES.iter().zip(expected) {
+    assert_eq!(iter_for(2).len(), expected.len());
+    for ((_, b), recipe) in iter_for(2).zip(expected) {
         assert_eq!(
             (b.tree_density, b.tree_shape, b.tree_height),
             recipe,

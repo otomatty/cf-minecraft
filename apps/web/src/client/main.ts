@@ -11,7 +11,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 //   server=local|ws   integrated server in a Web Worker (default) or the Durable Object
 //   world=<name>      world to open (default "main")
 //   view=<chunks>     view distance, 2..12 (default 8)
-//   gen=flat|hills|terrain  generator for a new local world (default terrain)
+//   gen=flat|hills|terrain|terrain2  generator for a new local world (default terrain2)
 //   seed=<int64>      seed for a new local world
 //   time=<tick>       starting day time for the local server
 //   cull=0            disable section visibility culling
@@ -20,7 +20,7 @@ import { advanceDig, digSelection, updateDigSelection, newDigState, observeDigBl
 import { PROTOCOL_MISMATCH } from "../shared/close-codes.ts";
 import { clearProtocolReload, disconnectMessage, reconnectMessage, recordProtocolReload } from "./reconnect.ts";
 import { TintMap, tintBudgetMs, type CellTint } from "./tint-map.ts";
-import { Generator, ServerCore } from "../shared/server-core.ts";
+import { Generator, isTerrainGenerator, parseGenerator, ServerCore } from "../shared/server-core.ts";
 import clientWasmUrl from "../wasm/client.wasm?url";
 import serverWasmUrl from "../wasm/server.wasm?url";
 import { advancePlayerFrame, type InventorySlot, type PlayerSkin, type RayHit, ClientCore, gameTextureLayout, MIN_Y, PLAYER_TICK_SECONDS, S2C } from "./client-core.ts";
@@ -69,7 +69,7 @@ const serverKind = params.get("server") === "ws" ? "ws" : "local";
 const worldName = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(params.get("world") ?? "") ? params.get("world")! : "main";
 const viewDistance = Math.max(2, Math.min(12, Math.round(Number(params.get("view") ?? 8) || 8)));
 const seedParam = /^-?\d{1,19}$/.test(params.get("seed") ?? "") ? params.get("seed") : null;
-const requestedGenerator = params.get("gen") === "flat" ? Generator.Flat : params.get("gen") === "hills" ? Generator.DebugHills : Generator.Terrain;
+const requestedGenerator = parseGenerator(params.get("gen"));
 const startTime = parseStartTime(params.get("time"));
 const autopilot = params.get("autopilot") === "1";
 const debugParam = params.get("debug") === "1";
@@ -314,7 +314,7 @@ async function main(): Promise<void> {
 	const pendingTintCells = new Map<string, Uint8Array>();
 	function precipitationAt(x: number, z: number): Precipitation {
 		if (!seedReady || generator === null) return "none";
-		if (generator !== Generator.Terrain) return "rain";
+		if (!isTerrainGenerator(generator)) return "rain";
 		let biome = tintMap.tint(x, z)?.biome;
 		if (biome === undefined) {
 			// Use the same cells even when the frame's tint upload budget has run out.
@@ -330,7 +330,15 @@ async function main(): Promise<void> {
 		const kind = biomePrecipitation[biome];
 		return kind === 1 ? "rain" : kind === 2 ? "snow" : "none";
 	}
-	const generatorName = () => generator === null ? "unknown" : generator === Generator.Flat ? "Flat" : generator === Generator.Terrain ? "Terrain" : "DebugHills";
+	const generatorName = () => {
+		switch (generator) {
+			case null: return "unknown";
+			case Generator.Flat: return "Flat";
+			case Generator.Terrain: return "Terrain";
+			case Generator.Terrain2: return "Terrain2";
+			default: return "DebugHills";
+		}
+	};
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
 	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, selfDrawn: false };
@@ -770,11 +778,11 @@ async function main(): Promise<void> {
 	}
 	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null): void {
 		const item = items.find(item => item.id === id);
-		paintIcon(c, item?.block ?? 0, tint);
+		paintIcon(c, item?.texture ? 0 : item?.block ?? 0, tint);
 		if (item?.texture) {
 			c.width = c.height = TEX_SIZE;
 			const pixels = renderer.texturePixels.get(item.texture);
-			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels), TEX_SIZE, TEX_SIZE), 0, 0);
+			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
 		}
 		const max = item?.durability ?? null;
 		if (item) c.title = item.name;
@@ -1680,7 +1688,10 @@ async function main(): Promise<void> {
 				}
 				return;
 			}
-			if (edit) setBlock(edit.x, edit.y, edit.z, edit.state);
+			if (edit && setBlock(edit.x, edit.y, edit.z, edit.state) && edit.upper) {
+				const { x, y, z, state } = edit.upper;
+				worldAudio.predictBlock(x, y, z, state);
+			}
 		} else if (button === 1) {
 			const item = pickBlockItem(registry[core.getBlock(hit.x, hit.y, hit.z)], items);
 			if (!item) return;

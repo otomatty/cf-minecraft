@@ -244,3 +244,1072 @@ leaves_color = [96, 148, 124]
 water_color = [58, 100, 176]
 temperature = [0.1, 0.2]
 humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "deep_basin"
+generator = 3
+terrain = "DeepSea"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "gravel"
+subsurface = "clay"
+underwater = "gravel"
+slope = "gravel"
+grass_color = [112, 165, 91]
+leaves_color = [81, 137, 75]
+water_color = [39, 80, 167]
+temperature = [0.55, 0.65]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "clay", min = 0.70 },
+]
+
+[[biomes]]
+name = "ice_basin"
+generator = 3
+terrain = "DeepSea"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "gravel"
+subsurface = "gravel"
+underwater = "gravel"
+slope = "gravel"
+freeze = true
+grass_color = [124, 166, 149]
+leaves_color = [94, 137, 124]
+water_color = [46, 73, 141]
+temperature = [0.07, 0.17]
+humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "blue_reach"
+generator = 3
+terrain = "Sea"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "sand"
+slope = "gravel"
+grass_color = [119, 178, 89]
+leaves_color = [86, 149, 73]
+water_color = [48, 106, 194]
+temperature = [0.50, 0.60]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "gravel", min = 0.62 },
+  { block = "clay", min = 0.80 },
+]
+
+[[biomes]]
+name = "floe_sea"
+generator = 3
+terrain = "Sea"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "gravel"
+subsurface = "gravel"
+underwater = "gravel"
+slope = "gravel"
+freeze = true
+grass_color = [131, 174, 151]
+leaves_color = [99, 145, 128]
+water_color = [68, 99, 167]
+temperature = [0.07, 0.17]
+humidity = [0.45, 0.55]
+ice_floes = true
+
+[[biomes]]
+name = "warm_lagoon"
+generator = 3
+terrain = "Sea"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "sand"
+slope = "sand"
+grass_color = [132, 189, 80]
+leaves_color = [93, 157, 65]
+water_color = [54, 163, 191]
+temperature = [0.83, 0.93]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "clay", min = 0.78 },
+]
+
+[[biomes]]
+name = "sunlit_shoal"
+generator = 3
+terrain = "Shallows"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "sand"
+slope = "sand"
+grass_color = [135, 191, 94]
+leaves_color = [97, 158, 76]
+water_color = [75, 180, 207]
+temperature = [0.65, 0.75]
+humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "golden_shore"
+generator = 3
+terrain = "Beach"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "sand"
+slope = "sandstone"
+grass_color = [164, 188, 98]
+leaves_color = [123, 159, 76]
+water_color = [68, 155, 200]
+temperature = [0.65, 0.75]
+humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "pebble_shore"
+generator = 3
+terrain = "Beach"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "gravel"
+subsurface = "gravel"
+underwater = "gravel"
+slope = "gravel"
+grass_color = [127, 163, 126]
+leaves_color = [98, 139, 104]
+water_color = [63, 113, 171]
+temperature = [0.10, 0.20]
+humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "river_run"
+generator = 3
+terrain = "River"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sand"
+underwater = "sand"
+slope = "gravel"
+grass_color = [114, 183, 92]
+leaves_color = [83, 150, 75]
+water_color = [62, 137, 186]
+temperature = [0.50, 0.60]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "gravel", min = 0.60 },
+  { block = "clay", min = 0.78 },
+]
+
+[[biomes]]
+name = "ice_river"
+generator = 3
+terrain = "River"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "gravel"
+subsurface = "gravel"
+underwater = "gravel"
+slope = "gravel"
+freeze = true
+grass_color = [125, 169, 151]
+leaves_color = [92, 144, 128]
+water_color = [64, 104, 172]
+temperature = [0.05, 0.15]
+humidity = [0.45, 0.55]
+
+[[biomes]]
+name = "tundra_flat"
+generator = 3
+terrain = "Land"
+precipitation = "snow"
+tree_density = 0.01
+tree_shape = "cone"
+tree_height = [5, 7]
+depth = 3
+surface = "snow_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [143, 171, 144]
+leaves_color = [110, 144, 126]
+water_color = [60, 102, 177]
+temperature = [0.03, 0.13]
+humidity = [0.25, 0.35]
+trees = [
+  { wood = "spruce", shape = "cone", height = [5, 7], weight = 1 },
+]
+
+[[biomes]]
+name = "snowy_spruce"
+generator = 3
+terrain = "Land"
+precipitation = "snow"
+tree_density = 0.14
+tree_shape = "cone"
+tree_height = [6, 9]
+depth = 3
+surface = "snow_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [108, 161, 137]
+leaves_color = [72, 126, 108]
+water_color = [55, 101, 163]
+temperature = [0.05, 0.15]
+humidity = [0.70, 0.80]
+trees = [
+  { wood = "spruce", shape = "cone", height = [6, 9], weight = 1 },
+]
+
+[[biomes]]
+name = "spruce_reach"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.22
+tree_shape = "cone"
+tree_height = [6, 10]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [100, 166, 103]
+leaves_color = [69, 131, 88]
+water_color = [55, 119, 176]
+temperature = [0.22, 0.32]
+humidity = [0.50, 0.60]
+patches = [
+  { block = "podzol", min = 0.58 },
+  { block = "coarse_dirt", min = 0.84 },
+]
+trees = [
+  { wood = "spruce", shape = "cone", height = [6, 10], weight = 4 },
+  { wood = "birch", shape = "round", height = [5, 7], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.18 },
+  { block = "fern", chance = 0.10 },
+  { block = "brown_mushroom", chance = 0.008 },
+  { block = "red_mushroom", chance = 0.004 },
+  { block = "large_fern", chance = 0.03 },
+]
+
+[[biomes]]
+name = "birch_glade"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.16
+tree_shape = "round"
+tree_height = [5, 7]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [132, 193, 94]
+leaves_color = [103, 169, 82]
+water_color = [63, 133, 193]
+temperature = [0.40, 0.50]
+humidity = [0.50, 0.60]
+trees = [
+  { wood = "birch", shape = "round", height = [5, 7], weight = 5 },
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.22 },
+  { flowers = ["lily_of_the_valley", "oxeye_daisy", "azure_bluet"], chance = 0.05 },
+]
+
+[[biomes]]
+name = "flower_lea"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.006
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [145, 195, 83]
+leaves_color = [106, 165, 68]
+water_color = [67, 138, 200]
+temperature = [0.45, 0.55]
+humidity = [0.25, 0.35]
+trees = [
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.20 },
+  { flowers = ["red_flower", "yellow_flower", "allium", "azure_bluet", "cornflower", "lily_of_the_valley", "oxeye_daisy", "orange_tulip", "pink_tulip", "red_tulip", "white_tulip"], chance = 0.16 },
+  { block = "rose_bush", chance = 0.01 },
+]
+
+[[biomes]]
+name = "broadleaf_wood"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.30
+tree_shape = "round"
+tree_height = [5, 7]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [92, 170, 79]
+leaves_color = [61, 139, 63]
+water_color = [54, 126, 173]
+temperature = [0.50, 0.60]
+humidity = [0.70, 0.80]
+trees = [
+  { wood = "oak", shape = "round", height = [5, 7], weight = 3 },
+  { wood = "dark_oak", shape = "round", height = [6, 8], weight = 3 },
+  { wood = "birch", shape = "round", height = [5, 7], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.16 },
+  { block = "fern", chance = 0.04 },
+  { block = "brown_mushroom", chance = 0.02 },
+  { block = "red_mushroom", chance = 0.01 },
+  { block = "rose_bush", chance = 0.005 },
+]
+huge_mushrooms = { chance = 0.02, height = [4, 6] }
+
+[[biomes]]
+name = "pale_thicket"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.24
+tree_shape = "round"
+tree_height = [6, 8]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [112, 147, 113]
+leaves_color = [97, 129, 103]
+water_color = [64, 114, 144]
+temperature = [0.30, 0.40]
+humidity = [0.87, 0.97]
+patches = [
+  { block = "moss_block", min = 0.60 },
+]
+trees = [
+  { wood = "pale_oak", shape = "round", height = [6, 8], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.08 },
+  { block = "brown_mushroom", chance = 0.02 },
+]
+
+[[biomes]]
+name = "blossom_vale"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.07
+tree_shape = "broad"
+tree_height = [5, 7]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [144, 206, 100]
+leaves_color = [106, 178, 83]
+water_color = [74, 147, 203]
+temperature = [0.57, 0.67]
+humidity = [0.45, 0.55]
+trees = [
+  { wood = "cherry", shape = "broad", height = [5, 7], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.25 },
+  { flowers = ["pink_tulip", "allium", "white_tulip"], chance = 0.07 },
+]
+
+[[biomes]]
+name = "mire_flats"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.06
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "mud"
+underwater = "mud"
+slope = "mud"
+grass_color = [79, 120, 61]
+leaves_color = [67, 105, 53]
+water_color = [68, 101, 84]
+temperature = [0.65, 0.75]
+humidity = [0.87, 0.97]
+patches = [
+  { block = "mud", min = 0.62 },
+]
+trees = [
+  { wood = "mangrove", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.20 },
+  { block = "fern", chance = 0.05 },
+  { flowers = ["blue_orchid"], chance = 0.03 },
+]
+
+[[biomes]]
+name = "amber_savanna"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.02
+tree_shape = "broad"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [181, 177, 83]
+leaves_color = [145, 148, 65]
+water_color = [71, 142, 183]
+temperature = [0.73, 0.83]
+humidity = [0.25, 0.35]
+patches = [
+  { block = "coarse_dirt", min = 0.66 },
+]
+trees = [
+  { wood = "acacia", shape = "broad", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.25 },
+  { block = "short_dry_grass", chance = 0.12 },
+  { block = "tall_grass", chance = 0.06 },
+]
+
+[[biomes]]
+name = "verdant_tangle"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.36
+tree_shape = "round"
+tree_height = [6, 10]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [69, 168, 65]
+leaves_color = [45, 133, 53]
+water_color = [53, 137, 159]
+temperature = [0.83, 0.93]
+humidity = [0.80, 0.90]
+patches = [
+  { block = "podzol", min = 0.75 },
+]
+trees = [
+  { wood = "jungle", shape = "round", height = [6, 10], weight = 3, big = 0.35 },
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.25 },
+  { block = "fern", chance = 0.15 },
+  { block = "large_fern", chance = 0.04 },
+]
+
+[[biomes]]
+name = "dune_waste"
+generator = 3
+terrain = "Land"
+precipitation = "none"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "sand"
+subsurface = "sandstone"
+underwater = "sand"
+slope = "sandstone"
+grass_color = [196, 182, 103]
+leaves_color = [167, 156, 79]
+water_color = [66, 151, 190]
+temperature = [0.87, 0.97]
+humidity = [0.05, 0.15]
+plants = [
+  { block = "dead_bush", chance = 0.012 },
+  { block = "short_dry_grass", chance = 0.004 },
+]
+
+[[biomes]]
+name = "frost_tops"
+generator = 3
+terrain = "Highland"
+precipitation = "snow"
+tree_density = 0.01
+tree_shape = "cone"
+tree_height = [5, 7]
+depth = 3
+surface = "snow_block"
+subsurface = "stone"
+underwater = "gravel"
+slope = "stone"
+grass_color = [136, 175, 152]
+leaves_color = [101, 148, 128]
+water_color = [56, 96, 174]
+temperature = [0.05, 0.15]
+humidity = [0.45, 0.55]
+trees = [
+  { wood = "spruce", shape = "cone", height = [5, 7], weight = 1 },
+]
+
+[[biomes]]
+name = "windy_downs"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.004
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [148, 177, 101]
+leaves_color = [111, 145, 81]
+water_color = [62, 124, 185]
+temperature = [0.37, 0.47]
+humidity = [0.25, 0.35]
+patches = [
+  { block = "coarse_dirt", min = 0.80 },
+]
+trees = [
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.18 },
+]
+
+[[biomes]]
+name = "high_meadow"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.01
+tree_shape = "cone"
+tree_height = [5, 7]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [119, 190, 97]
+leaves_color = [87, 158, 82]
+water_color = [59, 137, 190]
+temperature = [0.45, 0.55]
+humidity = [0.70, 0.80]
+trees = [
+  { wood = "spruce", shape = "cone", height = [5, 7], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.30 },
+  { flowers = ["cornflower", "azure_bluet", "oxeye_daisy", "allium"], chance = 0.12 },
+  { block = "tall_grass", chance = 0.04 },
+]
+
+[[biomes]]
+name = "amber_plateau"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.03
+tree_shape = "broad"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [171, 181, 88]
+leaves_color = [135, 153, 71]
+water_color = [68, 143, 187]
+temperature = [0.75, 0.85]
+humidity = [0.50, 0.60]
+patches = [
+  { block = "coarse_dirt", min = 0.66 },
+]
+trees = [
+  { wood = "acacia", shape = "broad", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.20 },
+  { block = "short_dry_grass", chance = 0.06 },
+]
+
+[[biomes]]
+name = "red_mesa"
+generator = 3
+terrain = "Highland"
+precipitation = "none"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 8
+surface = "red_sand"
+subsurface = "red_sandstone"
+underwater = "red_sand"
+slope = "terracotta"
+grass_color = [178, 143, 72]
+leaves_color = [148, 121, 58]
+water_color = [67, 130, 166]
+temperature = [0.87, 0.97]
+humidity = [0.10, 0.20]
+bands = [
+  "terracotta",
+  "orange_terracotta",
+  "terracotta",
+  "yellow_terracotta",
+  "brown_terracotta",
+  "terracotta",
+  "red_terracotta",
+  "white_terracotta",
+  "light_gray_terracotta",
+  "orange_terracotta",
+]
+plants = [
+  { block = "dead_bush", chance = 0.010 },
+]
+
+[[biomes]]
+name = "snow_peaks"
+generator = 3
+terrain = "Mountain"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "snow_block"
+subsurface = "stone"
+underwater = "gravel"
+slope = "stone"
+grass_color = [134, 172, 156]
+leaves_color = [99, 143, 132]
+water_color = [61, 105, 180]
+temperature = [0.15, 0.25]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "packed_ice", min = 0.72 },
+]
+
+[[biomes]]
+name = "stone_spires"
+generator = 3
+terrain = "Mountain"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "stone"
+subsurface = "stone"
+underwater = "gravel"
+slope = "stone"
+grass_color = [139, 167, 104]
+leaves_color = [105, 137, 87]
+water_color = [62, 122, 177]
+temperature = [0.65, 0.75]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "andesite", min = 0.45 },
+  { block = "tuff", min = 0.60 },
+  { block = "calcite", min = 0.78 },
+]
+
+# Stage 1 of the v2 landscape set (IDs 42-50). Names and numbers are original.
+
+[[biomes]]
+name = "spike_field"
+generator = 3
+terrain = "Land"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "snow_block"
+subsurface = "snow_block"
+underwater = "gravel"
+slope = "packed_ice"
+grass_color = [128, 170, 156]
+leaves_color = [98, 140, 128]
+water_color = [52, 84, 160]
+temperature = [0.00, 0.06]
+humidity = [0.47, 0.57]
+patches = [
+  { block = "packed_ice", min = 0.78 },
+]
+pillars = { block = "packed_ice", accent = "blue_ice", accent_chance = 0.12, chance = 0.22, height = [6, 22], radius = [1, 2] }
+
+[[biomes]]
+name = "tall_birchwood"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.26
+tree_shape = "round"
+tree_height = [8, 12]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [118, 186, 84]
+leaves_color = [104, 160, 70]
+water_color = [62, 124, 196]
+temperature = [0.37, 0.47]
+humidity = [0.67, 0.77]
+trees = [
+  { wood = "birch", shape = "round", height = [8, 12], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.20 },
+  { block = "fern", chance = 0.03 },
+  { flowers = ["lily_of_the_valley", "allium"], chance = 0.03 },
+]
+
+[[biomes]]
+name = "sparse_tangle"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.07
+tree_shape = "round"
+tree_height = [6, 9]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [96, 182, 62]
+leaves_color = [72, 162, 48]
+water_color = [56, 140, 186]
+temperature = [0.79, 0.89]
+humidity = [0.57, 0.67]
+trees = [
+  { wood = "jungle", shape = "round", height = [6, 9], weight = 2, big = 0.10 },
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.30 },
+  { block = "fern", chance = 0.08 },
+  { flowers = ["orange_tulip", "red_flower"], chance = 0.02 },
+]
+
+[[biomes]]
+name = "spire_badlands"
+generator = 3
+terrain = "Land"
+precipitation = "none"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 8
+surface = "red_sand"
+subsurface = "red_sandstone"
+underwater = "red_sand"
+slope = "terracotta"
+grass_color = [182, 140, 70]
+leaves_color = [152, 118, 56]
+water_color = [72, 128, 160]
+temperature = [0.88, 0.98]
+humidity = [0.20, 0.30]
+bands = [
+  "terracotta",
+  "orange_terracotta",
+  "yellow_terracotta",
+  "terracotta",
+  "brown_terracotta",
+  "red_terracotta",
+  "terracotta",
+  "white_terracotta",
+  "orange_terracotta",
+  "light_gray_terracotta",
+]
+plants = [
+  { block = "dead_bush", chance = 0.012 },
+]
+pillars = { chance = 0.16, height = [5, 18], radius = [1, 2] }
+
+[[biomes]]
+name = "rock_coast"
+generator = 3
+terrain = "Beach"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "stone"
+subsurface = "stone"
+underwater = "gravel"
+slope = "stone"
+grass_color = [118, 168, 104]
+leaves_color = [92, 140, 84]
+water_color = [50, 102, 176]
+temperature = [0.37, 0.47]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "gravel", min = 0.55 },
+  { block = "andesite", min = 0.82 },
+]
+
+[[biomes]]
+name = "gravel_hills"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.006
+tree_shape = "cone"
+tree_height = [5, 7]
+depth = 3
+surface = "gravel"
+subsurface = "gravel"
+underwater = "gravel"
+slope = "stone"
+grass_color = [128, 166, 110]
+leaves_color = [96, 136, 88]
+water_color = [54, 98, 170]
+temperature = [0.20, 0.30]
+humidity = [0.20, 0.30]
+trees = [
+  { wood = "spruce", shape = "cone", height = [5, 7], weight = 1 },
+]
+patches = [
+  { block = "grass_block", min = 0.58 },
+  { block = "stone", min = 0.86 },
+]
+plants = [
+  { block = "short_grass", chance = 0.06 },
+]
+
+[[biomes]]
+name = "wooded_hills"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.20
+tree_shape = "cone"
+tree_height = [6, 9]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [104, 164, 88]
+leaves_color = [80, 136, 72]
+water_color = [56, 104, 176]
+temperature = [0.27, 0.37]
+humidity = [0.60, 0.70]
+trees = [
+  { wood = "spruce", shape = "cone", height = [6, 9], weight = 3 },
+  { wood = "oak", shape = "round", height = [5, 7], weight = 2 },
+]
+plants = [
+  { block = "short_grass", chance = 0.14 },
+  { block = "fern", chance = 0.06 },
+]
+
+[[biomes]]
+name = "mesa_woods"
+generator = 3
+terrain = "Highland"
+precipitation = "rain"
+tree_density = 0.05
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 8
+surface = "coarse_dirt"
+subsurface = "red_sandstone"
+underwater = "red_sand"
+slope = "terracotta"
+grass_color = [160, 150, 78]
+leaves_color = [128, 128, 64]
+water_color = [70, 130, 164]
+temperature = [0.81, 0.91]
+humidity = [0.28, 0.38]
+bands = [
+  "terracotta",
+  "orange_terracotta",
+  "terracotta",
+  "yellow_terracotta",
+  "brown_terracotta",
+  "terracotta",
+  "red_terracotta",
+  "white_terracotta",
+]
+patches = [
+  { block = "grass_block", min = 0.45 },
+]
+trees = [
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.12 },
+  { block = "short_dry_grass", chance = 0.06 },
+  { block = "dead_bush", chance = 0.01 },
+]
+
+[[biomes]]
+name = "sharp_crest"
+generator = 3
+terrain = "Mountain"
+precipitation = "snow"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 2
+surface = "snow_block"
+subsurface = "snow_block"
+underwater = "gravel"
+slope = "stone"
+grass_color = [128, 170, 156]
+leaves_color = [98, 140, 128]
+water_color = [52, 84, 160]
+temperature = [0.00, 0.10]
+humidity = [0.45, 0.55]
+patches = [
+  { block = "stone", min = 0.80 },
+]
+
+[[biomes]]
+name = "sunflower_plain"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.004
+tree_shape = "round"
+tree_height = [4, 6]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [151, 193, 87]
+leaves_color = [112, 159, 72]
+water_color = [65, 139, 192]
+temperature = [0.50, 0.60]
+humidity = [0.37, 0.47]
+trees = [
+  { wood = "oak", shape = "round", height = [4, 6], weight = 1 },
+]
+plants = [
+  { block = "short_grass", chance = 0.18 },
+  { block = "tall_grass", chance = 0.10 },
+  { block = "sunflower", chance = 0.07 },
+  { flowers = ["yellow_flower", "oxeye_daisy"], chance = 0.02 },
+]
+
+[[biomes]]
+name = "old_spruce_reach"
+generator = 3
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.30
+tree_shape = "cone"
+tree_height = [9, 12]
+depth = 3
+surface = "grass_block"
+subsurface = "dirt"
+underwater = "gravel"
+slope = "stone"
+grass_color = [88, 151, 101]
+leaves_color = [60, 115, 83]
+water_color = [52, 111, 165]
+temperature = [0.15, 0.25]
+humidity = [0.75, 0.85]
+patches = [
+  { block = "podzol", min = 0.40 },
+  { block = "coarse_dirt", min = 0.80 },
+]
+trees = [
+  { wood = "spruce", shape = "cone", height = [9, 12], weight = 1 },
+]
+plants = [
+  { block = "large_fern", chance = 0.07 },
+  { block = "fern", chance = 0.10 },
+  { block = "short_grass", chance = 0.06 },
+  { block = "brown_mushroom", chance = 0.01 },
+]
+pillars = { block = "mossy_cobblestone", chance = 0.05, height = [3, 4], radius = [1, 1] }
+
+[[biomes]]
+name = "mushroom_isle"
+generator = 3
+climate_select = false
+terrain = "Land"
+precipitation = "rain"
+tree_density = 0.0
+tree_shape = "none"
+tree_height = [0, 0]
+depth = 3
+surface = "mycelium"
+subsurface = "dirt"
+underwater = "sand"
+slope = "stone"
+grass_color = [147, 139, 163]
+leaves_color = [111, 132, 120]
+water_color = [69, 125, 180]
+temperature = [0.45, 0.55]
+humidity = [0.45, 0.55]
+huge_mushrooms = { chance = 0.20, height = [4, 7] }
+plants = [
+  { block = "red_mushroom", chance = 0.02 },
+  { block = "brown_mushroom", chance = 0.02 },
+]
