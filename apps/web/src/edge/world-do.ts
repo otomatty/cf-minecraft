@@ -7,12 +7,15 @@ import { RegionCodec } from "../shared/region-codec.ts";
 import { DEFAULT_GENERATOR, type DirtyChunk, Generator, parseWeather, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
-import { worldDataPoint } from "./analytics.ts";
+import { burstDataPoint, type GenerationMode, worldDataPoint } from "./analytics.ts";
 import {
 	archiveKey, BACKUP_MIN_INTERVAL_MS, BACKUP_REGION_MAX_BYTES, backupId, backupPrefix, BackupTooLargeError, encodePlayers,
 	PartWriter, playersKey, pruneBackups, writeWorldArchive, type BackupOutcome,
 } from "./backup.ts";
 import { createDB, type GameMode, type Role } from "./db.ts";
+import { BurstTracker, type GenerationBurst } from "./gen-burst.ts";
+import type { GeneratedChunk } from "./index.ts";
+import { isolateId } from "./isolate.ts";
 import serverWasm from "../wasm/server.wasm";
 
 // One world = one Durable Object: the dedicated server.
@@ -50,6 +53,9 @@ const METRICS_WRITE_MS = 60_000;
 export interface WorldMetrics {
 	ticking: boolean;
 	generation: GenerationStats | null;
+	generationMode: GenerationMode;
+	/** External generations that ran in this isolate, and in another one (issue #76). */
+	generationIsolates: { same: number; other: number };
 	seed: string | null;
 	gameTime: number;
 	players: number;
@@ -97,6 +103,10 @@ function skinFromHeaders(user: string, headers: Headers): PlayerSkin {
 export class WorldDO extends DurableObject<Env> {
 	private core: ServerCore | null = null;
 	private generation: GenerationDispatcher | null = null;
+	private generationIsolates = { same: 0, other: 0 };
+	private bursts: BurstTracker | null = null;
+	/** True while onTimer runs its ticks. */
+	private stepping = false;
 	private generationFailed = false;
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
@@ -220,16 +230,20 @@ export class WorldDO extends DurableObject<Env> {
 		core.setStored([...stored, ...this.pendingChunks.values()].map(({ cx, cz }) => [cx, cz] as const));
 		this.core = core;
 		this.generationFailed = false;
-		if ((this.env.GEN_OFFLOAD as string | undefined) !== "0") {
+		const isolates = this.generationIsolates = { same: 0, other: 0 };
+		if (this.offloadRequested) {
 			try {
-				const entry = (this.ctx.exports as unknown as { ChunkGen?: { generate(seed: string, generator: number, cx: number, cz: number): Promise<Uint8Array> } }).ChunkGen;
+				const entry = (this.ctx.exports as unknown as { ChunkGen?: { generate(seed: string, generator: number, cx: number, cz: number): Promise<GeneratedChunk> } }).ChunkGen;
 				if (!entry) throw new Error("ChunkGen entrypoint unavailable");
 				const seed = this.seed.toString();
 				const generator = this.generator;
 				this.generation = new GenerationDispatcher(async (cx, cz) => {
 					try {
 						if (this.generationFailed) throw new Error("Generation offload disabled");
-						return await entry.generate(seed, generator, cx, cz);
+						const chunk = await entry.generate(seed, generator, cx, cz);
+						if (chunk.isolate === isolateId()) isolates.same++;
+						else isolates.other++;
+						return chunk.bytes;
 					}
 					catch (error) {
 						if (this.core === core) {
@@ -828,6 +842,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.lastAccessCheck = Date.now();
 		this.lastMetricsWrite = Date.now();
 		this.pacer = new TickPacer(Date.now());
+		this.bursts = new BurstTracker(this.core?.loadedChunks ?? 0, 0);
 		this.timer = setInterval(() => this.onTimer(), TICK_MS);
 	}
 
@@ -836,14 +851,61 @@ export class WorldDO extends DurableObject<Env> {
 		clearInterval(this.timer);
 		this.timer = null;
 		this.lastMetrics = this.loopMetrics();
+		// A tick that stops the loop runs before onTimer observes its callback.
+		// A stop from outside the timer has nothing new to observe.
+		const pacer = this.pacer;
+		if (pacer && this.stepping) this.observeBurst(Date.now(), pacer.gaps.at(-1) ?? 0, pacer.skipped);
 		this.pacer = null;
+		// Record a load that was still in progress when the loop stopped.
+		const burst = this.bursts?.flush();
+		this.bursts = null;
+		if (burst) this.writeBurst(burst);
 	}
 
 	private onTimer(): void {
 		const pacer = this.pacer;
 		if (!pacer) return;
-		const due = pacer.due(Date.now());
-		for (let i = 0; i < due; i++) this.step();
+		const now = Date.now();
+		const due = pacer.due(now);
+		this.stepping = true;
+		try {
+			for (let i = 0; i < due; i++) this.step();
+		} finally {
+			this.stepping = false;
+		}
+		this.observeBurst(now, pacer.gaps.at(-1) ?? 0, pacer.skipped);
+	}
+
+	/** Writes one point per chunk loading burst, so loading can be compared with and without offload. */
+	private observeBurst(now: number, gapMs: number, skipped: number): void {
+		const burst = this.bursts?.observe(now, gapMs, this.core?.loadedChunks ?? 0, skipped);
+		if (burst) this.writeBurst(burst);
+	}
+
+	private writeBurst(burst: GenerationBurst): void {
+		if (this.worldName === null) return;
+		try {
+			this.env.METRICS?.writeDataPoint(burstDataPoint(this.worldName, this.sockets.size, burst, this.generationMode(), this.versionId(), {
+				isolates: this.generationIsolates, latencyMean: this.generation?.stats().latencyMean ?? 0,
+			}));
+		} catch (error) {
+			console.warn("Failed to write generation burst", this.worldName, error);
+		}
+	}
+
+	private get offloadRequested(): boolean {
+		return (this.env.GEN_OFFLOAD as string | undefined) !== "0";
+	}
+
+	private generationMode(): GenerationMode {
+		if (this.generationFailed) return "failed";
+		if (this.generation) return "external";
+		// Offload was requested but the entrypoint was unavailable.
+		return this.core && this.offloadRequested ? "failed" : "sync";
+	}
+
+	private versionId(): string {
+		return (this.env as { VERSION?: { id?: string } }).VERSION?.id ?? "";
 	}
 
 	private pumpGeneration(core: ServerCore): void {
@@ -875,7 +937,7 @@ export class WorldDO extends DurableObject<Env> {
 		if (this.worldName !== null && this.sockets.size > 0 && now - this.lastMetricsWrite >= METRICS_WRITE_MS) {
 			this.lastMetricsWrite = now;
 			try {
-				this.env.METRICS?.writeDataPoint(worldDataPoint(this.worldName, this.metrics()));
+				this.env.METRICS?.writeDataPoint(worldDataPoint(this.worldName, this.metrics(), this.versionId()));
 			} catch (error) {
 				console.warn("Failed to write world metrics", this.worldName, error);
 			}
@@ -1037,6 +1099,8 @@ export class WorldDO extends DurableObject<Env> {
 		return {
 			ticking: this.timer !== null,
 			generation: this.generation?.stats() ?? null,
+			generationMode: this.generationMode(),
+			generationIsolates: { ...this.generationIsolates },
 			seed: this.seed?.toString() ?? this.meta("seed"),
 			gameTime: Number(this.core?.gameTime ?? BigInt(this.meta("gameTime") ?? "0")),
 			players: this.sockets.size,

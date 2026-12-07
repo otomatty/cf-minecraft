@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => ({
 			SKINS: bindings.r2({ name: "cf-minecraft-skins" }),
 			BACKUPS: bindings.r2({ name: "cf-minecraft-backups" }),
 			METRICS: bindings.analyticsEngineDataset({ name: "cf_minecraft_world" }),
+			// Tags metrics with the deployed version, to compare offload on and off (issue #76).
+			VERSION: bindings.versionMetadata(),
 			IP_LIMIT: bindings.rateLimit({ namespace: "1001", simple: { limit: 120, period: 60 } }),
 			AUTH_LIMIT: bindings.rateLimit({ namespace: "1002", simple: { limit: 20, period: 60 } }),
 			USER_LIMIT: bindings.rateLimit({ namespace: "1003", simple: { limit: 30, period: 60 } }),
