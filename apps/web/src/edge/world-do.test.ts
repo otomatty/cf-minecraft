@@ -2562,7 +2562,10 @@ test("DO writes an unfinished burst when the tick loop stops", async t => {
 	assert.ok(f.world.core.loadedChunks > 0);
 	const bursts = () => writeDataPoint.mock.calls.map(call => call.arguments[0]).filter(point => point.blobs?.[2] === "burst");
 	assert.equal(bursts().length, 0);
+	// A stop from outside the timer (evict, reset) does not observe the last callback again.
+	const observe = t.mock.method(f.world.bursts, "observe");
 	f.world.stopTicking();
+	assert.equal(observe.mock.callCount(), 0);
 	assert.equal(bursts().length, 1);
 	assert.equal(bursts()[0].doubles[2], f.world.core.loadedChunks);
 	f.world.stopTicking();
@@ -2583,11 +2586,12 @@ test("DO counts chunks loaded by the tick that stops the loop", async t => {
 	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
 	f.world.core.packet(1, client.encodeHello(2));
 	now += 50;
-	// A tick that ran without onTimer observing it, as when step() stops the loop.
-	f.world.step();
+	// The tick stops the loop, as the idle stop does, before onTimer observes it.
+	const step = f.world.step.bind(f.world);
+	f.world.step = () => { step(); f.world.stopTicking(); };
+	f.world.onTimer();
 	assert.ok(f.world.core.loadedChunks > 0);
 	const bursts = () => writeDataPoint.mock.calls.map(call => call.arguments[0]).filter(point => point.blobs?.[2] === "burst");
-	f.world.stopTicking();
 	assert.equal(bursts().length, 1);
 	assert.equal(bursts()[0].doubles[2], f.world.core.loadedChunks);
 });

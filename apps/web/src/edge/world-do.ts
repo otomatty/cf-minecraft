@@ -105,6 +105,8 @@ export class WorldDO extends DurableObject<Env> {
 	private generation: GenerationDispatcher | null = null;
 	private generationIsolates = { same: 0, other: 0 };
 	private bursts: BurstTracker | null = null;
+	/** True while onTimer runs its ticks. */
+	private stepping = false;
 	private generationFailed = false;
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
@@ -813,9 +815,10 @@ export class WorldDO extends DurableObject<Env> {
 		clearInterval(this.timer);
 		this.timer = null;
 		this.lastMetrics = this.loopMetrics();
-		// The tick that stops the loop runs before onTimer observes it.
+		// A tick that stops the loop runs before onTimer observes its callback.
+		// A stop from outside the timer has nothing new to observe.
 		const pacer = this.pacer;
-		if (pacer) this.observeBurst(Date.now(), pacer.gaps.at(-1) ?? 0, pacer.skipped);
+		if (pacer && this.stepping) this.observeBurst(Date.now(), pacer.gaps.at(-1) ?? 0, pacer.skipped);
 		this.pacer = null;
 		// Record a load that was still in progress when the loop stopped.
 		const burst = this.bursts?.flush();
@@ -828,7 +831,12 @@ export class WorldDO extends DurableObject<Env> {
 		if (!pacer) return;
 		const now = Date.now();
 		const due = pacer.due(now);
-		for (let i = 0; i < due; i++) this.step();
+		this.stepping = true;
+		try {
+			for (let i = 0; i < due; i++) this.step();
+		} finally {
+			this.stepping = false;
+		}
 		this.observeBurst(now, pacer.gaps.at(-1) ?? 0, pacer.skipped);
 	}
 
