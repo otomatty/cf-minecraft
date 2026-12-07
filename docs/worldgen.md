@@ -133,7 +133,7 @@ states = [
 
 苔の床（`moss_carpet`）は厚さ 1/16 の箱（`carpet` モデル）で、側面も描く。当たり判定はスイレンの葉と同じ。画像は `moss_block` である。板は固体で、プレイヤーは通り抜けられない。
 
-洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 1 番目である。当たり判定は無い。
+洞窟のつる（`cave_vines`）も既存の `cross` を cutout で描く。`part=body` は `cave_vines_body` の 1 番目、`part=head` は `cave_vines_head` の 2 番目である。当たり判定は無い。
 
 これらのブロックは方式 6 の洞窟で置く([地形生成 v2](worldgen-v2.md) の洞窟の節)。
 ### 村のブロック

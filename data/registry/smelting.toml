@@ -53,3 +53,18 @@ output = "cracked_stone_bricks"
 [[smelting]]
 input = "coarse_dirt"
 output = "terracotta"
+
+[[smelting]]
+input = "deepslate_copper_ore"
+output = "copper_ingot"
+blast_furnace = true
+
+[[smelting]]
+input = "deepslate_iron_ore"
+output = "iron_ingot"
+blast_furnace = true
+
+[[smelting]]
+input = "deepslate_gold_ore"
+output = "gold_ingot"
+blast_furnace = true

@@ -3099,7 +3099,7 @@ mod tests {
                 for z in 0..16 {
                     for x in 0..16 {
                         let biome = t.biome_at(cx * 16 + x, cz * 16 + z);
-                        assert_ne!(BIOMES[biome as usize].generator, 5, "{gen:?}");
+                        assert_ne!(BIOMES[biome as usize].generator, 6, "{gen:?}");
                     }
                 }
             }

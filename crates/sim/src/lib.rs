@@ -1853,6 +1853,7 @@ impl Server {
                     };
                 if !self.can_edit(id, x, y, z, state)
                     || !survival_ok
+                    || (state == blocks::AIR && old.is_some_and(blocks::is_fluid))
                     || (tall_plant_lower
                         && (y == MIN_Y + HEIGHT - 1
                             || !matches!(
@@ -1914,8 +1915,7 @@ impl Server {
         let Some(old) = self.world.get_block(x, y, z) else {
             return;
         };
-        let removing = state == blocks::AIR
-            || (blocks::info(old).waterlogged && !blocks::info(state).waterlogged);
+        let removing = state == blocks::AIR;
         let state = blocks::replacement_state(old, state);
         if old != state && self.world.set_block(x, y, z, state).is_some() {
             self.drop_block_contents([x, y, z], old);
@@ -5668,7 +5668,7 @@ mod tests {
         assert_eq!(inventories(&mut s).len(), 1);
     }
     #[test]
-    fn creative_defaults_unrestricted_edits_and_inventory_batching() {
+    fn creative_defaults_edit_rules_and_inventory_batching() {
         let mut s = joined(2);
         s.tick();
         let packets = decode_all(s.take_outbox());
@@ -5678,17 +5678,21 @@ mod tests {
         let [x, y, z] = s.spawn();
         let pos = [x.floor() as i32, y as i32, z.floor() as i32];
         let before = s.inventory_data(1);
-        for state in [
-            blocks::WATER,
-            blocks::AIR,
-            blocks::BEDROCK,
-            blocks::AIR,
-            blocks::OAK_STAIRS + 6,
-        ] {
+        edit(&mut s, pos, blocks::WATER);
+        edit(&mut s, pos, blocks::AIR);
+        s.tick();
+        assert_eq!(s.get_block(pos[0], pos[1], pos[2]), Some(blocks::WATER));
+        assert_eq!(s.stats.packets_rejected, 1);
+        assert_eq!(s.stats.edits_corrected, 1);
+        for state in [blocks::BEDROCK, blocks::AIR, blocks::OAK_STAIRS + 6] {
             edit(&mut s, pos, state);
         }
         s.tick();
-        assert_eq!(s.stats.packets_rejected, 0);
+        assert_eq!(s.stats.packets_rejected, 1);
+        assert_eq!(
+            s.get_block(pos[0], pos[1], pos[2]),
+            Some(blocks::OAK_STAIRS + 6)
+        );
         assert_eq!(s.inventory_data(1), before);
         assert!(inventories(&mut s).is_empty());
         for slot in [1, 2, 8] {

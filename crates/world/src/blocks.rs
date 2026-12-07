@@ -211,7 +211,7 @@ pub fn fluid_state(state: BlockState) -> BlockState {
 
 /// Removing a waterlogged block releases its source water.
 pub fn replacement_state(old: BlockState, new: BlockState) -> BlockState {
-    if info(old).waterlogged && !info(new).waterlogged {
+    if new == AIR && info(old).waterlogged {
         WATER
     } else {
         new

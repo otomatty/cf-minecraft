@@ -374,6 +374,49 @@ mod tests {
     }
 
     #[test]
+    fn two_creative_breaks_in_one_tick_leave_water_and_correct_the_second_player() {
+        let mut server = setup(GameMode::Creative);
+        server.connect(2);
+        let client = server.clients.get_mut(&2).unwrap();
+        client.joined = true;
+        client.pos = [8.5, 80.0, 8.5];
+        client.sent.insert((0, 0));
+        put(&mut server, SOURCE, blocks::KELP);
+
+        let [x, y, z] = SOURCE;
+        let packet = C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: blocks::AIR,
+        }
+        .encode();
+        server.handle_packet(1, &packet);
+        server.handle_packet(2, &packet);
+        server.tick();
+
+        assert_eq!(at(&server, SOURCE), blocks::WATER);
+        assert_eq!(server.stats.blocks_changed, 1);
+        assert_eq!(server.stats.edits_corrected, 1);
+        let update = S2C::BlockUpdate {
+            x,
+            y,
+            z,
+            state: blocks::WATER,
+        };
+        let updates: Vec<_> = server
+            .take_outbox()
+            .into_iter()
+            .map(|(id, bytes)| (id, S2C::decode(&bytes).unwrap()))
+            .filter(|(_, packet)| matches!(packet, S2C::BlockUpdate { .. }))
+            .collect();
+        assert_eq!(
+            updates,
+            [(1, update.clone()), (2, update.clone()), (2, update)]
+        );
+    }
+
+    #[test]
     fn kelp_placement_converts_the_tip_and_breaking_the_floor_removes_the_column() {
         let mut server = setup(GameMode::Survival);
         hold(&mut server, "kelp", 3);
@@ -410,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn mining_explosion_and_overwriting_leave_source_water() {
+    fn breaking_waterlogged_plants_restores_water_and_placement_replaces_them() {
         let [x, y, z] = SOURCE;
         for (plant, drops) in [
             (blocks::SEAGRASS, 0),
@@ -430,19 +473,15 @@ mod tests {
         put(&mut server, SOURCE, blocks::SEAGRASS);
         server.break_exploded_block(SOURCE, false);
         assert_eq!(at(&server, SOURCE), blocks::WATER);
-        put(&mut server, SOURCE, blocks::SEAGRASS);
-        server.handle_packet(
-            1,
-            &C2S::SetBlock {
-                x,
-                y,
-                z,
-                state: blocks::STONE,
+        for plant in [blocks::SEAGRASS, blocks::KELP] {
+            for (state, expected) in [(blocks::STONE, blocks::STONE), (blocks::AIR, blocks::WATER)]
+            {
+                put(&mut server, SOURCE, plant);
+                server.handle_packet(1, &C2S::SetBlock { x, y, z, state }.encode());
+                server.tick();
+                assert_eq!(at(&server, SOURCE), expected);
             }
-            .encode(),
-        );
-        server.tick();
-        assert_eq!(at(&server, SOURCE), blocks::WATER);
+        }
     }
 
     #[test]

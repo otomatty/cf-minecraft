@@ -3279,6 +3279,21 @@ mod tests {
     }
 
     #[test]
+    fn predicts_solid_placement_and_breaking_in_waterlogged_cells() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        client_new();
+        state().world.insert_chunk(Chunk::empty(0, 0));
+        for plant in [blocks::SEAGRASS, blocks::KELP] {
+            for (block, expected) in [(blocks::STONE, blocks::STONE), (blocks::AIR, blocks::WATER)]
+            {
+                state().world.set_block(2, 80, 2, plant);
+                assert_eq!(client_predict_block(2, 80, 2, u32::from(block)), 1);
+                assert_eq!(client_get_block(2, 80, 2), u32::from(expected));
+            }
+        }
+    }
+
+    #[test]
     fn bucket_raycast_stops_at_either_source_and_passes_through_flow() {
         let _guard = CLIENT_LOCK.lock().unwrap();
         client_new();

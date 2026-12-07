@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if !(4..=5).contains(&args.len()) {
-        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> [terrain|terrain2|villages] | <seed> --entrances <radius_blocks> [count]".into());
+        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> [terrain|terrain2|villages|villages2|wild] | <seed> --entrances <radius_blocks> [count]".into());
     }
     let seed: i64 = args[1].parse()?;
     let step: i32 = args[2].parse()?;
@@ -88,11 +88,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.write_all(&row)?;
     }
     out.flush()?;
-    for (id, b) in biomes::iter_for(if generator == Generator::Terrain {
-        2
-    } else {
-        3
-    }) {
+    let biome_version = match generator {
+        Generator::Terrain => 2,
+        Generator::Terrain2Wild => 6,
+        _ => 3,
+    };
+    for (id, b) in biomes::iter_for(biome_version) {
         let c = colour(id as usize);
         eprintln!("{}: #{:02x}{:02x}{:02x}", b.name, c[0], c[1], c[2]);
     }
