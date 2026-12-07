@@ -134,7 +134,12 @@ async function ensureAccess() {
 
 async function metrics() {
 	const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
-	return (await fetch(`${edge}/api/worlds/${world}/metrics`, { headers })).json();
+	const res = await fetch(`${edge}/api/worlds/${world}/metrics`, { headers });
+	if (!res.ok) throw new Error(`metrics request failed (${res.status})`);
+	const body = await res.json();
+	// A world's metrics always carry these; anything else is not a metrics payload.
+	if (typeof body?.ticking !== "boolean" || !("generation" in body)) throw new Error("unexpected metrics response");
+	return body;
 }
 
 /** Game ticks per wall-clock second and the worst TimeUpdate drift, from [ms, gameTime] samples. */
