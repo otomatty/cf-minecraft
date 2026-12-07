@@ -90,10 +90,18 @@ fn placed_item(state: BlockState) -> Option<u16> {
 }
 /// Default item produced by mining. The simulation handles random drops.
 pub fn mining_drop(state: BlockState) -> Option<u16> {
-    if matches!(state, blocks::AIR | blocks::SHORT_GRASS) || !blocks::is_valid(state) {
+    if state == blocks::AIR
+        || !blocks::is_valid(state)
+        || blocks::has_grass_seed_drops(state)
+        || !block_loot(state).is_empty()
+    {
         return None;
     }
     explicit_mining_drop(state).or_else(|| placed_item(state))
+}
+
+pub fn block_loot(state: BlockState) -> &'static [(u16, u8, u8)] {
+    block_loot_by_name(blocks::info(state).name)
 }
 
 fn explicit_mining_drop(state: BlockState) -> Option<u16> {

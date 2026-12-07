@@ -4,7 +4,7 @@ import {
 	LOGGED_IN_ELSEWHERE, ACCESS_REVOKED, TOO_MANY_PACKETS, BAD_PACKET, PROTOCOL_MISMATCH, WORLD_FULL, SERVICE_RESTART, WORLD_DELETED,
 } from "../shared/close-codes.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
-import { type DirtyChunk, Generator, parseWeather, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
+import { DEFAULT_GENERATOR, type DirtyChunk, Generator, parseWeather, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
 import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
 import { burstDataPoint, type GenerationMode, worldDataPoint } from "./analytics.ts";
@@ -112,7 +112,7 @@ export class WorldDO extends DurableObject<Env> {
 	private backingUp = false;
 	private storageEpoch = 0;
 	private seed: bigint | null = null;
-	private generator: number = Generator.DebugHills;
+	private generator: number = DEFAULT_GENERATOR;
 	private readonly sockets = new Map<number, WebSocket>();
 	private readonly users = new Map<number, string>();
 	// Reconnects use the latest disconnected snapshot or the cached SQLite row.
@@ -197,8 +197,8 @@ export class WorldDO extends DurableObject<Env> {
 			// The host chooses the seed; from here on the core is deterministic.
 			seedText = crypto.getRandomValues(new BigInt64Array(1))[0].toString();
 		}
-		this.generator = isNew ? Generator.Terrain : Number(this.meta("generator") ?? Generator.DebugHills);
-		// Persist legacy migration too; seed absence always starts a new Terrain world.
+		this.generator = isNew ? DEFAULT_GENERATOR : Number(this.meta("generator") ?? Generator.DebugHills);
+		// Persist the generator for new worlds and for legacy worlds that only had a seed.
 		this.ctx.storage.transactionSync(() => {
 			this.setMeta("seed", seedText!);
 			this.setMeta("generator", String(this.generator));
@@ -737,7 +737,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.lastMetricsWrite = this.lastAccessCheck;
 		this.accessCheck = null;
 		this.nextClient = 1;
-		this.generator = Generator.DebugHills;
+		this.generator = DEFAULT_GENERATOR;
 		this.generationFailed = false;
 		await this.ctx.storage.deleteAll();
 		this.initializeTables();
@@ -1050,8 +1050,15 @@ export class WorldDO extends DurableObject<Env> {
 	}
 
 	/** RPC (debug): the determinism scenario, run inside this runtime. */
-	scenario(seed: string, ticks: number): { host: string; seed: string; ticks: number; hash: string; noise: string; terrain: string } {
+	scenario(seed: string, ticks: number): { host: string; seed: string; ticks: number; hash: string; noise: string; terrain: string; terrain2: string } {
 		const core = ServerCore.fromModule(serverWasm);
-		return { host: "workerd-durable-object", seed, ticks, hash: core.runScenario(BigInt(seed), ticks), noise: core.noiseFingerprint(BigInt(seed)), terrain: core.terrainFingerprint(BigInt(seed)) };
+		const worldSeed = BigInt(seed);
+		return {
+			host: "workerd-durable-object", seed, ticks,
+			hash: core.runScenario(worldSeed, ticks),
+			noise: core.noiseFingerprint(worldSeed),
+			terrain: core.terrainFingerprint(worldSeed),
+			terrain2: core.terrain2Fingerprint(worldSeed),
+		};
 	}
 }

@@ -68,7 +68,7 @@ pub unsafe extern "C" fn mc_free(ptr: *mut u8, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn server_abi_version() -> u32 {
-    11
+    12
 }
 
 #[no_mangle]
@@ -374,6 +374,12 @@ pub extern "C" fn server_terrain_fingerprint(seed: i64) -> i64 {
     worldgen::terrain_fingerprint(seed) as i64
 }
 
+/// Pure Terrain2 probe, covering blocks and column biomes.
+#[no_mangle]
+pub extern "C" fn server_terrain2_fingerprint(seed: i64) -> i64 {
+    worldgen::terrain2_fingerprint(seed) as i64
+}
+
 /// Output: UTF-8 name of the biome at the accepted player position.
 #[no_mangle]
 pub extern "C" fn server_client_biome(client: u32) -> usize {
@@ -389,13 +395,12 @@ pub extern "C" fn server_client_biome(client: u32) -> usize {
 pub extern "C" fn gen_chunk(seed: i64, generator: u32, cx: i32, cz: i32) -> usize {
     let st = state();
     let generator = Generator::from_id(generator);
-    let chunk = if generator == Generator::Terrain {
-        if st
-            .terrain
-            .as_ref()
-            .is_none_or(|(cached, _)| *cached != seed)
-        {
-            st.terrain = Some((seed, TerrainGenerator::new(seed)));
+    let chunk = if generator.is_terrain() {
+        if st.terrain.as_ref().is_none_or(|(cached_seed, terrain)| {
+            *cached_seed != seed || terrain.generator() != generator
+        }) {
+            st.terrain =
+                TerrainGenerator::for_generator(generator, seed).map(|terrain| (seed, terrain));
         }
         st.terrain.as_ref().unwrap().1.generate(cx, cz)
     } else {
@@ -456,10 +461,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generation_without_server_matches_worldgen_and_switches_seed() {
+    fn generation_without_server_matches_worldgen_and_switches_seed_and_generator() {
         assert!(state().server.is_none());
         for seed in [2026, -71, 2026] {
-            for generator in [Generator::Terrain, Generator::Flat, Generator::DebugHills] {
+            for generator in [
+                Generator::Terrain,
+                Generator::Terrain2,
+                Generator::Flat,
+                Generator::DebugHills,
+            ] {
                 let expected = worldgen::generate(generator, seed, -2, 3).to_bytes();
                 let len = gen_chunk(seed, generator as u32, -2, 3);
                 // SAFETY: the generation output remains valid until the next generation call.
@@ -468,6 +478,7 @@ mod tests {
                 assert!(state().server.is_none());
             }
         }
-        assert_eq!(state().terrain.as_ref().unwrap().0, 2026);
+        let (seed, terrain) = state().terrain.as_ref().unwrap();
+        assert_eq!((*seed, terrain.generator()), (2026, Generator::Terrain2));
     }
 }

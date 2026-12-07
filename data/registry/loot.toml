@@ -75,3 +75,21 @@ mob = "squid"
 item = "ink_sac"
 min = 1
 max = 3
+
+[[loot]]
+block = "dead_bush"
+item = "stick"
+min = 0
+max = 1
+
+[[loot]]
+block = "red_mushroom_block"
+item = "red_mushroom"
+min = 0
+max = 2
+
+[[loot]]
+block = "brown_mushroom_block"
+item = "brown_mushroom"
+min = 0
+max = 2

@@ -3,14 +3,19 @@ use worldgen::{generate, Generator, TerrainGenerator};
 
 fn main() {
     let terrain = TerrainGenerator::new(2026);
-    for name in ["Terrain", "DebugHills"] {
+    let terrain2 = TerrainGenerator::for_generator(Generator::Terrain2, 2026).unwrap();
+    for (name, prepared) in [
+        ("Terrain", Some(&terrain)),
+        ("Terrain2", Some(&terrain2)),
+        ("DebugHills", None),
+    ] {
         let mut total = 0.0f64;
         let mut max = 0.0f64;
         for cz in -12..=12 {
             for cx in -12..=12 {
                 let start = Instant::now();
-                black_box(if name == "Terrain" {
-                    terrain.generate(cx, cz)
+                black_box(if let Some(prepared) = prepared {
+                    prepared.generate(cx, cz)
                 } else {
                     generate(Generator::DebugHills, 2026, cx, cz)
                 });

@@ -82,7 +82,7 @@ test("the generated title viewpoint has green terrain, trees, water and a clear 
 				top ??= y;
 				const { name, model } = blocks[block];
 				// Find the ground or water underneath the vegetation.
-				if (name !== "oak_log" && name !== "oak_leaves" && model !== "cross") return { top, y, name };
+				if (name !== "oak_log" && name !== "oak_leaves" && model !== "cross" && model !== "sunflower_top") return { top, y, name };
 			}
 			throw new Error(`Missing terrain at ${bx}, ${bz}`);
 		}

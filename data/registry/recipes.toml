@@ -981,3 +981,8 @@ result = { item = "black_concrete_powder", count = 8 }
 [[recipes]]
 ingredients = ["ink_sac"]
 result = { item = "black_dye", count = 1 }
+
+[[recipes]]
+pattern = ["SS", "SS"]
+key = { S = "red_sand" }
+result = { item = "red_sandstone", count = 1 }

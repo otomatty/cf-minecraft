@@ -5,7 +5,8 @@
 //!   native-server scenario <seed> <ticks>
 //!   native-server noise [seed]
 //!   native-server terrain [seed]
-//!   native-server bench [players] [view] [ticks] [hills|terrain|flat]
+//!   native-server terrain2 [seed]
+//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|flat]
 
 use std::time::Instant;
 
@@ -29,6 +30,10 @@ fn main() {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::terrain_fingerprint(seed));
         }
+        Some("terrain2") => {
+            let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
+            println!("{:016x}", worldgen::terrain2_fingerprint(seed));
+        }
         Some("noise") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", noise::fingerprint(seed));
@@ -39,6 +44,7 @@ fn main() {
             let ticks: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1200);
             let generator = match args.get(4).map(String::as_str) {
                 Some("terrain") => Generator::Terrain,
+                Some("terrain2") => Generator::Terrain2,
                 Some("flat") => Generator::Flat,
                 _ => Generator::DebugHills,
             };
@@ -46,7 +52,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | bench [players] [view] [ticks] [hills|terrain|flat]"
+                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|flat]"
             );
             std::process::exit(2);
         }
@@ -59,11 +65,7 @@ fn main() {
 fn bench(players: u32, view: u8, ticks: u32, generator: Generator) {
     let mut server = Server::new(2026, generator);
     server.set_entity_persistence(false);
-    let flight_y = if generator == Generator::Terrain {
-        240.0
-    } else {
-        80.0
-    };
+    let flight_y = if generator.is_terrain() { 240.0 } else { 80.0 };
     for id in 1..=players {
         server.connect_at(
             id,

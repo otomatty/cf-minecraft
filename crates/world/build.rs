@@ -153,6 +153,7 @@ struct State {
     occludes: Option<bool>,
     opacity: Option<u8>,
     texture: Option<String>,
+    flower_textures: Option<[String; 2]>,
     #[serde(alias = "up")]
     top: Option<String>,
     north: Option<String>,
@@ -168,6 +169,10 @@ struct Biomes {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Biome {
+    #[serde(default = "default_biome_generator")]
+    generator: u8,
+    #[serde(default = "default_climate_select")]
+    climate_select: bool,
     precipitation: String,
     tree_density: f64,
     tree_shape: String,
@@ -190,7 +195,89 @@ struct Biome {
     water_color: [u8; 3],
     temperature: [f64; 2],
     humidity: [f64; 2],
+    #[serde(default)]
+    patches: Vec<BiomePatch>,
+    #[serde(default)]
+    bands: Vec<String>,
+    #[serde(default)]
+    ice_floes: bool,
+    #[serde(default)]
+    trees: Vec<BiomeTree>,
+    #[serde(default)]
+    plants: Vec<BiomePlant>,
+    #[serde(default)]
+    pillars: Option<BiomePillars>,
+    #[serde(default)]
+    huge_mushrooms: Option<BiomeHugeMushrooms>,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeHugeMushrooms {
+    chance: f64,
+    height: [u8; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomePillars {
+    /// Omitted: each block follows the biome's bands at its height.
+    block: Option<String>,
+    accent: Option<String>,
+    #[serde(default)]
+    accent_chance: f64,
+    chance: f64,
+    height: [u8; 2],
+    radius: [u8; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomePatch {
+    block: String,
+    min: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeTree {
+    wood: String,
+    shape: String,
+    height: [u8; 2],
+    weight: u16,
+    #[serde(default)]
+    big: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomePlant {
+    block: Option<String>,
+    flowers: Option<Vec<String>>,
+    chance: f64,
+}
+
+fn default_biome_generator() -> u8 {
+    2
+}
+
+fn default_climate_select() -> bool {
+    true
+}
+
+fn tree_shape(name: &str) -> Option<&'static str> {
+    match name {
+        "round" => Some("Round"),
+        "cone" => Some("Cone"),
+        "broad" => Some("Broad"),
+        _ => None,
+    }
+}
+
+fn valid_tree_height([min, max]: [u8; 2]) -> bool {
+    3 <= min && min <= max && max <= 12
+}
+
 fn rgb<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<[u8; 3], D::Error> {
     let channels = Vec::<u8>::deserialize(deserializer)?;
     channels
@@ -312,6 +399,7 @@ fn model(s: &str) -> &'static str {
         "bottom_slab" => "Model::Boxes(&BOTTOM)",
         "top_slab" => "Model::Boxes(&TOP)",
         "cross" => "Model::Cross",
+        "sunflower_top" => "Model::SunflowerTop",
         "stairs" => "Model::Stairs",
         "fence" => "Model::Fence",
         "torch" => "Model::Torch",
@@ -447,11 +535,30 @@ fn generate(root: &Path, dest: &Path) {
         for s in states {
             let tex = b.textures(s, textures);
             let m = s.model.as_deref().unwrap_or(&b.model);
+            let sunflower_top = m == "sunflower_top";
+            assert_eq!(
+                sunflower_top,
+                s.flower_textures.is_some(),
+                "blocks.toml: {}: flower_textures are required exactly for sunflower_top",
+                b.name
+            );
+            assert!(
+                !sunflower_top || b.layer == "cutout",
+                "blocks.toml: {}: sunflower_top requires the cutout layer",
+                b.name
+            );
+            let model = if let Some([front, back]) = &s.flower_textures {
+                let front = b.texture_index(front, textures);
+                let back = b.texture_index(back, textures);
+                format!("Model::SunflowerTop {{ front: {front}, back: {back} }}")
+            } else {
+                model(m).to_owned()
+            };
             let occludes = s
                 .occludes
                 .or(b.occludes)
                 .unwrap_or(m == "cube" && b.layer == "opaque");
-            let solid = b.solid.unwrap_or(m != "cross");
+            let solid = b.solid.unwrap_or(m != "cross" && !sunflower_top);
             assert!(
                 !b.falls || (m == "cube" && solid),
                 "blocks.toml: {}: falls requires a solid cube",
@@ -518,7 +625,7 @@ fn generate(root: &Path, dest: &Path) {
             let tool = b.tool.as_ref().map_or("None".into(), |kind| {
                 format!("Some(crate::items::ToolKind::{})", tool_kind(kind))
             });
-            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, model(m), occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
+            writeln!(infos, "BlockInfo {{ tool: {tool}, min_tier: {}, dig_ticks: {:?}, model: {model}, layer: RenderLayer::{layer}, occludes: {}, solid: {}, falls: {}, washes_away: {}, cull_same: {}, opacity: {opacity}, emission: {}, name: {:?}, tex: {tex:?}, tint: {:?} }},", b.min_tier, b.dig_ticks, occludes, solid, b.falls, b.washes_away, cull_same, b.emission, b.name, tint).unwrap();
             if let Some(tex) = backed_leaf_tex {
                 writeln!(backed_leaf_textures, "{count} => Some({tex}),").unwrap();
             }
@@ -670,7 +777,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         }
     }
     out.push_str("];\n");
-    generate_loot(root, &mut out, &items.items);
+    generate_loot(root, &mut out, &items.items, &registry.blocks);
     fs::write(dest.join("items.rs"), out).unwrap();
 
     generate_recipes(root, dest, &items.items);
@@ -679,17 +786,25 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
     let biomes: Biomes = read(&root.join("biomes.toml"));
     let mut names = BTreeSet::new();
     let mut out = String::from("pub const BIOMES: &[Biome] = &[\n");
-    for kind in ["Sea", "Shallows", "Beach", "Land", "Mountain"] {
+    let kinds = [
+        "Sea", "Shallows", "Beach", "Land", "Mountain", "DeepSea", "River", "Highland",
+    ];
+    let mut ids_by_generator = [Vec::new(), Vec::new()];
+    for (id, b) in biomes.biomes.iter().enumerate() {
+        let allowed_kinds = match b.generator {
+            2 => &kinds[..5],
+            3 => &kinds[..],
+            _ => panic!("biomes.toml: {}: generator must be 2 or 3", b.name),
+        };
         assert!(
-            biomes.biomes.iter().any(|b| b.terrain == kind),
-            "biomes.toml: missing terrain kind {kind}"
+            allowed_kinds.contains(&b.terrain.as_str()),
+            "biomes.toml: {}: unknown terrain kind {} for generator {}",
+            b.name,
+            b.terrain,
+            b.generator
         );
-    }
-    for b in biomes.biomes {
-        assert!(
-            ["Sea", "Shallows", "Beach", "Land", "Mountain"].contains(&b.terrain.as_str()),
-            "biomes.toml: unknown terrain kind"
-        );
+        ids_by_generator[usize::from(b.generator - 2)]
+            .push(u16::try_from(id).expect("biomes.toml: too many biomes"));
         assert!(b.depth <= 8, "biomes.toml: depth must be <= 8");
         assert!(
             (0.0..=1.0).contains(&b.tree_density),
@@ -703,10 +818,7 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
         };
         let tree_shape = match b.tree_shape.as_str() {
             "none" => "None",
-            "round" => "Round",
-            "cone" => "Cone",
-            "broad" => "Broad",
-            _ => panic!("biomes.toml: unknown tree_shape"),
+            name => tree_shape(name).expect("biomes.toml: unknown tree_shape"),
         };
         if tree_shape == "None" {
             assert!(
@@ -715,15 +827,13 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
             );
         } else {
             assert!(
-                3 <= b.tree_height[0]
-                    && b.tree_height[0] <= b.tree_height[1]
-                    && b.tree_height[1] <= 12,
+                valid_tree_height(b.tree_height),
                 "biomes.toml: tree_height must satisfy 3 <= min <= max <= 12"
             );
         }
         identifier(&b.name);
         assert!(
-            names.insert(b.name.clone()),
+            names.insert(&b.name),
             "biomes.toml: duplicate biome {}",
             b.name
         );
@@ -746,10 +856,211 @@ pub fn backed_leaf_texture(state: BlockState) -> Option<u16> {{
                 b.name
             );
         }
-        writeln!(out, "Biome {{ precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?} }},", b.tree_density, tree_shape, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
+        writeln!(out, "Biome {{ generator: {}, precipitation: Precipitation::{precipitation}, tree_density: {:?}, tree_shape: TreeShape::{tree_shape}, tree_height: {:?}, terrain: TerrainKind::{}, depth: {}, underwater: {}, slope: {}, freeze: {}, name: {:?}, surface: {}, subsurface: {}, grass_color: {:?}, leaves_color: {:?}, water_color: {:?}, temperature: {:?}, humidity: {:?},", b.generator, b.tree_density, b.tree_height, b.terrain, b.depth, resolve(&b.underwater), resolve(&b.slope), b.freeze, b.name, resolve(&b.surface), resolve(&b.subsurface), b.grass_color, b.leaves_color, b.water_color, b.temperature, b.humidity).unwrap();
+        writeln!(out, "climate_select: {},", b.climate_select).unwrap();
+        generate_biome_recipes(&mut out, b, resolve);
+        out.push_str("},\n");
     }
     out.push_str("];\n");
+    let mushroom_isle = biomes
+        .biomes
+        .iter()
+        .position(|b| b.name == "mushroom_isle" && b.generator == 3 && !b.climate_select)
+        .expect("biomes.toml: generator 3 requires mushroom_isle with climate_select = false");
+    writeln!(out, "pub const MUSHROOM_ISLE: BiomeId = {mushroom_isle};").unwrap();
+    for (generator, required_kinds, ids) in [
+        (2, &kinds[..5], &ids_by_generator[0]),
+        (3, &kinds[..], &ids_by_generator[1]),
+    ] {
+        for kind in required_kinds {
+            assert!(
+                ids.iter().any(|&id| {
+                    let b = &biomes.biomes[usize::from(id)];
+                    b.climate_select && b.terrain == *kind
+                }),
+                "biomes.toml: missing terrain kind {kind} for generator {generator}"
+            );
+        }
+    }
+    let [original, v2] = ids_by_generator;
+    writeln!(
+        out,
+        "const BIOME_IDS_BY_GENERATOR: [&[BiomeId]; 2] = [&{original:?}, &{v2:?}];"
+    )
+    .unwrap();
     fs::write(dest.join("biomes.rs"), out).unwrap();
+}
+
+fn generate_biome_recipes(out: &mut String, b: &Biome, resolve: impl Fn(&str) -> u16) {
+    assert!(
+        b.generator == 3
+            || (b.patches.is_empty()
+                && b.bands.is_empty()
+                && !b.ice_floes
+                && b.trees.is_empty()
+                && b.plants.is_empty()
+                && b.pillars.is_none()
+                && b.huge_mushrooms.is_none()
+                && b.climate_select),
+        "biomes.toml: {}: extended surface recipes require generator 3",
+        b.name
+    );
+    assert!(
+        !b.ice_floes || b.freeze,
+        "biomes.toml: {}: ice_floes requires freeze",
+        b.name
+    );
+    assert!(
+        b.trees.is_empty() || b.tree_density > 0.0,
+        "biomes.toml: {}: trees requires positive tree_density",
+        b.name
+    );
+
+    out.push_str("patches: &[\n");
+    let mut previous_min = 0.0;
+    for patch in &b.patches {
+        assert!(
+            (0.0..=1.0).contains(&patch.min),
+            "biomes.toml: {}: patch min must be in 0..=1",
+            b.name
+        );
+        assert!(
+            previous_min <= patch.min,
+            "biomes.toml: {}: patches must be sorted by min",
+            b.name
+        );
+        writeln!(
+            out,
+            "Patch {{ block: {}, min: {:?} }},",
+            resolve(&patch.block),
+            patch.min
+        )
+        .unwrap();
+        previous_min = patch.min;
+    }
+    out.push_str("],\n");
+
+    let bands: Vec<_> = b.bands.iter().map(|name| resolve(name)).collect();
+    writeln!(out, "bands: &{bands:?}, ice_floes: {},", b.ice_floes).unwrap();
+
+    out.push_str("trees: &[\n");
+    for tree in &b.trees {
+        let shape = tree_shape(&tree.shape).unwrap_or_else(|| {
+            panic!("biomes.toml: {}: unknown tree shape {}", b.name, tree.shape)
+        });
+        assert!(
+            valid_tree_height(tree.height),
+            "biomes.toml: {}: tree height must satisfy 3 <= min <= max <= 12",
+            b.name
+        );
+        assert!(
+            tree.weight >= 1,
+            "biomes.toml: {}: tree weight must be >= 1",
+            b.name
+        );
+        assert!(
+            (0.0..=1.0).contains(&tree.big),
+            "biomes.toml: {}: tree big must be in 0..=1",
+            b.name
+        );
+        let log = resolve(&format!("{}_log", tree.wood));
+        let leaves = resolve(&format!("{}_leaves", tree.wood));
+        writeln!(
+            out,
+            "TreeKind {{ log: {log}, leaves: {leaves}, shape: TreeShape::{shape}, height: {:?}, weight: {}, big: {:?} }},",
+            tree.height, tree.weight, tree.big
+        )
+        .unwrap();
+    }
+    out.push_str("],\n");
+
+    out.push_str("plants: &[\n");
+    let mut total_chance = 0.0;
+    for plant in &b.plants {
+        let blocks = match (&plant.block, &plant.flowers) {
+            (Some(name), None) => vec![resolve(name)],
+            (None, Some(names)) if !names.is_empty() => {
+                names.iter().map(|name| resolve(name)).collect()
+            }
+            _ => panic!(
+                "biomes.toml: {}: plant requires either block or nonempty flowers",
+                b.name
+            ),
+        };
+        assert!(
+            (0.0..=1.0).contains(&plant.chance),
+            "biomes.toml: {}: plant chance must be in 0..=1",
+            b.name
+        );
+        total_chance += plant.chance;
+        writeln!(
+            out,
+            "Plant {{ blocks: &{blocks:?}, chance: {:?} }},",
+            plant.chance
+        )
+        .unwrap();
+    }
+    assert!(
+        total_chance <= 1.0,
+        "biomes.toml: {}: total plant chance must be <= 1",
+        b.name
+    );
+    out.push_str("],\n");
+
+    match &b.pillars {
+        None => out.push_str("pillars: None,\n"),
+        Some(p) => {
+            let name = &b.name;
+            assert!(
+                (0.0..=1.0).contains(&p.chance) && (0.0..=1.0).contains(&p.accent_chance),
+                "biomes.toml: {name}: pillar chances must be in 0..=1"
+            );
+            assert!(
+                3 <= p.height[0] && p.height[0] <= p.height[1] && p.height[1] <= 24,
+                "biomes.toml: {name}: pillar height must satisfy 3 <= min <= max <= 24"
+            );
+            assert!(
+                p.radius[0] <= p.radius[1] && p.radius[1] <= 2,
+                "biomes.toml: {name}: pillar radius must satisfy min <= max <= 2"
+            );
+            assert!(
+                p.block.is_some() || !b.bands.is_empty(),
+                "biomes.toml: {name}: pillars without block require bands"
+            );
+            assert!(
+                p.accent.is_some() || p.accent_chance == 0.0,
+                "biomes.toml: {name}: accent_chance requires accent"
+            );
+            let block = p.block.as_deref().map(&resolve);
+            let accent = p.accent.as_deref().map(&resolve).unwrap_or(0);
+            writeln!(
+                out,
+                "pillars: Some(Pillars {{ block: {block:?}, accent: {accent}, accent_chance: {:?}, chance: {:?}, height: {:?}, radius: {:?} }}),",
+                p.accent_chance, p.chance, p.height, p.radius
+            )
+            .unwrap();
+        }
+    }
+    match &b.huge_mushrooms {
+        None => out.push_str("huge_mushrooms: None,\n"),
+        Some(m) => {
+            let name = &b.name;
+            assert!(
+                (0.0..=1.0).contains(&m.chance),
+                "biomes.toml: {name}: huge mushroom chance must be in 0..=1"
+            );
+            assert!(
+                3 <= m.height[0] && m.height[0] <= m.height[1] && m.height[1] <= 10,
+                "biomes.toml: {name}: huge mushroom height must satisfy 3 <= min <= max <= 10"
+            );
+            writeln!(
+                out,
+                "huge_mushrooms: Some(HugeMushrooms {{ chance: {:?}, height: {:?} }}),",
+                m.chance, m.height
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -950,29 +1261,48 @@ struct LootTable {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LootEntry {
-    mob: String,
+    mob: Option<String>,
+    block: Option<String>,
     item: String,
     min: u8,
     max: u8,
 }
 
-fn generate_loot(root: &Path, out: &mut String, items: &[Item]) {
+fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]) {
     let data: LootTable = read(&root.join("loot.toml"));
     const MOB_NAMES: &[&str] = &[
         "cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
     ];
     let mut loot = vec![Vec::new(); MOB_NAMES.len()];
+    let mut block_loot = BTreeMap::<_, Vec<_>>::new();
     for entry in data.loot {
-        let kind = MOB_NAMES
-            .iter()
-            .position(|&name| name == entry.mob)
-            .unwrap_or_else(|| panic!("loot.toml: unknown mob {}", entry.mob));
         let item = items
             .iter()
             .find(|item| item.name == entry.item)
             .unwrap_or_else(|| panic!("loot.toml: unknown item {}", entry.item));
         assert!(entry.min <= entry.max, "loot.toml: min must be <= max");
-        loot[kind].push((item.id, entry.min, entry.max));
+        let drop = (item.id, entry.min, entry.max);
+        match (entry.mob, entry.block) {
+            (Some(mob), None) => {
+                let kind = MOB_NAMES
+                    .iter()
+                    .position(|&name| name == mob)
+                    .unwrap_or_else(|| panic!("loot.toml: unknown mob {mob}"));
+                loot[kind].push(drop);
+            }
+            (None, Some(name)) => {
+                assert!(
+                    blocks.iter().any(|block| block.name == name),
+                    "loot.toml: unknown block {name}"
+                );
+                assert!(
+                    entry.max <= item.max_stack,
+                    "loot.toml: block loot must fit in a stack"
+                );
+                block_loot.entry(name).or_default().push(drop);
+            }
+            _ => panic!("loot.toml: specify exactly one of mob or block"),
+        }
     }
     for (name, entries) in MOB_NAMES.iter().zip(loot) {
         let name = name.to_ascii_uppercase();
@@ -982,4 +1312,9 @@ fn generate_loot(root: &Path, out: &mut String, items: &[Item]) {
         )
         .unwrap();
     }
+    out.push_str("fn block_loot_by_name(name: &str) -> &'static [(u16, u8, u8)] { match name {\n");
+    for (name, entries) in block_loot {
+        writeln!(out, "{name:?} => &{entries:?},").unwrap();
+    }
+    out.push_str("_ => &[],\n}}\n");
 }

@@ -1,10 +1,13 @@
-//! Original biome colours, shaded by unchanged terrain height; binary PPM.
+//! Biome colours and shaded terrain height in a binary PPM.
 use std::{
     fs::File,
     io::{BufWriter, Write},
 };
-use world::{biomes::BIOMES, blocks};
-use worldgen::TerrainGenerator;
+use world::{
+    biomes::{self, TerrainKind, BIOMES},
+    blocks,
+};
+use worldgen::{Generator, TerrainGenerator};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
@@ -21,15 +24,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         measure_entrances(seed, radius, count);
         return Ok(());
     }
-    if args.len() != 4 {
-        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> | <seed> --entrances <radius_blocks> [count]".into());
+    if !(4..=5).contains(&args.len()) {
+        return Err("usage: terrain_map <seed> <blocks_per_pixel> <out.ppm> [terrain|terrain2] | <seed> --entrances <radius_blocks> [count]".into());
     }
     let seed: i64 = args[1].parse()?;
     let step: i32 = args[2].parse()?;
     if !(1..=4096).contains(&step) {
         return Err("blocks_per_pixel must be 1..=4096".into());
     }
-    let terrain = TerrainGenerator::new(seed);
+    let generator = match args.get(4).map(String::as_str) {
+        None | Some("terrain" | "2") => Generator::Terrain,
+        Some("terrain2" | "3") => Generator::Terrain2,
+        _ => return Err("generator must be terrain or terrain2".into()),
+    };
+    let terrain = TerrainGenerator::for_generator(generator, seed).unwrap();
     let mut out = BufWriter::new(File::create(&args[3])?);
     writeln!(out, "P6\n1024 512\n255")?;
     // Left: biome colours with height shading. Right: grayscale height.
@@ -48,6 +56,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [123, 104, 93],
         [194, 204, 235],
     ];
+    let colour = |id: usize| {
+        let biome = &BIOMES[id];
+        if generator == Generator::Terrain {
+            colours[id]
+        } else if matches!(
+            biome.terrain,
+            TerrainKind::DeepSea | TerrainKind::Sea | TerrainKind::Shallows | TerrainKind::River
+        ) {
+            biome.water_color
+        } else {
+            biome.grass_color
+        }
+    };
     for iz in -256..256 {
         let mut row = Vec::with_capacity(1024 * 3);
         let mut heights = Vec::with_capacity(512 * 3);
@@ -55,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (x, z) = (ix * step, iz * step);
             let y = terrain.surface_y(x, z);
             let id = terrain.biome_at(x, z) as usize;
-            let colour = colours.get(id).ok_or("missing biome map colour")?;
+            let colour = colour(id);
             let shade = 0.65 + y as f64 / 440.0;
             row.extend(colour.map(|c| (c as f64 * shade).min(255.0) as u8));
             heights.extend([((y + 64) * 255 / 384) as u8; 3]);
@@ -64,7 +85,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.write_all(&row)?;
     }
     out.flush()?;
-    for (b, c) in BIOMES.iter().zip(colours) {
+    for (id, b) in biomes::iter_for(if generator == Generator::Terrain {
+        2
+    } else {
+        3
+    }) {
+        let c = colour(id as usize);
         eprintln!("{}: #{:02x}{:02x}{:02x}", b.name, c[0], c[1], c[2]);
     }
     Ok(())

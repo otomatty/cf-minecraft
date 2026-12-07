@@ -6,9 +6,12 @@
 mod caves;
 mod entrances;
 mod ores;
+mod structures;
 mod terrain;
 mod trees;
-pub use terrain::{terrain_fingerprint, TerrainGenerator, SEA_LEVEL};
+pub use terrain::{
+    terrain2_fingerprint, terrain_fingerprint, ColumnInfo, TerrainGenerator, SEA_LEVEL,
+};
 
 use jmath::mix_stafford13;
 use world::{biomes::BiomeId, blocks, Chunk, Section, MIN_Y};
@@ -18,6 +21,7 @@ pub enum Generator {
     Flat,
     DebugHills,
     Terrain,
+    Terrain2,
 }
 
 impl Generator {
@@ -26,18 +30,25 @@ impl Generator {
             0 => Generator::Flat,
             1 => Generator::DebugHills,
             2 => Generator::Terrain,
+            3 => Generator::Terrain2,
             _ => Generator::DebugHills,
         }
     }
+
+    pub fn is_terrain(self) -> bool {
+        matches!(self, Self::Terrain | Self::Terrain2)
+    }
 }
 
-/// Highest terrain solid in the column; excludes sea-surface ice in Terrain.
+/// Highest terrain solid in the column; excludes sea-surface ice.
 pub fn surface_y(gen: Generator, seed: i64, x: i32, z: i32) -> i32 {
     match gen {
         // Classic Flat: bedrock, two dirt, one grass block, starting at the world bottom.
         Generator::Flat => MIN_Y + 3,
         Generator::DebugHills => hills_height(seed, x, z),
-        Generator::Terrain => TerrainGenerator::new(seed).surface_y(x, z),
+        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
+            .unwrap()
+            .surface_y(x, z),
     }
 }
 
@@ -45,15 +56,17 @@ pub fn generate(gen: Generator, seed: i64, cx: i32, cz: i32) -> Chunk {
     match gen {
         Generator::Flat => generate_flat(cx, cz),
         Generator::DebugHills => generate_hills(seed, cx, cz),
-        Generator::Terrain => TerrainGenerator::new(seed).generate(cx, cz),
+        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
+            .unwrap()
+            .generate(cx, cz),
     }
 }
 
 /// Feet position on dry ground, searching square rings in a fixed order.
 /// Legacy generators retain the original origin spawn.
 pub fn spawn_point(gen: Generator, seed: i64) -> [i32; 3] {
-    if gen == Generator::Terrain {
-        TerrainGenerator::new(seed).spawn_point()
+    if let Some(terrain) = TerrainGenerator::for_generator(gen, seed) {
+        terrain.spawn_point()
     } else {
         [0, surface_y(gen, seed, 0, 0) + 1, 0]
     }
@@ -72,12 +85,14 @@ fn generate_flat(cx: i32, cz: i32) -> Chunk {
     chunk
 }
 
+fn column_hash(seed: i64, x: i64, z: i64, salt: u64) -> u64 {
+    let h = mix_stafford13(seed as u64 ^ salt ^ (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    mix_stafford13(h ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
+}
+
 /// Uniform value in [0, 1) for a lattice point.
 fn lattice(seed: i64, x: i64, z: i64, salt: u64) -> f64 {
-    let mut h = seed as u64 ^ salt;
-    h = mix_stafford13(h ^ (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-    h = mix_stafford13(h ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
-    (h >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    (column_hash(seed, x, z, salt) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
 
 /// Smoothed value noise in [0, 1). Only +, -, *, floor: exact on every host.
@@ -158,7 +173,9 @@ fn generate_hills(seed: i64, cx: i32, cz: i32) -> Chunk {
 /// Column biome; legacy generators retain the meadow default.
 pub fn biome_at(gen: Generator, seed: i64, x: i32, z: i32) -> world::biomes::BiomeId {
     match gen {
-        Generator::Terrain => TerrainGenerator::new(seed).biome_at(x, z),
+        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
+            .unwrap()
+            .biome_at(x, z),
         _ => 0,
     }
 }
@@ -167,7 +184,9 @@ pub fn biome_at(gen: Generator, seed: i64, x: i32, z: i32) -> world::biomes::Bio
 /// Retain a `TerrainGenerator` and call its method to reuse seed-specific tables.
 pub fn biome_cells(gen: Generator, seed: i64, cx: i32, cz: i32) -> [BiomeId; 16] {
     match gen {
-        Generator::Terrain => TerrainGenerator::new(seed).biome_cells(cx, cz),
+        Generator::Terrain | Generator::Terrain2 => TerrainGenerator::for_generator(gen, seed)
+            .unwrap()
+            .biome_cells(cx, cz),
         _ => [0; 16],
     }
 }
