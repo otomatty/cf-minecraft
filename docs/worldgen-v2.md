@@ -405,7 +405,7 @@ generator 3 の湿った浅瀬と川に泥底のバイオームを追加する�
 
 飾りは石・深層岩・砂利・土・凝灰岩の上にだけ付く。水や溶岩のマスは飾らない。上の割合は、マスごとのハッシュと比べる確率。
 
-性能(`terrain_bench`、seed 2026、原点の 625 チャンク): Terrain 0.777 ms、Terrain2+Villages 0.788 ms、Terrain2+Wild 0.992 ms(Terrain の約 1.28 倍)。地域の判定は列ごとに 1 回、空気のないセクションは飛ばす。
+性能(`terrain_bench`、seed 2026、原点の 625 チャンク): Terrain 0.775 ms、Terrain2+Villages 0.779 ms、Terrain2+Wild 0.976 ms(Terrain の約 1.26 倍。竹と縞の台地を含む)。地域の判定は列ごとに 1 回、空気のないセクションは飛ばす。
 
 ## 11. 竹林(段階 3d、方式 5)
 
