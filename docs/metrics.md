@@ -38,9 +38,10 @@ WorldDO は Workers Analytics Engine の `cf_minecraft_world` データセット
 | `double17` | 外部地形生成の往復時間の最大値（`generation.latencyMax`、直近 100 件、ミリ秒） |
 | `double18` | ChunkGen が WorldDO と同じ isolate で生成した数（`generationIsolates.same`、累計） |
 | `double19` | ChunkGen が別の isolate で生成した数（`generationIsolates.other`、累計） |
+| `double20` | 時計の状態（`clock.state`）。`advancing` = 1、`frozen` = 0、`unknown` = -1 |
 
 外部地形生成が無効な場合は `double11` から `double19` に 0 を書き込みます。累計はワールドのコアを作り直すと 0 に戻ります。
-`double18` と `double19` は、WorldDO と ChunkGen が同じモジュールを共有することを利用し、isolate ごとの乱数 ID を ChunkGen の戻り値と比べて数えます（issue #76）。同じ isolate なら同じスレッドで動いており、生成は並列になりません。本番の Workers では同期処理中に時計が進まないため、1 tick あたりの処理時間（MSPT）は計測できません。そのため MSPT は書き込みません（issue #25）。
+`double18` と `double19` は、WorldDO と ChunkGen が同じモジュールを共有することを利用し、isolate ごとの乱数 ID を ChunkGen の戻り値と比べて数えます（issue #76）。同じ isolate なら同じスレッドで動いており、生成は並列になりません。本番の Workers では同期処理中に時計が進まないため、1 tick あたりの処理時間（MSPT）は計測できません。そのため MSPT は書き込みません（issue #25）。時計が `frozen`（`double20` が 0）のとき、`double4` から `double7`（`ticksSkipped` と `timerGap`）は遅れを表しません。
 
 ## 生成バーストの点
 

@@ -29,6 +29,8 @@ export function worldDataPoint(world: string, metrics: WorldMetrics, version = "
 		generation?.latencyMax ?? 0,
 		metrics.generationIsolates.same,
 		metrics.generationIsolates.other,
+		// Clock during tick work: advancing 1, frozen 0, unknown -1 (issue #25).
+		metrics.clock.state === "advancing" ? 1 : metrics.clock.state === "frozen" ? 0 : -1,
 	];
 	return { indexes: [world], blobs: [world, metrics.generationMode, "periodic", version], doubles };
 }

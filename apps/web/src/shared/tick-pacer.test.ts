@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { summarize, TickPacer } from "./tick-pacer.ts";
+import { ClockProbe, summarize, TickPacer } from "./tick-pacer.ts";
 
 test("on-time callbacks run exactly one tick each", () => {
 	const pacer = new TickPacer(1000);
@@ -66,4 +66,47 @@ test("summaries", () => {
 	assert.equal(s.meanMs, 55);
 	assert.equal(s.p50Ms, 50);
 	assert.equal(s.maxMs, 70);
+});
+
+test("ClockProbe reports advancing as soon as the clock moves", () => {
+	const probe = new ClockProbe();
+	probe.observe(10, 10);
+	assert.equal(probe.state, "unknown");
+	probe.observe(10, 11);
+	assert.equal(probe.state, "advancing");
+	assert.equal(probe.samples, 2);
+	assert.equal(probe.advanced, 1);
+});
+
+test("ClockProbe stays unknown until minSamples and then frozen when the clock never moves", () => {
+	const probe = new ClockProbe(3);
+	probe.observe(1, 1);
+	probe.observe(2, 2);
+	assert.equal(probe.state, "unknown");
+	assert.equal(probe.samples, 2);
+	assert.equal(probe.advanced, 0);
+	probe.observe(3, 3);
+	assert.equal(probe.state, "frozen");
+	assert.equal(probe.samples, 3);
+});
+
+test("ClockProbe uses 200 samples when minSamples is omitted", () => {
+	const probe = new ClockProbe();
+	for (let i = 0; i < 199; i++) probe.observe(i, i);
+	assert.equal(probe.state, "unknown");
+	probe.observe(199, 199);
+	assert.equal(probe.state, "frozen");
+	assert.equal(probe.samples, 200);
+	assert.equal(probe.advanced, 0);
+});
+
+test("ClockProbe reports advancing after it has already reported frozen", () => {
+	const probe = new ClockProbe(2);
+	probe.observe(0, 0);
+	probe.observe(1, 1);
+	assert.equal(probe.state, "frozen");
+	probe.observe(1, 2);
+	assert.equal(probe.state, "advancing");
+	assert.equal(probe.samples, 3);
+	assert.equal(probe.advanced, 1);
 });

@@ -66,6 +66,39 @@ export class TickPacer {
 	}
 }
 
+// On production Workers, Date.now() does not advance during synchronous work,
+// so timerGap and ticksSkipped stay on the schedule and do not show lag
+// (issue #25). ClockProbe counts whether the clock moved across a tick.
+export class ClockProbe {
+	private sampleCount = 0;
+	private advancedCount = 0;
+	private readonly minSamples: number;
+
+	constructor(minSamples = 200) {
+		this.minSamples = minSamples;
+	}
+
+	/** One timer callback that ran ticks. `before` and `after` are `Date.now()` around that work. */
+	observe(before: number, after: number): void {
+		this.sampleCount++;
+		if (after > before) this.advancedCount++;
+	}
+
+	get samples(): number {
+		return this.sampleCount;
+	}
+
+	get advanced(): number {
+		return this.advancedCount;
+	}
+
+	get state(): "advancing" | "frozen" | "unknown" {
+		if (this.advancedCount > 0) return "advancing";
+		if (this.sampleCount >= this.minSamples) return "frozen";
+		return "unknown";
+	}
+}
+
 export interface GapSummary {
 	samples: number;
 	meanMs: number;
