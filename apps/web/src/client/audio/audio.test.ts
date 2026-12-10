@@ -152,6 +152,7 @@ test("material follows the block name, including the current registry variants",
 test("block sounds use the removed or placed material and ignore unloaded and flowing states", () => {
 	assert.deepEqual(blockSound("oak_leaves", "air"), { kind: "break", material: "plant" });
 	assert.deepEqual(blockSound("air", "oak_log"), { kind: "place", material: "wood" });
+	assert.deepEqual(blockSound("oak_log", "stripped_oak_log"), { kind: "place", material: "wood" });
 	assert.deepEqual(blockSound("water", "glass"), { kind: "place", material: "glass" });
 	assert.deepEqual(blockSound("air", "lava"), { kind: "place", material: "lava" });
 	assert.equal(blockSound("stone", "stone"), null);

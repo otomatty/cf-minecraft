@@ -102,6 +102,8 @@ async function checkPack(path) {
 		...colors.map(color => (color === "light_gray" ? "silver" : color) + "_glazed_terracotta"),
 		...colors.filter(color => !["white", "gray", "brown", "black"].includes(color))
 			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
+		...["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]
+			.flatMap(wood => [`stripped_${wood}_log_side`, `stripped_${wood}_log_top`]),
 	])];
 	const art = [...packArtDimensions.keys()];
 	const visuals = [...entityNames, ...babyVillagerAssets, "sheep/baby", ...effectNames];

@@ -427,6 +427,11 @@ fn is_wood(name: &str) -> bool {
     let Some((wood, shape)) = name.rsplit_once('_') else {
         return false;
     };
+    let wood = if shape == "log" {
+        wood.strip_prefix("stripped_").unwrap_or(wood)
+    } else {
+        wood
+    };
     matches!(
         shape,
         "log" | "planks" | "stairs" | "slab" | "fence" | "door"
@@ -749,6 +754,13 @@ mod tests {
                 .unwrap()
                 .first;
             assert_eq!(STATE_COLORS[usize::from(state)], expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn stripped_logs_use_the_wood_color() {
+        for state in blocks::STRIPPED_OAK_LOG..=blocks::STRIPPED_PALE_OAK_LOG {
+            assert_eq!(STATE_COLORS[usize::from(state)], 7);
         }
     }
 

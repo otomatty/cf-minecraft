@@ -1557,6 +1557,25 @@ mod crafting_tests {
     }
 
     #[test]
+    fn crafts_four_matching_planks_from_each_stripped_log() {
+        for wood in [
+            "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove",
+            "pale_oak",
+        ] {
+            let log = items::by_name(&format!("stripped_{wood}_log")).unwrap();
+            let planks = items::by_name(&format!("{wood}_planks")).unwrap();
+            let mut inv = Inventory {
+                crafting: [None, None, None, stack(log, 2)],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), stack(planks, 4));
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(planks, 4));
+            assert_eq!(inv.crafting, [None, None, None, stack(log, 1)]);
+        }
+    }
+
+    #[test]
     fn crafts_stone_variants_in_the_personal_grid() {
         let get = |name, count| stack(items::by_name(name).unwrap(), count);
         let one = |name| get(name, 1);

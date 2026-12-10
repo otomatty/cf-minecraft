@@ -105,6 +105,15 @@ textures = [
   "lime_glazed_terracotta", "pink_glazed_terracotta", "gray_glazed_terracotta", "silver_glazed_terracotta",
   "cyan_glazed_terracotta", "purple_glazed_terracotta", "blue_glazed_terracotta", "brown_glazed_terracotta",
   "green_glazed_terracotta", "red_glazed_terracotta", "black_glazed_terracotta",
+  "stripped_oak_log_side", "stripped_oak_log_top",
+  "stripped_spruce_log_side", "stripped_spruce_log_top",
+  "stripped_birch_log_side", "stripped_birch_log_top",
+  "stripped_jungle_log_side", "stripped_jungle_log_top",
+  "stripped_acacia_log_side", "stripped_acacia_log_top",
+  "stripped_dark_oak_log_side", "stripped_dark_oak_log_top",
+  "stripped_cherry_log_side", "stripped_cherry_log_top",
+  "stripped_mangrove_log_side", "stripped_mangrove_log_top",
+  "stripped_pale_oak_log_side", "stripped_pale_oak_log_top",
 ]
 legacy_count = 14
 
@@ -3613,3 +3622,93 @@ texture = "black_glazed_terracotta"
 tool = "pickaxe"
 min_tier = 1
 dig_ticks = 60
+
+[[blocks]]
+name = "stripped_oak_log"
+id = 659
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_oak_log_top"
+bottom = "stripped_oak_log_top"
+side = "stripped_oak_log_side"
+
+[[blocks]]
+name = "stripped_spruce_log"
+id = 660
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_spruce_log_top"
+bottom = "stripped_spruce_log_top"
+side = "stripped_spruce_log_side"
+
+[[blocks]]
+name = "stripped_birch_log"
+id = 661
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_birch_log_top"
+bottom = "stripped_birch_log_top"
+side = "stripped_birch_log_side"
+
+[[blocks]]
+name = "stripped_jungle_log"
+id = 662
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_jungle_log_top"
+bottom = "stripped_jungle_log_top"
+side = "stripped_jungle_log_side"
+
+[[blocks]]
+name = "stripped_acacia_log"
+id = 663
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_acacia_log_top"
+bottom = "stripped_acacia_log_top"
+side = "stripped_acacia_log_side"
+
+[[blocks]]
+name = "stripped_dark_oak_log"
+id = 664
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_dark_oak_log_top"
+bottom = "stripped_dark_oak_log_top"
+side = "stripped_dark_oak_log_side"
+
+[[blocks]]
+name = "stripped_cherry_log"
+id = 665
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_cherry_log_top"
+bottom = "stripped_cherry_log_top"
+side = "stripped_cherry_log_side"
+
+[[blocks]]
+name = "stripped_mangrove_log"
+id = 666
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_mangrove_log_top"
+bottom = "stripped_mangrove_log_top"
+side = "stripped_mangrove_log_side"
+
+[[blocks]]
+name = "stripped_pale_oak_log"
+id = 667
+tool = "axe"
+min_tier = 0
+dig_ticks = 40
+top = "stripped_pale_oak_log_top"
+bottom = "stripped_pale_oak_log_top"
+side = "stripped_pale_oak_log_side"

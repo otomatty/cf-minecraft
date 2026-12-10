@@ -103,6 +103,7 @@ result = { item = "oak_planks", count = 4 }
 | 材料 | 出力 |
 | --- | --- |
 | 各種の `<wood>_log` 1個 | 同じ種類の `<wood>_planks` 4枚 |
+| 各種の `stripped_<wood>_log` 1個 | 同じ種類の `<wood>_planks` 4枚 |
 | `oak_leaves` 4個を 2×2 に配置 | `oak_sapling` 1個 |
 
 | `oak_sapling` 1個に加える花 | 出力（1個） |

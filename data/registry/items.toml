@@ -2450,3 +2450,57 @@ block = "red_glazed_terracotta"
 name = "black_glazed_terracotta"
 id = 677
 block = "black_glazed_terracotta"
+
+[[items]]
+name = "stripped_oak_log"
+id = 678
+block = "stripped_oak_log"
+fuel = 320
+
+[[items]]
+name = "stripped_spruce_log"
+id = 679
+block = "stripped_spruce_log"
+fuel = 320
+
+[[items]]
+name = "stripped_birch_log"
+id = 680
+block = "stripped_birch_log"
+fuel = 320
+
+[[items]]
+name = "stripped_jungle_log"
+id = 681
+block = "stripped_jungle_log"
+fuel = 320
+
+[[items]]
+name = "stripped_acacia_log"
+id = 682
+block = "stripped_acacia_log"
+fuel = 320
+
+[[items]]
+name = "stripped_dark_oak_log"
+id = 683
+block = "stripped_dark_oak_log"
+fuel = 320
+
+[[items]]
+name = "stripped_cherry_log"
+id = 684
+block = "stripped_cherry_log"
+fuel = 320
+
+[[items]]
+name = "stripped_mangrove_log"
+id = 685
+block = "stripped_mangrove_log"
+fuel = 320
+
+[[items]]
+name = "stripped_pale_oak_log"
+id = 686
+block = "stripped_pale_oak_log"
+fuel = 320

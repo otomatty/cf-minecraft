@@ -180,7 +180,7 @@ fn registry_matches_pre_generation_snapshot() {
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
             298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
-            659, 14
+            668, 14
         ]
     );
     for state in 0..COUNT {
@@ -1581,6 +1581,57 @@ fn cave_blocks_resolve_states_and_items_by_name() {
     let (hoe, hoe_drops) = items::mining(sculk, items::by_name("wooden_hoe")).unwrap();
     assert!(hand_drops && hoe_drops);
     assert!(hoe < hands);
+}
+
+#[test]
+fn stripped_logs_append_vertical_cubes_with_matching_log_properties() {
+    use world::items;
+
+    let woods = [
+        "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak",
+    ];
+    let texture_start = TEXTURES.len() - 2 * woods.len();
+    assert_eq!(TEXTURES[texture_start - 1], "black_glazed_terracotta");
+    for (offset, wood) in (0_u16..).zip(woods) {
+        let state = 659 + offset;
+        let item = 678 + offset;
+        let original = parse_state(&format!("{wood}_log")).unwrap();
+        let name = format!("stripped_{wood}_log");
+        let stripped = info(state);
+        assert_eq!(stripped.name, name);
+        assert_eq!(block(state).unwrap().count, 1);
+        assert!(properties(state).is_empty());
+        assert_eq!(stripped.model, Model::Cube);
+        assert_eq!(stripped.layer, RenderLayer::Opaque);
+        assert!(stripped.solid && stripped.occludes && !stripped.falls);
+        let log = info(original);
+        assert_eq!(
+            (stripped.tool, stripped.min_tier, stripped.dig_ticks),
+            (log.tool, log.min_tier, log.dig_ticks)
+        );
+        let side = format!("{name}_side");
+        let top = format!("{name}_top");
+        let index = texture_start + 2 * usize::from(offset);
+        assert_eq!(TEXTURES[index..index + 2], [side.as_str(), top.as_str()]);
+        assert_eq!(
+            stripped.tex.map(|layer| TEXTURES[usize::from(layer)]),
+            [top.as_str(), &top, &side, &side, &side, &side]
+        );
+        assert_eq!(items::by_name(&name), Some(item));
+        assert_eq!(items::for_block(state), Some(item));
+        assert_eq!(items::mining_drop(state), Some(item));
+        let log_item = *items::info(items::for_block(original).unwrap()).unwrap();
+        let stripped_item = items::info(item).unwrap();
+        assert_eq!(
+            *stripped_item,
+            items::ItemInfo {
+                id: item,
+                name: stripped.name,
+                block: Some(state),
+                ..log_item
+            }
+        );
+    }
 }
 
 #[test]

@@ -1196,3 +1196,39 @@ results = [{ item = "cut_copper", count = 4 }, { item = "chiseled_copper", count
 [[stonecutting]]
 input = "cut_copper"
 results = [{ item = "chiseled_copper", count = 1 }]
+
+[[recipes]]
+ingredients = ["stripped_oak_log"]
+result = { item = "oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_spruce_log"]
+result = { item = "spruce_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_birch_log"]
+result = { item = "birch_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_jungle_log"]
+result = { item = "jungle_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_acacia_log"]
+result = { item = "acacia_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_dark_oak_log"]
+result = { item = "dark_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_cherry_log"]
+result = { item = "cherry_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_mangrove_log"]
+result = { item = "mangrove_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_pale_oak_log"]
+result = { item = "pale_oak_planks", count = 4 }

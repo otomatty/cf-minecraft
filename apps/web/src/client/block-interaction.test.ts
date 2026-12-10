@@ -6,7 +6,7 @@ import { Generator, ServerCore } from "../shared/server-core.ts";
 import { missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
-import { blockInteraction, bucketTarget, canFertilize, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { hotbarStates, pickBlockItem } from "./hotbar.ts";
 import { planTextureArrays, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips } from "./renderer.ts";
 import { packMissingNotice, type TexturePack } from "./texture-pack.ts";
@@ -143,7 +143,7 @@ test("the fixture supplies workstation details, contents and item sprites", () =
 });
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 659);
+	assert.equal(registry.length, 668);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -642,9 +642,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 635);
-	assert.equal(count, 637);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 125], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 653);
+	assert.equal(count, 655);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 143], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {
@@ -744,6 +744,30 @@ test("right-click tills uncovered grass or dirt with any hoe", () => {
 	for (const item of [undefined, "wooden_shovel", "wheat_seeds"]) assert.equal(canTill(item, "dirt", "air"), false);
 	for (const ground of ["stone", "farmland", "crafting_table", "furnace", undefined]) {
 		assert.equal(canTill("iron_hoe", ground, "air"), false);
+	}
+});
+
+test("right-click strips each original log with any axe", () => {
+	for (const wood of ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]) {
+		for (const tier of ["wooden", "stone", "copper", "iron", "golden", "diamond"]) {
+			assert.equal(canStrip(`${tier}_axe`, `${wood}_log`), true);
+			assert.equal(canStrip(`${tier}_axe`, `stripped_${wood}_log`), false);
+		}
+	}
+	for (const item of [undefined, "wooden_pickaxe", "iron_hoe", "stone"]) {
+		assert.equal(canStrip(item, "oak_log"), false);
+	}
+	for (const target of [undefined, "stone", "oak_planks", "oak_leaves", "crafting_table", "unknown_log"]) {
+		assert.equal(canStrip("wooden_axe", target), false);
+	}
+});
+
+test("the texture pack resolves distinct side and end tiles for each stripped log", () => {
+	for (const wood of ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]) {
+		const name = `stripped_${wood}_log`;
+		const side = `${name}_side`, top = `${name}_top`;
+		assert.deepEqual(registry[id(name)].faces, [top, top, side, side, side, side]);
+		assert.notDeepEqual(packTile(top), packTile(side));
 	}
 });
 

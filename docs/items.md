@@ -436,6 +436,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 - 1 tick 以上かかるブロックを掘り終える。道具の種類がブロックに合わない場合も消耗する。0 tick のブロックでは消耗しない。
 - Mob を叩いてダメージを与える。無敵時間中に弾かれた攻撃では消耗しない。
 - 鍬で土や草ブロックを耕す。
+- [斧で原木の皮をはぐ](mining.md#斧で原木の皮をはぐ)。
 - 弓から矢を実際に放つ。
 - はさみで羊の毛を刈る。
 
@@ -510,3 +511,19 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 675 | `green_glazed_terracotta` | 656 |
 | 676 | `red_glazed_terracotta` | 657 |
 | 677 | `black_glazed_terracotta` | 658 |
+
+## 皮をはいだ原木
+
+原木と同じく 64 個まで積める。かまどの燃料に使うと 1 個で 320 tick 燃える。設置すると縦向きの立方体になる。
+
+| アイテム ID | アイテム名 | 状態 ID |
+| ---: | --- | ---: |
+| 678 | `stripped_oak_log` | 659 |
+| 679 | `stripped_spruce_log` | 660 |
+| 680 | `stripped_birch_log` | 661 |
+| 681 | `stripped_jungle_log` | 662 |
+| 682 | `stripped_acacia_log` | 663 |
+| 683 | `stripped_dark_oak_log` | 664 |
+| 684 | `stripped_cherry_log` | 665 |
+| 685 | `stripped_mangrove_log` | 666 |
+| 686 | `stripped_pale_oak_log` | 667 |

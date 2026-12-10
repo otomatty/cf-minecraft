@@ -914,6 +914,130 @@ fn hoe_use_rejections_resend_inventory_and_workstations_still_open() {
 }
 
 #[test]
+fn axes_strip_each_log_in_both_modes_and_interrupt_mining() {
+    let woods = [
+        "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak",
+    ];
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        for name in [
+            "wooden_axe",
+            "stone_axe",
+            "copper_axe",
+            "iron_axe",
+            "golden_axe",
+            "diamond_axe",
+        ] {
+            let (mut s, pos @ [x, y, z]) = setup();
+            s.set_game_mode(mode);
+            s.world.set_block(x, y + 1, z, blocks::GLASS).unwrap();
+            let axe = Stack {
+                item: items::by_name(name).unwrap(),
+                count: 1,
+                damage: 0,
+            };
+            for wood in woods {
+                let log = blocks::parse_state(&format!("{wood}_log")).unwrap();
+                let stripped = blocks::parse_state(&format!("stripped_{wood}_log")).unwrap();
+                s.world.set_block(x, y, z, log).unwrap();
+                s.clients
+                    .get_mut(&1)
+                    .unwrap()
+                    .inventory
+                    .set(0, Some(axe))
+                    .unwrap();
+                for id in [1, 2] {
+                    s.clients.get_mut(&id).unwrap().dig = Some(Dig {
+                        pos,
+                        state: log,
+                        start: s.game_time,
+                        ticks: 12,
+                        drops: true,
+                        stage: None,
+                    });
+                }
+                s.apply(1, C2S::UseBlock { x, y, z });
+                assert_eq!(s.get_block(x, y, z), Some(stripped), "{name} on {wood}");
+                assert_eq!(s.get_block(x, y + 1, z), Some(blocks::GLASS));
+                assert_eq!(
+                    s.clients[&1].inventory.selected_stack(),
+                    Some(Stack {
+                        damage: u16::from(mode == GameMode::Survival),
+                        ..axe
+                    })
+                );
+                assert_eq!(s.clients[&1].inventory.screen, inventory::Screen::None);
+                assert!(s.clients[&1].dig.is_none() && s.clients[&2].dig.is_none());
+                assert!(s.entities.is_empty());
+                assert!(s.take_outbox().contains(&(
+                    2,
+                    S2C::BlockUpdate {
+                        x,
+                        y,
+                        z,
+                        state: stripped,
+                    }
+                    .encode()
+                )));
+            }
+            assert_eq!(s.stats.packets_rejected, 0);
+            assert_eq!(s.stats.blocks_changed, woods.len() as u64);
+        }
+    }
+}
+
+#[test]
+fn axe_use_rejections_resend_inventory_and_workstations_still_open() {
+    use inventory::Screen;
+    for (state, item, offset, screen) in [
+        (blocks::OAK_LOG, None, 0, Screen::None),
+        (blocks::OAK_LOG, Some("iron_hoe"), 0, Screen::None),
+        (blocks::OAK_LOG, Some("stone_pickaxe"), 0, Screen::None),
+        (blocks::OAK_LOG, Some("stone_axe"), 10, Screen::None),
+        (
+            blocks::OAK_LOG,
+            Some("iron_axe"),
+            0,
+            Screen::CraftingTable { pos: [0; 3] },
+        ),
+        (
+            blocks::STRIPPED_OAK_LOG,
+            Some("wooden_axe"),
+            0,
+            Screen::None,
+        ),
+        (blocks::STONE, Some("golden_axe"), 0, Screen::None),
+        (blocks::CRAFTING_TABLE, Some("wooden_axe"), 0, Screen::None),
+        (blocks::FURNACE, Some("wooden_axe"), 0, Screen::None),
+    ] {
+        let (mut s, [x, y, z]) = setup();
+        let x = x + offset;
+        let pos = [x, y, z];
+        s.world.set_block(x, y, z, state).unwrap();
+        let stack = item.map(|name| Stack {
+            item: items::by_name(name).unwrap(),
+            count: 1,
+            damage: 0,
+        });
+        let client = s.clients.get_mut(&1).unwrap();
+        client.inventory.set(0, stack).unwrap();
+        client.inventory.screen = screen;
+        client.inventory_dirty = false;
+        s.apply(1, C2S::UseBlock { x, y, z });
+        let (expected_screen, rejected) = match state {
+            blocks::CRAFTING_TABLE => (Screen::CraftingTable { pos }, 0),
+            blocks::FURNACE => (Screen::Furnace { pos }, 0),
+            _ => (screen, 1),
+        };
+        assert_eq!(s.stats.packets_rejected, rejected);
+        assert_eq!(s.get_block(x, y, z), Some(state));
+        assert_eq!(s.clients[&1].inventory.selected_stack(), stack);
+        assert_eq!(s.clients[&1].inventory.screen, expected_screen);
+        assert!(s.clients[&1].inventory_dirty);
+        assert!(s.entities.is_empty());
+    }
+}
+
+#[test]
 fn creative_edits_break_unsupported_wheat_and_short_grass_without_drops() {
     let (mut s, [x, y, z]) = setup();
     s.set_game_mode(GameMode::Creative);
