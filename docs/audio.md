@@ -51,6 +51,13 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | イカ | `mob.squid.ambient` | `mob.squid.hurt` | `mob.squid.death` |
 | コウモリ | `mob.bat.idle` | `mob.bat.hurt` | `mob.bat.death` |
 | 村人 | `mob.villager.idle` | `mob.villager.hit` | `mob.villager.death` |
+| ハスク | `mob.husk.ambient` | `mob.husk.hurt` | `mob.husk.death` |
+| ストレイ | `mob.stray.ambient` | `mob.stray.hurt` | `mob.stray.death` |
+| ドラウンド | `mob.drowned.say` | `mob.drowned.hurt` | `mob.drowned.death` |
+| 洞窟グモ | `mob.spider.say` | `mob.spider.say` | `mob.spider.death` |
+| ムーシュルーム | `mob.cow.say` | `mob.cow.hurt` | `mob.cow.hurt` |
+| 発光イカ | `mob.glow_squid.ambient` | `mob.glow_squid.hurt` | `mob.glow_squid.death` |
+| ゾンビ村人 | `mob.zombie_villager.say` | `mob.zombie_villager.hurt` | `mob.zombie_villager.death` |
 
 | ゲームの音 | パックのイベント |
 | --- | --- |
@@ -109,8 +116,10 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | クモ | 水平に移動した `MobMove` を受けると、個体ごとに最短 3 秒間隔で小さな声を鳴らします。高域のノイズと三角波で短い「シュッ」という声を合成し、被弾と死亡にも同じ音色を使います。 |
 | イカ | 移動した `MobMove` を受けると、個体ごとに最短 5 秒間隔で声を鳴らします。パックに該当する音がない場合は、通常・被弾・死亡に低いサイン波の短い泡の音を使います。 |
 | コウモリ | 移動した `MobMove` を受けると、個体ごとに最短 4 秒間隔で声を鳴らします。パックに該当する音がない場合は、高いサイン波で短い鳴き声を合成します。 |
+| 派生モブ | パックに該当する音がない場合は、元のモブの音色で合成します。洞窟グモは水平移動時に最短 3 秒、発光イカは移動時に最短 5 秒の間隔で、個体ごとに声を鳴らします。 |
 | アイテム | 近くで消えたアイテムや個数が減ったアイテムを、直後の持ち物の同種アイテムの増加と突き合わせ、短く上昇する音を鳴らします。 |
 | 羊の毛を刈る | `Shear` を受け取ると、短い三角波と帯域を絞ったノイズを重ね、刈り取ったプレイヤーの中央で鳴らします。 |
+| ムーシュルームを刈る | 操作したプレイヤーが `Shear` を受け取り、羊の毛刈りと同じ音を鳴らします。 |
 | 剣での近接攻撃 | サバイバル・クリエイティブとも、自分が剣を持って Mob またはプレイヤーへの近接攻撃を送るたびに鳴らします。パックに音がなければ帯域を絞ったノイズで短い風切り音を合成します。 |
 | 道具の破損 | `ToolBreak` を受け取ると、下降する三角波と高域のノイズを重ねた短い音をプレイヤーの中央で鳴らします。 |
 | 防具の装着・取り外し | 自分の `Inventory` の防具欄が変わると、変わった部位ごとに鳴ります。接続時の初回同期では無音です。`ToolBreak` の直後の `Inventory` では取り外し音を省きます。パックに対応する音がなければ、下降する三角波と帯域を絞ったノイズを重ねた短い音を合成します。 |

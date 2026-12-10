@@ -463,7 +463,8 @@ test("mob frustum culling keeps the extended leg of a walking cow", () => {
 });
 
 test("mobs stand on the ground at model scale and use the skin for their protocol kind", () => {
-	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager"]);
+	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager",
+		"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"]);
 	for (const kind of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
 		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
 		const asset = fixtureMobs[kind];
@@ -606,6 +607,53 @@ test("the bat flaps while idle and turns with its yaw using the kind 9 skin", ()
 	assert.deepEqual(aimedMob([0.24, 0.89, -2], [0, 0, 1], [bat], 4), { id: bat.id, distance: 1.75 });
 	assert.equal(aimedMob([0.26, 0.89, -2], [0, 0, 1], [bat], 4), null);
 	assert.equal(aimedMob([0, 0.91, -2], [0, 0, 1], [bat], 4), null);
+});
+
+test("each variant uses its own skin and falls back to the base skin in an older pack", () => {
+	const kinds = [11, 12, 13, 14, 15, 16, 17] as const;
+	const old = prepareEntityModels(new Map([...fixture.entities].filter(([name]) => !kinds.some(kind => name === mobNames[kind]))));
+	const sprites = { output: [] as RenderSprite[], textures: new Map([["bow", 100]]) };
+	for (const [index, kind] of kinds.entries()) {
+		const base = [4, 5, 4, 7, 0, 8, 4][index];
+		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: true, hurt: false, light: [0, 0] };
+		const own = mobVertices([mob], mob.position, quarterStride, sprites);
+		const fallback = renderMobVertices(old, [mob], mob.position, quarterStride, sprites);
+		assert.notEqual(models.mobs[kind].layer, models.mobs[base].layer);
+		assert.ok(component(own, 6).every(layer => layer === models.mobs[kind].layer));
+		assert.equal(old.mobs[kind].layer, old.mobs[base].layer);
+		assert.deepEqual(component(fallback, 1), component(own, 1));
+	}
+	assert.equal(sprites.output.length, 2);
+	assert.ok(sprites.output.every(sprite => sprite.texture === 100));
+});
+
+test("cave spiders draw at half scale and use the narrower, shorter hitbox", () => {
+	const spider: RenderMob = { kind: 7, position: [0, 0, 0], yaw: 0, moving: true, hurt: false, light: [0, 0] };
+	const cave = { ...spider, id: 14, kind: 14 } as const;
+	const adult = mobVertices([spider], spider.position, quarterStride);
+	const small = mobVertices([cave], cave.position, quarterStride);
+	for (const axis of [0, 1, 2]) assert.deepEqual(component(small, axis), component(adult, axis).map(value => value / 2));
+	const { texture } = fixtureMobs[14];
+	const eye = (14 * texture.width + 40) * 4;
+	assert.equal(texture.pixels[eye + 3], 3);
+	assert.equal(models.skins[models.mobs[14].layer].pixels[eye + 3], 255);
+	assert.deepEqual(aimedMob([0.34, 0.49, -2], [0, 0, 1], [cave], 4), { id: 14, distance: 1.65 });
+	assert.equal(aimedMob([0.36, 0.49, -2], [0, 0, 1], [cave], 4), null);
+	assert.equal(aimedMob([0.34, 0.51, -2], [0, 0, 1], [cave], 4), null);
+});
+
+test("glow squids retain the swim pose and hurt shading with full light in darkness", () => {
+	const squid: RenderMob = { kind: 8, position: [0, 0, 0], yaw: 90, moving: true, hurt: true, light: [0, 0] };
+	const glow = { ...squid, kind: 16 } as const;
+	const normal = mobVertices([squid], squid.position, 2 * quarterStride);
+	const bright = mobVertices([glow], glow.position, 2 * quarterStride);
+	for (const axis of [0, 1, 2, 5]) assert.deepEqual(component(bright, axis), component(normal, axis));
+	assert.ok(component(normal, 7).every(light => light === 0.5 / 16));
+	assert.ok(component(bright, 7).every(light => light === 1));
+	assert.ok(component(bright, 5).every(shade => shade < 0));
+	const planes = new Float32Array(24);
+	planes.set([0, -1, 0, -1]);
+	assert.equal(mobInFrustum(glow, glow.position, planes), true);
 });
 
 test("burning mobs draw two hitbox-sized planes with independently staggered cutout frames", () => {

@@ -4769,6 +4769,67 @@ async function bats() {
 	} finally { await page.close(); }
 }
 
+async function mobVariants() {
+	for (const [kind, name, aimHeight, eyeBlock] of [
+		[13, "drowned", 0.95, "water"], [14, "cave_spider", 0.25, "air"],
+	]) {
+		const { page, errors } = await open(`server=local&world=e2e-${name}-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
+		try {
+			await page.waitForFunction(() => window.__mc.stats().joined, { timeout: LOAD_TIMEOUT });
+			// The ring reaches the seabed and a sealed cave from here on seed 2026.
+			await page.evaluate(() => window.__mc.setCamera(0.5, 50 + 1.62, -100.5, 0, 0));
+			await settle(page, name, chunksInView(3));
+			await resumePointerLock(page, `${name}: initial pointer lock`);
+			const spawned = await page.waitForFunction(kind => window.__mc.stats().mobs.find(mob => mob.kind === kind),
+				{ timeout: 120000, polling: 100 }, kind);
+			const { id } = await spawned.jsonValue();
+			await spawned.dispose();
+			check(true, `${name}: kind ${kind} spawned in terrain`, `id ${id}`);
+
+			const session = await page.createCDPSession();
+			let matching = 0;
+			for (let attempt = 0; attempt < 3 && matching <= 20; attempt++) {
+				const image = await captureMobScreenshot(page, session, name, async ({ id, aimHeight, eyeBlock }) => {
+					const api = window.__mc;
+					const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+					const targetY = y + aimHeight;
+					const block = api.stateId(eyeBlock);
+					for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0]]) {
+						const eye = [x - dx * 1.6, targetY - dy * 1.6, z - dz * 1.6];
+						if (api.getBlock(...eye.map(Math.floor)) !== block || api.raycast(eye, [dx, dy, dz], 1.6)) continue;
+						api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, dy === -1 ? 90 : 0);
+						await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+						return;
+					}
+					throw new Error("no clear view of the variant");
+				}, { id, aimHeight, eyeBlock });
+				writeFileSync(join(shots, `mobs-${name}.png`), Buffer.from(image, "base64"));
+				matching = await page.evaluate(async (data, [red, green, blue]) => {
+					const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+					const canvas = new OffscreenCanvas(img.width, img.height);
+					const ctx = canvas.getContext("2d");
+					ctx.drawImage(img, 0, 0);
+					const span = Math.round(img.height / 8);
+					const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+						2 * span, 2 * span).data;
+					let count = 0;
+					for (let i = 0; i < pixels.length; i += 4) {
+						const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+						const tolerance = Math.max(1.5, b * 0.07);
+						if (b >= 5 && Math.abs(r - b * red / blue) <= tolerance && Math.abs(g - b * green / blue) <= tolerance) count++;
+					}
+					return count;
+				}, image, fixtureMobColors[name]);
+			}
+			check(matching > 20, `${name}: the variant fixture skin is visible`, `${matching} matching pixels`);
+			check(errors.length === 0, `${name}: no page errors`, errors.join(" | "));
+		} catch (err) {
+			await diagnoseFailure(page, name, err, true);
+			throw err;
+		} finally { await page.close(); }
+	}
+}
+
 async function pvp() {
 	const world = `e2e-pvp-${run}`;
 	const query = `server=ws&world=${world}&view=2`;
@@ -5143,6 +5204,7 @@ async function fullRun() {
 	await spiders();
 	await squids();
 	await bats();
+	await mobVariants();
 	await villagers();
 	await sheepBreeding();
 	await heldMap();

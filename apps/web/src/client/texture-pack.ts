@@ -619,7 +619,8 @@ export async function importTexturePack(
 		});
 		let done = 0;
 		const entityEntries = entityNames.flatMap(name => {
-			const entry = files.get(resource + `entity/${name === "villager" ? "villager_v2" : name}.entity.json`);
+			const definition = name === "villager" || name === "zombie_villager" ? `${name}_v2` : name;
+			const entry = files.get(resource + `entity/${definition}.entity.json`);
 			return entry ? [{ name, entry }] : [];
 		});
 		const effectEntries = effectNames.map(name => [name, effectSources[name]] as const).filter(([name, path]) => name === "fire"

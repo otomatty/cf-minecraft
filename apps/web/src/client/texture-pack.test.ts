@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
-import { appleRGB, decodeFixtureArt, fixtureArtEntries, fixtureArtRGB, fixtureBedEntries, fixtureEffects, fixtureEntityEntries, fixturePack, packEntries, solidPng, testEntries, zipBytes } from "../../test/texture-pack-fixture.mjs";
+import { appleRGB, decodeFixtureArt, fixtureArtEntries, fixtureArtRGB, fixtureBedEntries, fixtureEffects, fixtureEntityEntries, fixtureMobColors, fixturePack, packEntries, solidPng, testEntries, zipBytes } from "../../test/texture-pack-fixture.mjs";
 import { pcm16Fsb } from "../../test/fsb-fixture.mjs";
 import { MAX_FSB_BYTES } from "./audio/fsb.ts";
 import { packSoundEvents } from "./audio/pack-events.ts";
@@ -16,7 +16,7 @@ import { crackPaths, importTexturePack, isPackVersion, missingEntityArt, moonShe
 import { installedPack } from "./texture-pack-settings.ts";
 import { ClientCore, gameTextureLayout } from "./client-core.ts";
 import { mobVertices, prepareEntityModels, type RenderPlayer } from "./entities.ts";
-import { armorSkins, babyVillagerAssets, babyVillagerBiomeAssets, entityAssetKeys } from "./mobs/catalog.ts";
+import { armorSkins, babyVillagerAssets, babyVillagerBiomeAssets, entityAssetKeys, variantMobBases } from "./mobs/catalog.ts";
 import { missingTile, textureIconPixels } from "./textures.ts";
 import { preparePackTextures } from "./renderer.ts";
 import { crc32 } from "../shared/world-archive.ts";
@@ -761,7 +761,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	const missingArt = packArtDimensions.size - pack.art.size;
-	const missing = `この版のパックに無い素材が ${26 + missingArt + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${33 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -901,4 +901,28 @@ test("installed packs from before the new effects and baby villagers report the 
 	assert.deepEqual(installed, old);
 	assert.deepEqual(missingEntityArt(installed), ["villager/baby", "waterSplash", "rainSplash", "flame", "crit", "lavaSpark", "deathPuff", "bubble", "heart"]);
 	assert.equal(packMissingNotice(installed, layout.names), "ゲームの更新で新しい素材が 10 件増えました。同じ ZIP を入れ直すと使えます");
+});
+
+test("reselecting a pack adds each variant from its own default image and geometry", async () => {
+	const { instance } = await WebAssembly.instantiate(await readFile(new URL("../wasm/client.wasm", import.meta.url)), {});
+	const layout = gameTextureLayout(new ClientCore(instance));
+	const variantNames = Object.keys(variantMobBases) as (keyof typeof variantMobBases)[];
+	const zip = new File([await fixturePack()], "fixture.zip");
+	const fresh = await importTexturePack(zip, layout, undefined, async () => tile, decodeFixtureArt);
+	const old = installedPack(structuredClone({ pack: {
+		...fresh,
+		entities: new Map([...fresh.entities].filter(([name]) => !variantNames.some(variant => variant === name))),
+		requested: fresh.requested!.filter(key => !variantNames.some(name => key === `entity:${name}`)),
+	} }), layout.names)!;
+	assert.deepEqual(missingEntityArt(old), variantNames);
+	assert.equal(packMissingNotice(old, layout.names), "ゲームの更新で新しい素材が 7 件増えました。同じ ZIP を入れ直すと使えます");
+	for (const name of variantNames) {
+		const asset = fresh.entities.get(name)!;
+		assert.ok(asset.bones.some(bone => bone.cubes?.length), name);
+		assert.ok(fresh.requested?.includes(`entity:${name}`), name);
+		const expected = [...fixtureMobColors[name], 255];
+		assert.ok(asset.texture.pixels.some((_, offset, pixels) => offset % 4 === 0 &&
+			expected.every((value, channel) => pixels[offset + channel] === value)), name);
+	}
+	assert.deepEqual(missingEntityArt(fresh), []);
 });

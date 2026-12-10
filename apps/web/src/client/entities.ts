@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fleeceColors, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fleeceColors, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, variantMobBases, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -247,7 +247,7 @@ export function mobInFrustum(mob: RenderMob, eye: readonly number[], planes: Flo
 	const { width, height } = mobHitbox(mob);
 	// Animated limbs, held items and swelling can extend past the hitbox.
 	const half = width / 2 + 1;
-	const below = kind === 8 ? 1.25 : 0.125;
+	const below = kind === 8 || kind === 16 ? 1.25 : 0.125;
 	return boxInFrustum(planes, x - eye[0] - half, y - eye[1] - below, z - eye[2] - half,
 		2 * half, height + 0.5 + below, 2 * half);
 }
@@ -341,7 +341,7 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const rotation: Vec3 = [x + pitch, y + yaw, z + roll];
 		const walkPitch = Object.hasOwn(animation.walkPitch, bone.name) ? animation.walkPitch[bone.name]! : 0;
 		const walkYaw = animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
-		const swimYaw = name === "squid" && walkPitch ? Math.atan2(-bone.pivot[0], bone.pivot[2]) / radians : undefined;
+		const swimYaw = (name === "squid" || name === "glow_squid") && walkPitch ? Math.atan2(-bone.pivot[0], bone.pivot[2]) / radians : undefined;
 		const pose = rotate(bone.pivot, rotation, 0, poses[parent] ?? (point => point));
 		poses.push(pose);
 		const uvWidth = custom ? SKIN_SIZE : asset.uvWidth * atlasWidth / asset.texture.width;
@@ -363,14 +363,15 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		cubes.reduce((count, cube) => count + cube.vertices.length * 9, 0), 0);
 	const ys = restPoints.map(point => point[1]), zs = restPoints.map(point => point[2]);
 	const floor = (marker ? undefined : animation.feetY) ?? Math.min(...ys);
-	const scale = marker ? 1 : fitHeight ? Math.min(1 / 16, height / (Math.max(...ys) - floor)) : 1 / 16;
+	const modelScale = (name === "cave_spider" ? width / mobHitboxes[7].width : 1) / 16;
+	const scale = marker ? 1 : fitHeight ? Math.min(modelScale, height / (Math.max(...ys) - floor)) : modelScale;
 	const front = Math.min(...zs), back = Math.max(...zs);
 	// Centre long models over the interaction box so a side view can target the head.
 	const centerZ = Math.max(-front, back) * scale > width / 2 ? (front + back) / 2 : 0;
 	// Blend the outer layer over the opaque body, while keeping the bone hierarchy in pose order.
 	const drawOrder = bones.map((_, index) => index);
 	if (custom) drawOrder.sort((a, b) => Number(playerOverlays.has(bones[a].bone.name)) - Number(playerOverlays.has(bones[b].bone.name)));
-	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, headScale: 1, hasBow: name === "skeleton" && !marker };
+	return { bones, drawOrder, floats, scale, floor, centerZ, layer, marker, headScale: 1, hasBow: (name === "skeleton" || name === "stray") && !marker };
 }
 
 const markerSkin = { width: TEX_SIZE, height: TEX_SIZE, pixels: missingTile };
@@ -412,12 +413,23 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 			for (let color = 0; color < count; color++) {
 				skins.push({ ...asset.texture, pixels: sheepPixels(asset.texture.pixels, color) });
 			}
-		} else if (name === "spider") {
+		} else if (name === "spider" || name === "cave_spider") {
 			skins.push({ ...asset.texture, pixels: spiderPixels(asset.texture.pixels) });
 		} else skins.push(asset.texture);
 		return compileMob(asset, name, hitbox, width, height, layer, { fitHeight: name === "player" || name === "bat" || name === "villager" });
 	};
-	const mobs = mobNames.map((name, kind) => compile(name, mobHitboxes[kind]));
+	const mobs: ReturnType<typeof compile>[] = [];
+	for (const [kind, name] of mobNames.entries()) {
+		if (!assets.has(name) && Object.hasOwn(variantMobBases, name)) {
+			const base = variantMobBases[name as keyof typeof variantMobBases];
+			const model = mobs[mobNames.indexOf(base)];
+			if (!model.marker) {
+				mobs.push(name === "cave_spider" ? { ...model, scale: model.scale * mobHitboxes[14].width / mobHitboxes[7].width } : model);
+				continue;
+			}
+		}
+		mobs.push(compile(name, mobHitboxes[kind]));
+	}
 	const adultVillager = mobs[10];
 	const babyVillager = assets.has("villager/baby") || adultVillager.marker
 		? compile("villager", babyVillagerHitbox, "villager/baby")
@@ -507,12 +519,15 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const c = Math.cos(yaw) * drawn, s = Math.sin(yaw) * drawn;
 		const [ox, oy, oz] = mob.position.map((value, axis) => value - camera[axis]);
 		const world: Transform = ([x, y, z]) => [ox + c * x + s * (z - centerZ), oy + (y - floor) * drawn, oz + s * x - c * (z - centerZ)];
-		const squid = "kind" in mob && mob.kind === 8;
+		const glowSquid = "kind" in mob && mob.kind === 16;
+		const squid = glowSquid || ("kind" in mob && mob.kind === 8);
 		const bat = "kind" in mob && mob.kind === 9;
 		const stride = bat ? Math.sin(timeMs * 2 * Math.PI / 250)
 			: mob.moving ? (squid ? (1 - Math.cos(timeMs / 100)) / 2 : Math.sin(timeMs / 100)) : 0;
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
-		const blockLight = (mob.light[1] + 0.5) / 16, skyLight = (mob.light[0] + 0.5) / 16;
+		// Like emissive sprites, a coordinate above the lightmap range bypasses lighting.
+		const blockLight = glowSquid ? 1 : (mob.light[1] + 0.5) / 16;
+		const skyLight = (mob.light[0] + 0.5) / 16;
 		const poses: Transform[] = [];
 		for (const { bone, parent, rotation, walkPitch, walkYaw, swimYaw } of bones) {
 			const pitch = walkPitch * stride + (bone.name === "head" ? headPitch : 0);

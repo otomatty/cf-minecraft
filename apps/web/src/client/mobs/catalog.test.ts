@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { babyVillagerBiomeAssets, entityAssetKeys, entityNames, entityPoses, fleeceColors, playerArmorCubes, sheepPixels, skeletonBow, villagerClothingAssets } from "./catalog.ts";
+import { babyVillagerBiomeAssets, entityAssetKeys, entityNames, entityPoses, fleeceColors, playerArmorCubes, sheepPixels, skeletonBow, variantMobBases, villagerClothingAssets } from "./catalog.ts";
 import { prepareEntityModels } from "../entities.ts";
 import { cubeFaces, geometryDefinitions, resolveGeometry, type MobCube } from "./model.ts";
 import { decodedFixturePack } from "../../../test/texture-pack-fixture.mjs";
@@ -44,7 +44,8 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
 		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 32 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32,
-			64 * 64, 32 * 32, 64 * 64, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64),
+			64 * 64, 32 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 64, 64 * 32, 64 * 32,
+			64 * 64, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64),
 			...babyVillagerBiomeAssets.map(() => 32 * 32)].map(area => area * 4));
 });
 
@@ -72,7 +73,7 @@ for (const name of entityNames) {
 					for (let row = top; row < bottom; row++) for (let col = left; col < right; col++) {
 						visible ||= texture.pixels[(row * texture.width + col) * 4 + 3] !== 0;
 					}
-					const openRibcage = name === "skeleton" && bone.name === "body" && face === 4;
+					const openRibcage = (name === "skeleton" || name === "stray") && bone.name === "body" && face === 4;
 					assert.equal(visible, !openRibcage && w !== 0 && h !== 0, `${bone.name} face at ${x},${y}`);
 				}
 			}
@@ -80,7 +81,7 @@ for (const name of entityNames) {
 		const { walkPitch, walkYaw = {} } = entityPoses[name];
 		const channels = [...Object.entries(walkPitch), ...Object.entries(walkYaw)];
 		const peaks = channels.map(([, degrees]) => degrees);
-		if (name === "squid") assert.deepEqual(peaks, Array(8).fill(30));
+		if (name === "squid" || name === "glow_squid") assert.deepEqual(peaks, Array(8).fill(30));
 		else assert.ok(peaks.some(p => (p ?? 0) > 0) && peaks.some(p => (p ?? 0) < 0));
 		for (const [bone, degrees] of channels) {
 			assert.ok(names.has(bone) && Number.isFinite(degrees), `invalid walk channel for ${bone}`);
@@ -99,6 +100,12 @@ test("bat wings and their tips pivot in opposite directions, with the tips attac
 		assert.equal(walkYaw?.[tip], sign * 30);
 	}
 	assert.equal(restRotation?.body?.[0], 40);
+});
+
+test("variant poses share their base mob's animation", () => {
+	for (const [name, base] of Object.entries(variantMobBases)) {
+		assert.equal(entityPoses[name as keyof typeof variantMobBases], entityPoses[base]);
+	}
 });
 
 test("fixture undead eyes are visibly darker than the brow and cheeks", () => {
