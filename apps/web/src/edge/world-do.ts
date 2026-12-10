@@ -110,6 +110,8 @@ export class WorldDO extends DurableObject<Env> {
 	private bursts: BurstTracker | null = null;
 	/** True while onTimer runs its ticks. */
 	private stepping = false;
+	/** `Date.now()` captured at the start of the current `onTimer` callback. */
+	private stepStartedAt = 0;
 	private generationFailed = false;
 	private codec: RegionCodec | null = null;
 	private readonly pendingChunks = new Map<string, DirtyChunk>();
@@ -855,6 +857,8 @@ export class WorldDO extends DurableObject<Env> {
 		if (this.timer === null) return;
 		clearInterval(this.timer);
 		this.timer = null;
+		// Snapshot the in-flight callback before loopMetrics freezes the probe.
+		if (this.stepping) this.clockProbe?.observe(this.stepStartedAt, Date.now());
 		this.lastMetrics = this.loopMetrics();
 		// A tick that stops the loop runs before onTimer observes its callback.
 		// A stop from outside the timer has nothing new to observe.
@@ -872,6 +876,7 @@ export class WorldDO extends DurableObject<Env> {
 		const pacer = this.pacer;
 		if (!pacer) return;
 		const now = Date.now();
+		this.stepStartedAt = now;
 		const due = pacer.due(now);
 		this.stepping = true;
 		try {
@@ -880,6 +885,7 @@ export class WorldDO extends DurableObject<Env> {
 			this.stepping = false;
 		}
 		// due === 0 did no work, so it says nothing about whether the clock moves during a tick.
+		// stopTicking already observed this callback and cleared clockProbe, so this does not double-count.
 		if (due > 0) this.clockProbe?.observe(now, Date.now());
 		this.observeBurst(now, pacer.gaps.at(-1) ?? 0, pacer.skipped);
 	}

@@ -2673,3 +2673,29 @@ test("DO counts chunks loaded by the tick that stops the loop", async t => {
 	assert.equal(bursts()[0].doubles[2], f.world.core.loadedChunks);
 });
 
+test("DO includes the stopping tick in clock samples", async t => {
+	let now = 100_000;
+	t.mock.method(Date, "now", () => now);
+	const f = fixture(t);
+	delete f.world.ensureCore;
+	delete f.world.startTicking;
+	f.world.env.GEN_OFFLOAD = "0";
+	f.world.setMeta("seed", "2026");
+	f.world.setMeta("generator", String(Generator.Flat));
+	t.after(() => f.world.stopTicking());
+	assert.equal((await f.join("dev:player")).status, 101);
+	f.world.sockets.get(1).dispatchEvent(new Event("close"));
+	assert.equal(f.world.metrics().ticking, true);
+
+	let executed = 0;
+	for (let i = 0; i < 120 && f.world.metrics().ticking; i++) {
+		now += 50;
+		const before = f.world.metrics().ticksRun;
+		f.world.onTimer();
+		if (f.world.metrics().ticksRun > before) executed++;
+	}
+	assert.equal(f.world.metrics().ticking, false);
+	assert.ok(executed > 0);
+	assert.equal(f.world.metrics().clock.samples, executed);
+});
+
