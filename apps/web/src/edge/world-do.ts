@@ -5,7 +5,7 @@ import {
 } from "../shared/close-codes.ts";
 import { RegionCodec } from "../shared/region-codec.ts";
 import { DEFAULT_GENERATOR, type DirtyChunk, Generator, parseWeather, type PlayerSkin, ServerCore } from "../shared/server-core.ts";
-import { summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
+import { ClockProbe, summarize, TICK_MS, TickPacer } from "../shared/tick-pacer.ts";
 import { GenerationDispatcher, type GenerationStats } from "../shared/gen-dispatch.ts";
 import { burstDataPoint, type GenerationMode, worldDataPoint } from "./analytics.ts";
 import {
@@ -63,11 +63,14 @@ export interface WorldMetrics {
 	storedChunks: number;
 	wasmMemoryBytes: number;
 	ticksRun: number;
+	/** Ticks dropped because the loop fell too far behind. Does not show lag when the clock is `frozen` (issue #25). */
 	ticksSkipped: number;
 	/** Achieved ticks per second over the sampled window. */
 	tps: number;
-	/** Wall-clock gap between timer callbacks. */
+	/** Wall-clock gap between timer callbacks. Does not show lag when the clock is `frozen` (issue #25). */
 	timerGap: ReturnType<typeof summarize>;
+	/** Whether `Date.now()` advanced during tick work. `frozen` means timerGap and ticksSkipped do not show lag (issue #25). */
+	clock: { state: "advancing" | "frozen" | "unknown"; samples: number; advanced: number };
 }
 
 interface RoleRefreshes {
@@ -132,8 +135,9 @@ export class WorldDO extends DurableObject<Env> {
 	private nextClient = 1;
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private pacer: TickPacer | null = null;
+	private clockProbe: ClockProbe | null = null;
 	private idleTicks = 0;
-	private lastMetrics: Pick<WorldMetrics, "ticksRun" | "ticksSkipped" | "tps" | "timerGap"> | null = null;
+	private lastMetrics: Pick<WorldMetrics, "ticksRun" | "ticksSkipped" | "tps" | "timerGap" | "clock"> | null = null;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -842,6 +846,7 @@ export class WorldDO extends DurableObject<Env> {
 		this.lastAccessCheck = Date.now();
 		this.lastMetricsWrite = Date.now();
 		this.pacer = new TickPacer(Date.now());
+		this.clockProbe = new ClockProbe();
 		this.bursts = new BurstTracker(this.core?.loadedChunks ?? 0, 0);
 		this.timer = setInterval(() => this.onTimer(), TICK_MS);
 	}
@@ -856,6 +861,7 @@ export class WorldDO extends DurableObject<Env> {
 		const pacer = this.pacer;
 		if (pacer && this.stepping) this.observeBurst(Date.now(), pacer.gaps.at(-1) ?? 0, pacer.skipped);
 		this.pacer = null;
+		this.clockProbe = null;
 		// Record a load that was still in progress when the loop stopped.
 		const burst = this.bursts?.flush();
 		this.bursts = null;
@@ -873,6 +879,8 @@ export class WorldDO extends DurableObject<Env> {
 		} finally {
 			this.stepping = false;
 		}
+		// due === 0 did no work, so it says nothing about whether the clock moves during a tick.
+		if (due > 0) this.clockProbe?.observe(now, Date.now());
 		this.observeBurst(now, pacer.gaps.at(-1) ?? 0, pacer.skipped);
 	}
 
@@ -1082,14 +1090,21 @@ export class WorldDO extends DurableObject<Env> {
 		}
 	}
 
-	private loopMetrics(): Pick<WorldMetrics, "ticksRun" | "ticksSkipped" | "tps" | "timerGap"> {
+	private loopMetrics(): Pick<WorldMetrics, "ticksRun" | "ticksSkipped" | "tps" | "timerGap" | "clock"> {
 		const pacer = this.pacer;
-		if (!pacer) return this.lastMetrics ?? { ticksRun: 0, ticksSkipped: 0, tps: 0, timerGap: summarize([]) };
+		if (!pacer) {
+			return this.lastMetrics ?? {
+				ticksRun: 0, ticksSkipped: 0, tps: 0, timerGap: summarize([]),
+				clock: { state: "unknown", samples: 0, advanced: 0 },
+			};
+		}
+		const probe = this.clockProbe;
 		return {
 			ticksRun: pacer.ticksRun,
 			ticksSkipped: pacer.skipped,
 			tps: pacer.measuredTps,
 			timerGap: summarize(pacer.gaps),
+			clock: { state: probe?.state ?? "unknown", samples: probe?.samples ?? 0, advanced: probe?.advanced ?? 0 },
 		};
 	}
 

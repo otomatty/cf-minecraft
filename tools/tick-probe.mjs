@@ -17,6 +17,8 @@
 //
 // The client-side rate is derived from TimeUpdate packets (one per 20 ticks):
 // game ticks advanced divided by wall-clock time between first and last.
+// When `clock.state` is "frozen", measure ignores ticksSkipped and judges by
+// client-side TPS only (issue #25). Servers without `clock` are judged as before.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -239,8 +241,12 @@ async function measure() {
 		};
 	});
 	console.log(JSON.stringify({ mode, world, players, seconds, view, perPlayer, server }, null, 2));
+	if (server.clock?.state === "frozen") {
+		console.log("server clock is frozen during work (production Workers): timerGap and ticksSkipped do not show lag; judged by client-side TPS only (issue #25)");
+	}
 	const bad = perPlayer.filter((p) => Math.abs(p.tps - 20) > 0.2 || p.closed);
-	if (bad.length > 0 || server.ticksSkipped > 0) {
+	// A missing clock is an older server: keep judging ticksSkipped.
+	if (bad.length > 0 || (server.clock?.state !== "frozen" && server.ticksSkipped > 0)) {
 		console.error("FAIL: tick rate off target, ticks skipped, or a connection dropped");
 		process.exit(1);
 	}
