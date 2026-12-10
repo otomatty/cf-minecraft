@@ -15,7 +15,7 @@ export const villagerClothingAssets = [...villagerProfessionAssets, ...villagerB
 export const babyVillagerBiomeAssets = villagerBiomes.map(name => `villager/baby/biome_${name}` as const);
 export const babyVillagerAssets = ["villager/baby", ...babyVillagerBiomeAssets] as const;
 
-export const entityAssetKeys = [...entityNames, "sheep/sheared", "player/slim", ...villagerClothingAssets, ...babyVillagerAssets] as const;
+export const entityAssetKeys = [...entityNames, "sheep/sheared", "sheep/baby", "player/slim", ...villagerClothingAssets, ...babyVillagerAssets] as const;
 export type EntityAssetKey = typeof entityAssetKeys[number];
 
 const armorMaterials = ["leather", "copper", "iron", "gold", "diamond"] as const;
@@ -101,7 +101,13 @@ export const entityPoses: Readonly<Record<EntityName, Pose>> = {
 
 export const skeletonBow = { bone: "rightItem", texture: "bow", grip: [5.5, 6.5], rotation: [28, 24, 0] as Vec3 } as const;
 
-const fleeceColors = [[255, 255, 255], [155, 156, 160], [148, 108, 82], [81, 82, 90]] as const;
+// Index = WoolColor. Each value is the mean of the official wool block image divided by the white wool mean, times 255.
+export const fleeceColors = [
+	[255, 255, 255], [68, 74, 77], [125, 77, 44], [22, 23, 28],
+	[255, 127, 21], [207, 74, 194], [63, 189, 234], [255, 214, 43],
+	[122, 200, 28], [255, 153, 186], [155, 153, 145], [23, 149, 157],
+	[133, 46, 186], [58, 62, 170], [93, 118, 30], [176, 42, 37],
+] as const;
 
 export function sheepPixels(source: Uint8Array, woolColor: number): Uint8Array {
 	const color = fleeceColors[woolColor] ?? fleeceColors[0];

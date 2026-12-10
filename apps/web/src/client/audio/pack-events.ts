@@ -52,6 +52,7 @@ const effects = {
 	villagerYes: "mob.villager.yes",
 	toolBreak: "random.break",
 	shear: "mob.sheep.shear",
+	dye: "sign.dye.use",
 	click: "random.click",
 	fallBig: "damage.fallbig",
 	fallSmall: "damage.fallsmall",

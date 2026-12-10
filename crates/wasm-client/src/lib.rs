@@ -558,13 +558,22 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
                 mob.baby = baby;
             }
         }
-        S2C::VillagerHearts { id } => {
-            if let Some(mob) = st.mobs.get(&id).filter(|mob| mob.kind == MobKind::Villager) {
+        S2C::MobHearts { id } => {
+            if let Some(mob) = st
+                .mobs
+                .get(&id)
+                .filter(|mob| matches!(mob.kind, MobKind::Villager | MobKind::Sheep))
+            {
                 st.villager_hearts
                     .push_back(VillagerHearts { id, pos: mob.pos });
             }
         }
-        S2C::SheepAppearance { id, color, sheared } => {
+        S2C::SheepAppearance {
+            id,
+            color,
+            sheared,
+            baby,
+        } => {
             if let Some(mob) = st
                 .mobs
                 .get_mut(&id)
@@ -572,6 +581,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             {
                 mob.wool_color = color;
                 mob.sheared = sheared;
+                mob.baby = baby;
             }
         }
         S2C::Explosion { center } => {
@@ -619,7 +629,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
         S2C::PlayerRemove { id } => {
             st.players.remove(&id);
         }
-        S2C::DigProgress { .. } | S2C::ToolBreak | S2C::Shear => {}
+        S2C::DigProgress { .. } | S2C::ToolBreak | S2C::Shear | S2C::Dye => {}
         S2C::EntityRemove { id } => {
             st.entities.remove(&id);
             st.mobs.remove(&id);
@@ -2476,7 +2486,7 @@ mod tests {
             assert_eq!(state().out[67], u8::from(baby));
         }
 
-        receive(S2C::VillagerHearts { id: 20 }, 0x25);
+        receive(S2C::MobHearts { id: 20 }, 0x25);
         receive(
             S2C::MobMove {
                 id: 20,
@@ -2487,8 +2497,8 @@ mod tests {
             },
             0x0e,
         );
-        receive(S2C::VillagerHearts { id: 20 }, 0x25);
-        receive(S2C::VillagerHearts { id: 99 }, 0x25);
+        receive(S2C::MobHearts { id: 20 }, 0x25);
+        receive(S2C::MobHearts { id: 99 }, 0x25);
         receive(S2C::EntityRemove { id: 20 }, 0x0a);
         for x in [1.5, 4.5] {
             assert_eq!(client_take_villager_hearts(), 28);

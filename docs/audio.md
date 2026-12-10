@@ -62,6 +62,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | 卵が割れる音 | `block.turtle_egg.break` |
 | 導火音・爆発 | `random.fuse`、`random.explode` |
 | 道具の破損・毛刈り | `random.break`、`mob.sheep.shear` |
+| 羊を染めたとき（`Dye`、染めたプレイヤーだけに届く） | `sign.dye.use`（パックに無いときは短い布をこする音を合成） |
 | 防具の装着・取り外し | 装着・交換には `armor.equip_leather`、`armor.equip_copper`、`armor.equip_iron`、`armor.equip_gold`、`armor.equip_diamond` を素材に応じて使用。取り外しは `armor.equip_generic`。 |
 | クリック | `random.click` |
 | 雨のループ | `ambient.weather.rain` |
@@ -69,6 +70,7 @@ FADPCM の形式の出典は vgmstream（ISC ライセンス）です。[vgmstre
 | ゲームの音 | きっかけ・条件 | パックのイベント | パックに音が無いとき |
 | --- | --- | --- | --- |
 | 村人の繁殖 | 成立したときに両親それぞれの位置で鳴らす。 | `mob.villager.yes` | 発音なし |
+| 羊のハート | 小麦を受け取ったときと繁殖が成立したとき、その羊の位置で鳴らす（`MobHearts` の対象が羊のとき）。村人は `mob.villager.yes` のまま。 | `mob.sheep.say` | 羊の声を合成 |
 | ジャンプ | 自分のジャンプで接地から離れたとき、離れる前の足元の素材で鳴らす。倍率 0.5。 | `jump.<素材>` | 同じ素材の足音を合成 |
 | 着地 | 空中の最高点から 1.0 ブロック以上下がって接地したとき、着地点の素材で鳴らす。倍率 0.7。 | `land.<素材>` | 同じ素材の足音を合成 |
 | 落下ダメージ | 高さの差が 3.0 ブロック以上の着地から 400 ms 以内の体力低下。減少が 4 以上なら大、4 未満なら小。 | `damage.fallbig`、`damage.fallsmall` | 通常の被弾音を合成 |

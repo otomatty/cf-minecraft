@@ -1482,6 +1482,38 @@ mod crafting_tests {
     }
 
     #[test]
+    fn any_wool_is_redyed_by_any_other_color_but_not_by_its_own() {
+        let get = |name: &str| stack(items::by_name(name).unwrap(), 1);
+        let mut inv = Inventory {
+            screen: Screen::None,
+            crafting: [get("red_wool"), None, None, get("blue_dye")],
+            ..Default::default()
+        };
+        inv.click(40, 0, false).unwrap();
+        assert_eq!(inv.cursor.take(), get("blue_wool"));
+        inv.crafting = [get("blue_wool"), None, get("white_dye"), None];
+        inv.click(40, 0, false).unwrap();
+        assert_eq!(inv.cursor.take(), get("white_wool"));
+        let colors = protocol::WoolColor::ALL.map(|color| color.name());
+        for wool in colors {
+            for dye in colors {
+                inv.screen = Screen::None;
+                inv.crafting = [
+                    get(&format!("{wool}_wool")),
+                    get(&format!("{dye}_dye")),
+                    None,
+                    None,
+                ];
+                if wool == dye {
+                    assert_eq!(inv.result(), None, "{wool}");
+                } else {
+                    assert_eq!(inv.result(), get(&format!("{dye}_wool")), "{wool}+{dye}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn colored_blocks_craft_in_the_required_grids() {
         let get = |name: &str, count| stack(items::by_name(name).unwrap(), count);
         let white_wool = get("white_wool", 1);

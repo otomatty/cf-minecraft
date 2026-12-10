@@ -2,6 +2,22 @@
 planks = ["oak_planks", "spruce_planks", "birch_planks", "jungle_planks", "acacia_planks", "dark_oak_planks", "cherry_planks", "mangrove_planks", "pale_oak_planks"]
 logs = ["oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "cherry_log", "mangrove_log", "pale_oak_log"]
 leaves = ["oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves", "cherry_leaves", "mangrove_leaves", "pale_oak_leaves"]
+wool_except_white = ["gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_gray = ["white_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_brown = ["white_wool", "gray_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_black = ["white_wool", "gray_wool", "brown_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_orange = ["white_wool", "gray_wool", "brown_wool", "black_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_magenta = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_light_blue = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_yellow = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_lime = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_pink = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_light_gray = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_cyan = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "purple_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_purple = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "blue_wool", "green_wool", "red_wool"]
+wool_except_blue = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "green_wool", "red_wool"]
+wool_except_green = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "red_wool"]
+wool_except_red = ["white_wool", "gray_wool", "brown_wool", "black_wool", "orange_wool", "magenta_wool", "light_blue_wool", "yellow_wool", "lime_wool", "pink_wool", "light_gray_wool", "cyan_wool", "purple_wool", "blue_wool", "green_wool"]
 
 # Original small-grid recipes. File order is matching priority.
 [[recipes]]
@@ -647,64 +663,68 @@ ingredients = ["purple_dye", "pink_dye"]
 result = { item = "magenta_dye", count = 2 }
 
 [[recipes]]
-ingredients = ["white_wool", "orange_dye"]
-result = { item = "orange_wool", count = 1 }
+ingredients = ["#wool_except_white", "white_dye"]
+result = { item = "white_wool", count = 1 }
 
 [[recipes]]
-ingredients = ["white_wool", "magenta_dye"]
-result = { item = "magenta_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "light_blue_dye"]
-result = { item = "light_blue_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "yellow_dye"]
-result = { item = "yellow_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "lime_dye"]
-result = { item = "lime_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "pink_dye"]
-result = { item = "pink_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "gray_dye"]
+ingredients = ["#wool_except_gray", "gray_dye"]
 result = { item = "gray_wool", count = 1 }
 
 [[recipes]]
-ingredients = ["white_wool", "light_gray_dye"]
-result = { item = "light_gray_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "cyan_dye"]
-result = { item = "cyan_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "purple_dye"]
-result = { item = "purple_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "blue_dye"]
-result = { item = "blue_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "brown_dye"]
+ingredients = ["#wool_except_brown", "brown_dye"]
 result = { item = "brown_wool", count = 1 }
 
 [[recipes]]
-ingredients = ["white_wool", "green_dye"]
+ingredients = ["#wool_except_black", "black_dye"]
+result = { item = "black_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_orange", "orange_dye"]
+result = { item = "orange_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_magenta", "magenta_dye"]
+result = { item = "magenta_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_light_blue", "light_blue_dye"]
+result = { item = "light_blue_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_yellow", "yellow_dye"]
+result = { item = "yellow_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_lime", "lime_dye"]
+result = { item = "lime_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_pink", "pink_dye"]
+result = { item = "pink_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_light_gray", "light_gray_dye"]
+result = { item = "light_gray_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_cyan", "cyan_dye"]
+result = { item = "cyan_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_purple", "purple_dye"]
+result = { item = "purple_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_blue", "blue_dye"]
+result = { item = "blue_wool", count = 1 }
+
+[[recipes]]
+ingredients = ["#wool_except_green", "green_dye"]
 result = { item = "green_wool", count = 1 }
 
 [[recipes]]
-ingredients = ["white_wool", "red_dye"]
+ingredients = ["#wool_except_red", "red_dye"]
 result = { item = "red_wool", count = 1 }
-
-[[recipes]]
-ingredients = ["white_wool", "black_dye"]
-result = { item = "black_wool", count = 1 }
 
 [[recipes]]
 pattern = ["XXX", "XDX", "XXX"]

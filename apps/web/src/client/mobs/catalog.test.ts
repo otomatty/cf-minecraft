@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { babyVillagerBiomeAssets, entityAssetKeys, entityNames, entityPoses, playerArmorCubes, skeletonBow, villagerClothingAssets } from "./catalog.ts";
+import { babyVillagerBiomeAssets, entityAssetKeys, entityNames, entityPoses, fleeceColors, playerArmorCubes, sheepPixels, skeletonBow, villagerClothingAssets } from "./catalog.ts";
 import { prepareEntityModels } from "../entities.ts";
 import { cubeFaces, geometryDefinitions, resolveGeometry, type MobCube } from "./model.ts";
 import { decodedFixturePack } from "../../../test/texture-pack-fixture.mjs";
@@ -43,7 +43,7 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.equal(fixture.entities.size, entityAssetKeys.length);
 	assert.equal(fixture.entities.has("unknown" as never), false);
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
-		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32,
+		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 32 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32,
 			64 * 64, 32 * 32, 64 * 64, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64),
 			...babyVillagerBiomeAssets.map(() => 32 * 32)].map(area => area * 4));
 });
@@ -173,4 +173,16 @@ test("legacy inheritance retains base and added cubes and rejects a missing or c
 		{ "geometry.child:geometry.base": { bones } },
 		{ "geometry.child:geometry.base": { bones }, "geometry.base:geometry.child": { bones } },
 	]) assert.equal(resolveGeometry("geometry.child", geometryDefinitions(model), texture), undefined);
+});
+
+test("sixteen fleece colors follow the wool color numbering and dye the mask", () => {
+	assert.equal(fleeceColors.length, 16);
+	assert.deepEqual(fleeceColors[0], [255, 255, 255]);
+	assert.deepEqual(fleeceColors[15], [176, 42, 37]);
+	const source = Uint8Array.of(200, 100, 50, 255, 200, 100, 50, 1, 9, 9, 9, 0);
+	const red = sheepPixels(source, 15);
+	assert.deepEqual([...red.subarray(0, 4)], [Math.round(200 * 176 / 255), Math.round(100 * 42 / 255), Math.round(50 * 37 / 255), 255]);
+	assert.ok(Math.abs(red[4] - 200) <= 1 && red[7] === 255);
+	assert.deepEqual([...red.subarray(8)], [9, 9, 9, 0]);
+	assert.deepEqual([...sheepPixels(source, 99).subarray(0, 4)], [200, 100, 50, 255]);
 });

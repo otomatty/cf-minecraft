@@ -19,6 +19,7 @@ const VILLAGER: u8 = 4;
 const TRADING_VILLAGER: u8 = 5;
 const VILLAGE_RESIDENT: u8 = 6;
 const BREEDING_VILLAGER: u8 = 7;
+const BREEDING_SHEEP: u8 = 8;
 const MIN_RECORD_BYTES: usize = 1 + 2 + 1 + 6 * 8 + 2 * 4;
 
 pub(super) enum SavedEntity<M = Mob, I = Entity> {
@@ -66,11 +67,11 @@ pub(super) fn read_saved_entities(
     for _ in 0..count {
         entities.push(match r.u8()? {
             tag @ (ANIMAL | SHEEP | VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT
-            | BREEDING_VILLAGER) => {
+            | BREEDING_VILLAGER | BREEDING_SHEEP) => {
                 let mut mob = Mob::read_saved(
                     chunk,
                     r,
-                    tag == SHEEP,
+                    matches!(tag, SHEEP | BREEDING_SHEEP),
                     matches!(
                         tag,
                         VILLAGER | TRADING_VILLAGER | VILLAGE_RESIDENT | BREEDING_VILLAGER
@@ -81,6 +82,8 @@ pub(super) fn read_saved_entities(
                     mob.read_village_plaza(r)?;
                 } else if tag == BREEDING_VILLAGER {
                     mob.read_breeding(r)?;
+                } else if tag == BREEDING_SHEEP {
+                    mob.read_sheep_breeding(r)?;
                 }
                 SavedEntity::Animal(mob)
             }
@@ -148,6 +151,7 @@ impl Server {
             match entity {
                 SavedEntity::Animal(mob) => {
                     w.u8(match mob.kind {
+                        MobKind::Sheep if mob.has_sheep_state() => BREEDING_SHEEP,
                         MobKind::Sheep => SHEEP,
                         MobKind::Villager if mob.has_breeding_state() => BREEDING_VILLAGER,
                         MobKind::Villager if mob.village_plaza().is_some() => VILLAGE_RESIDENT,
@@ -260,6 +264,35 @@ mod tests {
         );
         source.tick_mobs();
         assert_eq!(source.mobs[&2].wool_ticks, 1378);
+    }
+
+    #[test]
+    fn saved_sheep_round_trips_all_sixteen_colors_and_rejects_unknown_ones() {
+        for color in WoolColor::ALL {
+            let mut source = server();
+            source.spawn_mob(MobKind::Sheep, [2.5, 4.0, 3.5]);
+            source.mobs.get_mut(&1).unwrap().wool_color = color;
+            source.unload_far_chunks();
+            let (cx, cz, bytes) = source.take_dirty().unwrap();
+            assert!(source.load_chunk(cx, cz, &bytes));
+            assert_eq!(source.mobs[&2].wool_color, color);
+        }
+        let mut w = Writer::new();
+        w.varint(1);
+        w.u8(SHEEP);
+        w.u8(MobKind::Sheep.wire_id());
+        for value in [2.5, 4.0, 3.5, 0.0, 0.0, 0.0] {
+            w.f64(value);
+        }
+        w.f32(90.0);
+        w.u8(8);
+        w.i32(42);
+        w.u8(1);
+        w.u16(0);
+        w.u8(16);
+        w.u16(0);
+        let bytes = w.finish();
+        assert!(read_saved_entities((0, 0), &mut Reader::new(&bytes)).is_err());
     }
 
     #[test]

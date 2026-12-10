@@ -761,7 +761,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	const missingArt = packArtDimensions.size - pack.art.size;
-	const missing = `この版のパックに無い素材が ${25 + missingArt + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${26 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -865,6 +865,21 @@ test("baby villager art uses the baby geometry and matching clothing dimensions"
 		}
 	}
 	assert.ok(missingEntityArt(pack).includes("villager/baby"));
+});
+
+test("lamb art reads the sheep baby geometry and texture, and its absence is reported", async () => {
+	const entries = fixtureEntityEntries().filter(([path]) => path.includes("sheep") || path.includes("sheared"))
+		.map(([path, data]) => ["sample/" + path, data] as const);
+	const pack = await importTexturePack(await file([...testEntries, ...entries]), blocksOnly(["stone"]), undefined,
+		async () => tile, decodeFixtureArt);
+	const lamb = pack.entities.get("sheep/baby")!;
+	assert.deepEqual([lamb.texture.width, lamb.texture.height, lamb.uvWidth, lamb.uvHeight], [32, 32, 32, 32]);
+	assert.deepEqual(lamb.bones.find(bone => bone.name === "head")?.cubes?.[0].size, [5, 5, 5]);
+	assert.ok(!missingEntityArt(pack).includes("sheep") && !missingEntityArt(pack).includes("sheep/baby"));
+	const old = await importTexturePack(await file([...testEntries, ...entries.filter(([path]) => !path.includes("baby"))]),
+		blocksOnly(["stone"]), undefined, async () => tile, decodeFixtureArt);
+	assert.ok(old.entities.has("sheep") && !old.entities.has("sheep/baby"));
+	assert.ok(missingEntityArt(old).includes("sheep/baby"));
 });
 
 test("installed packs from before the new effects and baby villagers report the additional assets", async () => {

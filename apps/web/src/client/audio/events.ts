@@ -25,7 +25,7 @@ export const armorMaterials = { leather: "leather", copper: "copper", iron: "iro
 type ArmorMaterial = typeof armorMaterials[keyof typeof armorMaterials] | "generic";
 export type AmbientSound = { kind: "lavaPop" | "lavaAmbient" | "waterAmbient" | "fire" | "cave" };
 export type SynthesizedSound = BlockSound | MobSound | { kind: "armorEquip"; material: ArmorMaterial } | {
-	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "swordSwing" | "click";
+	kind: "playerHurt" | "eat" | "death" | "pickup" | "arrowShoot" | "arrowStick" | "arrowHit" | "eggThrow" | "eggBreak" | "fuse" | "explosion" | "toolBreak" | "shear" | "dye" | "swordSwing" | "click";
 } | {
 	kind: "fallBig" | "fallSmall" | "splash" | "chestOpen" | "chestClose";
 } | {

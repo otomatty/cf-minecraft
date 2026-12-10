@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fleeceColors, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -30,8 +30,10 @@ const mobHitboxes = [
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 const babyVillagerHitbox = { width: 0.4, height: 0.95 };
+const lambHitbox = { width: 0.45, height: 0.85 };
 
 function mobHitbox({ kind, baby }: { kind: MobKind; baby?: boolean }) {
+	if (baby && kind === 3) return lambHitbox;
 	return kind === 10 && baby ? babyVillagerHitbox : mobHitboxes[kind];
 }
 
@@ -399,7 +401,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		}
 		const layer = skins.length;
 		if (name === "sheep") {
-			const count = key === "sheep/sheared" ? 1 : 4;
+			const count = key === "sheep/sheared" ? 1 : fleeceColors.length;
 			for (let color = 0; color < count; color++) {
 				skins.push({ ...asset.texture, pixels: sheepPixels(asset.texture.pixels, color) });
 			}
@@ -413,6 +415,10 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 	const babyVillager = assets.has("villager/baby") || adultVillager.marker
 		? compile("villager", babyVillagerHitbox, "villager/baby")
 		: { ...adultVillager, scale: adultVillager.scale * 0.5, headScale: 1.4 };
+	const adultSheep = mobs[3];
+	const lamb = assets.has("sheep/baby") || adultSheep.marker
+		? compile("sheep", lambHitbox, "sheep/baby")
+		: { ...adultSheep, scale: adultSheep.scale * 0.5, headScale: 1.4 };
 	const clothingLayer = (key: string, baseKey = "villager") => {
 		const texture = assets.get(key)?.texture;
 		const base = assets.get(baseKey)?.texture;
@@ -449,7 +455,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
 	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy,
-		shearedSheep, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
+		shearedSheep, lamb, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
 }
 
 export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>, skin: PlayerSkin, customLayer?: SkinLayer) {
@@ -471,6 +477,10 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		if (mob.kind === 10 && mob.baby) {
 			const model = models.babyVillager;
 			return { model, layer: model.layer, overlays: [models.babyVillagerBiomes[mob.villagerBiome ?? 0]] };
+		}
+		if (mob.kind === 3 && mob.baby) {
+			const model = models.lamb;
+			return { model, overlays: [], layer: model.layer + (model.layer ? mob.woolColor ?? 0 : 0) };
 		}
 		const model = mob.kind === 3 && mob.sheared ? models.shearedSheep : models.mobs[mob.kind];
 		const overlays = mob.kind === 10 ? [models.villagerBiomes[mob.villagerBiome ?? 0]] : [];

@@ -845,13 +845,19 @@ test("WASM mob records track hurt, yaw and previous position and clear on remova
 	assert.equal(core.packet(burning), -1);
 
 	assert.equal(core.packet(packet(S2C.MobSpawn, position, 90, 3)), S2C.MobSpawn);
-	const appearance = Uint8Array.of(S2C.SheepAppearance, ...entityPacket.subarray(1), 2, 1);
+	const appearance = Uint8Array.of(S2C.SheepAppearance, ...entityPacket.subarray(1), 2, 1, 0);
 	assert.equal(core.packet(appearance), S2C.SheepAppearance);
 	assert.equal(core.mobs[0].woolColor, 2);
 	assert.equal(core.mobs[0].sheared, true);
 	appearance[6] = 0;
 	assert.equal(core.packet(appearance), S2C.SheepAppearance);
 	assert.equal(core.mobs[0].sheared, false);
+	assert.equal(core.mobs[0].baby, false);
+	appearance[5] = 15;
+	appearance[7] = 1;
+	assert.equal(core.packet(appearance), S2C.SheepAppearance);
+	assert.equal(core.mobs[0].woolColor, 15);
+	assert.equal(core.mobs[0].baby, true);
 	assert.equal(core.packet(packet(S2C.MobSpawn, position, 90, 10)), S2C.MobSpawn);
 	const clothing = Uint8Array.of(S2C.VillagerAppearance, ...entityPacket.subarray(1), 1, 6, 0);
 	assert.equal(core.packet(clothing), S2C.VillagerAppearance);
@@ -1181,4 +1187,45 @@ test("legacy bind rotation lays the torso down while child legs retain their mod
 	assert.equal(Math.min(...component(torso, 1)), 4 / 16);
 	assert.equal(Math.max(...component(leg, 1)), 4 / 16);
 	assert.equal(Math.min(...component(leg, 1)), 0);
+});
+
+test("lambs use their own model, hitbox and a dyed layer for each of the 16 colors", () => {
+	const lamb: RenderMob = { kind: 3, baby: true, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
+	const adult = mobVertices([{ ...lamb, baby: false }], lamb.position, 0);
+	const white = mobVertices([lamb], lamb.position, 0);
+	assert.equal(white.length, 6 * boxFloats);
+	assert.notEqual(white.length, adult.length);
+	const skin = fixture.entities.get("sheep/baby")!.texture;
+	const at = (x: number, y: number) => (y * 32 + x) * 4;
+	const face = at(6, 6), fleece = at(10, 20);
+	assert.equal(skin.pixels[face + 3], 1);
+	assert.equal(skin.pixels[fleece + 3], 255);
+	const layers = new Set<number>();
+	for (let woolColor = 0; woolColor < 16; woolColor++) {
+		const colored = mobVertices([{ ...lamb, woolColor: woolColor as RenderMob["woolColor"] }], lamb.position, 0);
+		assert.equal(colored.length, white.length);
+		layers.add(colored[6]);
+		const pixels = models.skins[colored[6]].pixels;
+		if (woolColor === 15) {
+			assert.deepEqual([...pixels.subarray(fleece, fleece + 3)], [Math.round(248 * 176 / 255), Math.round(248 * 42 / 255), Math.round(248 * 37 / 255)]);
+		}
+		assert.ok([0, 1, 2].every(channel => Math.abs(pixels[face + channel] - skin.pixels[face + channel]) <= 2));
+	}
+	assert.equal(layers.size, 16);
+	// A lamb cannot be sheared, so the flag changes nothing.
+	assert.deepEqual(mobVertices([{ ...lamb, sheared: true }], lamb.position, 0), white);
+	assert.deepEqual(aimedMob([0, 0.8, 0], [0, 0, 1], [{ id: 1, kind: 3, baby: true, position: [0, 0, 2] }], 5), { id: 1, distance: 1.775 });
+	assert.equal(aimedMob([0, 0.86, 0], [0, 0, 1], [{ id: 1, kind: 3, baby: true, position: [0, 0, 2] }], 5), null);
+	assert.equal(aimedMob([0.23, 0.5, 0], [0, 0, 1], [{ id: 1, kind: 3, baby: true, position: [0, 0, 2] }], 5), null);
+});
+
+test("a legacy pack halves the adult sheep and enlarges its head for lambs", () => {
+	const legacy = prepareEntityModels(new Map([["sheep", fixture.entities.get("sheep")!]]));
+	const mob: RenderMob = { kind: 3, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3], woolColor: 15 };
+	const adult = renderMobVertices(legacy, [mob], mob.position, 0);
+	const child = renderMobVertices(legacy, [{ ...mob, baby: true }], mob.position, 0);
+	assert.equal(child.length, adult.length);
+	assert.equal(child[6], adult[6]);
+	assert.equal(legacy.lamb.scale, legacy.mobs[3].scale * 0.5);
+	assert.equal(legacy.lamb.headScale, 1.4);
 });
