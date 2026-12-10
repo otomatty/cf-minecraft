@@ -8,6 +8,7 @@ pub use protocol::MobKind;
 use protocol::{DeathCause, WoolColor, S2C};
 use world::{blocks, items, smelting, Fnv64, World, HEIGHT, MIN_Y};
 
+mod sheep;
 mod villager;
 pub(crate) use villager::{OpenedDoor, WorkplaceClaim};
 
@@ -327,6 +328,7 @@ pub struct Mob {
     pub(super) wool_ticks: u16,
     hostile: Option<Hostile>,
     villager: Option<villager::Villager>,
+    sheep: sheep::SheepState,
     /// Visual flame. Derived each tick from sunlight and lava, so it is not hashed or saved.
     burning: bool,
 }
@@ -357,6 +359,7 @@ impl Mob {
                 ..Hostile::default()
             }),
             villager: (kind == MobKind::Villager).then(|| villager::Villager::new(pos)),
+            sheep: sheep::SheepState::default(),
             burning: false,
         }
     }
@@ -364,6 +367,8 @@ impl Mob {
     fn spec(&self) -> &'static MobSpec {
         if self.is_baby_villager() {
             &villager::CHILD_SPEC
+        } else if self.is_lamb() {
+            &sheep::LAMB_SPEC
         } else {
             spec(self.kind)
         }
@@ -411,6 +416,7 @@ impl Mob {
         if self.kind == MobKind::Sheep {
             w.u8(self.wool_color as u8);
             w.u16(self.wool_ticks);
+            self.sheep.write(w);
         }
         if let Some(villager) = &self.villager {
             villager.write(w);
@@ -511,7 +517,7 @@ impl Mob {
             id,
             color: self.wool_color,
             sheared: self.sheared(),
-            baby: false,
+            baby: self.is_lamb(),
         }
     }
 
@@ -1283,6 +1289,7 @@ impl Mob {
             h.u8(self.wool_color as u8);
             h.u8(u8::from(self.sheared()));
             h.bytes(&self.wool_ticks.to_be_bytes());
+            self.sheep.hash_into(h);
         }
         if let Some(villager) = &self.villager {
             villager.hash_into(h);
@@ -1944,7 +1951,12 @@ impl Server {
                 return;
             }
         }
+        if mob.kind == MobKind::Sheep && self.feed_sheep(player, id) {
+            return;
+        }
+        let mob = &self.mobs[&id];
         if mob.kind != MobKind::Sheep
+            || mob.is_lamb()
             || mob.sheared()
             || self.clients[&player]
                 .inventory
@@ -2321,6 +2333,7 @@ impl Server {
             }
         }
         self.prepare_villagers(night);
+        let sheep_targets = self.prepare_sheep();
         let mut hits = Vec::new();
         let mut player_deaths = Vec::new();
         let mut shots = Vec::new();
@@ -2359,6 +2372,9 @@ impl Server {
                 } else {
                     None
                 };
+            if let Some(&partner) = sheep_targets.get(&id) {
+                mob.steer_sheep(partner);
+            }
             let before = mob.pos();
             let before_fuse = mob.fuse_ticks();
             let damage = mob.tick(

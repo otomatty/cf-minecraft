@@ -378,15 +378,18 @@ pub(crate) struct OpenedDoor {
 impl Server {
     pub(crate) fn command_summon(&mut self, id: u32, args: &str) {
         let mut words = args.split_ascii_whitespace();
-        let baby = match (words.next(), words.next(), words.next()) {
-            (Some(kind), None, None) if kind.eq_ignore_ascii_case("villager") => false,
+        let (sheep, baby) = match (words.next(), words.next(), words.next()) {
+            (Some(kind), None, None) if kind.eq_ignore_ascii_case("villager") => (false, false),
+            (Some(kind), None, None) if kind.eq_ignore_ascii_case("sheep") => (true, false),
             (Some(kind), Some(age), None)
-                if kind.eq_ignore_ascii_case("villager") && age.eq_ignore_ascii_case("baby") =>
+                if (kind.eq_ignore_ascii_case("villager")
+                    || kind.eq_ignore_ascii_case("sheep"))
+                    && age.eq_ignore_ascii_case("baby") =>
             {
-                true
+                (kind.eq_ignore_ascii_case("sheep"), true)
             }
             _ => {
-                self.reply(id, "使い方: /summon villager [baby]");
+                self.reply(id, "使い方: /summon <villager|sheep> [baby]");
                 return;
             }
         };
@@ -398,11 +401,13 @@ impl Server {
             y,
             z + 2.0 * f64::from(cos(yaw)),
         ];
-        let spec = if baby {
-            &CHILD_SPEC
-        } else {
-            spec(MobKind::Villager)
+        let spec = match (sheep, baby) {
+            (false, true) => &CHILD_SPEC,
+            (false, false) => spec(MobKind::Villager),
+            (true, true) => &sheep::LAMB_SPEC,
+            (true, false) => spec(MobKind::Sheep),
         };
+        let name = if sheep { "羊" } else { "村人" };
         if client.health.vitals.dead
             || !(f64::from(MIN_Y)..f64::from(MIN_Y + HEIGHT - 1)).contains(&y)
             || pos[0].abs().max(pos[2].abs()) > 30_000_000.0
@@ -410,16 +415,22 @@ impl Server {
                 .is_clear(&mob_collisions(&self.world))
             || self.remaining_entity_ids() == 0
         {
-            self.reply(id, "村人を出現させる空間がありません");
+            self.reply(id, format!("{name}を出現させる空間がありません"));
             return;
         }
-        if baby {
+        if sheep {
+            self.summon_sheep(pos, baby);
+        } else if baby {
             self.spawn_child_villager(pos, pos, None);
-            self.reply(id, "子供の村人を出現させました");
         } else {
             self.spawn_mob(MobKind::Villager, pos);
-            self.reply(id, "村人を出現させました");
         }
+        let text = if baby {
+            format!("子供の{name}を出現させました")
+        } else {
+            format!("{name}を出現させました")
+        };
+        self.reply(id, text);
     }
 
     pub(super) fn prepare_villagers(&mut self, night: bool) {

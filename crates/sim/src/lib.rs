@@ -190,7 +190,7 @@ const OPERATOR_HELP: &[&str] = &[
     "/time add <1〜24000>: 時刻を進めます",
     "/weather <clear|rain> [秒数]: 天候を変えます",
     "/seed: シードを表示します",
-    "/summon villager: クリエイティブで村人を出現させます",
+    "/summon <villager|sheep> [baby]: 村人か羊を出現させます(baby で子供)",
 ];
 
 struct Client {
