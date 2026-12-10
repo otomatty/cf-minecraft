@@ -95,6 +95,9 @@ export function packSoundEvent(sound: Sound): string | null {
 		}
 		return blocks[sound.material][blockIndex[sound.kind]];
 	}
-	if ("mob" in sound) return mobs[mobNames[sound.mob]][mobIndex[sound.kind]];
+	if ("mob" in sound) {
+		const name = mobNames.at(sound.mob);
+		return name === undefined ? null : mobs[name][mobIndex[sound.kind]];
+	}
 	return effects[sound.kind];
 }

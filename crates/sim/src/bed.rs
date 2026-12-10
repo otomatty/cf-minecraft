@@ -746,7 +746,13 @@ mod tests {
         assert!(server.clients[&1].sleep.is_none());
 
         server.set_time(0, 13000);
-        for kind in [MobKind::Cow, MobKind::Squid, MobKind::Bat] {
+        for kind in [
+            MobKind::Cow,
+            MobKind::Squid,
+            MobKind::Bat,
+            MobKind::Mooshroom,
+            MobKind::GlowSquid,
+        ] {
             server.spawn_mob(kind, [foot[0] as f64 + 0.5, y as f64, foot[2] as f64 + 0.5]);
         }
         use_at(&mut server, 1, foot);
@@ -754,7 +760,15 @@ mod tests {
         assert_eq!(sleeping_flags(&mut server), [(1, true)]);
         server.wake(1);
 
-        for kind in [MobKind::Zombie, MobKind::Spider] {
+        for kind in [
+            MobKind::Zombie,
+            MobKind::Spider,
+            MobKind::Husk,
+            MobKind::Stray,
+            MobKind::Drowned,
+            MobKind::CaveSpider,
+            MobKind::ZombieVillager,
+        ] {
             server.spawn_mob(
                 kind,
                 [foot[0] as f64 + 0.5 + 8.0, y as f64, foot[2] as f64 + 0.5],

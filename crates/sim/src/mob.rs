@@ -9,6 +9,7 @@ use protocol::{DeathCause, WoolColor, S2C};
 use world::{blocks, items, smelting, Fnv64, World, HEIGHT, MIN_Y};
 
 mod sheep;
+mod variants;
 mod villager;
 pub(crate) use villager::{OpenedDoor, WorkplaceClaim};
 
@@ -35,21 +36,79 @@ struct MobSpec {
     loot: &'static [(u16, u8, u8)],
 }
 
+const COW_SPEC: MobSpec = MobSpec {
+    width: 0.9,
+    height: 1.3,
+    head_offset: 1.1,
+    health: 10,
+    walk_forward: 0.5,
+    flee_forward: 0.75,
+    chase_forward: None,
+    max_fall_speed: None,
+    takes_fall_damage: true,
+    burns_in_sunlight: false,
+    loot: items::COW_LOOT,
+};
+
+const ZOMBIE_SPEC: MobSpec = MobSpec {
+    width: 0.6,
+    height: 1.95,
+    head_offset: 1.74,
+    health: 20,
+    walk_forward: 0.5,
+    flee_forward: 0.0,
+    chase_forward: Some(0.6),
+    max_fall_speed: None,
+    takes_fall_damage: true,
+    burns_in_sunlight: true,
+    loot: items::ZOMBIE_LOOT,
+};
+
+const SKELETON_SPEC: MobSpec = MobSpec {
+    width: 0.6,
+    height: 1.99,
+    head_offset: 1.74,
+    health: 20,
+    walk_forward: 0.5,
+    flee_forward: 0.0,
+    chase_forward: Some(0.6),
+    max_fall_speed: None,
+    takes_fall_damage: true,
+    burns_in_sunlight: true,
+    loot: items::SKELETON_LOOT,
+};
+
+const SPIDER_SPEC: MobSpec = MobSpec {
+    width: 1.4,
+    height: 0.9,
+    head_offset: 0.6,
+    health: 16,
+    walk_forward: 0.625,
+    flee_forward: 0.0,
+    chase_forward: Some(0.75),
+    max_fall_speed: None,
+    takes_fall_damage: true,
+    burns_in_sunlight: false,
+    loot: items::SPIDER_LOOT,
+};
+
+const SQUID_SPEC: MobSpec = MobSpec {
+    width: 0.8,
+    height: 0.8,
+    head_offset: 0.4,
+    health: 10,
+    walk_forward: 0.0,
+    flee_forward: 0.0,
+    chase_forward: None,
+    max_fall_speed: None,
+    takes_fall_damage: false,
+    burns_in_sunlight: false,
+    loot: items::SQUID_LOOT,
+};
+
 const fn spec(kind: MobKind) -> &'static MobSpec {
     match kind {
-        MobKind::Cow => &MobSpec {
-            width: 0.9,
-            height: 1.3,
-            head_offset: 1.1,
-            health: 10,
-            walk_forward: 0.5,
-            flee_forward: 0.75,
-            chase_forward: None,
-            max_fall_speed: None,
-            takes_fall_damage: true,
-            burns_in_sunlight: false,
-            loot: items::COW_LOOT,
-        },
+        MobKind::Cow => &COW_SPEC,
         MobKind::Pig => &MobSpec {
             width: 0.9,
             height: 0.9,
@@ -89,32 +148,8 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             burns_in_sunlight: false,
             loot: items::SHEEP_LOOT,
         },
-        MobKind::Zombie => &MobSpec {
-            width: 0.6,
-            height: 1.95,
-            head_offset: 1.74,
-            health: 20,
-            walk_forward: 0.5,
-            flee_forward: 0.0,
-            chase_forward: Some(0.6),
-            max_fall_speed: None,
-            takes_fall_damage: true,
-            burns_in_sunlight: true,
-            loot: items::ZOMBIE_LOOT,
-        },
-        MobKind::Skeleton => &MobSpec {
-            width: 0.6,
-            height: 1.99,
-            head_offset: 1.74,
-            health: 20,
-            walk_forward: 0.5,
-            flee_forward: 0.0,
-            chase_forward: Some(0.6),
-            max_fall_speed: None,
-            takes_fall_damage: true,
-            burns_in_sunlight: true,
-            loot: items::SKELETON_LOOT,
-        },
+        MobKind::Zombie => &ZOMBIE_SPEC,
+        MobKind::Skeleton => &SKELETON_SPEC,
         MobKind::Creeper => &MobSpec {
             width: 0.6,
             height: 1.7,
@@ -128,32 +163,8 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             burns_in_sunlight: false,
             loot: items::CREEPER_LOOT,
         },
-        MobKind::Spider => &MobSpec {
-            width: 1.4,
-            height: 0.9,
-            head_offset: 0.6,
-            health: 16,
-            walk_forward: 0.625,
-            flee_forward: 0.0,
-            chase_forward: Some(0.75),
-            max_fall_speed: None,
-            takes_fall_damage: true,
-            burns_in_sunlight: false,
-            loot: items::SPIDER_LOOT,
-        },
-        MobKind::Squid => &MobSpec {
-            width: 0.8,
-            height: 0.8,
-            head_offset: 0.4,
-            health: 10,
-            walk_forward: 0.0,
-            flee_forward: 0.0,
-            chase_forward: None,
-            max_fall_speed: None,
-            takes_fall_damage: false,
-            burns_in_sunlight: false,
-            loot: items::SQUID_LOOT,
-        },
+        MobKind::Spider => &SPIDER_SPEC,
+        MobKind::Squid => &SQUID_SPEC,
         MobKind::Villager => &MobSpec {
             width: 0.6,
             height: 1.95,
@@ -179,6 +190,42 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             takes_fall_damage: false,
             burns_in_sunlight: false,
             loot: items::BAT_LOOT,
+        },
+        MobKind::Husk => &MobSpec {
+            health: 24,
+            burns_in_sunlight: false,
+            loot: items::HUSK_LOOT,
+            ..ZOMBIE_SPEC
+        },
+        MobKind::Stray => &MobSpec {
+            health: 16,
+            loot: items::STRAY_LOOT,
+            ..SKELETON_SPEC
+        },
+        MobKind::Drowned => &MobSpec {
+            loot: items::DROWNED_LOOT,
+            ..ZOMBIE_SPEC
+        },
+        MobKind::CaveSpider => &MobSpec {
+            width: 0.7,
+            height: 0.5,
+            head_offset: 0.35,
+            health: 12,
+            loot: items::CAVE_SPIDER_LOOT,
+            ..SPIDER_SPEC
+        },
+        MobKind::Mooshroom => &MobSpec {
+            loot: items::MOOSHROOM_LOOT,
+            ..COW_SPEC
+        },
+        MobKind::GlowSquid => &MobSpec {
+            loot: items::GLOW_SQUID_LOOT,
+            ..SQUID_SPEC
+        },
+        MobKind::ZombieVillager => &MobSpec {
+            chase_forward: Some(0.7),
+            loot: items::ZOMBIE_VILLAGER_LOOT,
+            ..ZOMBIE_SPEC
         },
     }
 }
@@ -354,7 +401,7 @@ impl Mob {
             wool_color: WoolColor::White,
             wool_ticks: 0,
             hostile: spec.chase_forward.map(|_| Hostile {
-                shot_ticks: (kind == MobKind::Skeleton).then_some(SKELETON_INITIAL_SHOT_TICKS),
+                shot_ticks: variants::is_skeleton(kind).then_some(SKELETON_INITIAL_SHOT_TICKS),
                 fuse: (kind == MobKind::Creeper).then_some(0),
                 ..Hostile::default()
             }),
@@ -384,7 +431,7 @@ impl Mob {
     }
 
     pub(super) fn is_animal(&self) -> bool {
-        HERD_KINDS.contains(&self.kind)
+        HERD_KINDS.contains(&self.kind) || self.kind == MobKind::Mooshroom
     }
 
     pub(super) fn is_persistent(&self) -> bool {
@@ -396,7 +443,7 @@ impl Mob {
     }
 
     pub(super) fn is_ambient(&self) -> bool {
-        matches!(self.kind, MobKind::Squid | MobKind::Bat)
+        variants::is_squid(self.kind) || self.kind == MobKind::Bat
     }
 
     pub(super) fn velocity(&self) -> [f64; 3] {
@@ -458,6 +505,7 @@ impl Mob {
             2 => MobKind::Chicken,
             3 => MobKind::Sheep,
             10 if has_villager => MobKind::Villager,
+            15 => MobKind::Mooshroom,
             _ => return Err(DecodeError),
         };
         let (pos, velocity) = read_motion(chunk, r)?;
@@ -608,7 +656,7 @@ impl Mob {
         }
         self.health = self.health.saturating_sub(damage);
         self.hurt_ticks = HURT_TICKS;
-        if self.kind == MobKind::Spider {
+        if variants::is_spider(self.kind) {
             self.hostile.as_mut().unwrap().spider_aggro_ticks = SPIDER_AGGRO_TICKS;
         }
         true
@@ -750,7 +798,7 @@ impl Mob {
 
     fn can_target(&self, world: &World, night: bool) -> bool {
         self.hostile.as_ref().is_some_and(|hostile| {
-            self.kind != MobKind::Spider
+            !variants::is_spider(self.kind)
                 || night
                 || hostile.spider_aggro_ticks != 0
                 || !self.exposed_to_sky(world)
@@ -792,7 +840,7 @@ impl Mob {
         if dx * dx + dy * dy + dz * dz > ZOMBIE_ATTACK_RANGE * ZOMBIE_ATTACK_RANGE {
             return false;
         }
-        hostile.attack_ticks = ZOMBIE_ATTACK_INTERVAL;
+        hostile.attack_ticks = variants::melee_interval(self.kind);
         true
     }
 
@@ -815,7 +863,7 @@ impl Mob {
         if !clear_sight(world, origin, target) {
             return None;
         }
-        *ticks = SKELETON_SHOT_INTERVAL;
+        *ticks = variants::shot_interval(self.kind);
         Some(Arrow::aimed(origin, target))
     }
 
@@ -853,7 +901,7 @@ impl Mob {
         if interval(&mut self.lava_ticks, in_lava, LAVA_INTERVAL) && self.take_damage(LAVA_DAMAGE) {
             cause = Some(DeathCause::Lava);
         }
-        if self.kind == MobKind::Squid
+        if variants::is_squid(self.kind)
             && interval(&mut self.dry_ticks, !squid_in_water(world, pos), 20)
             && self.take_damage(1)
         {
@@ -872,7 +920,7 @@ impl Mob {
         chase: Option<[f64; 3]>,
         hold: bool,
     ) -> bool {
-        if self.kind == MobKind::Squid {
+        if variants::is_squid(self.kind) {
             self.move_squid(habitat, seed, id, time);
             return false;
         }
@@ -919,7 +967,7 @@ impl Mob {
             None
         } else if let Some(target) = chase {
             let [tx, ty, tz] = target;
-            if self.kind == MobKind::Skeleton
+            if variants::is_skeleton(self.kind)
                 && distance_squared(before, target) <= SKELETON_STOP_RANGE * SKELETON_STOP_RANGE
                 && clear_sight(world, self.eye(), [tx, ty + physics::EYE_HEIGHT, tz])
             {
@@ -1279,7 +1327,7 @@ impl Mob {
         hash_height(h, self.fall_start_y);
         h.u8(self.suffocation_ticks);
         h.u8(self.lava_ticks);
-        if self.kind == MobKind::Squid {
+        if variants::is_squid(self.kind) {
             h.u8(self.dry_ticks);
         }
         for v in self.last_dry_pos {
@@ -1303,7 +1351,7 @@ impl Mob {
         if let Some(hostile) = &self.hostile {
             h.u8(hostile.attack_ticks);
             h.u8(hostile.sunlight_ticks);
-            if self.kind == MobKind::Spider {
+            if variants::is_spider(self.kind) {
                 h.u8(hostile.spider_aggro_ticks);
             }
             if let Some(ticks) = hostile.shot_ticks {
@@ -1762,13 +1810,13 @@ fn egg_interval(seed: i64, id: u32, time: i64) -> u16 {
     MIN_EGG_TICKS + (sample(seed, id, time, EGG_INTERVAL_SALT) % range) as u16
 }
 
-fn grass_surface(world: &World, x: i32, z: i32) -> Option<[f64; 3]> {
+fn herd_surface(world: &World, x: i32, z: i32, mycelium: bool) -> Option<[f64; 3]> {
     let chunk = world.chunks.get(&(x >> 4, z >> 4))?;
     let get = |y| chunk.get((x & 15) as usize, y, (z & 15) as usize);
     let ground = (MIN_Y..MIN_Y + HEIGHT)
         .rev()
         .find(|&y| blocks::is_solid(get(y)))?;
-    if get(ground) == blocks::GRASS_BLOCK
+    if (get(ground) == blocks::GRASS_BLOCK || (mycelium && get(ground) == blocks::MYCELIUM))
         && get(ground + 1) == blocks::AIR
         && get(ground + 2) == blocks::AIR
     {
@@ -1783,6 +1831,13 @@ fn grass_surface(world: &World, x: i32, z: i32) -> Option<[f64; 3]> {
 }
 
 fn squid_spawn_feet(world: &World, x: i32, z: i32, depth_roll: u64) -> Option<[f64; 3]> {
+    let (surface, depth) = surface_water_column(world, x, z)?;
+    // Both the selected cell and the cell above it are within the water column.
+    let y = surface - 1 - (depth_roll % (depth - 2) as u64) as i32;
+    Some([f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5])
+}
+
+fn surface_water_column(world: &World, x: i32, z: i32) -> Option<(i32, usize)> {
     let chunk = world.chunks.get(&(x >> 4, z >> 4))?;
     let get = |y| chunk.get((x & 15) as usize, y, (z & 15) as usize);
     let surface = (MIN_Y..MIN_Y + HEIGHT)
@@ -1792,21 +1847,26 @@ fn squid_spawn_feet(world: &World, x: i32, z: i32, depth_roll: u64) -> Option<[f
         .rev()
         .take_while(|&y| blocks::contains_water(get(y)))
         .count();
-    if depth < 3 {
-        return None;
-    }
-    // Both the selected cell and the cell above it are within the water column.
-    let y = surface - 1 - (depth_roll % (depth - 2) as u64) as i32;
-    Some([f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5])
+    (depth >= 3).then_some((surface, depth))
 }
 
 fn bat_spawn_feet(world: &World, x: i32, z: i32, start_y: i32) -> Option<[f64; 3]> {
+    unlit_spawn_feet(world, x, z, start_y, |state| state == blocks::AIR)
+}
+
+fn unlit_spawn_feet(
+    world: &World,
+    x: i32,
+    z: i32,
+    start_y: i32,
+    accepts: impl Fn(u16) -> bool,
+) -> Option<[f64; 3]> {
     let chunk = world.chunks.get(&(x >> 4, z >> 4))?;
     let get = |y| chunk.get((x & 15) as usize, y, (z & 15) as usize);
     let y = (start_y - 15..=start_y).rev().find(|&y| {
         (MIN_Y..MIN_Y + HEIGHT - 1).contains(&y)
-            && get(y) == blocks::AIR
-            && get(y + 1) == blocks::AIR
+            && accepts(get(y))
+            && accepts(get(y + 1))
             && world.local_sky_light([x, y, z]) == 0
             && world.local_block_light([x, y, z]) == 0
     })?;
@@ -1825,7 +1885,7 @@ fn hostile_surface(world: &World, kind: MobKind, x: i32, z: i32) -> Option<[f64;
     if blocks::is_oak_leaves(state)
         || blocks::contains_fluid(state)
         || get(ground + 1) != blocks::AIR
-        || (kind != MobKind::Spider && get(ground + 2) != blocks::AIR)
+        || (!variants::is_spider(kind) && get(ground + 2) != blocks::AIR)
     {
         return None;
     }
@@ -1843,7 +1903,7 @@ fn hostile_surface(world: &World, kind: MobKind, x: i32, z: i32) -> Option<[f64;
 
 fn hostile_spawn_clear(world: &World, kind: MobKind, feet: [f64; 3]) -> bool {
     // The original hostiles fit within the two air cells checked by each search.
-    kind != MobKind::Spider
+    !variants::is_spider(kind)
         || Player::with_size(feet, spec(kind).width, spec(kind).height)
             .is_clear(&mob_collisions(world))
 }
@@ -1871,9 +1931,11 @@ fn hostile_dark_feet(
         {
             continue;
         }
+        let kind = variants::dark_spawn_kind(kind, solid_y + 1);
         if solid_y + 1 > top
             || get(solid_y + 1) != blocks::AIR
-            || (kind != MobKind::Spider && (solid_y + 2 > top || get(solid_y + 2) != blocks::AIR))
+            || (!variants::is_spider(kind)
+                && (solid_y + 2 > top || get(solid_y + 2) != blocks::AIR))
         {
             continue;
         }
@@ -1955,13 +2017,20 @@ impl Server {
             return;
         }
         let mob = &self.mobs[&id];
+        if self.clients[&player]
+            .inventory
+            .selected_stack()
+            .is_none_or(|stack| items::info(stack.item).unwrap().name != "shears")
+        {
+            return;
+        }
+        if mob.kind == MobKind::Mooshroom {
+            self.shear_mooshroom(player, id);
+            return;
+        }
         if mob.kind != MobKind::Sheep
             || mob.is_lamb()
             || mob.sheared()
-            || self.clients[&player]
-                .inventory
-                .selected_stack()
-                .is_none_or(|stack| items::info(stack.item).unwrap().name != "shears")
             || self.remaining_entity_ids() == 0
         {
             return;
@@ -2093,6 +2162,19 @@ impl Server {
             .count()
     }
 
+    fn hostile_spawn_limit_reached(&self, pos: [f64; 3]) -> bool {
+        self.mobs
+            .values()
+            .filter(|mob| {
+                mob.is_hostile()
+                    && mob.kind != MobKind::Drowned
+                    && distance_squared(mob.pos(), pos) <= 64.0 * 64.0
+            })
+            .take(HOSTILE_LOCAL_LIMIT)
+            .count()
+            == HOSTILE_LOCAL_LIMIT
+    }
+
     pub(super) fn hatch_chicken(&mut self, pos: [f64; 3]) {
         let chicken = Mob::new(MobKind::Chicken, pos);
         let bounds = chicken.bounds();
@@ -2136,7 +2218,7 @@ impl Server {
         let radius = 24.75 + (sample(self.seed, id, self.game_time, 4) % 2251) as f64 / 100.0;
         let x = (pos[0] + dx * radius).floor() as i32;
         let z = (pos[2] + dz * radius).floor() as i32;
-        let valid_column = |world: &World, x, z| {
+        let valid_column = |server: &Self, x, z| {
             let candidate = [f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5];
             if !(24.0 * 24.0..=48.0 * 48.0).contains(&distance_squared(pos, candidate))
                 || players
@@ -2145,30 +2227,31 @@ impl Server {
             {
                 return None;
             }
-            grass_surface(world, x, z)
+            let mycelium = server.spawn_biome(x, z).surface == blocks::MYCELIUM;
+            herd_surface(&server.world, x, z, mycelium).map(|feet| (feet, mycelium))
         };
-        let Some(center) = valid_column(&self.world, x, z) else {
+        let Some((center, mycelium)) = valid_column(self, x, z) else {
             return;
         };
         let kind_roll = sample(self.seed, id, self.game_time, HERD_KIND_SALT);
-        let kind = HERD_KINDS[(kind_roll % HERD_KINDS.len() as u64) as usize];
+        let kind = if mycelium {
+            MobKind::Mooshroom
+        } else {
+            HERD_KINDS[(kind_roll % HERD_KINDS.len() as u64) as usize]
+        };
         self.spawn_mob(kind, center);
         let size = (1 + sample(self.seed, id, self.game_time, 5) % 3) as usize;
         let start = (sample(self.seed, id, self.game_time, 6) % HERD_OFFSETS.len() as u64) as usize;
         for offset in 0..size.min(LOCAL_LIMIT - nearby) - 1 {
             let (dx, dz) = HERD_OFFSETS[(start + offset) % HERD_OFFSETS.len()];
-            if let Some(candidate) = valid_column(&self.world, x + dx, z + dz) {
+            if let Some((candidate, _)) = valid_column(self, x + dx, z + dz) {
                 self.spawn_mob(kind, candidate);
             }
         }
     }
 
     fn spawn_hostile(&mut self, id: u32, pos: [f64; 3], players: &[(u32, [f64; 3])]) {
-        let nearby = self
-            .mobs
-            .values()
-            .filter(|mob| mob.hostile.is_some() && distance_squared(mob.pos(), pos) <= 64.0 * 64.0);
-        if nearby.take(HOSTILE_LOCAL_LIMIT).count() == HOSTILE_LOCAL_LIMIT {
+        if self.hostile_spawn_limit_reached(pos) {
             return;
         }
         let roll = sample(self.seed, id, self.game_time, HOSTILE_COLUMN_SALT);
@@ -2177,7 +2260,7 @@ impl Server {
         let radius = 24.75 + ((roll >> 16) % 2251) as f64 / 100.0;
         let x = (pos[0] + dx * radius).floor() as i32;
         let z = (pos[2] + dz * radius).floor() as i32;
-        let kind = hostile_kind(self.seed, id, self.game_time);
+        let kind = self.surface_spawn_kind(hostile_kind(self.seed, id, self.game_time), x, z);
         let Some(candidate) = hostile_surface(&self.world, kind, x, z) else {
             return;
         };
@@ -2195,11 +2278,7 @@ impl Server {
     }
 
     fn spawn_hostile_dark(&mut self, id: u32, pos: [f64; 3], players: &[(u32, [f64; 3])]) {
-        let nearby = self
-            .mobs
-            .values()
-            .filter(|mob| mob.hostile.is_some() && distance_squared(mob.pos(), pos) <= 64.0 * 64.0);
-        if nearby.take(HOSTILE_LOCAL_LIMIT).count() == HOSTILE_LOCAL_LIMIT {
+        if self.hostile_spawn_limit_reached(pos) {
             return;
         }
         let roll = sample(self.seed, id, self.game_time, HOSTILE_DARK_COLUMN_SALT);
@@ -2225,29 +2304,38 @@ impl Server {
         if self.world.local_sky_light(feet) != 0 || self.world.local_block_light(feet) != 0 {
             return;
         }
-        self.spawn_mob(kind, candidate);
+        self.spawn_mob(variants::dark_spawn_kind(kind, feet[1]), candidate);
     }
 
-    fn spawn_ambient(
+    fn spawn_aquatic_or_bat(
         &mut self,
         kind: MobKind,
         id: u32,
         pos: [f64; 3],
         players: &[(u32, [f64; 3])],
     ) {
-        let (limit, column_salt, count_salt, height_salt) = match kind {
+        let (limit, column_salt, count_salt) = match kind {
             MobKind::Bat => (
                 BAT_LOCAL_LIMIT,
                 BAT_SPAWN_COLUMN_SALT,
-                BAT_SPAWN_COUNT_SALT,
-                BAT_SPAWN_HEIGHT_SALT,
+                Some(BAT_SPAWN_COUNT_SALT),
             ),
-            _ => (
+            MobKind::GlowSquid => (
+                variants::GLOW_SQUID_LOCAL_LIMIT,
+                variants::GLOW_SQUID_COLUMN_SALT,
+                Some(variants::GLOW_SQUID_COUNT_SALT),
+            ),
+            MobKind::Drowned => (
+                variants::DROWNED_LOCAL_LIMIT,
+                variants::DROWNED_COLUMN_SALT,
+                None,
+            ),
+            MobKind::Squid => (
                 SQUID_LOCAL_LIMIT,
                 SQUID_SPAWN_COLUMN_SALT,
-                SQUID_SPAWN_COUNT_SALT,
-                SQUID_SPAWN_DEPTH_SALT,
+                Some(SQUID_SPAWN_COUNT_SALT),
             ),
+            _ => unreachable!(),
         };
         let nearby = self
             .mobs
@@ -2264,7 +2352,9 @@ impl Server {
         let radius = 16.75 + ((roll >> 16) % 2251) as f64 / 100.0;
         let x = (pos[0] + dx * radius).floor() as i32;
         let z = (pos[2] + dz * radius).floor() as i32;
-        let height_roll = sample(self.seed, id, self.game_time, height_salt);
+        let (seed, time) = (self.seed, self.game_time);
+        let height_roll = |salt| sample(seed, id, time, salt);
+        let start_y = |salt| pos[1].floor() as i32 + (height_roll(salt) % 33) as i32 - 16;
         let valid_column = |world: &World, x, z| {
             let candidate = [f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5];
             if !(16.0 * 16.0..=40.0 * 40.0).contains(&distance_squared(pos, candidate))
@@ -2275,20 +2365,27 @@ impl Server {
                 return None;
             }
             match kind {
-                MobKind::Bat => bat_spawn_feet(
+                MobKind::Bat => bat_spawn_feet(world, x, z, start_y(BAT_SPAWN_HEIGHT_SALT)),
+                MobKind::GlowSquid => variants::glow_squid_spawn_feet(
                     world,
                     x,
                     z,
-                    pos[1].floor() as i32 + (height_roll % 33) as i32 - 16,
+                    start_y(variants::GLOW_SQUID_HEIGHT_SALT),
                 ),
-                _ => squid_spawn_feet(world, x, z, height_roll),
+                MobKind::Drowned => variants::drowned_spawn_feet(world, x, z),
+                MobKind::Squid => {
+                    squid_spawn_feet(world, x, z, height_roll(SQUID_SPAWN_DEPTH_SALT))
+                }
+                _ => unreachable!(),
             }
         };
         let Some(center) = valid_column(&self.world, x, z) else {
             return;
         };
         self.spawn_mob(kind, center);
-        if nearby + 1 < limit && sample(self.seed, id, self.game_time, count_salt) % 2 == 1 {
+        if nearby + 1 < limit
+            && count_salt.is_some_and(|salt| sample(self.seed, id, self.game_time, salt) % 2 == 1)
+        {
             let neighbor = [(1, 0), (0, 1), (-1, 0), (0, -1)]
                 .into_iter()
                 .find_map(|(dx, dz)| valid_column(&self.world, x + dx, z + dz));
@@ -2322,14 +2419,16 @@ impl Server {
                 self.spawn_hostile_dark(id, pos, &players);
             }
         }
-        if self.game_time % SPAWN_INTERVAL == 200 {
+        let aquatic_or_bat = match self.game_time % SPAWN_INTERVAL {
+            100 => Some(MobKind::Drowned),
+            200 => Some(MobKind::Squid),
+            250 => Some(MobKind::GlowSquid),
+            300 => Some(MobKind::Bat),
+            _ => None,
+        };
+        if let Some(kind) = aquatic_or_bat {
             for &(id, pos) in &players {
-                self.spawn_ambient(MobKind::Squid, id, pos, &players);
-            }
-        }
-        if self.game_time % SPAWN_INTERVAL == 300 {
-            for &(id, pos) in &players {
-                self.spawn_ambient(MobKind::Bat, id, pos, &players);
+                self.spawn_aquatic_or_bat(kind, id, pos, &players);
             }
         }
         self.prepare_villagers(night);
@@ -2364,8 +2463,8 @@ impl Server {
                         .filter_map(|(&id, client)| {
                             let dy = pos[1] - client.pos[1];
                             let distance = distance_squared(pos, client.pos) + dy * dy;
-                            (distance <= HOSTILE_TARGET_RANGE * HOSTILE_TARGET_RANGE)
-                                .then_some((distance, id, client.pos))
+                            let range = mob.target_range(&self.world, client.pos);
+                            (distance <= range * range).then_some((distance, id, client.pos))
                         })
                         .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
                         .map(|(_, id, pos)| (id, pos))
@@ -2429,11 +2528,7 @@ impl Server {
                 } else if mob.attacks(pos) {
                     let velocity = player_knockback(mob.pos(), pos);
                     let victim = self.clients.get_mut(&player).unwrap();
-                    let (damage, cause) = if mob.kind == MobKind::Spider {
-                        (SPIDER_ATTACK_DAMAGE, DeathCause::Spider)
-                    } else {
-                        (ZOMBIE_ATTACK_DAMAGE, DeathCause::Zombie)
-                    };
+                    let (damage, cause) = variants::melee_damage(mob.kind);
                     victim.damage(damage, cause, player, &mut self.outbox);
                     if victim.health.vitals.dead {
                         player_deaths.push(player);
@@ -2772,7 +2867,7 @@ mod tests {
         }
     }
 
-    fn arena(floor_end: i32) -> World {
+    pub(super) fn arena(floor_end: i32) -> World {
         let mut world = World::default();
         world.chunks.insert((0, 0), Chunk::empty(0, 0));
         for x in 0..16 {
@@ -3518,7 +3613,7 @@ mod tests {
         server
     }
 
-    fn combat(mode: GameMode) -> (Server, u32) {
+    pub(super) fn combat(mode: GameMode) -> (Server, u32) {
         let pos = [5.5, 1.0, 5.5];
         let mut server = Server::new(2026, Generator::Flat);
         server.game_mode = mode;
@@ -3544,7 +3639,7 @@ mod tests {
         server.handle_packet(1, &C2S::Attack { id }.encode());
     }
 
-    fn hold(server: &mut Server, item: &str) {
+    pub(super) fn hold(server: &mut Server, item: &str) {
         server
             .clients
             .get_mut(&1)
@@ -5297,14 +5392,17 @@ mod tests {
         assert_eq!(hostile_surface(&world, MobKind::Spider, 5, 5), None);
         assert_eq!(hostile_surface(&world, MobKind::Zombie, 5, 5), Some(feet));
 
-        world.set_block(5, 2, 5, blocks::STONE);
-        assert_eq!(hostile_dark_feet(&world, MobKind::Spider, 5, 5, 0), None);
-        world.set_block(6, 1, 5, blocks::AIR);
+        let high_feet = [5.5, 48.0, 5.5];
+        world.set_block(5, 47, 5, blocks::STONE);
+        world.set_block(6, 48, 5, blocks::STONE);
+        world.set_block(5, 49, 5, blocks::STONE);
+        assert_eq!(hostile_dark_feet(&world, MobKind::Spider, 5, 5, 47), None);
+        world.set_block(6, 48, 5, blocks::AIR);
         assert_eq!(
-            hostile_dark_feet(&world, MobKind::Spider, 5, 5, 0),
-            Some(feet)
+            hostile_dark_feet(&world, MobKind::Spider, 5, 5, 47),
+            Some(high_feet)
         );
-        assert_eq!(hostile_dark_feet(&world, MobKind::Zombie, 5, 5, 0), None);
+        assert_eq!(hostile_dark_feet(&world, MobKind::Zombie, 5, 5, 47), None);
     }
 
     #[test]
@@ -6382,13 +6480,13 @@ mod tests {
         assert_eq!(packets(&mut server), [(2, S2C::EntityRemove { id })]);
     }
 
-    fn grounded(kind: MobKind, pos: [f64; 3]) -> Mob {
+    pub(super) fn grounded(kind: MobKind, pos: [f64; 3]) -> Mob {
         let mut mob = Mob::new(kind, pos);
         mob.body.on_ground = true;
         mob
     }
 
-    fn decoded(server: &mut Server) -> Vec<(u32, S2C)> {
+    pub(super) fn decoded(server: &mut Server) -> Vec<(u32, S2C)> {
         server
             .take_outbox()
             .into_iter()
@@ -7546,7 +7644,7 @@ mod tests {
         tick_spawn(&mut server, time, 6000);
         let spawned = hostiles(&server);
         assert_eq!(spawned.len(), 1);
-        assert_eq!(spawned[0].0, MobKind::Spider);
+        assert_eq!(spawned[0].0, MobKind::CaveSpider);
         assert!(column_in_ring(pos, x, z));
         assert!((24.0 * 24.0..=48.0 * 48.0).contains(&distance_squared(spawned[0].1, pos)));
         let [mx, _, mz] = spawned[0].1.map(|v| v.floor() as i32);
@@ -7640,7 +7738,7 @@ mod tests {
         tick_spawn(&mut server, time, 6000);
         let far = hostiles(&server);
         assert_eq!(far.len(), 1);
-        assert_eq!(far[0].0, hostile_dark_kind(2026, 1, time));
+        assert_eq!(far[0].0, MobKind::CaveSpider);
     }
 
     #[test]

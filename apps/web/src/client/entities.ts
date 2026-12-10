@@ -27,6 +27,13 @@ const mobHitboxes = [
 	{ width: 0.8, height: 0.8 },
 	{ width: 0.5, height: 0.9 },
 	{ width: 0.6, height: 1.95 },
+	{ width: 0.6, height: 1.95 },
+	{ width: 0.6, height: 1.99 },
+	{ width: 0.6, height: 1.95 },
+	{ width: 0.7, height: 0.5 },
+	{ width: 0.9, height: 1.3 },
+	{ width: 0.8, height: 0.8 },
+	{ width: 0.6, height: 1.95 },
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 const babyVillagerHitbox = { width: 0.4, height: 0.95 };
