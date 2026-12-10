@@ -59,6 +59,13 @@
 | smooth_stone | 80 |
 | coal_block, copper_block, iron_block, gold_block | 100 |
 | diamond_block | 120 |
+| 深層岩・凝灰岩の加工品、プリズマリン 3 種 | 70 |
+| packed_mud | 30 |
+| mud_bricks、彩釉テラコッタ 16 色 | 60 |
+| 砂岩・赤い砂岩の加工品、クォーツ 5 種 | 50 |
+| cut_copper, chiseled_copper, emerald_block | 100 |
+| bone_block | 40 |
+| glowstone, sea_lantern, hay_block | 10 |
 | crafting_table | 40 |
 | furnace | 70 |
 | placed_oak_leaves | 6 |
@@ -143,6 +150,10 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | packed_ice, blue_ice | pickaxe | 0 |
 | 各色の coral_block | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
+| 深層岩・凝灰岩・砂岩・赤い砂岩の加工品、クォーツ 5 種、プリズマリン 3 種、彩釉テラコッタ 16 色、mud_bricks、bone_block | pickaxe | 1 |
+| cut_copper, chiseled_copper, emerald_block | pickaxe | 2 |
+| packed_mud | pickaxe | 0 |
+| glowstone, sea_lantern, hay_block | なし | 0 |
 | oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |

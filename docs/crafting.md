@@ -150,11 +150,57 @@ result = { item = "oak_planks", count = 4 }
 | `iron_ingot` ×9 | 作業台の 3×3 | `iron_block` ×1 |
 | `gold_ingot` ×9 | 作業台の 3×3 | `gold_block` ×1 |
 | `diamond` ×9 | 作業台の 3×3 | `diamond_block` ×1 |
+| `emerald` ×9 | 作業台の 3×3 | `emerald_block` ×1 |
+| `bone_meal` ×9 | 作業台の 3×3 | `bone_block` ×1 |
+| `wheat` ×9 | 作業台の 3×3 | `hay_block` ×1 |
 | 上の資源ブロックのいずれか ×1 | 形なし | 対応する素材 ×9 |
+| `cobbled_deepslate` ×4 | 2×2 | `polished_deepslate` ×4 |
+| `polished_deepslate` ×4 | 2×2 | `deepslate_bricks` ×4 |
+| `deepslate_bricks` ×4 | 2×2 | `deepslate_tiles` ×4 |
+| `tuff` ×4 | 2×2 | `polished_tuff` ×4 |
+| `polished_tuff` ×4 | 2×2 | `tuff_bricks` ×4 |
+| `mud` ×1 + `wheat` ×1 | 形なし | `packed_mud` ×1 |
+| `packed_mud` ×4 | 2×2 | `mud_bricks` ×4 |
+| `sandstone` ×4 | 2×2 | `cut_sandstone` ×4 |
+| `red_sandstone` ×4 | 2×2 | `cut_red_sandstone` ×4 |
+| `quartz_block` ×4 | 2×2 | `quartz_bricks` ×4 |
+| `prismarine` ×4 | 2×2 | `prismarine_bricks` ×4 |
+| `copper_block` ×4 | 2×2 | `cut_copper` ×4 |
+| `kelp` ×1 + `cobblestone` ×8 | 作業台の中央に `kelp`、周囲の 8 枠に `cobblestone` | `prismarine` ×8 |
+| `black_dye` ×1 + `prismarine` ×8 | 作業台の中央に `black_dye`、周囲の 8 枠に `prismarine` | `dark_prismarine` ×8 |
+| `gold_ingot` ×1 + `torch` ×4 | 作業台の中央に `gold_ingot`、上下左右に `torch` | `glowstone` ×2 |
+| `glowstone` ×1 + `prismarine` ×4 | 作業台の中央に `glowstone`、上下左右に `prismarine` | `sea_lantern` ×2 |
 | `stone` ×1 | かまどで 160 tick 精錬 | `smooth_stone` ×1 |
 | `stone_bricks` ×1 | かまどで 160 tick 精錬 | `cracked_stone_bricks` ×1 |
+| `deepslate_bricks` ×1 | かまどで 160 tick 精錬 | `cracked_deepslate_bricks` ×1 |
+| `deepslate_tiles` ×1 | かまどで 160 tick 精錬 | `cracked_deepslate_tiles` ×1 |
+| `calcite` ×1 | かまどで 160 tick 精錬 | `quartz_block` ×1 |
+| `quartz_block` ×1 | かまどで 160 tick 精錬 | `smooth_quartz` ×1 |
 
 `#leaves` にはどの種類の葉でも使える。
+
+### 石切台で作る建材
+
+入力を 1 個使い、表の候補から 1 種類を選ぶ。
+
+| 入力 | 出力候補（個数の記載がないものは 1 個） |
+| --- | --- |
+| `cobblestone` | `cobblestone_stairs`、`cobblestone_slab` ×2 |
+| `stone` | `stone_bricks`、`smooth_stone` |
+| `stone_bricks` | `chiseled_stone_bricks` |
+| `andesite` / `diorite` / `granite` | それぞれ `polished_andesite` / `polished_diorite` / `polished_granite` |
+| `cobbled_deepslate` | `polished_deepslate`、`deepslate_bricks`、`deepslate_tiles`、`chiseled_deepslate` |
+| `polished_deepslate` | `deepslate_bricks`、`deepslate_tiles`、`chiseled_deepslate` |
+| `deepslate_bricks` | `deepslate_tiles` |
+| `tuff` | `polished_tuff`、`tuff_bricks`、`chiseled_tuff`、`chiseled_tuff_bricks` |
+| `polished_tuff` | `tuff_bricks`、`chiseled_tuff_bricks` |
+| `tuff_bricks` | `chiseled_tuff_bricks` |
+| `sandstone` | `cut_sandstone`、`chiseled_sandstone` |
+| `red_sandstone` | `cut_red_sandstone`、`chiseled_red_sandstone` |
+| `quartz_block` | `quartz_bricks`、`quartz_pillar`、`chiseled_quartz_block` |
+| `prismarine` | `prismarine_bricks` |
+| `copper_block` | `cut_copper` ×4、`chiseled_copper` ×4 |
+| `cut_copper` | `chiseled_copper` |
 
 ## 染料のレシピ
 
@@ -195,6 +241,7 @@ result = { item = "oak_planks", count = 4 }
 | `glass` ×8 + 染料 | 作業台の中央に染料、周囲にガラス | 色ガラス ×8 |
 | `coarse_dirt` | かまど | `terracotta` ×1 |
 | `terracotta` ×8 + 染料 | 作業台の中央に染料、周囲にテラコッタ | 色テラコッタ ×8 |
+| `<color>_terracotta` ×1（全 16 色） | かまどで 160 tick 精錬 | 同じ色の `<color>_glazed_terracotta` ×1 |
 | `sand` ×4 + `gravel` ×4 + 染料 | 作業台で形なし。砂と砂利はそれぞれ 4 枠に置く | コンクリートパウダー ×8 |
 
 パウダーは水に触れると、同じ色のコンクリートに固まる。[固まる条件](falling-blocks.md#コンクリートパウダー)

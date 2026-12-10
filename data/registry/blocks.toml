@@ -91,6 +91,20 @@ textures = [
   "composter_side", "composter_top", "composter_bottom", "compost", "compost_ready",
   "barrel_top", "barrel_top_open", "barrel_side", "barrel_bottom",
   "seagrass_short", "kelp_top", "kelp_a", "tube_coral_block", "brain_coral_block", "bubble_coral_block", "fire_coral_block", "horn_coral_block", "tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral", "waterlily", "vine", "deepslate", "deepslate_top", "cobbled_deepslate", "deepslate_coal_ore", "deepslate_copper_ore", "deepslate_iron_ore", "deepslate_gold_ore", "deepslate_diamond_ore", "deepslate_emerald_ore", "dripstone_block", "pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head_berries", "sculk", "bamboo_stem", "bamboo_leaf",
+  "polished_deepslate", "deepslate_bricks", "deepslate_tiles", "cracked_deepslate_bricks",
+  "cracked_deepslate_tiles", "chiseled_deepslate", "polished_tuff", "tuff_bricks",
+  "chiseled_tuff", "chiseled_tuff_top", "chiseled_tuff_bricks", "chiseled_tuff_bricks_top",
+  "packed_mud", "mud_bricks", "cut_sandstone", "chiseled_sandstone",
+  "cut_red_sandstone", "chiseled_red_sandstone", "quartz_block_side", "quartz_block_top",
+  "quartz_block_bottom", "quartz_bricks", "quartz_pillar_side", "quartz_pillar_top",
+  "chiseled_quartz_block_side", "chiseled_quartz_block_top", "smooth_quartz", "prismarine",
+  "prismarine_bricks", "dark_prismarine", "glowstone", "sea_lantern",
+  "cut_copper", "chiseled_copper", "emerald_block", "bone_block_side",
+  "bone_block_top", "hayblock_side", "hayblock_top", "white_glazed_terracotta",
+  "orange_glazed_terracotta", "magenta_glazed_terracotta", "light_blue_glazed_terracotta", "yellow_glazed_terracotta",
+  "lime_glazed_terracotta", "pink_glazed_terracotta", "gray_glazed_terracotta", "silver_glazed_terracotta",
+  "cyan_glazed_terracotta", "purple_glazed_terracotta", "blue_glazed_terracotta", "brown_glazed_terracotta",
+  "green_glazed_terracotta", "red_glazed_terracotta", "black_glazed_terracotta",
 ]
 legacy_count = 14
 
@@ -3205,3 +3219,397 @@ states = [
   { properties = [["leaves", "none"]] },
   { properties = [["leaves", "yes"]], model = "bamboo_leaves", texture = "bamboo_leaf", top = "bamboo_stem", north = "bamboo_stem", south = "bamboo_stem", west = "bamboo_stem", east = "bamboo_stem" },
 ]
+
+[[blocks]]
+name = "polished_deepslate"
+id = 612
+texture = "polished_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "deepslate_bricks"
+id = 613
+texture = "deepslate_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "deepslate_tiles"
+id = 614
+texture = "deepslate_tiles"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "cracked_deepslate_bricks"
+id = 615
+texture = "cracked_deepslate_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "cracked_deepslate_tiles"
+id = 616
+texture = "cracked_deepslate_tiles"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "chiseled_deepslate"
+id = 617
+texture = "chiseled_deepslate"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "polished_tuff"
+id = 618
+texture = "polished_tuff"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "tuff_bricks"
+id = 619
+texture = "tuff_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "chiseled_tuff"
+id = 620
+side = "chiseled_tuff"
+top = "chiseled_tuff_top"
+bottom = "chiseled_tuff_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "chiseled_tuff_bricks"
+id = 621
+side = "chiseled_tuff_bricks"
+top = "chiseled_tuff_bricks_top"
+bottom = "chiseled_tuff_bricks_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "packed_mud"
+id = 622
+texture = "packed_mud"
+tool = "pickaxe"
+min_tier = 0
+dig_ticks = 30
+
+[[blocks]]
+name = "mud_bricks"
+id = 623
+texture = "mud_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "cut_sandstone"
+id = 624
+side = "cut_sandstone"
+top = "sandstone_top"
+bottom = "sandstone_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "chiseled_sandstone"
+id = 625
+side = "chiseled_sandstone"
+top = "sandstone_top"
+bottom = "sandstone_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "cut_red_sandstone"
+id = 626
+side = "cut_red_sandstone"
+top = "redsandstone_top"
+bottom = "redsandstone_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "chiseled_red_sandstone"
+id = 627
+side = "chiseled_red_sandstone"
+top = "redsandstone_top"
+bottom = "redsandstone_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "quartz_block"
+id = 628
+side = "quartz_block_side"
+top = "quartz_block_top"
+bottom = "quartz_block_bottom"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "quartz_bricks"
+id = 629
+texture = "quartz_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "quartz_pillar"
+id = 630
+side = "quartz_pillar_side"
+top = "quartz_pillar_top"
+bottom = "quartz_pillar_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "chiseled_quartz_block"
+id = 631
+side = "chiseled_quartz_block_side"
+top = "chiseled_quartz_block_top"
+bottom = "chiseled_quartz_block_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "smooth_quartz"
+id = 632
+texture = "smooth_quartz"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 50
+
+[[blocks]]
+name = "prismarine"
+id = 633
+texture = "prismarine"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "prismarine_bricks"
+id = 634
+texture = "prismarine_bricks"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "dark_prismarine"
+id = 635
+texture = "dark_prismarine"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 70
+
+[[blocks]]
+name = "glowstone"
+id = 636
+texture = "glowstone"
+dig_ticks = 10
+emission = 15
+
+[[blocks]]
+name = "sea_lantern"
+id = 637
+texture = "sea_lantern"
+dig_ticks = 10
+emission = 15
+
+[[blocks]]
+name = "cut_copper"
+id = 638
+texture = "cut_copper"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+
+[[blocks]]
+name = "chiseled_copper"
+id = 639
+texture = "chiseled_copper"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+
+[[blocks]]
+name = "emerald_block"
+id = 640
+texture = "emerald_block"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+
+[[blocks]]
+name = "bone_block"
+id = 641
+side = "bone_block_side"
+top = "bone_block_top"
+bottom = "bone_block_top"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 40
+
+[[blocks]]
+name = "hay_block"
+id = 642
+side = "hayblock_side"
+top = "hayblock_top"
+bottom = "hayblock_top"
+dig_ticks = 10
+
+[[blocks]]
+name = "white_glazed_terracotta"
+id = 643
+texture = "white_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "orange_glazed_terracotta"
+id = 644
+texture = "orange_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "magenta_glazed_terracotta"
+id = 645
+texture = "magenta_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "light_blue_glazed_terracotta"
+id = 646
+texture = "light_blue_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "yellow_glazed_terracotta"
+id = 647
+texture = "yellow_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "lime_glazed_terracotta"
+id = 648
+texture = "lime_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "pink_glazed_terracotta"
+id = 649
+texture = "pink_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "gray_glazed_terracotta"
+id = 650
+texture = "gray_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "light_gray_glazed_terracotta"
+id = 651
+texture = "silver_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "cyan_glazed_terracotta"
+id = 652
+texture = "cyan_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "purple_glazed_terracotta"
+id = 653
+texture = "purple_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "blue_glazed_terracotta"
+id = 654
+texture = "blue_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "brown_glazed_terracotta"
+id = 655
+texture = "brown_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "green_glazed_terracotta"
+id = 656
+texture = "green_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "red_glazed_terracotta"
+id = 657
+texture = "red_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60
+
+[[blocks]]
+name = "black_glazed_terracotta"
+id = 658
+texture = "black_glazed_terracotta"
+tool = "pickaxe"
+min_tier = 1
+dig_ticks = 60

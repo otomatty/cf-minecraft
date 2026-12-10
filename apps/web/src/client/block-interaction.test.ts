@@ -143,7 +143,7 @@ test("the fixture supplies workstation details, contents and item sprites", () =
 });
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 612);
+	assert.equal(registry.length, 659);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -154,6 +154,10 @@ test("WASM registry exposes contiguous state ranges, names, defaults and occlusi
 	assert.equal(id("white_concrete_powder"), 255);
 	assert.equal(id("black_concrete_powder"), 270);
 	assert.equal(core.itemRegistry().find(item => item.name === "black_concrete_powder")?.id, 476);
+	assert.equal(id("polished_deepslate"), 612);
+	assert.equal(id("black_glazed_terracotta"), 658);
+	assert.equal(core.itemRegistry().find(item => item.name === "polished_deepslate")?.id, 631);
+	assert.equal(core.itemRegistry().find(item => item.name === "black_glazed_terracotta")?.id, 677);
 	assert.equal(id("chest"), 85);
 	assert.equal(id("bed"), 86);
 	assert.equal(id("diamond_ore"), 94);
@@ -638,9 +642,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 580);
-	assert.equal(count, 582);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 70], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 635);
+	assert.equal(count, 637);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 125], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

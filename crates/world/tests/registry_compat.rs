@@ -180,7 +180,7 @@ fn registry_matches_pre_generation_snapshot() {
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
             298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
-            612, 14
+            659, 14
         ]
     );
     for state in 0..COUNT {
@@ -1581,4 +1581,151 @@ fn cave_blocks_resolve_states_and_items_by_name() {
     let (hoe, hoe_drops) = items::mining(sculk, items::by_name("wooden_hoe")).unwrap();
     assert!(hand_drops && hoe_drops);
     assert!(hoe < hands);
+}
+
+#[test]
+fn building_materials_are_appended_cubes_with_the_expected_items_and_faces() {
+    use world::items::{self, ToolKind};
+
+    let check = |offset: usize, name: &str, faces: [&str; 6], tool, tier, ticks| {
+        let state = 612 + offset as u16;
+        let item = 631 + offset as u16;
+        let block = info(state);
+        assert_eq!(block.name, name);
+        assert!(properties(state).is_empty(), "{name}");
+        assert_eq!(block.model, Model::Cube, "{name}");
+        assert_eq!(block.layer, RenderLayer::Opaque, "{name}");
+        assert!(block.solid && block.occludes && !block.falls, "{name}");
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (tool, tier, Some(ticks)),
+            "{name}"
+        );
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[usize::from(layer)]),
+            faces,
+            "{name}"
+        );
+        assert_eq!(items::by_name(name), Some(item));
+        let item_info = items::info(item).unwrap();
+        assert_eq!(item_info.block, Some(state));
+        assert_eq!(item_info.max_stack, 64);
+        assert_eq!(items::mining_drop(state), Some(item));
+    };
+
+    for (offset, (name, tier, ticks)) in [
+        ("polished_deepslate", 1, 70),
+        ("deepslate_bricks", 1, 70),
+        ("deepslate_tiles", 1, 70),
+        ("cracked_deepslate_bricks", 1, 70),
+        ("cracked_deepslate_tiles", 1, 70),
+        ("chiseled_deepslate", 1, 70),
+        ("polished_tuff", 1, 70),
+        ("tuff_bricks", 1, 70),
+        ("chiseled_tuff", 1, 70),
+        ("chiseled_tuff_bricks", 1, 70),
+        ("packed_mud", 0, 30),
+        ("mud_bricks", 1, 60),
+        ("cut_sandstone", 1, 50),
+        ("chiseled_sandstone", 1, 50),
+        ("cut_red_sandstone", 1, 50),
+        ("chiseled_red_sandstone", 1, 50),
+        ("quartz_block", 1, 50),
+        ("quartz_bricks", 1, 50),
+        ("quartz_pillar", 1, 50),
+        ("chiseled_quartz_block", 1, 50),
+        ("smooth_quartz", 1, 50),
+        ("prismarine", 1, 70),
+        ("prismarine_bricks", 1, 70),
+        ("dark_prismarine", 1, 70),
+        ("glowstone", 0, 10),
+        ("sea_lantern", 0, 10),
+        ("cut_copper", 2, 100),
+        ("chiseled_copper", 2, 100),
+        ("emerald_block", 2, 100),
+        ("bone_block", 1, 40),
+        ("hay_block", 0, 10),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tool = (!matches!(name, "glowstone" | "sea_lantern" | "hay_block"))
+            .then_some(ToolKind::Pickaxe);
+        let (bottom, top, side) = match name {
+            "chiseled_tuff" => ("chiseled_tuff_top", "chiseled_tuff_top", name),
+            "chiseled_tuff_bricks" => {
+                ("chiseled_tuff_bricks_top", "chiseled_tuff_bricks_top", name)
+            }
+            "cut_sandstone" | "chiseled_sandstone" => ("sandstone_top", "sandstone_top", name),
+            "cut_red_sandstone" | "chiseled_red_sandstone" => {
+                ("redsandstone_top", "redsandstone_top", name)
+            }
+            "quartz_block" => (
+                "quartz_block_bottom",
+                "quartz_block_top",
+                "quartz_block_side",
+            ),
+            "quartz_pillar" => (
+                "quartz_pillar_top",
+                "quartz_pillar_top",
+                "quartz_pillar_side",
+            ),
+            "chiseled_quartz_block" => (
+                "chiseled_quartz_block_top",
+                "chiseled_quartz_block_top",
+                "chiseled_quartz_block_side",
+            ),
+            "bone_block" => ("bone_block_top", "bone_block_top", "bone_block_side"),
+            "hay_block" => ("hayblock_top", "hayblock_top", "hayblock_side"),
+            _ => (name, name, name),
+        };
+        check(
+            offset,
+            name,
+            [bottom, top, side, side, side, side],
+            tool,
+            tier,
+            ticks,
+        );
+    }
+
+    for (offset, color) in [
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("{color}_glazed_terracotta");
+        let texture = if color == "light_gray" {
+            "silver_glazed_terracotta"
+        } else {
+            name.as_str()
+        };
+        check(
+            31 + offset,
+            &name,
+            [texture; 6],
+            Some(ToolKind::Pickaxe),
+            1,
+            60,
+        );
+    }
+    for state in [GLOWSTONE, SEA_LANTERN] {
+        assert_eq!(info(state).emission, 15);
+    }
 }
