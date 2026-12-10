@@ -511,17 +511,12 @@ impl Mob {
             id,
             color: self.wool_color,
             sheared: self.sheared(),
+            baby: false,
         }
     }
 
     fn wool_item(&self) -> u16 {
-        let block = match self.wool_color {
-            WoolColor::White => blocks::WHITE_WOOL,
-            WoolColor::Gray => blocks::GRAY_WOOL,
-            WoolColor::Brown => blocks::BROWN_WOOL,
-            WoolColor::Black => blocks::BLACK_WOOL,
-        };
-        items::for_block(block).unwrap()
+        wool_item_of(self.wool_color)
     }
 
     pub(crate) fn within_attack_reach(&self, feet: [f64; 3]) -> bool {
@@ -1907,6 +1902,19 @@ const HERD_OFFSETS: [(i32, i32); 12] = [
     (1, -1),
 ];
 
+/// The `<color>_wool` item for a fleece color.
+fn wool_item_of(color: WoolColor) -> u16 {
+    items::by_name(&format!("{}_wool", color.name())).unwrap()
+}
+
+/// The fleece color a `<color>_dye` item stands for.
+fn dye_color(item: u16) -> Option<WoolColor> {
+    let name = items::info(item)?.name.strip_suffix("_dye")?;
+    WoolColor::ALL
+        .into_iter()
+        .find(|color| color.name() == name)
+}
+
 impl Server {
     pub fn mobs(&self) -> &BTreeMap<u32, Mob> {
         &self.mobs
@@ -1925,6 +1933,16 @@ impl Server {
                 self.open_trading(player, id);
             }
             return;
+        }
+        if mob.kind == MobKind::Sheep {
+            let dye = self.clients[&player]
+                .inventory
+                .selected_stack()
+                .and_then(|stack| dye_color(stack.item));
+            if let Some(color) = dye {
+                self.dye_sheep(player, id, color);
+                return;
+            }
         }
         if mob.kind != MobKind::Sheep
             || mob.sheared()
@@ -1947,6 +1965,23 @@ impl Server {
         self.send_sheep_appearance(id);
         self.outbox.push((player, S2C::Shear.encode()));
         self.wear_held_item(player);
+    }
+
+    fn dye_sheep(&mut self, player: u32, id: u32, color: WoolColor) {
+        let mob = self.mobs.get_mut(&id).unwrap();
+        if mob.wool_color == color {
+            return;
+        }
+        mob.wool_color = color;
+        let chunk = mob.chunk();
+        if self.game_mode != GameMode::Creative {
+            let client = self.clients.get_mut(&player).unwrap();
+            client.inventory.take_selected();
+            client.inventory_dirty = true;
+        }
+        self.dirty_entity_chunk(chunk);
+        self.send_sheep_appearance(id);
+        self.outbox.push((player, S2C::Dye.encode()));
     }
 
     pub(crate) fn drop_mob_loot(&mut self, id: u32, mob: Mob, burned: bool) {
@@ -4086,6 +4121,92 @@ mod tests {
         (server, id)
     }
 
+    fn count_item(server: &Server, name: &str) -> u8 {
+        server.clients[&1]
+            .inventory
+            .selected_stack()
+            .filter(|stack| items::info(stack.item).unwrap().name == name)
+            .map_or(0, |stack| stack.count)
+    }
+
+    #[test]
+    fn dye_recolors_sheep_and_spends_one_dye_only_in_survival() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let (mut server, id) = brown_sheep(mode);
+            hold(&mut server, "blue_dye");
+            server
+                .clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .set(
+                    0,
+                    Some(crate::Stack {
+                        item: items::by_name("blue_dye").unwrap(),
+                        count: 3,
+                        damage: 0,
+                    }),
+                )
+                .unwrap();
+            server.take_outbox();
+            server.apply(1, C2S::UseEntity { id });
+            assert_eq!(server.mobs[&id].wool_color, WoolColor::Blue);
+            let expected = if mode == GameMode::Survival { 2 } else { 3 };
+            assert_eq!(count_item(&server, "blue_dye"), expected);
+            let packets = decoded(&mut server);
+            assert!(packets.contains(&(1, S2C::Dye)));
+            assert!(packets.contains(&(
+                1,
+                S2C::SheepAppearance {
+                    id,
+                    color: WoolColor::Blue,
+                    sheared: false,
+                    baby: false,
+                }
+            )));
+            // Same color again: nothing changes, nothing is spent, no packets.
+            let hash = server.state_hash();
+            server.apply(1, C2S::UseEntity { id });
+            assert_eq!(server.state_hash(), hash);
+            assert_eq!(count_item(&server, "blue_dye"), expected);
+            assert!(!decoded(&mut server).contains(&(1, S2C::Dye)));
+        }
+    }
+
+    #[test]
+    fn dyed_sheep_drops_the_dyed_wool_when_sheared_or_when_it_regrows() {
+        let (mut server, id) = brown_sheep(GameMode::Creative);
+        hold(&mut server, "shears");
+        server.apply(1, C2S::UseEntity { id });
+        assert_eq!(server.mobs[&id].wool_ticks, WOOL_REGROW_TICKS);
+        hold(&mut server, "red_dye");
+        server.apply(1, C2S::UseEntity { id });
+        let mob = &server.mobs[&id];
+        assert_eq!(
+            (mob.wool_color, mob.wool_ticks),
+            (WoolColor::Red, WOOL_REGROW_TICKS)
+        );
+        server.mobs.get_mut(&id).unwrap().wool_ticks = 0;
+        server.entities.clear();
+        hold(&mut server, "shears");
+        server.apply(1, C2S::UseEntity { id });
+        let drop = server.entities.values().next().unwrap();
+        assert_eq!(drop.item, items::by_name("red_wool").unwrap());
+    }
+
+    #[test]
+    fn every_dye_maps_to_its_wool_color() {
+        for color in WoolColor::ALL {
+            let dye = items::by_name(&format!("{}_dye", color.name())).unwrap();
+            assert_eq!(dye_color(dye), Some(color));
+            assert_eq!(
+                items::info(wool_item_of(color)).unwrap().name,
+                format!("{}_wool", color.name())
+            );
+        }
+        assert_eq!(dye_color(items::by_name("shears").unwrap()), None);
+    }
+
     #[test]
     fn shearing_drops_the_colored_wool_and_wears_or_breaks_shears_only_in_survival() {
         for mode in [GameMode::Survival, GameMode::Creative] {
@@ -4130,7 +4251,8 @@ mod tests {
                     S2C::SheepAppearance {
                         id,
                         color: WoolColor::Brown,
-                        sheared: true
+                        sheared: true,
+                        baby: false,
                     }
                 )));
                 assert_eq!(packets.contains(&(1, S2C::ToolBreak)), remaining.is_none());
@@ -4225,7 +4347,8 @@ mod tests {
             S2C::SheepAppearance {
                 id,
                 color: WoolColor::Brown,
-                sheared: false
+                sheared: false,
+                baby: false,
             }
         )));
         server.clients.get_mut(&1).unwrap().pos = server.mobs[&id].pos();

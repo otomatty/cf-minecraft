@@ -431,7 +431,7 @@ impl Server {
             villager.partner = None;
             let chunk = mob.chunk();
             self.dirty_entity_chunk(chunk);
-            let packet = S2C::VillagerHearts { id: parent }.encode();
+            let packet = S2C::MobHearts { id: parent }.encode();
             for (&viewer, client) in &self.clients {
                 if client.visible_mobs.contains_key(&parent) {
                     self.outbox.push((viewer, packet.clone()));
@@ -539,9 +539,9 @@ mod tests {
         assert_eq!(
             hearts,
             [
-                (10, S2C::VillagerHearts { id: 1 }),
-                (10, S2C::VillagerHearts { id: 2 }),
-                (11, S2C::VillagerHearts { id: 2 })
+                (10, S2C::MobHearts { id: 1 }),
+                (10, S2C::MobHearts { id: 2 }),
+                (11, S2C::MobHearts { id: 2 })
             ]
         );
         server.sync_mobs();

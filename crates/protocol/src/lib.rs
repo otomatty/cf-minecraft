@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 46;
+pub const PROTOCOL_VERSION: u32 = 47;
 /// Maximum generator ID accepted by the cartography map packet.
 pub const MAX_GENERATOR_ID: u8 = 6;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
@@ -194,16 +194,64 @@ pub enum WoolColor {
     Gray = 1,
     Brown = 2,
     Black = 3,
+    Orange = 4,
+    Magenta = 5,
+    LightBlue = 6,
+    Yellow = 7,
+    Lime = 8,
+    Pink = 9,
+    LightGray = 10,
+    Cyan = 11,
+    Purple = 12,
+    Blue = 13,
+    Green = 14,
+    Red = 15,
 }
 
 impl WoolColor {
+    /// Every color in wire-id order.
+    pub const ALL: [Self; 16] = [
+        Self::White,
+        Self::Gray,
+        Self::Brown,
+        Self::Black,
+        Self::Orange,
+        Self::Magenta,
+        Self::LightBlue,
+        Self::Yellow,
+        Self::Lime,
+        Self::Pink,
+        Self::LightGray,
+        Self::Cyan,
+        Self::Purple,
+        Self::Blue,
+        Self::Green,
+        Self::Red,
+    ];
+
     pub fn from_wire_id(id: u8) -> Result<Self, DecodeError> {
-        match id {
-            0 => Ok(Self::White),
-            1 => Ok(Self::Gray),
-            2 => Ok(Self::Brown),
-            3 => Ok(Self::Black),
-            _ => Err(DecodeError),
+        Self::ALL.get(usize::from(id)).copied().ok_or(DecodeError)
+    }
+
+    /// Registry color name shared by `<name>_wool` and `<name>_dye`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::White => "white",
+            Self::Gray => "gray",
+            Self::Brown => "brown",
+            Self::Black => "black",
+            Self::Orange => "orange",
+            Self::Magenta => "magenta",
+            Self::LightBlue => "light_blue",
+            Self::Yellow => "yellow",
+            Self::Lime => "lime",
+            Self::Pink => "pink",
+            Self::LightGray => "light_gray",
+            Self::Cyan => "cyan",
+            Self::Purple => "purple",
+            Self::Blue => "blue",
+            Self::Green => "green",
+            Self::Red => "red",
         }
     }
 }
@@ -532,6 +580,8 @@ pub enum S2C {
     },
     ToolBreak,
     Shear,
+    /// Sent to the player who dyed a sheep.
+    Dye,
     EntitySpawn {
         id: u32,
         kind: u8,
@@ -611,6 +661,7 @@ pub enum S2C {
         id: u32,
         color: WoolColor,
         sheared: bool,
+        baby: bool,
     },
     /// Sent after a villager spawns and whenever its profession or age group changes.
     VillagerAppearance {
@@ -619,8 +670,8 @@ pub enum S2C {
         biome: VillagerBiome,
         baby: bool,
     },
-    /// Sent once per parent when a villager is born.
-    VillagerHearts {
+    /// Sent once per parent when a villager or sheep breeds, and when a sheep accepts food.
+    MobHearts {
         id: u32,
     },
     /// Blast center. Sent once on the tick the explosion happens.
@@ -771,8 +822,9 @@ pub mod id {
     pub const S2C_CARTOGRAPHY_MAP: u8 = 0x22;
     pub const S2C_VILLAGER_APPEARANCE: u8 = 0x23;
     pub const S2C_TRADE_OFFERS: u8 = 0x24;
-    pub const S2C_VILLAGER_HEARTS: u8 = 0x25;
+    pub const S2C_MOB_HEARTS: u8 = 0x25;
     pub const S2C_MAP_DATA: u8 = 0x26;
+    pub const S2C_DYE: u8 = 0x27;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1041,6 +1093,7 @@ impl S2C {
             }
             S2C::ToolBreak => w.u8(id::S2C_TOOL_BREAK),
             S2C::Shear => w.u8(id::S2C_SHEAR),
+            S2C::Dye => w.u8(id::S2C_DYE),
             S2C::EggSpawn { id: entity, pos } => {
                 w.u8(id::S2C_EGG_SPAWN);
                 w.i32(*entity as i32);
@@ -1171,11 +1224,13 @@ impl S2C {
                 id: entity,
                 color,
                 sheared,
+                baby,
             } => {
                 w.u8(id::S2C_SHEEP_APPEARANCE);
                 w.i32(*entity as i32);
                 w.u8(*color as u8);
                 w.u8(u8::from(*sheared));
+                w.u8(u8::from(*baby));
             }
             S2C::VillagerAppearance {
                 id: entity,
@@ -1189,8 +1244,8 @@ impl S2C {
                 w.u8(*biome as u8);
                 w.u8(u8::from(*baby));
             }
-            S2C::VillagerHearts { id: entity } => {
-                w.u8(id::S2C_VILLAGER_HEARTS);
+            S2C::MobHearts { id: entity } => {
+                w.u8(id::S2C_MOB_HEARTS);
                 w.i32(*entity as i32);
             }
             S2C::Explosion { center } => {
@@ -1389,6 +1444,7 @@ impl S2C {
         let packet = match r.u8()? {
             id::S2C_TOOL_BREAK => S2C::ToolBreak,
             id::S2C_SHEAR => S2C::Shear,
+            id::S2C_DYE => S2C::Dye,
             id::S2C_EGG_SPAWN => S2C::EggSpawn {
                 id: entity_id(&mut r)?,
                 pos: entity_pos(&mut r)?,
@@ -1523,7 +1579,17 @@ impl S2C {
                     1 => true,
                     _ => return Err(DecodeError),
                 };
-                S2C::SheepAppearance { id, color, sheared }
+                let baby = match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError),
+                };
+                S2C::SheepAppearance {
+                    id,
+                    color,
+                    sheared,
+                    baby,
+                }
             }
             id::S2C_VILLAGER_APPEARANCE => S2C::VillagerAppearance {
                 id: entity_id(&mut r)?,
@@ -1535,7 +1601,7 @@ impl S2C {
                     _ => return Err(DecodeError),
                 },
             },
-            id::S2C_VILLAGER_HEARTS => S2C::VillagerHearts {
+            id::S2C_MOB_HEARTS => S2C::MobHearts {
                 id: entity_id(&mut r)?,
             },
             id::S2C_EXPLOSION => S2C::Explosion {
@@ -2015,7 +2081,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2272,7 +2338,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2291,7 +2357,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2521,7 +2587,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2537,7 +2603,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2656,7 +2722,7 @@ mod tests {
 
     #[test]
     fn protocol_44_villager_spawn_and_appearance_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2690,8 +2756,8 @@ mod tests {
     }
 
     #[test]
-    fn villager_hearts_round_trip_and_validate_id() {
-        let packet = S2C::VillagerHearts { id: 0x89ab_cdef };
+    fn mob_hearts_round_trip_and_validate_id() {
+        let packet = S2C::MobHearts { id: 0x89ab_cdef };
         let bytes = [0x25, 0x89, 0xab, 0xcd, 0xef];
         assert_eq!(packet.encode(), bytes);
         assert_eq!(S2C::decode(&bytes), Ok(packet));
@@ -2700,7 +2766,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2735,7 +2801,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2773,7 +2839,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2797,7 +2863,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -2889,7 +2955,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -2903,7 +2969,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -3338,33 +3404,56 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 46);
+        assert_eq!(PROTOCOL_VERSION, 47);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);
         assert_eq!(C2S::decode(&use_entity.encode()), Ok(use_entity));
         assert!(C2S::decode(&[0x13, 0, 0, 0]).is_err());
 
-        for color in [
-            WoolColor::White,
-            WoolColor::Gray,
-            WoolColor::Brown,
-            WoolColor::Black,
-        ] {
+        for color in WoolColor::ALL {
             for sheared in [false, true] {
-                let packet = S2C::SheepAppearance { id, color, sheared };
-                let bytes = packet.encode();
-                assert_eq!(bytes, [0x1b, 0x80, 0, 0, 1, color as u8, u8::from(sheared)]);
-                assert_eq!(S2C::decode(&bytes), Ok(packet));
+                for baby in [false, true] {
+                    let packet = S2C::SheepAppearance {
+                        id,
+                        color,
+                        sheared,
+                        baby,
+                    };
+                    let bytes = packet.encode();
+                    assert_eq!(
+                        bytes,
+                        [
+                            0x1b,
+                            0x80,
+                            0,
+                            0,
+                            1,
+                            color as u8,
+                            u8::from(sheared),
+                            u8::from(baby)
+                        ]
+                    );
+                    assert_eq!(S2C::decode(&bytes), Ok(packet));
+                }
             }
         }
+        for (index, color) in WoolColor::ALL.into_iter().enumerate() {
+            assert_eq!(color as usize, index);
+            assert_eq!(WoolColor::from_wire_id(index as u8), Ok(color));
+        }
         for bytes in [
-            [0x1b, 0, 0, 0, 1, 4, 0],
-            [0x1b, 0, 0, 0, 1, 0, 2],
-            [0x1b, 0, 0, 0, 0, 0, 0],
+            [0x1b, 0, 0, 0, 1, 16, 0, 0],
+            [0x1b, 0, 0, 0, 1, 0, 2, 0],
+            [0x1b, 0, 0, 0, 1, 0, 0, 2],
+            [0x1b, 0, 0, 0, 0, 0, 0, 0],
         ] {
             assert!(S2C::decode(&bytes).is_err());
         }
+        assert!(S2C::decode(&[0x1b, 0, 0, 0, 1, 0, 0]).is_err());
+        assert_eq!(S2C::Dye.encode(), [0x27]);
+        assert_eq!(S2C::decode(&[0x27]), Ok(S2C::Dye));
+        assert!(S2C::decode(&[0x27, 0]).is_err());
         assert_eq!(S2C::Shear.encode(), [0x1c]);
         assert_eq!(S2C::decode(&[0x1c]), Ok(S2C::Shear));
         assert!(S2C::decode(&[0x1c, 0]).is_err());

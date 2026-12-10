@@ -263,6 +263,35 @@ mod tests {
     }
 
     #[test]
+    fn saved_sheep_round_trips_all_sixteen_colors_and_rejects_unknown_ones() {
+        for color in WoolColor::ALL {
+            let mut source = server();
+            source.spawn_mob(MobKind::Sheep, [2.5, 4.0, 3.5]);
+            source.mobs.get_mut(&1).unwrap().wool_color = color;
+            source.unload_far_chunks();
+            let (cx, cz, bytes) = source.take_dirty().unwrap();
+            assert!(source.load_chunk(cx, cz, &bytes));
+            assert_eq!(source.mobs[&2].wool_color, color);
+        }
+        let mut w = Writer::new();
+        w.varint(1);
+        w.u8(SHEEP);
+        w.u8(MobKind::Sheep.wire_id());
+        for value in [2.5, 4.0, 3.5, 0.0, 0.0, 0.0] {
+            w.f64(value);
+        }
+        w.f32(90.0);
+        w.u8(8);
+        w.i32(42);
+        w.u8(1);
+        w.u16(0);
+        w.u8(16);
+        w.u16(0);
+        let bytes = w.finish();
+        assert!(read_saved_entities((0, 0), &mut Reader::new(&bytes)).is_err());
+    }
+
+    #[test]
     fn legacy_animal_record_reads_sheep_as_white_with_fleece() {
         let mut w = Writer::new();
         w.varint(1);

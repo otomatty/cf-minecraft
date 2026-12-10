@@ -36,6 +36,7 @@ Hello は現在のプロトコル版 46 を送る。生成方式 5 と 6 は既�
 | 44 | 村人の外見パケット `VillagerAppearance` に子供フラグ、S2C `VillagerHearts`（0x25）を追加 |
 | 45 | S2C `MapData`（0x26）を追加。[地図](maps.md) |
 | 46 | `CartographyMap` の生成方式の上限を 6 に上げる(生成方式 6 の村の地図) |
+| 47 | `SheepAppearance` の末尾に子羊フラグ (u8) を足し、色を 0〜15 にする。`VillagerHearts` を `MobHearts` に改名して羊にも使う。S2C `Dye`（0x27）を追加 |
 
 サーバー WASM とホスト間の ABI は 16。14 で生成方式 5 の指紋を返す `server_villages2_fingerprint` を、15 で地図の保存用に `server_take_dirty_maps` と `server_load_map` を、16 で生成方式 6 の指紋を返す `server_wild_fingerprint` を追加した。[地図の保存](maps.md#保存)
 
