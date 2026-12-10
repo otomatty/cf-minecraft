@@ -26,11 +26,21 @@ import { bounded, diagnose, shouldDiagnoseRunFailure, watchForCrash } from "./e2
 
 import { fixtureArmorColor, fixtureGrassBrightness, fixtureMobColors, fixturePack, fixtureSmokeShades, solidPng } from "../apps/web/test/texture-pack-fixture.mjs";
 import { ClientCore, S2C } from "../apps/web/src/client/client-core.ts";
+import { fleeceColors } from "../apps/web/src/client/mobs/catalog.ts";
 import { EXPLOSION_SMOKE_SHADE } from "../apps/web/src/client/particles.ts";
 import { Generator, ServerCore } from "../apps/web/src/shared/server-core.ts";
 import { encodeArchive } from "../apps/web/src/shared/world-archive.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// WoolColor order of the protocol: the sheep's woolColor indexes these names and fleeceColors.
+const woolColorNames = ["white", "gray", "brown", "black", "orange", "magenta", "light_blue", "yellow",
+	"lime", "pink", "light_gray", "cyan", "purple", "blue", "green", "red"];
+/** Item IDs of the sixteen wool items, in WoolColor order, read from the game's own registry. */
+function woolItemIds() {
+	const wasm = new WebAssembly.Module(readFileSync(join(root, "apps/web/src/wasm/client.wasm")));
+	const items = new ClientCore(new WebAssembly.Instance(wasm, {})).itemRegistry();
+	return woolColorNames.map(color => items.find(item => item.name === `${color}_wool`).id);
+}
 const arg = (name, fallback) => {
 	const i = process.argv.indexOf(`--${name}`);
 	return i >= 0 ? process.argv[i + 1] : fallback;
@@ -3475,7 +3485,7 @@ async function mobs() {
 				captureProblem = `aimed at ${name} ${aim.id} yaw ${aim.yaw} at ${aim.position.join(", ")}, then saw yaw ${current?.yaw ?? "missing"} at ${current?.position.join(", ") ?? "missing"} (blocking mob ${current?.blockedBy ?? "none"})`;
 			}
 			if (captureProblem !== null) throw new Error(`mobs: could not photograph ${name} ${lastMobId}; ${captureProblem ?? "capture timed out"}`);
-			const featurePixels = await page.evaluate(async (data, kind, woolColor, muzzleSwatch) => {
+			const featurePixels = await page.evaluate(async (data, kind, woolColor, muzzleSwatch, swatchColor) => {
 				const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
 				const canvas = new OffscreenCanvas(img.width, img.height);
 				const ctx = canvas.getContext("2d");
@@ -3490,7 +3500,7 @@ async function mobs() {
 				).data;
 				// Compare the skin's muzzle/beak swatch after the shader's daylight shading.
 				const swatch = kind === 3
-					? [null, [155, 156, 160], [148, 108, 82], [81, 82, 90]][woolColor]
+					? swatchColor
 					: muzzleSwatch;
 				let matching = 0;
 				for (let i = 0; i < pixels.length; i += 4) {
@@ -3508,9 +3518,9 @@ async function mobs() {
 					if (matchesColor) matching++;
 				}
 				return matching;
-			}, readFileSync(file).toString("base64"), kind, photographedColor, fixtureMobColors[name]);
+			}, readFileSync(file).toString("base64"), kind, photographedColor, fixtureMobColors[name], fleeceColors[photographedColor]);
 			const [feature, color] = [["muzzle", "beige"], ["snout", "pink"], ["beak", "orange"],
-				["wool", ["white", "gray", "brown", "black"][photographedColor]]][kind];
+				["wool", woolColorNames[photographedColor]]][kind];
 			check(featurePixels > 20, `mobs: ${name} ${feature} is visibly rendered`, `${featurePixels} ${color} pixels, ${name} ${photographedId}`);
 			return photographedId;
 		};
@@ -3562,19 +3572,19 @@ async function mobs() {
 		await resumePointerLock(page, "mobs: resume after selecting shears");
 		await page.mouse.move(640, 360);
 		const sheepId = await photographMob(3, "sheep");
-		const aim = await page.waitForFunction(id => {
+		const aim = await page.waitForFunction((id, woolItems) => {
 			const api = window.__mc;
 			const { mobs, entities, aimedMob } = api.stats();
 			const target = mobs.find(mob => mob.id === id);
 			if (!target || target.sheared) return false;
 			if (aimedMob === id) {
-				return { wool: [70, 79, 80, 81][target.woolColor], existing: entities.map(entity => entity.id) };
+				return { wool: woolItems[target.woolColor], existing: entities.map(entity => entity.id) };
 			}
 			const [x, y, z] = target.position;
 			const angle = target.yaw * Math.PI / 180;
 			api.setCamera(x - Math.sin(angle) * 3.4, y + 1.62, z + Math.cos(angle) * 3.4, target.yaw + 180, 15);
 			return false;
-		}, { timeout: 10000, polling: 100 }, sheepId);
+		}, { timeout: 10000, polling: 100 }, sheepId, woolItemIds());
 		const before = await aim.jsonValue();
 		await aim.dispose();
 		await page.mouse.click(640, 360, { button: "right" });
@@ -3586,6 +3596,29 @@ async function mobs() {
 		}, { timeout: 10000, polling: 50 }, sheepId, before);
 		await result.dispose();
 		check(true, "mobs: right-clicking with shears removes the fleece and drops 1 to 3 matching wool");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="red_dye"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "red_dye");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "mobs: resume after selecting red dye");
+		await page.mouse.move(640, 360);
+		const dyeAim = await page.waitForFunction(id => {
+			const api = window.__mc;
+			const { mobs, aimedMob } = api.stats();
+			const target = mobs.find(mob => mob.id === id);
+			if (!target) return false;
+			if (aimedMob === id) return true;
+			const [x, y, z] = target.position;
+			const angle = target.yaw * Math.PI / 180;
+			api.setCamera(x - Math.sin(angle) * 3.4, y + 1.62, z + Math.cos(angle) * 3.4, target.yaw + 180, 15);
+			return false;
+		}, { timeout: 10000, polling: 100 }, sheepId);
+		await dyeAim.dispose();
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(id => window.__mc.stats().mobs.some(mob => mob.id === id && mob.woolColor === 15),
+			{ timeout: 10000, polling: 50 }, sheepId);
+		check(true, "mobs: right-clicking with red dye turns the same sheep red (woolColor 15)");
 		check(errors.length === 0, "mobs: no page errors", errors.join(" | "));
 	} catch (err) {
 		await diagnoseFailure(page, "mobs", err);
@@ -4604,6 +4637,76 @@ async function villagers() {
 	}
 }
 
+async function sheepBreeding() {
+	const { page, errors } = await open(`server=local&world=e2e-sheep-breeding-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
+	try {
+		await settle(page, "sheep breeding", chunksInView(2));
+		await resumePointerLock(page, "sheep breeding: summon");
+		const sheepIds = [];
+		// Sheep that were already in the world must not be mistaken for the summoned ones.
+		const preexisting = await page.evaluate(() => window.__mc.stats().mobs.filter(mob => mob.kind === 3).map(mob => mob.id));
+		for (let count = 1; count <= 2; count++) {
+			await page.keyboard.press("Slash");
+			await page.waitForFunction(() => document.activeElement?.id === "chat-input", { timeout: 3000 });
+			await page.keyboard.type("summon sheep");
+			await page.keyboard.press("Enter");
+			const spawned = await page.waitForFunction((count, known) => {
+				const sheep = window.__mc.stats().mobs.filter(mob => mob.kind === 3 && !mob.baby && !known.includes(mob.id));
+				return sheep.length >= count && sheep.map(mob => mob.id);
+			}, { timeout: 10000, polling: 100 }, count, preexisting);
+			sheepIds.splice(0, sheepIds.length, ...await spawned.jsonValue());
+			await spawned.dispose();
+		}
+		check(sheepIds.length === 2, "sheep breeding: two adult sheep were summoned", sheepIds.join(", "));
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="wheat"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "wheat");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "sheep breeding: resume after selecting wheat");
+		await page.mouse.move(640, 360);
+		for (const id of sheepIds) {
+			await page.waitForFunction(id => {
+				const api = window.__mc;
+				const { mobs, aimedMob } = api.stats();
+				const target = mobs.find(mob => mob.id === id);
+				if (!target) return false;
+				if (aimedMob === id) return true;
+				const [x, y, z] = target.position;
+				const angle = target.yaw * Math.PI / 180;
+				api.setCamera(x - Math.sin(angle) * 2.5, y + 1.62, z + Math.cos(angle) * 2.5, target.yaw + 180, 15);
+				return false;
+			}, { timeout: 10000, polling: 100 }, id);
+			await page.mouse.click(640, 360, { button: "right" });
+			await new Promise(resolve => setTimeout(resolve, 300));
+		}
+		const lamb = await page.waitForFunction(known => window.__mc.stats().mobs.find(mob => mob.kind === 3 && mob.baby === true && !known.includes(mob.id)),
+			{ timeout: 30000, polling: 100 }, preexisting);
+		const { id: lambId } = await lamb.jsonValue();
+		await lamb.dispose();
+		check(true, "sheep breeding: feeding wheat to two adjacent sheep produced a lamb", `id ${lambId}`);
+		await page.waitForFunction(id => {
+			const api = window.__mc;
+			const stats = api.stats();
+			if (stats.lambsDrawn >= 1 && document.pointerLockElement?.id === "view" && stats.mobs.some(mob => mob.id === id)) return true;
+			const mob = stats.mobs.find(mob => mob.id === id);
+			if (!mob) return false;
+			const [x, y, z] = mob.position;
+			const yaw = mob.yaw * Math.PI / 180;
+			const pitch = Math.atan2(1.62 - 0.4, 2) * 180 / Math.PI;
+			api.setCamera(x - 2 * Math.sin(yaw), y + 1.62, z + 2 * Math.cos(yaw), mob.yaw + 180, pitch);
+			return false;
+		}, { timeout: 10000, polling: 100 }, lambId);
+		check(true, "sheep breeding: the lamb was drawn with the baby model", `id ${lambId}`);
+		check(errors.length === 0, "sheep breeding: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "sheep breeding", err);
+		throw err;
+	} finally {
+		await page.close();
+	}
+}
+
 async function bats() {
 	const { page, errors } = await open(`server=local&world=e2e-bats-${run}&mode=creative&gen=terrain&seed=2026&view=3&time=6000`);
 	try {
@@ -5041,6 +5144,7 @@ async function fullRun() {
 	await squids();
 	await bats();
 	await villagers();
+	await sheepBreeding();
 	await heldMap();
 	await pvp();
 	await armorRender();

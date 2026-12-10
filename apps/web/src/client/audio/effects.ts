@@ -56,6 +56,7 @@ const effects: Record<OtherSound, Timbre> = {
 	fuse: { duration: 1.4, noise: [3400, 0.35, "highpass"] },
 	explosion: { duration: 0.9, tone: [74, 32, 0.64, "sine"], noise: [280, 0.68, "lowpass"] },
 	shear: { duration: 0.14, tone: [1620, 880, 0.08, "triangle"], noise: [2900, 0.38, "bandpass"] },
+	dye: { duration: 0.16, tone: [520, 330, 0.06, "triangle"], noise: [1800, 0.3, "bandpass"] },
 	toolBreak: { duration: 0.21, tone: [720, 185, 0.24, "triangle"], noise: [2150, 0.43, "highpass"] },
 	armorEquip: { duration: 0.16, tone: [390, 240, 0.10, "triangle"], noise: [1100, 0.25, "bandpass"] },
 	click,

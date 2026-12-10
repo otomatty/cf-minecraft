@@ -24,6 +24,8 @@ test("pack events use the material and mob, and unmapped sounds have no pack eve
 	assert.equal(packSoundEvent({ kind: "mobDeath", mob: 0 }), "mob.cow.hurt");
 	assert.equal(packSoundEvent({ kind: "eggThrow" }), null);
 	assert.equal(packSoundEvent({ kind: "swordSwing" }), "game.player.attack.strong");
+	assert.equal(packSoundEvent({ kind: "dye" }), "sign.dye.use");
+	assert.ok(packSoundEvents.includes("sign.dye.use"));
 	assert.ok(packSoundEvents.includes("game.player.attack.strong"));
 	assert.equal(packSoundEvent({ kind: "dig", material: "glass" }), null);
 	assert.ok(packSoundEvents.includes(rainPackEvent));
@@ -548,6 +550,7 @@ function synthesize(sound: SynthesizedSound, expectedSources = ["tone", "noise"]
 for (const [packet, kind, filterType, title, position] of [
 	[[S2C.ToolBreak], "toolBreak", "highpass", "an accepted ToolBreak packet plays the synthesized snap", undefined],
 	[[S2C.Shear], "shear", "bandpass", "an accepted Shear packet plays the synthesized cut", undefined],
+	[[S2C.Dye], "dye", "bandpass", "an accepted Dye packet plays the synthesized rubbing sound", undefined],
 	[eggSound(false), "eggThrow", "bandpass", "a confirmed egg throw synthesizes a sound at the launch position", [2.5, 4, -6]],
 	[eggSound(true), "eggBreak", "highpass", "a confirmed egg break synthesizes a sound at the impact position", [2.5, 4, -6]],
 ] as const) {

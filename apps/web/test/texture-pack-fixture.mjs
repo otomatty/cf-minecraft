@@ -555,6 +555,31 @@ export function fixtureEntityEntries() {
 			})]);
 			entries.push(["resource_pack/" + textures.baby_base + ".png", rgbaPng(32, 32, () => [147, 110, 80, 255])]);
 		}
+		if (name === "sheep") {
+			geometry.baby = "geometry.fixture.sheep.baby";
+			textures.baby = "textures/entity/fixture_sheep_baby";
+			// Mirrors geometry.sheep.baby: head, body and four legs on a 32x32 sheet.
+			const babyBones = [
+				{ name: "body", pivot: [0, 5, 0], cubes: [{ origin: [-3, 5, -4], size: [6, 4, 9], uv: [0, 10] }] },
+				{ name: "head", parent: "body", pivot: [0, 8.5, -2.5], cubes: [{ origin: [-2.5, 8, -6], size: [5, 5, 5], uv: [0, 0] }] },
+				...[[-2, -3], [2, -3], [-2, 3], [2, 3]].map(([x, z], i) => ({ name: `leg${i}`, parent: "body", pivot: [x, 5, z],
+					cubes: [{ origin: [x - 1, 0, z - 1], size: [2, 5, 2], uv: [i * 8, 24] }] })),
+			];
+			entries.push(["resource_pack/models/entity/fixture_sheep_baby.geo.json", JSON.stringify({
+				"minecraft:geometry": [{
+					description: { identifier: geometry.baby, texture_width: 32, texture_height: 32 }, bones: babyBones,
+				}],
+			})]);
+			// Dye mask in the alpha channel: 255 takes color, 1 is the undyed face and hooves.
+			const lambPixels = new Uint8Array(32 * 32 * 4);
+			for (const bone of babyBones) for (const cube of bone.cubes) {
+				const face = bone.name === "head" || bone.name.startsWith("leg");
+				for (const [u, v, w, h] of faceRects(cube)) for (let y = v; y < v + h; y++) for (let x = u; x < u + w; x++) {
+					lambPixels.set(face ? [176, 153, 130, 1] : [248, 248, 248, 255], (y * 32 + x) * 4);
+				}
+			}
+			entries.push(["resource_pack/" + textures.baby + ".tga", rleSkin(32, 32, lambPixels)]);
+		}
 		if (name !== "alex") entries.push(["resource_pack/entity/" + (name === "villager" ? "villager_v2" : name) + ".entity.json", "// Original test entity\n" + JSON.stringify({
 			"minecraft:client_entity": { description: { textures, geometry } },
 		})]);

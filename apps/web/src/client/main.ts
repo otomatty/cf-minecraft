@@ -347,7 +347,7 @@ async function main(): Promise<void> {
 	};
 	const timeSamples: Array<[number, number]> = [];
 	let target: RayHit | null = null;
-	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, babyVillagersDrawn: 0, selfDrawn: false };
+	let frame: FrameStats = { sections: 0, drawn: 0, quads: 0, skyBrightness: 1, precipitation: 0, babyVillagersDrawn: 0, lambsDrawn: 0, selfDrawn: false };
 	let timeReceivedAt = performance.now();
 	let fps = 0;
 	const entityReceivedAt = new Map<number, number>();
@@ -2568,7 +2568,9 @@ async function main(): Promise<void> {
 		} else nextBubble = 0;
 		for (let event = core.takeVillagerHearts(); event; event = core.takeVillagerHearts()) {
 			emitParticles({ kind: "heart", position: event.position }, now);
-			audio.play({ kind: "villagerYes" }, event.position);
+			// MobHearts covers villagers and sheep. A sheep answers with its own voice.
+			const sheep = core.mobs.find(mob => mob.id === event.id)?.kind === 3;
+			audio.play(sheep ? { kind: "mobAmbient", mob: 3 } : { kind: "villagerYes" }, event.position);
 		}
 		particles = updateParticles(particles, now, waterAt);
 		let playersToDraw = renderPlayers;

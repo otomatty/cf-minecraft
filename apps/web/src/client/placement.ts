@@ -244,10 +244,18 @@ export function bucketTarget(
     return current?.name === "air" || current?.name === flow || current?.washesAway ? adjacent : null;
 }
 
-/** Feeding, trading and shearing take priority over block and item actions. */
+const dyeNames = new Set(["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+	"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"].map(color => `${color}_dye`));
+
+/** Feeding, trading, shearing and dyeing take priority over block and item actions. */
 export function useEntityTarget(held: string | undefined,
 	target?: { id: number; kind: MobKind; baby?: boolean; profession?: number }): number | null {
 	if (!target) return null;
+	if (target.kind === 3) {
+		// The server validates the rest. A lamb takes dye but cannot be sheared or fed.
+		if (held === undefined) return null;
+		return dyeNames.has(held) || (!target.baby && (held === "shears" || held === "wheat")) ? target.id : null;
+	}
 	if (target.kind === 10) {
 		if (target.baby) return null;
 		if (target.profession || (held !== undefined && villagerFoodNames.has(held))) return target.id;

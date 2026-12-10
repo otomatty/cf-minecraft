@@ -92,11 +92,11 @@ async function checkPack(path) {
 			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
 	])];
 	const art = [...packArtDimensions.keys()];
-	const visuals = [...entityNames, ...babyVillagerAssets, ...effectNames];
+	const visuals = [...entityNames, ...babyVillagerAssets, "sheep/baby", ...effectNames];
 	const required = [...names, ...art, ...visuals];
 	const missingEffects = effectNames.filter(name => !pack.effects.get(name)?.length);
-	const missingVisuals = [...missingEntityArt(pack).filter(name => !effectNames.includes(name) && name !== "villager/baby"),
-		...babyVillagerAssets.filter(name => !pack.entities.has(name)), ...missingEffects];
+	const missingVisuals = [...missingEntityArt(pack).filter(name => !effectNames.includes(name) && !["villager/baby", "sheep/baby"].includes(name)),
+		...[...babyVillagerAssets, "sheep/baby"].filter(name => !pack.entities.has(name)), ...missingEffects];
 	report(pack.version, required, [...names.filter(name => !pack.tiles.has(name)),
 		...art.filter(path => !pack.art.has(path)).map(path => path + ".png"), ...missingVisuals]);
 	console.log(`Cracks, sky and HUD: ${pack.art.size}/${art.length}`);

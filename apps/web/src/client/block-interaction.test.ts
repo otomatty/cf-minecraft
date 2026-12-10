@@ -890,6 +890,22 @@ test("right-click targets a sheep with shears and a clear aim", () => {
 	}
 });
 
+test("right-click on sheep depends on the held item and age", () => {
+	const adult = { id: 7, kind: 3, baby: false } as const;
+	const lamb = { ...adult, baby: true };
+	const dyes = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+		"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"].map(color => `${color}_dye`);
+	const rows: [string | undefined, boolean, boolean][] = [
+		["shears", true, false], ["wheat", true, false], ["bone_meal", false, false], ["bread", false, false],
+		["dye", false, false], [undefined, false, false],
+		...dyes.map(dye => [dye, true, true] as [string, boolean, boolean]),
+	];
+	for (const [held, adultUses, lambUses] of rows) {
+		assert.equal(useEntityTarget(held, adult), adultUses ? adult.id : null, `adult ${held}`);
+		assert.equal(useEntityTarget(held, lamb), lambUses ? lamb.id : null, `lamb ${held}`);
+	}
+});
+
 test("right-click feeds adult villagers and trades with employed adults", () => {
 	const villager = { id: 8, kind: 10, baby: false, profession: 0 } as const;
 	const employed = { ...villager, profession: 1 };

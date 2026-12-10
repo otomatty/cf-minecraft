@@ -417,6 +417,7 @@ const entityArtGroups = [
 		: name === "player" ? [name, "player/slim"] as const
 			: name === "villager" ? [name, ...villagerClothingAssets] as const : [name] as const),
 	babyVillagerAssets,
+	["sheep/baby"] as const,
 ];
 const alexTexturePath = "textures/entity/alex";
 const effectArtGroups = [
@@ -741,6 +742,7 @@ export async function importTexturePack(
 						[name, geometry.default, textures.base], ["villager/baby", geometry.baby, textures.baby_base],
 					] : name === "sheep" ? [
 						[name, geometry.default, textures.default], ["sheep/sheared", geometry.sheared, textures.default],
+						["sheep/baby", geometry.baby, textures.baby],
 					] : [[name, geometry.default, textures.default]];
 					for (const [key, id, source] of variants) {
 						const path = texturePath(source);

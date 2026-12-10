@@ -65,7 +65,7 @@ test("WASM queues each parent's feet position and hearts rise from above it", as
 		spawn[5] = 10;
 		position.forEach((value, axis) => view.setFloat64(6 + axis * 8, value));
 		assert.equal(core.packet(spawn), S2C.MobSpawn);
-		assert.equal(core.packet(Uint8Array.of(S2C.VillagerHearts, ...spawn.subarray(1, 5))), S2C.VillagerHearts);
+		assert.equal(core.packet(Uint8Array.of(S2C.MobHearts, ...spawn.subarray(1, 5))), S2C.MobHearts);
 	}
 	for (const parent of parents) {
 		const event = core.takeVillagerHearts()!;

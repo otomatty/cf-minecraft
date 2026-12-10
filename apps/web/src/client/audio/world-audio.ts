@@ -140,6 +140,8 @@ export class WorldAudio {
 				[view.getFloat64(1), view.getFloat64(9), view.getFloat64(17)]);
 		} else if (id === S2C.Shear) {
 			audio.play({ kind: "shear" });
+		} else if (id === S2C.Dye) {
+			audio.play({ kind: "dye" });
 		} else if (id === S2C.ToolBreak) {
 			// The break packet precedes the Inventory snapshot that removes the item.
 			this.toolBroke = true;
