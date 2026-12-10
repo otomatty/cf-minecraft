@@ -232,7 +232,7 @@ impl Server {
             .collect();
         for id in due {
             if ready.contains(&id) {
-                self.pair_sheep(id, &mut ready, &loaded);
+                self.pair_sheep(id, &mut ready, &mut loaded);
             }
         }
 
@@ -248,7 +248,7 @@ impl Server {
         targets
     }
 
-    fn pair_sheep(&mut self, id: u32, ready: &mut BTreeSet<u32>, loaded: &[u32]) {
+    fn pair_sheep(&mut self, id: u32, ready: &mut BTreeSet<u32>, loaded: &mut Vec<u32>) {
         let pos = self.mobs[&id].pos();
         let nearest = ready
             .iter()
@@ -292,9 +292,11 @@ impl Server {
         } else {
             color_b
         };
-        if self.spawn_lamb(origin, color).is_none() {
+        let Some(lamb) = self.spawn_lamb(origin, color) else {
             return;
-        }
+        };
+        // Later pairs in this tick must count the newborn against the limit.
+        loaded.push(lamb);
         for parent in [a, b] {
             ready.remove(&parent);
             let mob = self.mobs.get_mut(&parent).unwrap();
@@ -530,6 +532,32 @@ mod tests {
         server.prepare_sheep();
         assert_eq!(server.mobs.len(), 2);
         assert_eq!(server.mobs[&2].sheep.love, LOVE_TICKS - 1);
+    }
+
+    #[test]
+    fn lambs_born_in_the_same_tick_count_toward_the_crowd_limit() {
+        let mut server = flat();
+        for _ in 0..22 {
+            server.spawn_mob(MobKind::Sheep, [10.5, -60.0, 10.5]);
+        }
+        // Keep 15 sheep: both pairs (1, 2) and (21, 22) plus 11 others.
+        for id in 3..=9 {
+            server.mobs.remove(&id);
+        }
+        assert_eq!(server.mobs.len(), 15);
+        server.mobs.get_mut(&1).unwrap().body.position = A;
+        server.mobs.get_mut(&2).unwrap().body.position = B;
+        for id in [1, 2, 21, 22] {
+            let mob = server.mobs.get_mut(&id).unwrap();
+            mob.sheep.love = LOVE_TICKS;
+            mob.wool_color = WoolColor::White;
+        }
+        // Ids 2 and 22 share the phase, so both pairs are judged this tick.
+        server.set_time(2, 6000);
+        server.prepare_sheep();
+        assert_eq!(server.mobs.len(), 16);
+        assert_eq!(server.mobs.values().filter(|m| m.is_lamb()).count(), 1);
+        assert_eq!(server.mobs[&22].sheep.love, LOVE_TICKS - 1);
     }
 
     #[test]
