@@ -12,7 +12,10 @@ const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
 const DIG_INTERVAL_MS = 220;
 // Moving spider, squid and bat voices, in protocol kind order.
-const MOB_VOICE_INTERVAL_MS: Readonly<Partial<Record<number, number>>> = { 7: 3000, 8: 5000, 9: 4000 };
+const baseMobVoiceIntervals = { 7: 3000, 8: 5000, 9: 4000 } as const;
+const MOB_VOICE_INTERVAL_MS: Readonly<Partial<Record<number, number>>> = {
+	...baseMobVoiceIntervals, 14: baseMobVoiceIntervals[7], 16: baseMobVoiceIntervals[8],
+};
 
 function blockCell(data: Uint8Array): Vec3 | null {
 	if (data[0] !== S2C.BlockUpdate || data.length < 13) return null;
@@ -162,7 +165,8 @@ export class WorldAudio {
 			if (mob && interval !== undefined) {
 				const [x, y, z] = mob.position;
 				const [px, py, pz] = mob.previous;
-				const distance = mob.kind === 7 ? Math.hypot(x - px, z - pz) : Math.hypot(x - px, y - py, z - pz);
+				const horizontal = mob.kind === 7 || mob.kind === 14;
+				const distance = Math.hypot(x - px, horizontal ? 0 : y - py, z - pz);
 				if (distance >= 0.01) {
 					audio.play({ kind: "mobAmbient", mob: mob.kind }, mob.position);
 					this.nextMobVoice.set(entity, now + interval);

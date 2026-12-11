@@ -667,6 +667,7 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 for (const { mob, name, idle, cooldown } of [
 	{ mob: 8, name: "squid", idle: "ambient", cooldown: 5000 },
 	{ mob: 9, name: "bat", idle: "idle", cooldown: 4000 },
+	{ mob: 16, name: "glow_squid", idle: "ambient", cooldown: 5000 },
 ] as const) test(`${name} voices use a per-mob movement cooldown with separate hurt and death events`, () => {
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
 	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
@@ -709,9 +710,53 @@ for (const { mob, name, idle, cooldown } of [
 		assert.ok(packSoundEvents.includes(event));
 		const voice = synthesize(sound, ["tone"]);
 		assert.equal(voice.wave, "sine");
-		if (name === "squid") assert.ok(voice.pitch < 125 && voice.duration < 0.32);
+		if (name === "squid" || name === "glow_squid") assert.ok(voice.pitch < 125 && voice.duration < 0.32);
 		else assert.ok(voice.pitch > 1400 && voice.duration < 0.2);
 	}
+});
+
+test("variants select their pack events and synthesize the base mob's voice", t => {
+	t.mock.method(Math, "random", () => 0.5);
+	const variants = [
+		[11, 4, "husk", "ambient", "hurt", "death"], [12, 5, "stray", "ambient", "hurt", "death"],
+		[13, 4, "drowned", "say", "hurt", "death"], [14, 7, "spider", "say", "say", "death"],
+		[15, 0, "cow", "say", "hurt", "hurt"], [16, 8, "glow_squid", "ambient", "hurt", "death"],
+		[17, 4, "zombie_villager", "say", "hurt", "death"],
+	] as const;
+	for (const [mob, base, name, ...suffixes] of variants) {
+		for (const [index, kind] of (["mobAmbient", "mobHurt", "mobDeath"] as const).entries()) {
+			const event = `mob.${name}.${suffixes[index]}`;
+			const sources = base === 8 ? ["tone"] : ["tone", "noise"];
+			assert.equal(packSoundEvent({ kind, mob }), event);
+			assert.ok(packSoundEvents.includes(event));
+			assert.deepEqual(synthesize({ kind, mob }, sources), synthesize({ kind, mob: base }, sources));
+		}
+	}
+});
+
+test("cave spider voices use horizontal motion and the spider cooldown", () => {
+	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
+	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
+	const played: Sound[] = [];
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: sound => played.push(sound) });
+	const spawn = new Uint8Array(34);
+	spawn.set([S2C.MobSpawn, 0, 0, 0, 1, 14]);
+	audio.packet(spawn, [0, 0, 0], new Map(), 0);
+	const move = (x: number, y: number, now: number) => {
+		const data = new Uint8Array(33);
+		data.set([S2C.MobMove, 0, 0, 0, 1]);
+		const view = new DataView(data.buffer);
+		view.setFloat64(5, x);
+		view.setFloat64(13, y);
+		audio.packet(data, [0, 0, 0], new Map(), now);
+	};
+	move(0, 1, 50);
+	assert.deepEqual(played, []);
+	move(1, 1, 100);
+	move(2, 1, 3099);
+	assert.deepEqual(played, [{ kind: "mobAmbient", mob: 14 }]);
+	move(3, 1, 3100);
+	assert.deepEqual(played, [{ kind: "mobAmbient", mob: 14 }, { kind: "mobAmbient", mob: 14 }]);
 });
 
 test("rain reports its target while sound is unavailable, muted or suspended", async t => {

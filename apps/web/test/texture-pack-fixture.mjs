@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
 import { villagerBiomeAssets, villagerProfessionAssets } from "../src/client/mobs/catalog.ts";
+import { variantMobBases } from "../src/client/mobs/catalog.ts";
 import { packSoundEvents } from "../src/client/audio/pack-events.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
@@ -487,6 +488,12 @@ export const fixtureMobColors = {
 	cow: [172, 152, 132], pig: [213, 120, 141], chicken: [245, 170, 59],
 	zombie: [87, 132, 72], skeleton: [192, 189, 185], creeper: [78, 150, 66], player: [50, 143, 100],
 	spider: [216, 54, 145], squid: [246, 78, 35], bat: [75, 240, 253], villager: [183, 130, 97], alex: [237, 127, 44],
+	husk: [221, 177, 73], stray: [151, 203, 248], drowned: [208, 72, 246], cave_spider: [72, 125, 235],
+	mooshroom: [242, 52, 68], glow_squid: [64, 250, 169], zombie_villager: [165, 242, 73],
+};
+const fixtureVariantTextures = {
+	husk: "zombie/husk", stray: "skeleton/stray", drowned: "zombie/drowned", cave_spider: "spider/cave_spider",
+	mooshroom: "cow/mooshroom_v2", glow_squid: "glow_squid/glow_squid", zombie_villager: "zombie_villager2/zombie-villager",
 };
 export const fixtureSmokeShades = [125, 167, 208];
 
@@ -512,9 +519,13 @@ function fixtureSkin(name, width, height, bones) {
 			villager: bone.name === "head" || bone.name === "nose" ? fixtureMobColors.villager : [97, 73, 56],
 			player: bone.name === "head" ? [219, 172, 126] : bone.name.endsWith("Leg") ? [55, 60, 83] : fixtureMobColors.player,
 			alex: bone.name === "head" ? [244, 182, 122] : bone.name.endsWith("Leg") ? [71, 82, 126] : fixtureMobColors.alex,
+			husk: fixtureMobColors.husk, stray: fixtureMobColors.stray, drowned: fixtureMobColors.drowned,
+			cave_spider: fixtureMobColors.cave_spider, mooshroom: fixtureMobColors.mooshroom,
+			glow_squid: fixtureMobColors.glow_squid, zombie_villager: fixtureMobColors.zombie_villager,
 		}[name];
 		for (const [face, rect] of faceRects(cube).entries()) {
 			if (name === "skeleton" && bone.name === "body" && face === 4) continue; // Open rib cage.
+			if (name === "stray" && bone.name === "body" && face === 4) continue;
 			if (playerOverlays.some(([name, parent]) => name === bone.name && parent === bone.parent)) {
 				paint([rect[0], rect[1], 1, 1], color, 128);
 				continue;
@@ -527,6 +538,9 @@ function fixtureSkin(name, width, height, bones) {
 		for (const x of [9, 13]) paint([x, 12, 2, 1], [25, 24, 29]);
 	}
 	if (name === "spider") {
+		for (const x of [40, 44]) paint([x, 14, 2, 1], [240, 22, 31], 3);
+	}
+	if (name === "cave_spider") {
 		for (const x of [40, 44]) paint([x, 14, 2, 1], [240, 22, 31], 3);
 	}
 	return pixels;
@@ -621,6 +635,24 @@ export function fixtureEntityEntries() {
 		const pixels = fixtureSkin(name, width, height, skinBones);
 		entries.push(name === "sheep" || name === "spider" ? ["resource_pack/" + texture + ".tga", rleSkin(width, height, pixels)]
 			: ["resource_pack/" + texture + ".png", rgbaPng(width, height, (x, y) =>
+				pixels.subarray((y * width + x) * 4, (y * width + x + 1) * 4))]);
+	}
+	for (const [name, base] of Object.entries(variantMobBases)) {
+		const [width, height, bones] = fixtureModels[base];
+		const baseId = base === "squid" ? "geometry.squid" : `geometry.fixture.${base}`;
+		const sharesModel = name === "cave_spider" || name === "glow_squid";
+		const id = sharesModel ? baseId : `geometry.fixture.${name}`;
+		if (!sharesModel) entries.push([`resource_pack/models/entity/fixture_${name}.geo.json`, JSON.stringify({
+			format_version: "1.8.0", [`${id}:${baseId}`]: {},
+		})]);
+		const texture = `textures/entity/${fixtureVariantTextures[name]}`;
+		const definition = name === "zombie_villager" ? "zombie_villager_v2" : name;
+		entries.push([`resource_pack/entity/${definition}.entity.json`, JSON.stringify({
+			"minecraft:client_entity": { description: { textures: { default: texture }, geometry: { default: id } } },
+		})]);
+		const pixels = fixtureSkin(name, width, height, bones);
+		entries.push(name === "cave_spider" ? [`resource_pack/${texture}.tga`, rleSkin(width, height, pixels)]
+			: [`resource_pack/${texture}.png`, rgbaPng(width, height, (x, y) =>
 				pixels.subarray((y * width + x) * 4, (y * width + x + 1) * 4))]);
 	}
 	for (const [index, key] of villagerBiomeAssets.entries()) {

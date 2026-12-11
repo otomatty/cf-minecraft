@@ -1,8 +1,10 @@
 import { loadOfficialPack, readOfficialPackSounds } from "../apps/web/test/official-pack.mjs";
 import { decodeFsb } from "../apps/web/src/client/audio/fsb.ts";
 import { packSoundEvents } from "../apps/web/src/client/audio/pack-events.ts";
+import { packSoundEvent } from "../apps/web/src/client/audio/pack-events.ts";
 import { effectNames, missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { babyVillagerAssets, entityNames } from "../apps/web/src/client/mobs/catalog.ts";
+import { mobNames, variantMobBases } from "../apps/web/src/client/mobs/catalog.ts";
 import { crc32 } from "../apps/web/src/shared/world-archive.ts";
 
 const referenceCrcs = new Map([
@@ -116,6 +118,11 @@ async function checkPack(path) {
 	console.log(`Cracks, sky and HUD: ${pack.art.size}/${art.length}`);
 	for (const name of visuals) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
+	}
+	for (const name of Object.keys(variantMobBases)) {
+		const mob = mobNames.indexOf(name);
+		const events = new Set(["mobAmbient", "mobHurt", "mobDeath"].map(kind => packSoundEvent({ kind, mob })));
+		for (const event of events) console.log(`${name} / ${event}: ${pack.sounds?.has(event) ? "resolved" : "missing"}`);
 	}
 	await checkSounds(file);
 	const missingSounds = packSoundEvents.filter(event => !pack.sounds?.has(event));

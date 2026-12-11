@@ -2350,6 +2350,37 @@ mod tests {
     }
 
     #[test]
+    fn variant_kinds_reach_the_client_exports() {
+        let _guard = CLIENT_LOCK.lock().unwrap();
+        for (kind, wire_id) in [
+            (MobKind::Husk, 11),
+            (MobKind::Stray, 12),
+            (MobKind::Drowned, 13),
+            (MobKind::CaveSpider, 14),
+            (MobKind::Mooshroom, 15),
+            (MobKind::GlowSquid, 16),
+            (MobKind::ZombieVillager, 17),
+        ] {
+            client_new();
+            let packet = S2C::MobSpawn {
+                id: 7,
+                kind,
+                x: 0.5,
+                y: 1.0,
+                z: 0.5,
+                yaw: 180.0,
+            }
+            .encode();
+            assert_eq!(
+                unsafe { client_packet(packet.as_ptr(), packet.len()) },
+                0x0d
+            );
+            assert_eq!(client_mobs(), 68);
+            assert_eq!(state().out[4], wire_id);
+        }
+    }
+
+    #[test]
     fn player_knockback_packets_add_in_flight_and_compose_when_walking() {
         let _guard = CLIENT_LOCK.lock().unwrap();
         client_new();

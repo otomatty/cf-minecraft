@@ -2,7 +2,12 @@ import type { ArmorSlot, ItemInfo } from "../client-core.ts";
 import type { MobBone, MobCube, Vec3 } from "./model.ts";
 
 /** MobKind follows protocol order. */
-export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager"] as const;
+export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager",
+	"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"] as const;
+export const variantMobBases = {
+	husk: "zombie", stray: "skeleton", drowned: "zombie", cave_spider: "spider", mooshroom: "cow",
+	glow_squid: "squid", zombie_villager: "zombie",
+} as const satisfies Partial<Record<typeof mobNames[number], typeof mobNames[number]>>;
 export const entityNames = [...mobNames, "player"] as const;
 export type EntityName = typeof mobNames[number] | "player";
 // IDs match the protocol's VillagerProfession and VillagerBiome.
@@ -61,7 +66,7 @@ interface Pose {
 	feetY?: number;
 }
 
-export const entityPoses: Readonly<Record<EntityName, Pose>> = {
+const basePoses = {
 	cow: { walkPitch: quadrupedWalk(80) },
 	pig: { walkPitch: quadrupedWalk(80) },
 	chicken: { walkPitch: { leg0: 80, leg1: -80 } },
@@ -97,6 +102,17 @@ export const entityPoses: Readonly<Record<EntityName, Pose>> = {
 	},
 	villager: { walkPitch: { leg0: 32, leg1: -32 }, restRotation: { arms: [-43, 0, 0], brim: [-90, 0, 0] } },
 	player: { walkPitch: humanoidWalk(25, 20) },
+} satisfies Record<Exclude<EntityName, keyof typeof variantMobBases>, Pose>;
+
+export const entityPoses: Readonly<Record<EntityName, Pose>> = {
+	...basePoses,
+	husk: basePoses.zombie,
+	stray: basePoses.skeleton,
+	drowned: basePoses.zombie,
+	cave_spider: basePoses.spider,
+	mooshroom: basePoses.cow,
+	glow_squid: basePoses.squid,
+	zombie_villager: basePoses.zombie,
 };
 
 export const skeletonBow = { bone: "rightItem", texture: "bow", grip: [5.5, 6.5], rotation: [28, 24, 0] as Vec3 } as const;

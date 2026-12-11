@@ -33,6 +33,13 @@ const mobs: Record<typeof mobNames[number], readonly [ambient: string, hurt: str
 	squid: ["mob.squid.ambient", "mob.squid.hurt", "mob.squid.death"],
 	bat: ["mob.bat.idle", "mob.bat.hurt", "mob.bat.death"],
 	villager: ["mob.villager.idle", "mob.villager.hit", "mob.villager.death"],
+	husk: ["mob.husk.ambient", "mob.husk.hurt", "mob.husk.death"],
+	stray: ["mob.stray.ambient", "mob.stray.hurt", "mob.stray.death"],
+	drowned: ["mob.drowned.say", "mob.drowned.hurt", "mob.drowned.death"],
+	cave_spider: ["mob.spider.say", "mob.spider.say", "mob.spider.death"],
+	mooshroom: ["mob.cow.say", "mob.cow.hurt", "mob.cow.hurt"],
+	glow_squid: ["mob.glow_squid.ambient", "mob.glow_squid.hurt", "mob.glow_squid.death"],
+	zombie_villager: ["mob.zombie_villager.say", "mob.zombie_villager.hurt", "mob.zombie_villager.death"],
 };
 const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
@@ -95,6 +102,9 @@ export function packSoundEvent(sound: Sound): string | null {
 		}
 		return blocks[sound.material][blockIndex[sound.kind]];
 	}
-	if ("mob" in sound) return mobs[mobNames[sound.mob]][mobIndex[sound.kind]];
+	if ("mob" in sound) {
+		const name = mobNames.at(sound.mob);
+		return name === undefined ? null : mobs[name][mobIndex[sound.kind]];
+	}
 	return effects[sound.kind];
 }

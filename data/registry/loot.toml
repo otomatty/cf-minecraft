@@ -105,3 +105,81 @@ block = "vine"
 item = "vine"
 min = 0
 max = 0
+
+[[loot]]
+mob = "husk"
+item = "rotten_flesh"
+min = 0
+max = 2
+
+[[loot]]
+mob = "husk"
+item = "sand"
+min = 0
+max = 1
+
+[[loot]]
+mob = "stray"
+item = "bone"
+min = 0
+max = 2
+
+[[loot]]
+mob = "stray"
+item = "arrow"
+min = 1
+max = 3
+
+[[loot]]
+mob = "drowned"
+item = "rotten_flesh"
+min = 0
+max = 2
+
+[[loot]]
+mob = "drowned"
+item = "copper_ingot"
+min = 0
+max = 1
+
+[[loot]]
+mob = "cave_spider"
+item = "string"
+min = 0
+max = 1
+
+[[loot]]
+mob = "mooshroom"
+item = "raw_beef"
+min = 1
+max = 3
+
+[[loot]]
+mob = "mooshroom"
+item = "leather"
+min = 0
+max = 2
+
+[[loot]]
+mob = "mooshroom"
+item = "red_mushroom"
+min = 0
+max = 2
+
+[[loot]]
+mob = "glow_squid"
+item = "ink_sac"
+min = 1
+max = 2
+
+[[loot]]
+mob = "zombie_villager"
+item = "rotten_flesh"
+min = 0
+max = 2
+
+[[loot]]
+mob = "zombie_villager"
+item = "emerald"
+min = 0
+max = 1

@@ -283,7 +283,7 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 	if (entityPass != 3u) {
 		color *= abs(shade);
 	}
-	if (entityPass != 3u || in.light.x < 1.0) {
+	if ((entityPass != 2u && entityPass != 3u) || in.light.x < 1.0) {
 		color *= textureSampleLevel(lightTex, lightSampler, in.light, 0.0).rgb;
 	}
 	if (renderLayer == 1u && !(entityPass == 1u && grassSide) && select(pixel.a < 0.5, __DROP_ALPHA_TEST__, entityPass == 1u)) { discard; }

@@ -22,7 +22,7 @@ const materials: Record<Material, Timbre> = {
 };
 
 // Cow, pig, chicken, sheep, zombie, skeleton, creeper, spider, squid, bat and villager in mirror kind order.
-const mobs: { readonly [Kind in MobKind]: Timbre } = [
+const baseMobTimbres = [
 	{ duration: 0.34, tone: [142, 102, 0.28, "triangle"], noise: [430, 0.16, "bandpass"] },
 	{ duration: 0.23, tone: [420, 245, 0.23, "triangle"], noise: [850, 0.15, "bandpass"] },
 	{ duration: 0.14, tone: [1050, 530, 0.25, "sine"], noise: [2350, 0.15, "bandpass"] },
@@ -34,6 +34,11 @@ const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	{ duration: 0.16, tone: [110, 205, 0.35, "sine"] },
 	{ duration: 0.1, tone: [2350, 1450, 0.17, "sine"] },
 	{ duration: 0.2, tone: [175, 135, 0.2, "triangle"] },
+] as const satisfies readonly Timbre[];
+const mobs: { readonly [Kind in MobKind]: Timbre } = [
+	...baseMobTimbres,
+	baseMobTimbres[4], baseMobTimbres[5], baseMobTimbres[4], baseMobTimbres[7],
+	baseMobTimbres[0], baseMobTimbres[8], baseMobTimbres[4],
 ];
 
 const playerHurt: Timbre = { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] };

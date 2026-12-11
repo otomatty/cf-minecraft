@@ -1512,7 +1512,23 @@ struct LootEntry {
 fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]) {
     let data: LootTable = read(&root.join("loot.toml"));
     const MOB_NAMES: &[&str] = &[
-        "cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
+        "cow",
+        "pig",
+        "chicken",
+        "sheep",
+        "zombie",
+        "skeleton",
+        "creeper",
+        "spider",
+        "squid",
+        "bat",
+        "husk",
+        "stray",
+        "drowned",
+        "cave_spider",
+        "mooshroom",
+        "glow_squid",
+        "zombie_villager",
     ];
     let mut loot = vec![Vec::new(); MOB_NAMES.len()];
     let mut block_loot = BTreeMap::<_, Vec<_>>::new();
