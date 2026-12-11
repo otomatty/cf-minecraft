@@ -1881,8 +1881,11 @@ fn natural_blocks_and_items_append_to_the_existing_registry() {
     }
     assert_eq!(COUNT, 704);
 
-    for (id, name) in (732..=760).zip([
+    for (id, name) in (732..=763).zip([
         "pufferfish",
+        "cod_spawn_egg",
+        "salmon_spawn_egg",
+        "pufferfish_spawn_egg",
         "sugar_cane",
         "sugar",
         "sweet_berries",
@@ -1914,14 +1917,14 @@ fn natural_blocks_and_items_append_to_the_existing_registry() {
     ]) {
         assert_eq!(items::by_name(name), Some(id));
     }
-    assert_eq!(items::ITEMS.last().unwrap().id, 760);
-    assert_eq!(items::info(735).unwrap().block, Some(SWEET_BERRY_BUSH));
-    assert_eq!(items::info(748).unwrap().block, Some(AZALEA_LEAVES + 1));
+    assert_eq!(items::ITEMS.last().unwrap().id, 763);
+    assert_eq!(items::info(738).unwrap().block, Some(SWEET_BERRY_BUSH));
+    assert_eq!(items::info(751).unwrap().block, Some(AZALEA_LEAVES + 1));
     assert_eq!(
-        items::info(749).unwrap().block,
+        items::info(752).unwrap().block,
         Some(FLOWERING_AZALEA_LEAVES + 1)
     );
-    assert_eq!(smelting::output(737), items::by_name("green_dye"));
+    assert_eq!(smelting::output(740), items::by_name("green_dye"));
 
     assert_eq!(collision_boxes(CACTUS, |_, _, _| AIR), [CACTUS_BOX]);
     assert!(!occludes(CACTUS));

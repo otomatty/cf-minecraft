@@ -1,8 +1,8 @@
 import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js/lib/zip-core-custom.js";
 import { decodeFsb, MAX_FSB_BYTES } from "./audio/fsb.ts";
-import { packSoundEvents } from "./audio/pack-events.ts";
+import { packSoundAliases, packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
-import { armorSkins, armorSkinSize, babyVillagerAssets, babyVillagerBiomeAssets, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerAssets, babyVillagerBiomeAssets, entityNames, fishNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
 import { bowPullingTextures, castRodTexture, fishingHookTexture, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
@@ -230,7 +230,8 @@ function soundVariants(document: unknown, fileFor: (name: string) => FileEntry |
 	const entries = new Set<FileEntry>();
 	if (!record(document) || !record(document.sound_definitions)) return { events, entries };
 	for (const event of packSoundEvents) {
-		const definition = document.sound_definitions[event];
+		const alias = packSoundAliases[event];
+		const definition = document.sound_definitions[event] ?? (alias ? document.sound_definitions[alias] : undefined);
 		if (!record(definition) || !Array.isArray(definition.sounds)) continue;
 		const variants = [];
 		for (const sound of definition.sounds) {
@@ -752,12 +753,13 @@ export async function importTexturePack(
 				const description = record(client) && client.description;
 				if (record(description) && record(description.textures) && record(description.geometry)) {
 					const { geometry, textures } = description;
+					const defaultGeometry = geometry.default ?? (fishNames.some(fish => fish === name) ? Object.values(geometry)[0] : undefined);
 					const variants: readonly (readonly [EntityAssetKey, unknown, unknown])[] = name === "villager" ? [
 						[name, geometry.default, textures.base], ["villager/baby", geometry.baby, textures.baby_base],
 					] : name === "sheep" ? [
 						[name, geometry.default, textures.default], ["sheep/sheared", geometry.sheared, textures.default],
 						["sheep/baby", geometry.baby, textures.baby],
-					] : [[name, geometry.default, textures.default]];
+					] : [[name, defaultGeometry, textures.default]];
 					for (const [key, id, source] of variants) {
 						const path = texturePath(source);
 						if (!path || typeof id !== "string") continue;

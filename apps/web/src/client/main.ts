@@ -40,7 +40,7 @@ import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
 import { fishingRodTip, dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
-import { itemArmorSkin } from "./mobs/catalog.ts";
+import { fishHitboxes, isFishKind, itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
 import { containsWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
@@ -2454,6 +2454,9 @@ async function main(): Promise<void> {
 					position,
 					yaw: mob.yaw,
 					moving: elapsed < 150 && dx * dx + dz * dz >= 0.01 * 0.01,
+					swimming: isFishKind(mob.kind) && elapsed < 150
+						&& dx * dx + dz * dz + (mob.position[1] - mob.previous[1]) ** 2 >= 0.01 * 0.01
+						&& waterAt([mob.position[0], mob.position[1] + fishHitboxes[mob.kind].height / 2, mob.position[2]]),
 					hurt: mob.hurt !== 0 && now - (mobHurtAt.get(mob.id) ?? -Infinity) < MOB_HURT_MS,
 					fuse: mob.fuse,
 					burning: mob.burning,

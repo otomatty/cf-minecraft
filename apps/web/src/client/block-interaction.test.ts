@@ -645,9 +645,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 745);
-	assert.equal(count, 747);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 235], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 748);
+	assert.equal(count, 750);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 238], requiredLimit: undefined });
 });
 
 test("natural blocks expose their placement rules and reuse block textures for items", () => {
@@ -691,9 +691,11 @@ test("local bow uses three pulling stages and returns to the standby sprite at z
 	const layout = gameTextureLayout(core);
 	const fishingStart = layout.names.indexOf("fishing_rod");
 	assert.deepEqual(layout.names.slice(fishingStart - bowPullingTextures.length, fishingStart), bowPullingTextures);
-	assert.deepEqual(layout.names.slice(fishingStart, fishingStart + fishingItemTextures.length + 2),
-		[...fishingItemTextures, castRodTexture, fishingHookTexture]);
-	assert.deepEqual(layout.names.slice(-4), ["reeds_item", "sugar", "sweet_berries", "amethyst_shard"]);
+	assert.deepEqual(layout.names.slice(fishingStart), [
+		...fishingItemTextures, castRodTexture, fishingHookTexture,
+		"spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish",
+		"reeds_item", "sugar", "sweet_berries", "amethyst_shard",
+	]);
 	assert.notDeepEqual(packTile(bowPullingTextures[0]), packTile(bowPullingTextures[1]));
 	assert.notDeepEqual(packTile(bowPullingTextures[1]), packTile(bowPullingTextures[2]));
 	for (const name of [...bowPullingTextures, "book", "golden_apple", "golden_carrot", "raw_iron_block",
@@ -862,7 +864,7 @@ test("right-click uses bone meal on either sapling stage or on uncovered grass",
 
 test("all spawn eggs have a creative item and a distinct sprite in the texture pack", () => {
 	const mobs = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
-		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"];
+		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager", "cod", "salmon", "pufferfish"];
 	const eggs = core.itemRegistry().filter(item => item.spawnMob != null);
 	const { names, spriteStart } = gameTextureLayout(core);
 	assert.equal(eggs.length, mobs.length);
@@ -871,7 +873,7 @@ test("all spawn eggs have a creative item and a distinct sprite in the texture p
 		const item = eggs[kind];
 		const texture = `spawn_egg_${mob}`;
 		assert.deepEqual([item.id, item.name, item.spawnMob, item.block, item.maxStack, item.texture],
-			[687 + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
+			[(kind < 18 ? 687 : 715) + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
 		assert.equal(hotbarStates([{ item: item.id }], eggs)[0], 0);
 		assert.ok(names.indexOf(texture) >= spriteStart, texture);
 		const pixels = packTile(texture);

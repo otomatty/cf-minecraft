@@ -11,10 +11,11 @@ import { caveSound, fireSounds, fluidSounds, initialCaveAudio, initialFireAudio,
 const CORRELATION_MS = 250;
 const STEP_DISTANCE = 1.65;
 const DIG_INTERVAL_MS = 220;
-// Moving spider, squid and bat voices, in protocol kind order.
+// Movement voice intervals, in protocol kind order.
 const baseMobVoiceIntervals = { 7: 3000, 8: 5000, 9: 4000 } as const;
 const MOB_VOICE_INTERVAL_MS: Readonly<Partial<Record<number, number>>> = {
 	...baseMobVoiceIntervals, 14: baseMobVoiceIntervals[7], 16: baseMobVoiceIntervals[8],
+	18: baseMobVoiceIntervals[8], 19: baseMobVoiceIntervals[8], 20: baseMobVoiceIntervals[8],
 };
 
 function blockCell(data: Uint8Array): Vec3 | null {

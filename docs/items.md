@@ -357,6 +357,8 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 生の羊肉はかまどで焼いた羊肉に精錬できる。
 
+サバイバルでフグを食べると満腹度が 1 回復し、体力が最大 2 減る。体力は 1 を下限とする。
+
 ## 卵と羽根
 
 | アイテム ID | 名前 | texture | max_stack |
@@ -547,7 +549,8 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 | アイテム ID | 名前 | 最大個数 |
 | ---: | --- | ---: |
-| 687〜704 | `<モブ名>_spawn_egg`（全 18 種） | 64 |
+| 687〜704 | `<モブ名>_spawn_egg`（ウシからゾンビ村人まで） | 64 |
+| 733〜735 | `cod_spawn_egg`、`salmon_spawn_egg`、`pufferfish_spawn_egg` | 64 |
 
 クリエイティブのアイテム選択画面に表示する。`spawn` に指定したモブ名はビルド時に種類 ID へ変換する。個別の ID・画像キーと使い方は [スポーンエッグ](mobs.md#スポーンエッグ) を参照。
 
@@ -584,34 +587,34 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 | アイテム ID | 名前 | 設置する状態 ID |
 | ---: | --- | ---: |
-| 733 | `sugar_cane` | 673 |
-| 734 | `sugar` | — |
-| 735 | `sweet_berries` | 674 |
-| 736 | `amethyst_shard` | — |
-| 737 | `cactus` | 671 |
-| 738 | `cactus_flower` | 672 |
-| 739 | `lilac` | 678 |
-| 740 | `peony` | 680 |
-| 741 | `pink_petals` | 682 |
-| 742 | `wildflowers` | 683 |
-| 743 | `leaf_litter` | 684 |
-| 744 | `bush` | 685 |
-| 745 | `firefly_bush` | 686 |
-| 746 | `azalea` | 687 |
-| 747 | `flowering_azalea` | 688 |
-| 748 | `azalea_leaves` | 690 |
-| 749 | `flowering_azalea_leaves` | 692 |
-| 750 | `tube_coral_fan` | 693 |
-| 751 | `brain_coral_fan` | 694 |
-| 752 | `bubble_coral_fan` | 695 |
-| 753 | `fire_coral_fan` | 696 |
-| 754 | `horn_coral_fan` | 697 |
-| 755 | `amethyst_block` | 698 |
-| 756 | `budding_amethyst` | 699 |
-| 757 | `small_amethyst_bud` | 700 |
-| 758 | `medium_amethyst_bud` | 701 |
-| 759 | `large_amethyst_bud` | 702 |
-| 760 | `amethyst_cluster` | 703 |
+| 736 | `sugar_cane` | 673 |
+| 737 | `sugar` | — |
+| 738 | `sweet_berries` | 674 |
+| 739 | `amethyst_shard` | — |
+| 740 | `cactus` | 671 |
+| 741 | `cactus_flower` | 672 |
+| 742 | `lilac` | 678 |
+| 743 | `peony` | 680 |
+| 744 | `pink_petals` | 682 |
+| 745 | `wildflowers` | 683 |
+| 746 | `leaf_litter` | 684 |
+| 747 | `bush` | 685 |
+| 748 | `firefly_bush` | 686 |
+| 749 | `azalea` | 687 |
+| 750 | `flowering_azalea` | 688 |
+| 751 | `azalea_leaves` | 690 |
+| 752 | `flowering_azalea_leaves` | 692 |
+| 753 | `tube_coral_fan` | 693 |
+| 754 | `brain_coral_fan` | 694 |
+| 755 | `bubble_coral_fan` | 695 |
+| 756 | `fire_coral_fan` | 696 |
+| 757 | `horn_coral_fan` | 697 |
+| 758 | `amethyst_block` | 698 |
+| 759 | `budding_amethyst` | 699 |
+| 760 | `small_amethyst_bud` | 700 |
+| 761 | `medium_amethyst_bud` | 701 |
+| 762 | `large_amethyst_bud` | 702 |
+| 763 | `amethyst_cluster` | 703 |
 
 紙は作業台専用で、サトウキビか竹を 3 個、横一列に並べる。表のほかのレシピは手持ちのクラフトでも作れる。
 

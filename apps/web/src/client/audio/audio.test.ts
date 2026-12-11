@@ -675,11 +675,14 @@ test("moving spiders hiss on a cooldown and use the shared hurt and death effect
 	assert.ok(death.duration > hurt.duration && death.pitch < hurt.pitch);
 });
 
-for (const { mob, name, idle, cooldown } of [
+for (const { mob, name, idle, cooldown, death = "death" } of [
 	{ mob: 8, name: "squid", idle: "ambient", cooldown: 5000 },
 	{ mob: 9, name: "bat", idle: "idle", cooldown: 4000 },
 	{ mob: 16, name: "glow_squid", idle: "ambient", cooldown: 5000 },
-] as const) test(`${name} voices use a per-mob movement cooldown with separate hurt and death events`, () => {
+	{ mob: 18, name: "fish", idle: "flop", cooldown: 5000, death: "hurt" },
+	{ mob: 19, name: "fish", idle: "flop", cooldown: 5000, death: "hurt" },
+	{ mob: 20, name: "pufferfish", idle: "flop", cooldown: 5000 },
+] as const) test(`${name} (${mob}) voices use a per-mob movement cooldown with separate hurt and death events`, () => {
 	const wasm = new WebAssembly.Module(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)));
 	const core = new ClientCore(new WebAssembly.Instance(wasm, {}));
 	const played: { sound: Sound; position?: Vec3 }[] = [];
@@ -716,12 +719,12 @@ for (const { mob, name, idle, cooldown } of [
 	]);
 	for (const [kind, suffix] of [["mobAmbient", idle], ["mobHurt", "hurt"], ["mobDeath", "death"]] as const) {
 		const sound = { kind, mob } as const;
-		const event = `mob.${name}.${suffix}`;
+		const event = `mob.${kind === "mobAmbient" && mob === 20 ? "fish" : name}.${kind === "mobDeath" ? death : suffix}`;
 		assert.equal(packSoundEvent(sound), event);
 		assert.ok(packSoundEvents.includes(event));
 		const voice = synthesize(sound, ["tone"]);
 		assert.equal(voice.wave, "sine");
-		if (name === "squid" || name === "glow_squid") assert.ok(voice.pitch < 125 && voice.duration < 0.32);
+		if (mob !== 9) assert.ok(voice.pitch < 125 && voice.duration < 0.32);
 		else assert.ok(voice.pitch > 1400 && voice.duration < 0.2);
 	}
 });

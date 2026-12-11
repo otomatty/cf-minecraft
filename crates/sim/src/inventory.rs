@@ -873,6 +873,7 @@ mod tests {
         for cause in [
             DeathCause::Starvation,
             DeathCause::Player,
+            DeathCause::Pufferfish,
             DeathCause::Cactus,
         ] {
             let vitals = PlayerVitals { cause, ..vitals };
@@ -899,7 +900,7 @@ mod tests {
             (155, 0),
             (155, 2),
             (156, 0),
-            (156, 13),
+            (156, 14),
             (157, 21),
         ] {
             for (data, offset) in [(&v5, offset), (&save, offset + 100)] {
