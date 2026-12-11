@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ClientCore, FACE_NORMALS, gameTextureLayout, type RayHit } from "./client-core.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
-import { missingTile } from "./textures.ts";
+import { BOW_MAX_DRAW, bowPullingTextures, bowTexture, missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
 import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
@@ -143,7 +143,7 @@ test("the fixture supplies workstation details, contents and item sprites", () =
 });
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 668);
+	assert.equal(registry.length, 671);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -156,6 +156,9 @@ test("WASM registry exposes contiguous state ranges, names, defaults and occlusi
 	assert.equal(core.itemRegistry().find(item => item.name === "black_concrete_powder")?.id, 476);
 	assert.equal(id("polished_deepslate"), 612);
 	assert.equal(id("black_glazed_terracotta"), 658);
+	assert.equal(id("raw_iron_block"), 668);
+	assert.equal(id("raw_copper_block"), 669);
+	assert.equal(id("raw_gold_block"), 670);
 	assert.equal(core.itemRegistry().find(item => item.name === "polished_deepslate")?.id, 631);
 	assert.equal(core.itemRegistry().find(item => item.name === "black_glazed_terracotta")?.id, 677);
 	assert.equal(id("chest"), 85);
@@ -642,9 +645,30 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 653);
-	assert.equal(count, 655);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 143], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 677);
+	assert.equal(count, 679);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 167], requiredLimit: undefined });
+});
+
+test("local bow uses three pulling stages and returns to the standby sprite at zero", () => {
+	assert.deepEqual([0, 1, 6, 7, 13, 14, 19, BOW_MAX_DRAW].map(bowTexture),
+		["bow", "bow_pulling_0", "bow_pulling_0", "bow_pulling_1",
+			"bow_pulling_1", "bow_pulling_2", "bow_pulling_2", "bow_pulling_2"]);
+	const layout = gameTextureLayout(core);
+	assert.deepEqual(layout.names.slice(-3), bowPullingTextures);
+	assert.notDeepEqual(packTile(bowPullingTextures[0]), packTile(bowPullingTextures[1]));
+	assert.notDeepEqual(packTile(bowPullingTextures[1]), packTile(bowPullingTextures[2]));
+	for (const name of [...bowPullingTextures, "book", "golden_apple", "golden_carrot", "raw_iron_block",
+		"raw_copper_block", "raw_gold_block", "charcoal", "mushroom_stew", "beetroot_soup"]) {
+		assert.notDeepEqual(packTile(name), missingTile, name);
+	}
+});
+
+test("a bowl targets an adult mooshroom for interaction", () => {
+	assert.equal(useEntityTarget("bowl", { id: 41, kind: 15, baby: false }), 41);
+	assert.equal(useEntityTarget("bowl", { id: 42, kind: 15, baby: true }), null);
+	assert.equal(useEntityTarget("bowl", { id: 43, kind: 0 }), null);
+	assert.equal(useEntityTarget("shears", { id: 41, kind: 15 }), 41);
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {

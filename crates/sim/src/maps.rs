@@ -417,7 +417,8 @@ fn color(name: &str) -> u8 {
         | "terracotta" => 12,
         "obsidian" | "coal_block" | "bedrock" => 13,
         "iron_block" | "gold_block" | "copper_block" | "diamond_block" | "cut_copper"
-        | "chiseled_copper" | "emerald_block" | "anvil" | "bell" | "lantern" => 14,
+        | "chiseled_copper" | "emerald_block" | "anvil" | "bell" | "lantern" | "raw_iron_block"
+        | "raw_copper_block" | "raw_gold_block" => 14,
         _ if name.ends_with("_mushroom") => 15,
         _ => dye_color(name).unwrap_or(5),
     }
@@ -744,6 +745,9 @@ mod tests {
             ("glowstone", 4),
             ("sea_lantern", 8),
             ("cut_copper", 14),
+            ("raw_iron_block", 14),
+            ("raw_copper_block", 14),
+            ("raw_gold_block", 14),
             ("chiseled_copper", 14),
             ("emerald_block", 14),
             ("bone_block", 8),

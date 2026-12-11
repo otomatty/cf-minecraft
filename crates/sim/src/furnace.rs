@@ -161,6 +161,8 @@ mod tests {
             ("raw_beef", "cooked_beef"),
             ("gold_ore", "gold_ingot"),
             ("potato", "baked_potato"),
+            ("clay_ball", "brick"),
+            ("clay", "terracotta"),
         ] {
             let mut f = Furnace {
                 slots: [stack(input, 1), stack("coal", 1), None],
@@ -177,14 +179,19 @@ mod tests {
     }
 
     #[test]
-    fn smelts_normal_and_deepslate_ores_into_the_same_ingots() {
-        for (ore, deepslate, ingot) in [
-            ("copper_ore", "deepslate_copper_ore", "copper_ingot"),
-            ("iron_ore", "deepslate_iron_ore", "iron_ingot"),
-            ("gold_ore", "deepslate_gold_ore", "gold_ingot"),
+    fn smelts_normal_and_deepslate_ores_and_raw_metals_into_the_same_ingots() {
+        for (ore, deepslate, raw, ingot) in [
+            (
+                "copper_ore",
+                "deepslate_copper_ore",
+                "raw_copper",
+                "copper_ingot",
+            ),
+            ("iron_ore", "deepslate_iron_ore", "raw_iron", "iron_ingot"),
+            ("gold_ore", "deepslate_gold_ore", "raw_gold", "gold_ingot"),
         ] {
             for kind in [FurnaceKind::Furnace, FurnaceKind::BlastFurnace] {
-                for input in [ore, deepslate] {
+                for input in [ore, deepslate, raw] {
                     let mut f = Furnace {
                         kind,
                         slots: [stack(input, 1), stack("coal", 1), None],
@@ -197,6 +204,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn all_logs_smelting_produces_charcoal_that_burns_as_long_as_coal() {
+        for wood in [
+            "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove",
+            "pale_oak",
+        ] {
+            for prefix in ["", "stripped_"] {
+                let log = format!("{prefix}{wood}_log");
+                let input = stack(&log, 1);
+                let mut furnace = Furnace {
+                    slots: [input, stack("charcoal", 1), None],
+                    ..Furnace::default()
+                };
+                for _ in 0..FurnaceKind::Furnace.ticks() {
+                    furnace.tick();
+                }
+                assert_eq!(furnace.slots, [None, None, stack("charcoal", 1)], "{log}");
+                assert_eq!(furnace.total, 1600);
+                assert_eq!(furnace.burn, 1600 - u32::from(FurnaceKind::Furnace.ticks()));
+                assert_eq!(
+                    FurnaceKind::BlastFurnace.output(input.unwrap().item),
+                    None,
+                    "{log}"
+                );
+            }
+        }
+        assert_eq!(
+            FurnaceKind::BlastFurnace.output(items::by_name("clay_ball").unwrap()),
+            None
+        );
     }
 
     #[test]

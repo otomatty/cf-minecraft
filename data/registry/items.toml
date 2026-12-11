@@ -2504,3 +2504,119 @@ name = "stripped_pale_oak_log"
 id = 686
 block = "stripped_pale_oak_log"
 fuel = 320
+
+[[items]]
+name = "raw_iron"
+id = 687
+texture = "raw_iron"
+
+[[items]]
+name = "raw_copper"
+id = 688
+texture = "raw_copper"
+
+[[items]]
+name = "raw_gold"
+id = 689
+texture = "raw_gold"
+
+[[items]]
+name = "iron_nugget"
+id = 690
+texture = "iron_nugget"
+
+[[items]]
+name = "copper_nugget"
+id = 691
+texture = "copper_nugget"
+
+[[items]]
+name = "gold_nugget"
+id = 692
+texture = "gold_nugget"
+
+[[items]]
+name = "charcoal"
+id = 693
+texture = "charcoal"
+fuel = 1600
+
+[[items]]
+name = "flint"
+id = 694
+texture = "flint"
+
+[[items]]
+name = "clay_ball"
+id = 695
+texture = "clay_ball"
+
+[[items]]
+name = "brick"
+id = 696
+texture = "brick"
+
+[[items]]
+name = "paper"
+id = 697
+texture = "paper"
+
+[[items]]
+name = "book"
+id = 698
+texture = "book"
+
+[[items]]
+name = "bowl"
+id = 699
+texture = "bowl"
+
+[[items]]
+name = "cookie"
+id = 700
+texture = "cookie"
+food = 2
+
+[[items]]
+name = "mushroom_stew"
+id = 701
+texture = "mushroom_stew"
+food = 6
+max_stack = 1
+remainder = "bowl"
+
+[[items]]
+name = "beetroot_soup"
+id = 702
+texture = "beetroot_soup"
+food = 6
+max_stack = 1
+remainder = "bowl"
+
+[[items]]
+name = "golden_apple"
+id = 703
+texture = "golden_apple"
+food = 4
+food_healing = 4
+
+[[items]]
+name = "golden_carrot"
+id = 704
+texture = "golden_carrot"
+food = 6
+
+[[items]]
+name = "raw_iron_block"
+id = 705
+block = "raw_iron_block"
+
+[[items]]
+name = "raw_copper_block"
+id = 706
+block = "raw_copper_block"
+
+[[items]]
+name = "raw_gold_block"
+id = 707
+block = "raw_gold_block"

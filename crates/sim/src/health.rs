@@ -3,7 +3,11 @@
 use protocol::{DeathCause, PlayerVitals, MAX_AIR, MAX_FOOD, MAX_HEALTH, S2C};
 use world::{blocks, items, Fnv64, World, MIN_Y};
 
-use crate::{arrow::Arrow, inventory::Screen, point_in_lava, Client, GameMode, Server};
+use crate::{
+    arrow::Arrow,
+    inventory::{Screen, Stack},
+    point_in_lava, Client, GameMode, Server,
+};
 
 const FALL_DAMAGE_OFFSET: f64 = 3.0;
 pub(crate) const SUFFOCATION_INTERVAL: u8 = 10;
@@ -365,19 +369,20 @@ impl Client {
         }
     }
 
-    fn tick_eating(&mut self) {
-        let Some(mut eating) = self.health.eating.take() else {
-            return;
-        };
+    fn tick_eating(&mut self) -> Option<Stack> {
+        let mut eating = self.health.eating.take()?;
         if eating.slot != self.inventory.selected() {
-            return;
+            return None;
         }
-        let Some(food) = self.selected_food() else {
-            return;
-        };
+        let food = self.selected_food()?;
+        let mut overflow = None;
         eating.ticks += 1;
         if eating.ticks == EAT_TICKS {
-            self.inventory.take_selected();
+            if let Some(remainder) = food.remainder {
+                overflow = self.inventory.exchange_selected_one(remainder);
+            } else {
+                self.inventory.take_selected();
+            }
             self.inventory_dirty = true;
             self.health.vitals.food = (self.health.vitals.food + food.food.unwrap()).min(MAX_FOOD);
             self.health.vitals.health =
@@ -385,6 +390,7 @@ impl Client {
             eating.ticks = 0;
         }
         self.health.eating = Some(eating);
+        overflow
     }
 }
 
@@ -474,13 +480,14 @@ impl Server {
 
     pub(crate) fn tick_health(&mut self) {
         let mut deaths = Vec::new();
+        let mut dropped_remainders = Vec::new();
         for (&id, client) in self.clients.iter_mut().filter(|(_, c)| c.joined) {
             if self.game_mode == GameMode::Survival && !client.health.vitals.dead {
                 client.health.tick(&self.world, client.pos);
                 if client.health.vitals.dead {
                     deaths.push(id);
-                } else {
-                    client.tick_eating();
+                } else if let Some(stack) = client.tick_eating() {
+                    dropped_remainders.push((stack, client.pos));
                 }
             }
             client.tick_bow();
@@ -489,6 +496,9 @@ impl Server {
                 health.last_sent = Some(health.vitals);
                 self.outbox.push((id, health.vitals.packet().encode()));
             }
+        }
+        for (stack, pos) in dropped_remainders {
+            self.drop_carried_stacks([stack], pos);
         }
         for id in deaths {
             self.finish_player_death(id);
@@ -1533,6 +1543,8 @@ mod tests {
             ("beetroot", 2),
             ("melon_slice", 2),
             ("pumpkin_pie", 8),
+            ("cookie", 2),
+            ("golden_carrot", 6),
         ] {
             let item = items::by_name(name).unwrap();
             let mut s = with_food(GameMode::Survival, 10, item);
@@ -1543,6 +1555,60 @@ mod tests {
                 s.clients[&1].inventory.selected_stack(),
                 Some(Stack {
                     item,
+                    count: 1,
+                    damage: 0
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn eating_stew_or_soup_returns_a_bowl_to_the_selected_slot() {
+        for name in ["mushroom_stew", "beetroot_soup"] {
+            let mut s = joined(GameMode::Survival);
+            let inventory = &mut s.clients.get_mut(&1).unwrap().inventory;
+            inventory.select(3).unwrap();
+            inventory
+                .set(
+                    3,
+                    Some(Stack {
+                        item: items::by_name(name).unwrap(),
+                        count: 1,
+                        damage: 0,
+                    }),
+                )
+                .unwrap();
+            s.clients.get_mut(&1).unwrap().health.vitals.food = 10;
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, u32::from(EAT_TICKS) - 1);
+            assert_eq!(vitals(&s).food, 10);
+            advance(&mut s, 1);
+            assert_eq!(vitals(&s).food, 16);
+            assert_eq!(
+                s.clients[&1].inventory.selected_stack(),
+                Some(Stack {
+                    item: items::by_name("bowl").unwrap(),
+                    count: 1,
+                    damage: 0
+                })
+            );
+            assert!(s.entities.is_empty());
+        }
+    }
+
+    #[test]
+    fn golden_apple_restores_four_food_and_four_health_with_caps() {
+        let apple = items::by_name("golden_apple").unwrap();
+        for (food, health, expected) in [(10, 12, (14, 16)), (18, 19, (20, 20))] {
+            let mut s = with_food(GameMode::Survival, food, apple);
+            s.clients.get_mut(&1).unwrap().health.vitals.health = health;
+            send(&mut s, C2S::UseItem);
+            advance(&mut s, u32::from(EAT_TICKS));
+            assert_eq!((vitals(&s).food, vitals(&s).health), expected);
+            assert_eq!(
+                s.clients[&1].inventory.selected_stack(),
+                Some(Stack {
+                    item: apple,
                     count: 1,
                     damage: 0
                 })

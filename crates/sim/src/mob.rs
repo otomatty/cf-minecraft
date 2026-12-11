@@ -2017,11 +2017,23 @@ impl Server {
             return;
         }
         let mob = &self.mobs[&id];
-        if self.clients[&player]
+        let client = self.clients.get_mut(&player).unwrap();
+        let held = client
             .inventory
             .selected_stack()
-            .is_none_or(|stack| items::info(stack.item).unwrap().name != "shears")
-        {
+            .and_then(|stack| items::info(stack.item));
+        if mob.kind == MobKind::Mooshroom && held.is_some_and(|item| item.name == "bowl") {
+            // The animal growth countdown is zero for adults.
+            if mob.sheep.growth == 0 {
+                let stew = items::by_name("mushroom_stew").unwrap();
+                let overflow = client.inventory.exchange_selected_one(stew);
+                client.inventory_dirty = true;
+                let pos = client.pos;
+                self.drop_carried_stacks(overflow, pos);
+            }
+            return;
+        }
+        if held.is_none_or(|item| item.name != "shears") {
             return;
         }
         if mob.kind == MobKind::Mooshroom {
@@ -2856,7 +2868,7 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{GameMode, Stack};
+    use crate::{inventory::SLOT_COUNT, GameMode, Stack};
     use protocol::{C2S, PROTOCOL_VERSION};
     use world::Chunk;
     use worldgen::Generator;
@@ -4238,6 +4250,79 @@ mod tests {
             .selected_stack()
             .filter(|stack| items::info(stack.item).unwrap().name == name)
             .map_or(0, |stack| stack.count)
+    }
+
+    #[test]
+    fn bowl_collects_mooshroom_stew_in_both_modes_and_drops_overflow() {
+        let bowl = items::by_name("bowl").unwrap();
+        let stew = Stack {
+            item: items::by_name("mushroom_stew").unwrap(),
+            count: 1,
+            damage: 0,
+        };
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            for (count, full) in [(1, false), (2, false), (2, true)] {
+                let (mut server, id) = combat(mode);
+                server.mobs.get_mut(&id).unwrap().kind = MobKind::Mooshroom;
+                let client = server.clients.get_mut(&1).unwrap();
+                let bowls = Stack {
+                    item: bowl,
+                    count,
+                    damage: 0,
+                };
+                for slot in 0..SLOT_COUNT as u8 {
+                    client
+                        .inventory
+                        .set(slot, full.then_some(Stack { count: 64, ..bowls }))
+                        .unwrap();
+                }
+                client.inventory.set(0, Some(bowls)).unwrap();
+                let feet = client.pos;
+                server.apply(1, C2S::UseEntity { id });
+                let client = &server.clients[&1];
+                assert!(client.inventory_dirty);
+                assert_eq!(server.mobs[&id].kind, MobKind::Mooshroom);
+                assert_eq!(
+                    client.inventory.selected_stack(),
+                    Some(if count == 1 {
+                        stew
+                    } else {
+                        Stack {
+                            count: count - 1,
+                            ..bowls
+                        }
+                    })
+                );
+                if full {
+                    assert_eq!(client.inventory.first_slot_with(stew.item), None);
+                    assert_eq!(server.entities.len(), 1);
+                    let drop = server.entities.values().next().unwrap();
+                    assert_eq!((drop.item, drop.count, drop.pos), (stew.item, 1, feet));
+                } else {
+                    assert_eq!(
+                        client.inventory.first_slot_with(stew.item),
+                        Some(usize::from(count - 1))
+                    );
+                    assert!(server.entities.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bowl_does_nothing_to_a_juvenile_mooshroom() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let (mut server, id) = combat(mode);
+            let mob = server.mobs.get_mut(&id).unwrap();
+            mob.kind = MobKind::Mooshroom;
+            mob.sheep.growth = 1;
+            hold(&mut server, "bowl");
+            server.apply(1, C2S::UseEntity { id });
+            assert_eq!(count_item(&server, "bowl"), 1);
+            let stew = items::by_name("mushroom_stew").unwrap();
+            assert_eq!(server.clients[&1].inventory.first_slot_with(stew), None);
+            assert!(server.entities.is_empty());
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ struct Item {
     fuel: Option<u32>,
     food: Option<u8>,
     food_healing: Option<u8>,
+    remainder: Option<String>,
     compost_chance: Option<u8>,
 }
 #[derive(Deserialize)]
@@ -790,6 +791,19 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             item.food.is_none_or(|value| (1..=20).contains(&value)),
             "items.toml: food must be 1..=20"
         );
+        let remainder = item.remainder.as_ref().map(|name| {
+            assert!(item.food.is_some(), "items.toml: remainder requires food");
+            assert!(
+                item.max_stack == 1,
+                "items.toml: remainder requires max_stack = 1"
+            );
+            items
+                .items
+                .iter()
+                .find(|item| &item.name == name)
+                .unwrap_or_else(|| panic!("items.toml: unknown remainder item {name}"))
+                .id
+        });
         assert!(
             item.compost_chance
                 .is_none_or(|value| (1..=100).contains(&value)),
@@ -872,7 +886,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, compost_chance: {:?}, durability: {:?} }},",
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, remainder: {remainder:?}, compost_chance: {:?}, durability: {:?} }},",
             item.id, item.name, item.max_stack, block, item.fuel, item.food, item.food_healing, item.compost_chance, item.durability
         )
         .unwrap();

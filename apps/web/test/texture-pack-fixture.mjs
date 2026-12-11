@@ -757,6 +757,20 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const item = itemNames.has(name);
 		const atlas = item ? items : terrain;
 		const folder = `textures/${item ? "items" : "blocks"}/`;
+		const itemKey = { book: "book_normal", golden_apple: "apple_golden", golden_carrot: "carrot_golden" }[name];
+		if (item && itemKey) {
+			const path = folder + itemKey;
+			items[itemKey] = { textures: path };
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
+		if (item && /^bow_pulling_[0-2]$/.test(name)) {
+			const paths = ["bow_pulling_0", "bow_pulling_1", "bow_pulling_2"].map(frame => folder + frame);
+			items.bow_pulling ??= { textures: paths };
+			const path = paths[Number(name.at(-1))];
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
 		if (item && ["lantern_item", "cauldron_item", "brewing_stand_item"].includes(name)) {
 			const key = name.slice(0, -5);
 			items[key] = { textures: folder + key };

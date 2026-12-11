@@ -4,7 +4,7 @@ import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
 import { armorSkins, armorSkinSize, babyVillagerAssets, babyVillagerBiomeAssets, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
-import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
+import { bowPullingTextures, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
 const MiB = 1024 ** 2;
 const maxArchive = 256 * MiB, maxExpanded = 512 * MiB, maxSelected = 32 * MiB;
@@ -106,6 +106,9 @@ const bindings = new Map<string, Binding>([
 	["cauldron_item", ["cauldron", "cauldron"]],
 	["brewing_stand_item", ["brewing_stand", "brewing_stand"]],
 	["wheat_seeds", ["seeds_wheat", "seeds_wheat"]], ["bow", ["bow_standby", "bow_standby"]],
+	["book", ["book_normal", "book_normal"]],
+	["golden_apple", ["apple_golden", "apple_golden"]],
+	["golden_carrot", ["carrot_golden", "carrot_golden"]],
 	["string", ["string", "string"]],
 	["ink_sac", ["dye_powder", "dye_powder_black", 0]],
 	["bucket", ["bucket", "bucket_empty"]], ["water_bucket", ["bucket", "bucket_water", 2]],
@@ -133,6 +136,7 @@ const bindings = new Map<string, Binding>([
 	["red_dye", ["dye_powder", "dye_powder_red", 1]],
 	["black_dye", ["dye_powder", "dye_powder_black_new", 16]],
 ]);
+bowPullingTextures.forEach((name, index) => bindings.set(name, ["bow_pulling", name, index]));
 for (const [prefix, material, index] of [
 	["wooden", "wood", 0], ["stone", "stone", 1], ["iron", "iron", 2], ["copper", "copper", 6],
 	["golden", "gold", 3], ["diamond", "diamond", 4],

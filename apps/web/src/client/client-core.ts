@@ -1,4 +1,4 @@
-import type { TextureLayout } from "./textures.ts";
+import { bowPullingTextures, type TextureLayout } from "./textures.ts";
 import type { BlockStateInfo } from "./placement.ts";
 import type { LayerCounts } from "./mesh-layers.ts";
 import type { LightMutation } from "./light-pool.ts";
@@ -712,5 +712,6 @@ export class ClientCore {
 export function gameTextureLayout(core: ClientCore): TextureLayout {
 	const names = core.textureNames();
 	if (!names.includes("bow")) names.push("bow");
+	names.push(...bowPullingTextures);
 	return { names, spriteStart: core.spriteStart() };
 }

@@ -335,8 +335,17 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 100 | beetroot（ビート） | beetroot | 64 | 2 |
 | 102 | melon_slice（スイカの切り身） | melon_slice | 64 | 2 |
 | 105 | pumpkin_pie（カボチャパイ） | pumpkin_pie | 64 | 8 |
+| 700 | cookie（クッキー） | cookie | 64 | 2 |
+| 701 | mushroom_stew（きのこシチュー） | mushroom_stew | 1 | 6 |
+| 702 | beetroot_soup（ビートのスープ） | beetroot_soup | 1 | 6 |
+| 703 | golden_apple（金のリンゴ） | golden_apple | 64 | 4 |
+| 704 | golden_carrot（金のニンジン） | golden_carrot | 64 | 6 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
+
+`food_healing` は食べたときに回復する体力を 1〜20 の整数で指定する。金のリンゴは体力も 4 回復する。
+
+任意キー `remainder` は食べ終えたあとに残るアイテムの名前を指定する。定義済みのアイテム名、`food`、`max_stack = 1` が必要。きのこシチューとビートのスープを食べると、選択枠にボウルが 1 個残る。
 
 生の鶏肉はかまどで焼いた鶏肉に精錬できる。
 
@@ -527,3 +536,26 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 684 | `stripped_cherry_log` | 665 |
 | 685 | `stripped_mangrove_log` | 666 |
 | 686 | `stripped_pale_oak_log` | 667 |
+
+## 原石・小物
+
+表のアイテムはすべて 64 個まで積める。木炭の燃料値は 1600 tick。原石ブロックのアイコンはブロックの面から描画する。[入手と作り方](crafting.md#原石塊と小物)
+
+| アイテム ID | 名前 | 状態 ID |
+| --- | --- | --- |
+| 687 | `raw_iron` | — |
+| 688 | `raw_copper` | — |
+| 689 | `raw_gold` | — |
+| 690 | `iron_nugget` | — |
+| 691 | `copper_nugget` | — |
+| 692 | `gold_nugget` | — |
+| 693 | `charcoal` | — |
+| 694 | `flint` | — |
+| 695 | `clay_ball` | — |
+| 696 | `brick` | — |
+| 697 | `paper` | — |
+| 698 | `book` | — |
+| 699 | `bowl` | — |
+| 705 | `raw_iron_block` | 668 |
+| 706 | `raw_copper_block` | 669 |
+| 707 | `raw_gold_block` | 670 |

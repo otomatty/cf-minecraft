@@ -51,6 +51,7 @@ pub struct ItemInfo {
     pub fuel: Option<u32>,
     pub food: Option<u8>,
     pub food_healing: Option<u8>,
+    pub remainder: Option<u16>,
     pub compost_chance: Option<u8>,
     pub texture: Option<&'static str>,
     pub tool: Option<Tool>,
@@ -197,17 +198,24 @@ mod tests {
         assert_eq!(info(70).unwrap().block, Some(blocks::WHITE_WOOL));
         for item in ITEMS {
             let expected = match item.id {
-                49 | 73 => Some(4),
+                49 | 73 | 703 => Some(4),
                 56 | 99 => Some(5),
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
-                67 | 71 | 100 | 102 => Some(2),
-                68 | 72 | 592 => Some(6),
+                67 | 71 | 100 | 102 | 700 => Some(2),
+                68 | 72 | 592 | 701 | 702 | 704 => Some(6),
                 98 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);
-            assert_eq!(item.food_healing, (item.id == 592).then_some(2));
+            assert_eq!(
+                item.food_healing,
+                match item.id {
+                    592 => Some(2),
+                    703 => Some(4),
+                    _ => None,
+                }
+            );
         }
         assert_eq!(food(0), None);
     }

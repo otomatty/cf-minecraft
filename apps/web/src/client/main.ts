@@ -48,7 +48,7 @@ import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
 import type { Precipitation } from "./precipitation.ts";
 import { parseStartTime, partialDayTicks } from "./sky.ts";
-import { TEX_SIZE, textureIconPixels } from "./textures.ts";
+import { BOW_MAX_DRAW, bowTexture, TEX_SIZE, textureIconPixels } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, GRASS_TINT, LEAVES_TINT, type BlockItemTint } from "./block-tints.ts";
 import { LocalTransport, type ServerStats, type Transport, type TransportHandlers, WebSocketTransport } from "./transport.ts";
@@ -62,7 +62,6 @@ const LEFT_REPEAT_MS = 250;
 const MOB_HURT_MS = 500;
 const PLAYER_MOVING_DISTANCE_SQUARED = 0.01 ** 2;
 const STEVE_SKIN: PlayerSkin = { kind: "steve", model: "classic", hash: null };
-const BOW_MAX_DRAW = 20;
 const DOUBLE_TAP_TICKS = 7;
 const MESH_BUDGET_MS = 4;
 
@@ -731,6 +730,9 @@ async function main(): Promise<void> {
 	}
 	let dig = newDigState();
 	let heldInventory = "";
+	const bowItemId = items.find(item => item.name === "bow")?.id;
+	let drawingBowSlot: number | null = null;
+	let drawingBowTexture = "bow";
 	const bedHead = registry.find(info => info.stateName === "bed[facing=north,part=head]");
 	function paintIcon(c: HTMLCanvasElement, state: number, tint?: BlockItemTint | null): void {
 		c.width = c.height = ICON_SIZE;
@@ -768,27 +770,43 @@ async function main(): Promise<void> {
 	}
 	function paintHotbar(inventory: readonly (InventorySlot | null)[]): void {
 		for (let i = 0; i < 9; i++) {
-			const c = slots[i];
-			paintItemIcon(c, inventory[i]?.item, inventory[i]?.damage, iconTint);
-			const count = inventory[i]?.count ?? 0;
-			c.dataset.count = String(count);
-			if (count >= 2) {
-				const icon = document.createElement("canvas");
-				icon.width = c.width;
-				icon.height = c.height;
-				icon.getContext("2d")!.drawImage(c, 0, 0);
-				c.width = c.height = 64;
-				const ctx = c.getContext("2d")!;
-				ctx.imageSmoothingEnabled = false;
-				ctx.drawImage(icon, 0, 0, 64, 64);
-				ctx.font = "bold 23px monospace";
-				ctx.textAlign = "right";
-				ctx.lineWidth = 4;
-				ctx.strokeStyle = "black";
-				ctx.strokeText(String(count), 62, 61);
-				ctx.fillStyle = "white";
-				ctx.fillText(String(count), 62, 61);
-			}
+			paintHotbarSlot(i, inventory[i]);
+		}
+	}
+	function paintHotbarSlot(slot: number, stack: InventorySlot | null): void {
+		const c = slots[slot];
+		const texture = slot === drawingBowSlot && stack?.item === bowItemId ? drawingBowTexture : undefined;
+		paintItemIcon(c, stack?.item, stack?.damage, iconTint, texture);
+		const count = stack?.count ?? 0;
+		c.dataset.count = String(count);
+		if (count >= 2) {
+			const icon = document.createElement("canvas");
+			icon.width = c.width;
+			icon.height = c.height;
+			icon.getContext("2d")!.drawImage(c, 0, 0);
+			c.width = c.height = 64;
+			const ctx = c.getContext("2d")!;
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(icon, 0, 0, 64, 64);
+			ctx.font = "bold 23px monospace";
+			ctx.textAlign = "right";
+			ctx.lineWidth = 4;
+			ctx.strokeStyle = "black";
+			ctx.strokeText(String(count), 62, 61);
+			ctx.fillStyle = "white";
+			ctx.fillText(String(count), 62, 61);
+		}
+	}
+	function updateHotbarBow(draw: number, holdingBow: boolean): void {
+		const texture = bowTexture(holdingBow ? draw : 0);
+		const bowSlot = texture === "bow" ? null : selectedSlot;
+		if (bowSlot !== drawingBowSlot || texture !== drawingBowTexture) {
+			const previous = drawingBowSlot;
+			drawingBowSlot = bowSlot;
+			drawingBowTexture = texture;
+			const inventory = core.inventory;
+			if (previous !== null && previous !== bowSlot) paintHotbarSlot(previous, inventory[previous]);
+			if (bowSlot !== null) paintHotbarSlot(bowSlot, inventory[bowSlot]);
 		}
 	}
 	function syncInventory(): void {
@@ -811,13 +829,14 @@ async function main(): Promise<void> {
 			}
 		}
 	}
-	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null): void {
+	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null, sprite?: string): void {
 		const item = items.find(item => item.id === id);
-		paintIcon(c, item?.texture ? 0 : item?.block ?? 0, tint);
-		if (item?.texture) {
+		const texture = sprite ?? item?.texture;
+		paintIcon(c, texture ? 0 : item?.block ?? 0, tint);
+		if (texture) {
 			c.width = c.height = TEX_SIZE;
-			const pixels = renderer.texturePixels.get(item.texture);
-			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
+			const pixels = renderer.texturePixels.get(texture);
+			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
 		}
 		const max = item?.durability ?? null;
 		if (item) c.title = item.name;
@@ -2533,7 +2552,9 @@ async function main(): Promise<void> {
 			const bounds = core.selectionBounds(d.x, d.y, d.z);
 			return bounds ? [{ ...d, bounds }] : [];
 		});
-		const fov = settings.fov * (1 - 0.1 * bowDraw(now) / BOW_MAX_DRAW);
+		const draw = bowDraw(now);
+		updateHotbarBow(draw, !!held && held.item === bowItemId);
+		const fov = settings.fov * (1 - 0.1 * draw / BOW_MAX_DRAW);
 		const dayTime = core.dayTime + partialDayTicks(now, timeReceivedAt, joined && connection === "open");
 		if (joined) audio.updateMusic(dayTime);
 		pendingTintCells.clear();

@@ -180,7 +180,7 @@ fn registry_matches_pre_generation_snapshot() {
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
             298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
-            668, 14
+            671, 14
         ]
     );
     for state in 0..COUNT {
@@ -614,13 +614,17 @@ fn terrain_v2_items_place_the_appended_states() {
         assert_eq!(items::for_block(state), Some(id));
         let drop = match state {
             PODZOL => items::by_name("dirt"),
-            FERN | DEAD_BUSH | SHORT_DRY_GRASS => None,
+            CLAY | FERN | DEAD_BUSH | SHORT_DRY_GRASS => None,
             _ => Some(id),
         };
         assert_eq!(items::mining_drop(state), drop);
     }
     assert!(is_full_opaque_cube(PACKED_ICE));
     assert_eq!(info(PACKED_ICE).opacity, 15);
+    assert_eq!(
+        items::block_loot(CLAY),
+        &[(items::by_name("clay_ball").unwrap(), 4, 4)]
+    );
     assert_eq!(
         items::block_loot(DEAD_BUSH),
         &[(items::by_name("stick").unwrap(), 0, 1)]
@@ -1296,6 +1300,65 @@ fn original_ore_ids_textures_and_stone_properties() {
 }
 
 #[test]
+fn raw_metal_blocks_and_small_items_occupy_the_appended_ids() {
+    use world::items::{self, ToolKind};
+    let names = [
+        "raw_iron",
+        "raw_copper",
+        "raw_gold",
+        "iron_nugget",
+        "copper_nugget",
+        "gold_nugget",
+        "charcoal",
+        "flint",
+        "clay_ball",
+        "brick",
+        "paper",
+        "book",
+        "bowl",
+        "cookie",
+        "mushroom_stew",
+        "beetroot_soup",
+        "golden_apple",
+        "golden_carrot",
+    ];
+    for (id, name) in (687..=704).zip(names) {
+        let item = items::info(id).unwrap();
+        assert_eq!(item.name, name);
+        assert_eq!(item.texture, Some(name));
+        assert_eq!(item.block, None);
+        let stew = matches!(name, "mushroom_stew" | "beetroot_soup");
+        assert_eq!(item.max_stack, if stew { 1 } else { 64 });
+        assert_eq!(
+            item.remainder,
+            if stew { items::by_name("bowl") } else { None }
+        );
+    }
+    let blocks = ["raw_iron_block", "raw_copper_block", "raw_gold_block"];
+    assert!(TEXTURES.ends_with(&blocks));
+    for (state, (item, (name, ore))) in
+        (668..=670).zip((705..=707).zip(blocks.into_iter().zip([IRON_ORE, COPPER_ORE, GOLD_ORE])))
+    {
+        assert_eq!(parse_state(name), Some(state));
+        let block = info(state);
+        assert_eq!(block.model, Model::Cube);
+        assert_eq!(block.layer, RenderLayer::Opaque);
+        assert!(block.solid && block.occludes);
+        assert_eq!(
+            block.tex.map(|layer| TEXTURES[usize::from(layer)]),
+            [name; 6]
+        );
+        assert_eq!(
+            (block.tool, block.min_tier, block.dig_ticks),
+            (Some(ToolKind::Pickaxe), info(ore).min_tier, Some(100))
+        );
+        assert_eq!(items::by_name(name), Some(item));
+        assert_eq!(items::info(item).unwrap().block, Some(state));
+        assert_eq!(items::mining_drop(state), Some(item));
+    }
+}
+
+#[test]
 fn new_wool_and_shears_are_appended_to_the_registries() {
     use world::items;
 
@@ -1475,7 +1538,14 @@ fn wetland_plants_resolve_states_and_items_by_name() {
 fn cave_blocks_resolve_states_and_items_by_name() {
     use world::items::{self, ToolKind};
 
-    let expect_ore = |stone_name: &str, same_drop: bool| {
+    for (stone_name, drop) in [
+        ("coal_ore", "coal"),
+        ("copper_ore", "raw_copper"),
+        ("iron_ore", "raw_iron"),
+        ("gold_ore", "raw_gold"),
+        ("diamond_ore", "diamond"),
+        ("emerald_ore", "emerald"),
+    ] {
         let stone = parse_state(stone_name).unwrap();
         let deep = parse_state(&format!("deepslate_{stone_name}")).unwrap();
         let stone_info = info(stone);
@@ -1486,24 +1556,9 @@ fn cave_blocks_resolve_states_and_items_by_name() {
             u32::from(deep_info.dig_ticks.unwrap()) * 2,
             u32::from(stone_info.dig_ticks.unwrap()) * 3
         );
-        let stone_drop = items::mining_drop(stone).unwrap();
-        let deep_drop = items::mining_drop(deep).unwrap();
-        if same_drop {
-            assert_eq!(stone_drop, deep_drop);
-        } else {
-            assert_eq!(items::info(deep_drop).unwrap().block, Some(deep));
-            assert_ne!(stone_drop, deep_drop);
-        }
-    };
-    for (name, same_drop) in [
-        ("coal_ore", true),
-        ("copper_ore", false),
-        ("iron_ore", false),
-        ("gold_ore", false),
-        ("diamond_ore", true),
-        ("emerald_ore", true),
-    ] {
-        expect_ore(name, same_drop);
+        let drop = items::by_name(drop).unwrap();
+        assert_eq!(items::mining_drop(stone), Some(drop));
+        assert_eq!(items::mining_drop(deep), Some(drop));
     }
 
     let deepslate = parse_state("deepslate").unwrap();
@@ -1590,7 +1645,7 @@ fn stripped_logs_append_vertical_cubes_with_matching_log_properties() {
     let woods = [
         "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak",
     ];
-    let texture_start = TEXTURES.len() - 2 * woods.len();
+    let texture_start = 435;
     assert_eq!(TEXTURES[texture_start - 1], "black_glazed_terracotta");
     for (offset, wood) in (0_u16..).zip(woods) {
         let state = 659 + offset;
