@@ -6024,6 +6024,7 @@ mod tests {
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
             Generator::Terrain2Wild,
+            Generator::Terrain2Flora,
         ] {
             for seed in [0, 2026, -71] {
                 let mut server = Server::new(seed, generator);
@@ -7642,6 +7643,7 @@ mod tests {
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
             Generator::Terrain2Wild,
+            Generator::Terrain2Flora,
         ] {
             let mut synchronous = Server::new(2026, generator);
             let mut external = Server::new(2026, generator);

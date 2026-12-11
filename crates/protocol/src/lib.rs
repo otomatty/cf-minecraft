@@ -24,7 +24,7 @@ pub fn spawn_egg_face(state: BlockState) -> Option<usize> {
 }
 
 /// Maximum generator ID accepted by the cartography map packet.
-pub const MAX_GENERATOR_ID: u8 = 6;
+pub const MAX_GENERATOR_ID: u8 = 7;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
 pub const SCREEN_SMOKER: u8 = 5;
 pub const SCREEN_BARREL: u8 = 6;

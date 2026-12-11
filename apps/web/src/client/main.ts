@@ -342,6 +342,7 @@ async function main(): Promise<void> {
 			case Generator.Terrain2Villages: return "Terrain2+Villages";
 			case Generator.Terrain2VillagesV2: return "Terrain2+Villages2";
 			case Generator.Terrain2Wild: return "Terrain2+Wild";
+			case Generator.Terrain2Flora: return "Terrain2+Flora";
 			default: return "DebugHills";
 		}
 	};

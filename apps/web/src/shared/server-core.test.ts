@@ -7,10 +7,10 @@ import { ChunkGenCore, Generator, parseGenerator, parseWeather, ServerCore } fro
 const module = new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url)));
 const clientModule = new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url)));
 
-test("new local worlds default to Terrain2+Wild and explicit generator names keep their IDs", () => {
-	assert.deepEqual(Generator, { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5, Terrain2Wild: 6 });
+test("new local worlds default to Terrain2+Flora and explicit generator names keep their IDs", () => {
+	assert.deepEqual(Generator, { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5, Terrain2Wild: 6, Terrain2Flora: 7 });
 	for (const [query, expected] of [
-		["", 6], ["gen=unknown", 6], ["gen=terrain2", 3], ["gen=villages", 4], ["gen=villages2", 5], ["gen=wild", 6], ["gen=terrain", 2], ["gen=flat", 0], ["gen=hills", 1],
+		["", 7], ["gen=unknown", 7], ["gen=flora", 7], ["gen=7", 7], ["gen=terrain2", 3], ["gen=villages", 4], ["gen=villages2", 5], ["gen=wild", 6], ["gen=terrain", 2], ["gen=flat", 0], ["gen=hills", 1],
 	]) {
 		assert.equal(parseGenerator(new URLSearchParams(query).get("gen")), expected, query);
 	}
@@ -43,7 +43,7 @@ test("weather data round trips through the WASM core and rejects out-of-range va
 
 test("external generation delivers the same chunks through Node WASM wrappers", () => {
 	const gen = ChunkGenCore.fromModule(module);
-	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Terrain2Villages, Generator.Terrain2VillagesV2, Generator.Terrain2Wild, Generator.Flat, Generator.DebugHills]) {
+	for (const generator of [Generator.Terrain, Generator.Terrain2, Generator.Terrain2Villages, Generator.Terrain2VillagesV2, Generator.Terrain2Wild, Generator.Terrain2Flora, Generator.Flat, Generator.DebugHills]) {
 		const server = ServerCore.fromModule(module);
 		const local = ServerCore.fromModule(module);
 		const client = new ClientCore(new WebAssembly.Instance(clientModule, {}));

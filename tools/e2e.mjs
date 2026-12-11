@@ -556,7 +556,7 @@ async function playthrough(kind) {
 	// Let the orbiting camera draw a few frames, then look at what is on screen.
 	await new Promise((r) => setTimeout(r, 1500));
 	const drawn = await page.evaluate(() => window.__mc.stats());
-	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Wild autopilot moves the camera`);
+	check(Math.hypot(drawn.camera.x - stats.camera.x, drawn.camera.z - stats.camera.z) > 0.1, `${kind}: Terrain2+Flora autopilot moves the camera`);
 	check(drawn.drawn > 0 && drawn.quads > 1000, `${kind}: sections drawn`, `${drawn.drawn} sections, ${drawn.quads} quads`);
 	// Server clock is advancing at 20 ticks per second. Measured before the
 	// screenshot below, which blocks the page for more than a second.
@@ -568,7 +568,7 @@ async function playthrough(kind) {
 	// Place a block through the same path a mouse click takes.
 	const [sx, sy, sz] = drawn.spawn.map(Math.floor);
 	check(typeof drawn.server?.biome === "string" && drawn.server.biome.length > 0, `${kind}: server stats include the player biome`, drawn.server?.biome);
-	check(drawn.generator === Generator.Terrain2Wild && drawn.generatorName === "Terrain2+Wild", `${kind}: new world uses Terrain2+Wild`, drawn.generatorName);
+	check(drawn.generator === Generator.Terrain2Flora && drawn.generatorName === "Terrain2+Flora", `${kind}: new world uses Terrain2+Flora`, drawn.generatorName);
 	const ground = await page.evaluate(([x, y, z]) => ({
 		foot: window.__mc.stateName(window.__mc.getBlock(x, y - 1, z)),
 		body: window.__mc.getBlock(x, y, z),
@@ -867,7 +867,7 @@ async function inputs() {
 	const [topName, underName] = await page.evaluate(([x, y, z]) => {
 		return [window.__mc.stateName(window.__mc.getBlock(x, y, z)), window.__mc.stateName(window.__mc.getBlock(x, y - 1, z))];
 	}, [sx, top, sz]);
-	check(stats.generator === Generator.Terrain2Wild, "input: movement and mouse placement run on Terrain2+Wild");
+	check(stats.generator === Generator.Terrain2Flora, "input: movement and mouse placement run on Terrain2+Flora");
 	await checkTarget(`Target: ${sx} ${top} ${sz}  ${topName}`, "input: crosshair targets the block below");
 	const hudHidden = () => page.evaluate(() => document.getElementById("hud").hidden);
 	const hudBefore = await hudHidden();

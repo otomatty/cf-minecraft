@@ -769,10 +769,10 @@ test("real WASM standalone compression uses the fixed native bytes and decodes e
 test("OPFS persists the requested generator for new worlds and keeps the saved choice", async () => {
 	const dir = new MemoryDirectory();
 	let store = await open(dir);
-	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2Wild);
+	assert.equal((await store.initializeMeta("2026", parseGenerator(null))).generator, Generator.Terrain2Flora);
 	dir.crash();
 	store = await open(dir);
-	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2Wild);
+	assert.equal((await store.initializeMeta("7", Generator.Flat)).generator, Generator.Terrain2Flora);
 	assert.equal((await store.readMeta())!.seed, "2026");
 	const legacy = new MemoryDirectory();
 	legacy.seed("meta.json", new TextEncoder().encode(JSON.stringify({seed: "42"})));

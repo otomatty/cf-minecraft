@@ -437,6 +437,7 @@ mod tests {
             Generator::Terrain2Villages,
             Generator::Terrain2VillagesV2,
             Generator::Terrain2Wild,
+            Generator::Terrain2Flora,
         ] {
             let mut server = Server::new(2026, generator);
             assert!(server.set_weather_data(101));

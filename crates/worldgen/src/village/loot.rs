@@ -155,7 +155,7 @@ impl TerrainGenerator {
             Generator::Terrain2Villages => {
                 return crate::village_v1::chest_loot(self.seed, [x, y, z])
             }
-            Generator::Terrain2VillagesV2 | Generator::Terrain2Wild => {}
+            g if g.has_villages2() => {}
             _ => return Vec::new(),
         }
         let mut surface = self.surface_sampler();
