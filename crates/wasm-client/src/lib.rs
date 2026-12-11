@@ -47,9 +47,14 @@ struct VillagerHearts {
     id: u32,
     pos: [f64; 3],
 }
-struct EggEntity {
+struct ProjectilePosition {
     pos: [f64; 3],
     previous: [f64; 3],
+}
+struct BobberEntity {
+    owner: u32,
+    local: bool,
+    motion: ProjectilePosition,
 }
 struct ArrowEntity {
     pos: [f64; 3],
@@ -70,7 +75,8 @@ struct State {
     entities: BTreeMap<u32, ItemEntity>,
     mobs: BTreeMap<u32, MobEntity>,
     arrows: BTreeMap<u32, ArrowEntity>,
-    eggs: BTreeMap<u32, EggEntity>,
+    eggs: BTreeMap<u32, ProjectilePosition>,
+    bobbers: BTreeMap<u32, BobberEntity>,
     players: BTreeMap<u32, RemotePlayer>,
     mob_hurt_sequence: u32,
     chat: Option<(protocol::ChatKind, String, String)>,
@@ -306,6 +312,7 @@ pub extern "C" fn client_new() {
         mobs: BTreeMap::new(),
         arrows: BTreeMap::new(),
         eggs: BTreeMap::new(),
+        bobbers: BTreeMap::new(),
         players: BTreeMap::new(),
         mob_hurt_sequence: 0,
         chat: None,
@@ -369,6 +376,7 @@ pub extern "C" fn client_reset_world() {
     st.mobs.clear();
     st.arrows.clear();
     st.eggs.clear();
+    st.bobbers.clear();
     st.players.clear();
     st.explosions.clear();
     st.villager_hearts.clear();
@@ -446,9 +454,25 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             );
         }
         S2C::EggSpawn { id, pos } => {
-            st.eggs.insert(id, EggEntity { pos, previous: pos });
+            st.eggs
+                .insert(id, ProjectilePosition { pos, previous: pos });
         }
-        S2C::EggSound { .. } => {}
+        S2C::BobberSpawn {
+            id,
+            owner,
+            local,
+            pos,
+        } => {
+            st.bobbers.insert(
+                id,
+                BobberEntity {
+                    owner,
+                    local,
+                    motion: ProjectilePosition { pos, previous: pos },
+                },
+            );
+        }
+        S2C::EggSound { .. } | S2C::FishingSound { .. } => {}
         S2C::EntityMove { id, x, y, z } => {
             if let Some(e) = st.entities.get_mut(&id) {
                 e.previous = e.pos;
@@ -456,6 +480,9 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             } else if let Some(egg) = st.eggs.get_mut(&id) {
                 egg.previous = egg.pos;
                 egg.pos = [x, y, z];
+            } else if let Some(bobber) = st.bobbers.get_mut(&id) {
+                bobber.motion.previous = bobber.motion.pos;
+                bobber.motion.pos = [x, y, z];
             }
         }
         S2C::EntityCount { id, count } => {
@@ -635,6 +662,7 @@ pub unsafe extern "C" fn client_packet(ptr: *const u8, len: usize) -> u32 {
             st.mobs.remove(&id);
             st.arrows.remove(&id);
             st.eggs.remove(&id);
+            st.bobbers.remove(&id);
         }
 
         S2C::Inventory {
@@ -2077,6 +2105,23 @@ pub extern "C" fn client_eggs() -> usize {
         w.i32(id as i32);
         for v in egg.pos.into_iter().chain(egg.previous) {
             w.f64(v);
+        }
+    }
+    st.out = w.finish();
+    st.out.len()
+}
+
+/// Sorted packed records: ID and owner u32, local u8, current/previous position as f64 triples.
+#[no_mangle]
+pub extern "C" fn client_bobbers() -> usize {
+    let st = state();
+    let mut w = world::io::Writer::new();
+    for (&id, bobber) in &st.bobbers {
+        w.i32(id as i32);
+        w.i32(bobber.owner as i32);
+        w.u8(u8::from(bobber.local));
+        for axis in bobber.motion.pos.into_iter().chain(bobber.motion.previous) {
+            w.f64(axis);
         }
     }
     st.out = w.finish();

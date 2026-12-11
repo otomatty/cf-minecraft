@@ -138,6 +138,10 @@ export class WorldAudio {
 			} else if (after?.model === "door" && (state ^ priorBlock) === 1 && ((state - after.first) & 2) === 0) {
 				audio.play({ kind: (state - after.first) & 1 ? "doorOpen" : "doorClose", cherry: after.name === "cherry_door" }, source);
 			}
+		} else if (id === S2C.FishingSound) {
+			const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+			const kind = (["arrowShoot", "splash", "pickup"] as const)[view.getUint8(25)];
+			if (kind) audio.play({ kind }, [view.getFloat64(1), view.getFloat64(9), view.getFloat64(17)]);
 		} else if (id === S2C.EggSound) {
 			const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
 			audio.play({ kind: view.getUint8(25) ? "eggBreak" : "eggThrow" },

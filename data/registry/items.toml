@@ -2687,3 +2687,11 @@ id = 713
 max_stack = 64
 texture = "spawn_egg_pufferfish"
 spawn = "pufferfish"
+
+[[items]]
+name = "fishing_rod"
+id = 714
+texture = "fishing_rod"
+max_stack = 1
+durability = 64
+fuel = 300

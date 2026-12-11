@@ -45,7 +45,7 @@ test("game entity keys resolve assets through fixture client descriptions", () =
 	assert.deepEqual([...fixture.entities.values()].map(({ texture }) => texture.pixels.length),
 		[64 * 64, 64 * 64, 64 * 32, 64 * 80, 64 * 80, 32 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 32 * 32,
 			64 * 64, 32 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 32, 64 * 64, 64 * 32, 64 * 32,
-			32 * 32, 32 * 32, 32 * 32, 64 * 64, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64),
+			32 * 32, 32 * 32, 32 * 32, 64 * 64, 24 * 8, 64 * 64, ...villagerClothingAssets.map(() => 64 * 64),
 			...babyVillagerBiomeAssets.map(() => 32 * 32)].map(area => area * 4));
 });
 
@@ -82,6 +82,7 @@ for (const name of entityNames) {
 		const channels = [...Object.entries(walkPitch), ...Object.entries(walkYaw)];
 		const peaks = channels.map(([, degrees]) => degrees);
 		if (name === "squid" || name === "glow_squid") assert.deepEqual(peaks, Array(8).fill(30));
+		else if (name === "fishing_hook") assert.deepEqual(peaks, []);
 		else if (fishNames.some(fish => fish === name)) assert.ok(bones.some(bone => /tail/i.test(bone.name)));
 		else assert.ok(peaks.some(p => (p ?? 0) > 0) && peaks.some(p => (p ?? 0) < 0));
 		for (const [bone, degrees] of channels) {

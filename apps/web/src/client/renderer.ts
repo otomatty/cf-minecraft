@@ -13,7 +13,7 @@ import { digVertices, type RenderDig } from "./dig.ts";
 // arithmetic before anything becomes a float. Rendering stays exact at the
 // world border.
 
-import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderBobber, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
 import { fixedBlockTint, leafTextures, tintedLeafTextures } from "./block-tints.ts";
@@ -664,7 +664,7 @@ export class Renderer {
 
 		this.globals = device.createBuffer({ size: GLOBALS_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 		this.origins = device.createBuffer({ size: MAX_SECTIONS * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-		this.outlineVertices = device.createBuffer({ size: 24 * 12, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+		this.outlineVertices = device.createBuffer({ size: (24 + MAX_RENDER_ITEMS * 2) * 12, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
 
 		// Every quad uses the same two triangles, so one index buffer serves all sections.
 		const indices = new Uint32Array(MAX_QUADS * 6);
@@ -1114,7 +1114,7 @@ export class Renderer {
 	 * `viewDistance` is in chunks and drives fog and the far plane.
 	 * `dayTime` includes the presentation-only partial tick from time packet arrivals.
 	 */
-	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }): FrameStats {
+	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }, bobbers: readonly RenderBobber[] = []): FrameStats {
 		this.resize();
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight, this.brightness), { bytesPerRow: 64 }, [16, 16]);
@@ -1188,7 +1188,17 @@ export class Renderer {
 		}
 		const layers = this.customSkinCache.layersFor(hashes);
 		const playerSkins = new Map<number, ReturnType<typeof selectPlayerSkin>>();
-		const packEntities: (RenderMob | RenderPlayer)[] = [...visibleMobs];
+		const visibleBobbers = bobbers.slice(0, MAX_RENDER_ITEMS);
+		const lineData: number[] = [];
+		for (const { lineStart, position } of visibleBobbers) {
+			if (lineStart) {
+				for (const endpoint of [lineStart, position]) {
+					lineData.push(...endpoint.map((value, axis) => value - eye[axis]));
+				}
+			}
+		}
+		if (lineData.length) this.device.queue.writeBuffer(this.outlineVertices, 24 * 12, new Float32Array(lineData));
+		const packEntities: (RenderMob | RenderPlayer | RenderBobber)[] = [...visibleMobs, ...visibleBobbers];
 		const customPlayers: RenderPlayer[] = [];
 		for (const player of visiblePlayers) {
 			const { skin } = player;
@@ -1352,11 +1362,12 @@ export class Renderer {
 			pass.draw(crackData.length / 9);
 		}
 
-		if (target) {
+		if (target || lineData.length) {
 			pass.setPipeline(this.outline);
 			pass.setBindGroup(0, this.outlineBind);
 			pass.setVertexBuffer(0, this.outlineVertices);
-			pass.draw(24);
+			if (target) pass.draw(24);
+			if (lineData.length) pass.draw(lineData.length / 3, 1, 24);
 		}
 		pass.end();
 		this.device.queue.submit([encoder.finish()]);

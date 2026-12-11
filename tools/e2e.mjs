@@ -4933,6 +4933,66 @@ async function spawnEggs() {
 	}
 }
 
+async function fishing() {
+	const label = "fishing";
+	const { page, errors } = await open(`server=local&world=e2e-fishing-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
+	try {
+		const { spawn } = await settle(page, label, chunksInView(2));
+		await resumePointerLock(page, label);
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="fishing_rod"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "fishing_rod");
+		await page.mouse.move(640, 360);
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => document.getElementById("block-picker").hidden);
+		await resumePointerLock(page, label);
+
+		const [x, y, z] = spawn.map(Math.floor);
+		await page.evaluate(({ x, y, z }) => {
+			const api = window.__mc;
+			api.setCamera(x + 0.5, y + 1.62, z + 0.5, 0, 55);
+			for (let dz = 1; dz <= 4; dz++) {
+				if (!api.setBlock(x, y - 1, z + dz, api.stateId("water"))) {
+					throw new Error("could not place the fishing pool");
+				}
+			}
+		}, { x, y, z });
+		await page.waitForFunction(({ x, y, z }) => {
+			const api = window.__mc;
+			return api.getBlock(x, y - 1, z + 2) === api.stateId("water")
+				&& api.stats().camera.pitch === 55;
+		}, { timeout: 10000 }, { x, y, z });
+
+		await page.mouse.click(640, 360, { button: "right" });
+		const floating = await page.waitForFunction(surface => {
+			const api = window.__mc;
+			return api.stats().bobbers.find(bobber => bobber.local
+				&& Math.abs(bobber.position[1] - (surface - 0.1)) < 1e-6
+				&& api.getBlock(...bobber.position.map(Math.floor)) === api.stateId("water"));
+		}, { timeout: 10000 }, y);
+		const { id } = await floating.jsonValue();
+		await floating.dispose();
+		check(true, "fishing: the player's bobber floats just below the water surface");
+
+		const bite = await page.waitForFunction(({ id, surface }) => window.__mc.stats().bobbers.some(bobber =>
+			bobber.id === id && Math.abs(bobber.position[1] - (surface - 0.35)) < 1e-6),
+		{ timeout: 90000, polling: 50 }, { id, surface: y });
+		await page.mouse.click(640, 360, { button: "right" });
+		await bite.dispose();
+		await page.waitForFunction(id => {
+			const { bobbers, inventory } = window.__mc.stats();
+			return bobbers.every(bobber => bobber.id !== id)
+				&& inventory.some(slot => slot && [705, 707, 709, 710].includes(slot.item));
+		}, { timeout: 10000 }, id);
+		check(true, "fishing: reeling during a bite puts a fish in the inventory");
+		check(errors.length === 0, "fishing: no page errors", errors.join("\n"));
+	} finally {
+		await page.close();
+	}
+}
+
+
 async function pvp() {
 	const world = `e2e-pvp-${run}`;
 	const query = `server=ws&world=${world}&view=2`;
@@ -5309,6 +5369,7 @@ async function fullRun() {
 	await bats();
 	await mobVariants();
 	await spawnEggs();
+	await fishing();
 	await villagers();
 	await sheepBreeding();
 	await heldMap();

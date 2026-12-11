@@ -142,6 +142,7 @@ const featuredColors = {
 	spawn_egg_zombie_villager: [104, 133, 71],
 	fish: [133, 161, 168], cooked_fish: [201, 158, 107], salmon: [181, 74, 59],
 	cooked_salmon: [224, 143, 116], pufferfish: [223, 180, 78], clownfish: [239, 112, 31],
+	fishing_rod: [122, 79, 54],
 	spawn_egg_cod: [84, 160, 185], spawn_egg_salmon: [151, 79, 100], spawn_egg_pufferfish: [204, 157, 64],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
@@ -323,6 +324,8 @@ function fixtureTga(name, color) {
 
 // Original test models, stored under fixture-only identifiers and filenames.
 const fixtureModels = {
+	fishing_hook: [24, 8, [{ name: "body", pivot: [0, 0, 0],
+		cubes: [{ origin: [-2, -2, -2], size: [4, 4, 4], uv: [0, 0] }] }]],
 	cow: [64, 64, [
 		{name: "root", pivot: [0, 0, -1]},
 		{name: "head", parent: "root", pivot: [0, 20, -9], cubes: [
@@ -551,7 +554,7 @@ function fixtureSkin(name, width, height, bones) {
 			husk: fixtureMobColors.husk, stray: fixtureMobColors.stray, drowned: fixtureMobColors.drowned,
 			cave_spider: fixtureMobColors.cave_spider, mooshroom: fixtureMobColors.mooshroom,
 			glow_squid: fixtureMobColors.glow_squid, zombie_villager: fixtureMobColors.zombie_villager,
-			cod: fixtureMobColors.cod, salmon: fixtureMobColors.salmon, pufferfish: fixtureMobColors.pufferfish,
+			cod: fixtureMobColors.cod, salmon: fixtureMobColors.salmon, pufferfish: fixtureMobColors.pufferfish, fishing_hook: [210, 49, 33],
 		}[name];
 		for (const [face, rect] of faceRects(cube).entries()) {
 			if (name === "skeleton" && bone.name === "body" && face === 4) continue; // Open rib cage.
@@ -598,8 +601,8 @@ function rleSkin(width, height, pixels) {
 export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
-		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2", villager: "geometry.villager_v2" }[name] ?? "geometry.fixture." + name;
-		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2", villager: "villager2/villager" }[name] ?? (fishNames.includes(name) ? "fish/" + name : "fixture_" + name));
+		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2", fishing_hook: "geometry.fishing_hook", villager: "geometry.villager_v2" }[name] ?? "geometry.fixture." + name;
+		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2", fishing_hook: "fishhook", villager: "villager2/villager" }[name] ?? (fishNames.includes(name) ? "fish/" + name : "fixture_" + name));
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -794,6 +797,12 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			const key = name.slice(0, -5);
 			items[key] = { textures: folder + key };
 			images.push(["resource_pack/" + folder + key + ".png", fixturePng(name, true, colors[name])]);
+			continue;
+		}
+		if (item && name === "fishing_rod") {
+			const path = folder + "fishing_rod_uncast";
+			items[name] = { textures: [path, folder + "fishing_rod_cast"] };
+			images.push(["resource_pack/" + path + ".png", fixturePng(name, true, colors[name])]);
 			continue;
 		}
 		const newTool = /^(golden|diamond)_(pickaxe|axe|shovel|hoe)$/.exec(name);

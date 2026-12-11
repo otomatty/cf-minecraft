@@ -761,7 +761,7 @@ test("renderer prepares shared markers and skips unavailable art, including with
 	assert.equal(partial.sun, pack.art.get(sunPath));
 	assert.deepEqual([partial.moon, partial.clouds], [undefined, undefined]);
 	const missingArt = packArtDimensions.size - pack.art.size;
-	const missing = `この版のパックに無い素材が ${36 + missingArt + packSoundEvents.length} 件あります`;
+	const missing = `この版のパックに無い素材が ${37 + missingArt + packSoundEvents.length} 件あります`;
 	assert.equal(packMissingNotice(pack, names), missing);
 	assert.equal(packMissingNotice(pack, [...names, "string", "bed_head_top", "string"]),
 		`${missing}。ゲームの更新で新しい素材が 2 件増えました。同じ ZIP を入れ直すと使えます`);
@@ -930,4 +930,23 @@ test("reselecting a pack adds variant and fish assets from their definitions", a
 		assert.equal(fresh.sounds?.get(event)?.length, 2, event);
 	}
 	assert.deepEqual(missingEntityArt(fresh), []);
+});
+
+test("the fishing rod resolves the uncast atlas variant and the bobber resolves its model and skin", async () => {
+	const { instance } = await WebAssembly.instantiate(await readFile(new URL("../wasm/client.wasm", import.meta.url)), {});
+	const core = new ClientCore(instance);
+	const rod = core.itemRegistry().find(item => item.name === "fishing_rod");
+	assert.equal(rod?.id, 714);
+	assert.equal(rod?.texture, "fishing_rod");
+	assert.ok(gameTextureLayout(core).names.includes("fishing_rod"));
+	const zip = new File([await fixturePack({ colors: { fishing_rod: [122, 79, 54] } })], "fixture.zip");
+	const pack = await importTexturePack(zip, { names: ["fishing_rod"], spriteStart: 0 }, undefined,
+		(bytes, width) => decodeFixtureArt(bytes, width, width), decodeFixtureArt);
+	assert.deepEqual(pixel(pack.tiles.get("fishing_rod")!, 7, 7), [122, 79, 54, 255]);
+	const asset = pack.entities.get("fishing_hook")!;
+	assert.deepEqual([asset.texture.width, asset.texture.height], [24, 8]);
+	assert.deepEqual(asset.bones[0].cubes?.[0].size, [4, 4, 4]);
+	const models = prepareEntityModels(pack.entities);
+	assert.equal(models.skins[models.bobber.layer], asset.texture);
+	assert.ok(pack.requested?.includes("entity:fishing_hook"));
 });

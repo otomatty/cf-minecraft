@@ -572,6 +572,23 @@ for (const [packet, kind, filterType, title, position] of [
 	});
 }
 
+test("fishing events reuse the positional bow, splash, and pickup sounds", async () => {
+	const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../../wasm/client.wasm", import.meta.url)), {});
+	const core = new ClientCore(instance);
+	const played: { sound: Sound; position: Vec3 | undefined }[] = [];
+	const audio = new WorldAudio(core, [], { hasPackSound: () => false, play: (sound, position) => played.push({ sound, position }) });
+	const packet = Uint8Array.from(eggSound(false));
+	packet[0] = S2C.FishingSound;
+	for (const [code, kind] of ["arrowShoot", "splash", "pickup"].entries()) {
+		packet[25] = code;
+		assert.equal(audio.packet(packet, [0, 0, 0], new Map()), S2C.FishingSound);
+		assert.deepEqual(played.pop(), { sound: { kind }, position: [2.5, 4, -6] });
+	}
+	packet[25] = 3;
+	assert.equal(audio.packet(packet, [0, 0, 0], new Map()), -1);
+	assert.deepEqual(played, []);
+});
+
 test("armor events are requested from the pack and synthesize when absent", () => {
 	for (const material of ["leather", "copper", "iron", "gold", "diamond", "generic"] as const) {
 		const sound = { kind: "armorEquip", material } as const;

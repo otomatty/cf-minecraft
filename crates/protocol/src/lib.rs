@@ -591,6 +591,15 @@ pub enum C2S {
     StopSleeping,
 }
 
+/// Positional fishing sound event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FishingSound {
+    Cast = 0,
+    Bite = 1,
+    Reel = 2,
+}
+
 /// Server to client.
 #[derive(Clone, Debug, PartialEq)]
 pub enum S2C {
@@ -662,6 +671,16 @@ pub enum S2C {
         id: u32,
         pos: [f64; 3],
         velocity: [f64; 3],
+    },
+    BobberSpawn {
+        id: u32,
+        owner: u32,
+        local: bool,
+        pos: [f64; 3],
+    },
+    FishingSound {
+        pos: [f64; 3],
+        sound: FishingSound,
     },
     EggSpawn {
         id: u32,
@@ -860,6 +879,8 @@ pub mod id {
     pub const S2C_MOB_HEARTS: u8 = 0x25;
     pub const S2C_MAP_DATA: u8 = 0x26;
     pub const S2C_DYE: u8 = 0x27;
+    pub const S2C_BOBBER_SPAWN: u8 = 0x28;
+    pub const S2C_FISHING_SOUND: u8 = 0x29;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1129,6 +1150,27 @@ impl S2C {
             S2C::ToolBreak => w.u8(id::S2C_TOOL_BREAK),
             S2C::Shear => w.u8(id::S2C_SHEAR),
             S2C::Dye => w.u8(id::S2C_DYE),
+            S2C::BobberSpawn {
+                id: entity,
+                owner,
+                local,
+                pos,
+            } => {
+                w.u8(id::S2C_BOBBER_SPAWN);
+                w.i32(*entity as i32);
+                w.i32(*owner as i32);
+                w.u8(u8::from(*local));
+                for &axis in pos {
+                    w.f64(axis);
+                }
+            }
+            S2C::FishingSound { pos, sound } => {
+                w.u8(id::S2C_FISHING_SOUND);
+                for &axis in pos {
+                    w.f64(axis);
+                }
+                w.u8(*sound as u8);
+            }
             S2C::EggSpawn { id: entity, pos } => {
                 w.u8(id::S2C_EGG_SPAWN);
                 w.i32(*entity as i32);
@@ -1480,6 +1522,25 @@ impl S2C {
             id::S2C_TOOL_BREAK => S2C::ToolBreak,
             id::S2C_SHEAR => S2C::Shear,
             id::S2C_DYE => S2C::Dye,
+            id::S2C_BOBBER_SPAWN => S2C::BobberSpawn {
+                id: entity_id(&mut r)?,
+                owner: r.i32()? as u32,
+                local: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError),
+                },
+                pos: entity_pos(&mut r)?,
+            },
+            id::S2C_FISHING_SOUND => S2C::FishingSound {
+                pos: entity_pos(&mut r)?,
+                sound: match r.u8()? {
+                    0 => FishingSound::Cast,
+                    1 => FishingSound::Bite,
+                    2 => FishingSound::Reel,
+                    _ => return Err(DecodeError),
+                },
+            },
             id::S2C_EGG_SPAWN => S2C::EggSpawn {
                 id: entity_id(&mut r)?,
                 pos: entity_pos(&mut r)?,

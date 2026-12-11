@@ -44,7 +44,7 @@ import { fishHitboxes, isFishKind, itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
 import { containsWater } from "./audio/events.ts";
 import { PlayerNames } from "./player-names.ts";
-import { forward, type Vec3 } from "./math.ts";
+import { forward, right, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
 import type { Precipitation } from "./precipitation.ts";
 import { parseStartTime, partialDayTicks } from "./sky.ts";
@@ -517,7 +517,7 @@ async function main(): Promise<void> {
 				for (const [player, d] of remoteDigs) if ((d.x >> 4) === v.getInt32(1) && (d.z >> 4) === v.getInt32(5)) remoteDigs.delete(player);
 			}
 			if (id === S2C.EntitySpawn || id === S2C.EntityMove || id === S2C.MobSpawn || id === S2C.MobMove ||
-				id === S2C.ArrowSpawn || id === S2C.ArrowMove || id === S2C.EggSpawn) {
+				id === S2C.ArrowSpawn || id === S2C.ArrowMove || id === S2C.EggSpawn || id === S2C.BobberSpawn) {
 				const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
 				entityReceivedAt.set(view.getUint32(1), performance.now());
 			}
@@ -1755,6 +1755,14 @@ async function main(): Promise<void> {
 		const inventory = button === 2 ? core.inventory : [];
 		const stack = inventory[selectedSlot];
 		const held = stack && items.find(item => item.id === stack.item);
+		if (button === 2 && held?.name === "fishing_rod") {
+			if (!repeat && !usingItem && canInteract()) {
+				heldButtons.delete(2);
+				sendPosition();
+				transport.send(core.encodeUseItem());
+			}
+			return;
+		}
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
 		const state = hit ? core.getBlock(hit.x, hit.y, hit.z) : 0;
 		const targetBlock = hit ? registry[state] : undefined;
@@ -2600,11 +2608,32 @@ async function main(): Promise<void> {
 				armor: core.armor.map(slot => slot ? armorSkins.get(slot.item) : undefined),
 			}];
 		}
+		const renderBobbers = core.bobbers.map(bobber => {
+			const owner = bobber.local
+				? { position: [camera.x, camera.y - EYE_HEIGHT, camera.z] as Vec3, yaw: camera.yaw, pitch: camera.pitch }
+				: renderPlayers.find(player => player.id === bobber.owner);
+			let lineStart: Vec3 | undefined;
+			if (owner) {
+				const firstPerson = bobber.local && viewMode === "first";
+				const [x, y, z] = owner.position;
+				const [fx, fy, fz] = forward(owner.yaw, firstPerson ? owner.pitch : 0);
+				const [rx, , rz] = right(owner.yaw);
+				const [ux, uy, uz] = forward(owner.yaw, owner.pitch - 90);
+				lineStart = firstPerson
+					? [x + 0.4 * fx + 0.19 * rx - 0.12 * ux, y + EYE_HEIGHT + 0.4 * fy - 0.12 * uy, z + 0.4 * fz + 0.19 * rz - 0.12 * uz]
+					: [x + 0.25 * fx + 0.32 * rx, y + 1.05, z + 0.25 * fz + 0.32 * rz];
+			}
+			return {
+				bobber: true as const, lineStart,
+				position: interpolateEntity(bobber.previous, bobber.position, now - (entityReceivedAt.get(bobber.id) ?? now)),
+				yaw: 0, moving: false, light: core.entityLight(bobber.position),
+			};
+		});
 		renderer.brightness = settings.brightness;
 		frame = renderer.render(
 			view, viewDistance, target, fov, dayTime,
 			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, playersToDraw,
-			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z), eye },
+			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z), eye }, renderBobbers,
 		);
 		renderedExplosionParticles = particles.filter(particle => now >= particle.startedAt &&
 			(particle.kind === "explosionFlash" || particle.kind === "explosionSmoke")).length;
@@ -2646,6 +2675,7 @@ async function main(): Promise<void> {
 				players: core.players.map(({ id, name, position }) => ({ id, name, position })),
 				bowDraw: bowDraw(performance.now()),
 				eggs: core.eggs,
+				bobbers: core.bobbers,
 				arrows: core.arrows.map(({ id, position, velocity }) => ({ id, position, velocity })),
 				dig: dig.active,
 				inventory: core.inventory,

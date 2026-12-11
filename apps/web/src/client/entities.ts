@@ -222,6 +222,11 @@ interface RenderPose {
 	tint?: readonly number[];
 }
 
+export interface RenderBobber extends RenderPose {
+	bobber: true;
+	lineStart?: Vec3;
+}
+
 export interface RenderMob extends RenderPose {
 	kind: MobKind;
 	swimming?: boolean;
@@ -391,6 +396,23 @@ function classicPlayerAsset(asset: MobAsset): MobAsset {
 		: bone) };
 }
 
+function fallbackBobber(): MobAsset {
+	const pixels = new Uint8Array(16 * 16 * 4);
+	for (let i = 0; i < pixels.length; i += 4) {
+		const tone = i < pixels.length / 2 ? 255 : 48;
+		pixels.set([255, tone, tone, 255], i);
+	}
+	const top = { uv: [0, 0], uv_size: [16, 8] } as const;
+	const bottom = { uv: [0, 8], uv_size: [16, 8] } as const;
+	return {
+		texture: { width: 16, height: 16, pixels }, uvWidth: 16, uvHeight: 16,
+		bones: [{ name: "body", pivot: [0, 0, 0], cubes: [{
+			origin: [-2, -2, -2], size: [4, 4, 4],
+			uv: { north: fullUv, south: fullUv, east: fullUv, west: fullUv, up: top, down: bottom },
+		}] }],
+	};
+}
+
 export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new Map(), art?: ReadonlyMap<string, Uint8Array>) {
 	const [armorWidth, armorHeight] = armorSkinSize;
 	const availableArmor = armorSkins.flatMap(path => {
@@ -476,7 +498,9 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		armorLayers.set(path, skins.length);
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
-	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy,
+	const bobber = compile("fishing_hook", { width: 0.4, height: 0.6 }, "fishing_hook",
+		assets.get("fishing_hook") ?? fallbackBobber());
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, bobber,
 		shearedSheep, lamb, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
 }
 
@@ -491,10 +515,11 @@ export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>,
 }
 
 export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
-	mobs: readonly (RenderMob | RenderPlayer)[], camera: readonly number[], timeMs: number,
+	mobs: readonly (RenderMob | RenderPlayer | RenderBobber)[], camera: readonly number[], timeMs: number,
 	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
 	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
+		if ("bobber" in mob) return { model: models.bobber, layer: models.bobber.layer, overlays: [] };
 		if (!("kind" in mob)) return { ...(playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin)), overlays: [] };
 		if (mob.kind === 10 && mob.baby) {
 			const model = models.babyVillager;
