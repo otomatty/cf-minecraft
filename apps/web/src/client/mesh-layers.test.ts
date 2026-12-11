@@ -33,7 +33,7 @@ test("the registry texture array includes block and item layers, cracks, water a
 	assert.equal(atlas.water.length, 64);
 	const layers = textureArrayLayerCount(coreLayout.names);
 	assert.equal(layers, coreLayout.spriteStart + sprites.length + 10 + 64 + 1);
-	assert.equal(layers, 688);
+	assert.equal(layers, 706);
 });
 
 test("the atlas plan respects the adapter limit and requests only limits above the default", () => {

@@ -2506,80 +2506,206 @@ block = "stripped_pale_oak_log"
 fuel = 320
 
 [[items]]
-name = "raw_iron"
+name = "cow_spawn_egg"
 id = 687
+max_stack = 64
+texture = "spawn_egg_cow"
+spawn = "cow"
+
+[[items]]
+name = "pig_spawn_egg"
+id = 688
+max_stack = 64
+texture = "spawn_egg_pig"
+spawn = "pig"
+
+[[items]]
+name = "chicken_spawn_egg"
+id = 689
+max_stack = 64
+texture = "spawn_egg_chicken"
+spawn = "chicken"
+
+[[items]]
+name = "sheep_spawn_egg"
+id = 690
+max_stack = 64
+texture = "spawn_egg_sheep"
+spawn = "sheep"
+
+[[items]]
+name = "zombie_spawn_egg"
+id = 691
+max_stack = 64
+texture = "spawn_egg_zombie"
+spawn = "zombie"
+
+[[items]]
+name = "skeleton_spawn_egg"
+id = 692
+max_stack = 64
+texture = "spawn_egg_skeleton"
+spawn = "skeleton"
+
+[[items]]
+name = "creeper_spawn_egg"
+id = 693
+max_stack = 64
+texture = "spawn_egg_creeper"
+spawn = "creeper"
+
+[[items]]
+name = "spider_spawn_egg"
+id = 694
+max_stack = 64
+texture = "spawn_egg_spider"
+spawn = "spider"
+
+[[items]]
+name = "squid_spawn_egg"
+id = 695
+max_stack = 64
+texture = "spawn_egg_squid"
+spawn = "squid"
+
+[[items]]
+name = "bat_spawn_egg"
+id = 696
+max_stack = 64
+texture = "spawn_egg_bat"
+spawn = "bat"
+
+[[items]]
+name = "villager_spawn_egg"
+id = 697
+max_stack = 64
+texture = "spawn_egg_villager"
+spawn = "villager"
+
+[[items]]
+name = "husk_spawn_egg"
+id = 698
+max_stack = 64
+texture = "spawn_egg_husk"
+spawn = "husk"
+
+[[items]]
+name = "stray_spawn_egg"
+id = 699
+max_stack = 64
+texture = "spawn_egg_stray"
+spawn = "stray"
+
+[[items]]
+name = "drowned_spawn_egg"
+id = 700
+max_stack = 64
+texture = "spawn_egg_drowned"
+spawn = "drowned"
+
+[[items]]
+name = "cave_spider_spawn_egg"
+id = 701
+max_stack = 64
+texture = "spawn_egg_cave_spider"
+spawn = "cave_spider"
+
+[[items]]
+name = "mooshroom_spawn_egg"
+id = 702
+max_stack = 64
+texture = "spawn_egg_mooshroom"
+spawn = "mooshroom"
+
+[[items]]
+name = "glow_squid_spawn_egg"
+id = 703
+max_stack = 64
+texture = "spawn_egg_glow_squid"
+spawn = "glow_squid"
+
+[[items]]
+name = "zombie_villager_spawn_egg"
+id = 704
+max_stack = 64
+texture = "spawn_egg_zombie_villager"
+spawn = "zombie_villager"
+
+[[items]]
+name = "raw_iron"
+id = 705
 texture = "raw_iron"
 
 [[items]]
 name = "raw_copper"
-id = 688
+id = 706
 texture = "raw_copper"
 
 [[items]]
 name = "raw_gold"
-id = 689
+id = 707
 texture = "raw_gold"
 
 [[items]]
 name = "iron_nugget"
-id = 690
+id = 708
 texture = "iron_nugget"
 
 [[items]]
 name = "copper_nugget"
-id = 691
+id = 709
 texture = "copper_nugget"
 
 [[items]]
 name = "gold_nugget"
-id = 692
+id = 710
 texture = "gold_nugget"
 
 [[items]]
 name = "charcoal"
-id = 693
+id = 711
 texture = "charcoal"
 fuel = 1600
 
 [[items]]
 name = "flint"
-id = 694
+id = 712
 texture = "flint"
 
 [[items]]
 name = "clay_ball"
-id = 695
+id = 713
 texture = "clay_ball"
 
 [[items]]
 name = "brick"
-id = 696
+id = 714
 texture = "brick"
 
 [[items]]
 name = "paper"
-id = 697
+id = 715
 texture = "paper"
 
 [[items]]
 name = "book"
-id = 698
+id = 716
 texture = "book"
 
 [[items]]
 name = "bowl"
-id = 699
+id = 717
 texture = "bowl"
 
 [[items]]
 name = "cookie"
-id = 700
+id = 718
 texture = "cookie"
 food = 2
 
 [[items]]
 name = "mushroom_stew"
-id = 701
+id = 719
 texture = "mushroom_stew"
 food = 6
 max_stack = 1
@@ -2587,7 +2713,7 @@ remainder = "bowl"
 
 [[items]]
 name = "beetroot_soup"
-id = 702
+id = 720
 texture = "beetroot_soup"
 food = 6
 max_stack = 1
@@ -2595,71 +2721,71 @@ remainder = "bowl"
 
 [[items]]
 name = "golden_apple"
-id = 703
+id = 721
 texture = "golden_apple"
 food = 4
 food_healing = 4
 
 [[items]]
 name = "golden_carrot"
-id = 704
+id = 722
 texture = "golden_carrot"
 food = 6
 
 [[items]]
 name = "raw_iron_block"
-id = 705
+id = 723
 block = "raw_iron_block"
 
 [[items]]
 name = "raw_copper_block"
-id = 706
+id = 724
 block = "raw_copper_block"
 
 [[items]]
 name = "raw_gold_block"
-id = 707
+id = 725
 block = "raw_gold_block"
 
 [[items]]
 name = "fishing_rod"
-id = 708
+id = 726
 texture = "fishing_rod"
 max_stack = 1
 durability = 64
 
 [[items]]
 name = "cod"
-id = 709
+id = 727
 texture = "cod"
 food = 2
 
 [[items]]
 name = "cooked_cod"
-id = 710
+id = 728
 texture = "cooked_cod"
 food = 5
 
 [[items]]
 name = "salmon"
-id = 711
+id = 729
 texture = "salmon"
 food = 2
 
 [[items]]
 name = "cooked_salmon"
-id = 712
+id = 730
 texture = "cooked_salmon"
 food = 6
 
 [[items]]
 name = "tropical_fish"
-id = 713
+id = 731
 texture = "tropical_fish"
 food = 1
 
 [[items]]
 name = "pufferfish"
-id = 714
+id = 732
 texture = "pufferfish"
 food = 1

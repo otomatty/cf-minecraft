@@ -1322,7 +1322,7 @@ fn raw_metal_blocks_and_small_items_occupy_the_appended_ids() {
         "golden_apple",
         "golden_carrot",
     ];
-    for (id, name) in (687..=704).zip(names) {
+    for (id, name) in (705..=722).zip(names) {
         let item = items::info(id).unwrap();
         assert_eq!(item.name, name);
         assert_eq!(item.texture, Some(name));
@@ -1337,7 +1337,7 @@ fn raw_metal_blocks_and_small_items_occupy_the_appended_ids() {
     let blocks = ["raw_iron_block", "raw_copper_block", "raw_gold_block"];
     assert!(TEXTURES.ends_with(&blocks));
     for (state, (item, (name, ore))) in
-        (668..=670).zip((705..=707).zip(blocks.into_iter().zip([IRON_ORE, COPPER_ORE, GOLD_ORE])))
+        (668..=670).zip((723..=725).zip(blocks.into_iter().zip([IRON_ORE, COPPER_ORE, GOLD_ORE])))
     {
         assert_eq!(parse_state(name), Some(state));
         let block = info(state);

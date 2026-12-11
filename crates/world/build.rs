@@ -20,6 +20,7 @@ struct Item {
     max_stack: u8,
     block: Option<String>,
     texture: Option<String>,
+    spawn: Option<String>,
     tool: Option<Tool>,
     armor: Option<Armor>,
     durability: Option<u16>,
@@ -776,6 +777,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         "pub const COUNT: usize = {};\npub static ITEMS: &[ItemInfo] = &[\n",
         items.items.len()
     );
+    let mut spawn_kinds = BTreeSet::new();
     for item in &items.items {
         identifier(&item.name);
         assert!(
@@ -859,6 +861,21 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
             .texture
             .as_ref()
             .map_or("None".into(), |t| format!("Some({t:?})"));
+        let spawn_mob = item.spawn.as_ref().map(|name| {
+            let kind = MOB_NAMES
+                .iter()
+                .position(|&mob| mob == name)
+                .unwrap_or_else(|| panic!("items.toml: unknown mob {name}"));
+            assert!(
+                spawn_kinds.insert(kind),
+                "items.toml: duplicate spawn mob {name}"
+            );
+            assert!(
+                item.block.is_none() && item.texture.is_some(),
+                "items.toml: spawn eggs require a texture and cannot place a block"
+            );
+            u8::try_from(kind).unwrap()
+        });
         let block = item.block.as_ref().map(|name| {
             let base = name.split_once('[').map_or(name.as_str(), |(base, _)| base);
             let block = registry
@@ -886,7 +903,7 @@ pub fn contained_surface_texture(state: BlockState) -> Option<u16> {{
         });
         writeln!(
             out,
-            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, remainder: {remainder:?}, compost_chance: {:?}, durability: {:?} }},",
+            "ItemInfo {{ id: {}, name: {:?}, max_stack: {}, block: {:?}, texture: {texture}, spawn_mob: {spawn_mob:?}, tool: {tool}, armor: {armor}, fuel: {:?}, food: {:?}, food_healing: {:?}, remainder: {remainder:?}, compost_chance: {:?}, durability: {:?} }},",
             item.id, item.name, item.max_stack, block, item.fuel, item.food, item.food_healing, item.compost_chance, item.durability
         )
         .unwrap();
@@ -1523,27 +1540,29 @@ struct LootEntry {
     max: u8,
 }
 
+const MOB_NAMES: &[&str] = &[
+    "cow",
+    "pig",
+    "chicken",
+    "sheep",
+    "zombie",
+    "skeleton",
+    "creeper",
+    "spider",
+    "squid",
+    "bat",
+    "villager",
+    "husk",
+    "stray",
+    "drowned",
+    "cave_spider",
+    "mooshroom",
+    "glow_squid",
+    "zombie_villager",
+];
+
 fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]) {
     let data: LootTable = read(&root.join("loot.toml"));
-    const MOB_NAMES: &[&str] = &[
-        "cow",
-        "pig",
-        "chicken",
-        "sheep",
-        "zombie",
-        "skeleton",
-        "creeper",
-        "spider",
-        "squid",
-        "bat",
-        "husk",
-        "stray",
-        "drowned",
-        "cave_spider",
-        "mooshroom",
-        "glow_squid",
-        "zombie_villager",
-    ];
     let mut loot = vec![Vec::new(); MOB_NAMES.len()];
     let mut block_loot = BTreeMap::<_, Vec<_>>::new();
     for entry in data.loot {

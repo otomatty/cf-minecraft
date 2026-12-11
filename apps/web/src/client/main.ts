@@ -1782,7 +1782,7 @@ async function main(): Promise<void> {
 		const targetBlock = hit ? registry[state] : undefined;
 		const compost = !shift && targetBlock?.name === "composter"
 			&& (state - targetBlock.first === 8 || !!held?.compostChance);
-		const edit = button === 2 && hit && selected ? placementState(registry, selected, hit, camera.yaw,
+		const edit = button === 2 && hit && selected && held?.spawnMob == null ? placementState(registry, selected, hit, camera.yaw,
 			(x, y, z) => core.getBlock(x, y, z), target => core.torchPlacement(target),
 			(x, y, z, face) => core.hasFullFace(x, y, z, face)) : null;
 		if (button === 2 && !repeat && !usingItem && canInteract()) {
@@ -1839,6 +1839,15 @@ async function main(): Promise<void> {
 						closePending = updateClosePending(closePending, { type: "use" });
 					}
 					transport.send(core.encodeUseBlock(hit.x, hit.y, hit.z));
+				}
+				return;
+			}
+			if (held?.spawnMob != null) {
+				if (!repeat && canInteract()) {
+					heldButtons.delete(2);
+					sendPosition();
+					transport.send(core.encodeSpawnEgg(hit));
+					audio.play({ kind: "pickup" });
 				}
 				return;
 			}

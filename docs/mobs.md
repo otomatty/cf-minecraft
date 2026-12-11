@@ -553,3 +553,36 @@ Bedrock Samples の `villager_v2` のモデルと基本画像に、出生時の�
 ### E2E
 
 `mobVariants()` は `bats()` の直後に実行する。昼のクリエイティブで地形 seed 2026 を開き、足元を `(0.5, 50, -100.5)` に移す。ドラウンドと洞窟グモは別々のワールドで自然出現を待ち、スクリーンショットで仮パックの色を検査する。仮パックの取り込み、描画データ、音の対応は 7 種ともホスト側のテストで確認する。
+
+## スポーンエッグ
+
+クリエイティブで E を押してアイテム選択画面を開き、スポーンエッグを選ぶ。卵を手に持ってブロックの面を右クリックすると、隣接セルの水平中央、セルの底の高さに 1 体出現する。モブはプレイヤーの方を向く。チェストや扉などを右クリックすると通常どおり画面を開くか状態を切り替える。Shift を押しながら右クリックすると、その面に卵を使える。
+
+| アイテム ID | アイテム名 | モブ | 画像キー |
+| ---: | --- | --- | --- |
+| 687 | `cow_spawn_egg` | ウシ | `spawn_egg_cow` |
+| 688 | `pig_spawn_egg` | ブタ | `spawn_egg_pig` |
+| 689 | `chicken_spawn_egg` | ニワトリ | `spawn_egg_chicken` |
+| 690 | `sheep_spawn_egg` | ヒツジ | `spawn_egg_sheep` |
+| 691 | `zombie_spawn_egg` | ゾンビ | `spawn_egg_zombie` |
+| 692 | `skeleton_spawn_egg` | スケルトン | `spawn_egg_skeleton` |
+| 693 | `creeper_spawn_egg` | クリーパー | `spawn_egg_creeper` |
+| 694 | `spider_spawn_egg` | クモ | `spawn_egg_spider` |
+| 695 | `squid_spawn_egg` | イカ | `spawn_egg_squid` |
+| 696 | `bat_spawn_egg` | コウモリ | `spawn_egg_bat` |
+| 697 | `villager_spawn_egg` | 村人 | `spawn_egg_villager` |
+| 698 | `husk_spawn_egg` | ハスク | `spawn_egg_husk` |
+| 699 | `stray_spawn_egg` | ストレイ | `spawn_egg_stray` |
+| 700 | `drowned_spawn_egg` | ドラウンド | `spawn_egg_drowned` |
+| 701 | `cave_spider_spawn_egg` | 洞窟グモ | `spawn_egg_cave_spider` |
+| 702 | `mooshroom_spawn_egg` | ムーシュルーム | `spawn_egg_mooshroom` |
+| 703 | `glow_squid_spawn_egg` | 発光イカ | `spawn_egg_glow_squid` |
+| 704 | `zombie_villager_spawn_egg` | ゾンビ村人 | `spawn_egg_zombie_villager` |
+
+どの卵も 64 個まで積める。サバイバルでは出現に成功したとき 1 個消費し、クリエイティブでは消費しない。サバイバルでの入手手段はない。
+
+押した面のセルと出現先は、設置と同じ到達距離内かつ送信済みチャンク内にある必要がある。未参加時、対象が選択できるブロックでないとき、出現先のセル全体を衝突形状が占めるとき、エンティティ ID が尽きたときは出現しない。出現先から水平 64 ブロック以内に全種類を合わせて 64 体以上のモブがいるときも、出現せず卵を消費しない。水や部分的な衝突形状があるセルにも出せる。昼夜、バイオーム、自然出現の頭数上限は問わない。
+
+毛色の抽選、産卵や射撃までの待ち時間は自然出現と同じ初期化を使う。村人は `/summon villager` と同じ無職の大人。保存や消滅には出現した種類の既存の規則を使う。通信では既存の `SetBlock` の座標欄にクリックしたセルを入れ、状態欄の 65530〜65535 で面を示す。出現は `MobSpawn` で同期する。プロトコルは 48 のまま。
+
+E2E は `mobVariants()` の直後に `spawnEggs()` を実行する。クリエイティブでハスクとムーシュルームの卵を選び、右クリック後に対応する種類が同期されること、仮パックの色で描画されること、ページエラーがないことを確認する。

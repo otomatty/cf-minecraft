@@ -645,9 +645,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 686);
-	assert.equal(count, 688);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 176], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 704);
+	assert.equal(count, 706);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 194], requiredLimit: undefined });
 });
 
 test("local bow uses three pulling stages and returns to the standby sprite at zero", () => {
@@ -671,7 +671,7 @@ test("the pack resolves both rod variants and the fishing hook entity image", ()
 	for (const name of names) assert.notDeepEqual(packTile(name), missingTile, name);
 	assert.notDeepEqual(packTile("fishing_rod"), packTile(castRodTexture));
 	assert.deepEqual(core.itemRegistry().slice(-7).map(item => [item.id, item.name]),
-		fishingItemTextures.map((name, index) => [708 + index, name]));
+		fishingItemTextures.map((name, index) => [726 + index, name]));
 });
 
 test("a bowl targets an adult mooshroom for interaction", () => {
@@ -822,6 +822,50 @@ test("right-click uses bone meal on either sapling stage or on uncovered grass",
 		assert.equal(canFertilize(item?.name, target, "air"), false);
 	}
 	assert.equal(canFertilize("bone", "oak_sapling", "air"), false);
+});
+
+test("all spawn eggs have a creative item and a distinct sprite in the texture pack", () => {
+	const mobs = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
+		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"];
+	const eggs = core.itemRegistry().filter(item => item.spawnMob != null);
+	const { names, spriteStart } = gameTextureLayout(core);
+	assert.equal(eggs.length, mobs.length);
+	const sprites = new Set<string>();
+	for (const [kind, mob] of mobs.entries()) {
+		const item = eggs[kind];
+		const texture = `spawn_egg_${mob}`;
+		assert.deepEqual([item.id, item.name, item.spawnMob, item.block, item.maxStack, item.texture],
+			[687 + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
+		assert.equal(hotbarStates([{ item: item.id }], eggs)[0], 0);
+		assert.ok(names.indexOf(texture) >= spriteStart, texture);
+		const pixels = packTile(texture);
+		assert.notDeepEqual(pixels, missingTile, texture);
+		assert.ok(pixels.some((alpha, i) => i % 4 === 3 && alpha > 0), texture);
+		sprites.add(pixels.join(","));
+	}
+	assert.equal(sprites.size, mobs.length);
+});
+
+test("a spawn egg request and mob spawn cross both WASM cores", () => {
+	const server = ServerCore.fromModule(new WebAssembly.Module(readFileSync(new URL("../wasm/server.wasm", import.meta.url))));
+	const client = new ClientCore(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL("../wasm/client.wasm", import.meta.url))), {}));
+	server.start(2026n, Generator.Flat);
+	server.connect(1);
+	const receive = () => {
+		server.tick();
+		for (const { data } of server.takeOutbox()) assert.notEqual(client.packet(data), -1);
+	};
+	server.packet(1, client.encodeHello(2));
+	receive();
+	const [px, py, pz] = client.spawn.map(Math.floor);
+	const target = { ...hit(1), x: px + 2, y: py - 1, z: pz };
+	const item = client.itemRegistry().find(item => item.name === "husk_spawn_egg")!;
+	server.packet(1, client.encodeCreativeSetSlot(0, item.id, 2));
+	server.packet(1, client.encodeSpawnEgg(target));
+	receive();
+	assert.equal(client.mobs.filter(mob => mob.kind === item.spawnMob).length, 1);
+	assert.equal(client.getBlock(target.x, py, pz), air);
+	assert.deepEqual(client.inventory[0], { item: item.id, count: 2, damage: 0 });
 });
 
 test("color textures resolve and stained glass preserves cutout coverage in the mips", () => {

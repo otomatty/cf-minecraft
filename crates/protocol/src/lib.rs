@@ -9,6 +9,20 @@ use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
 pub const PROTOCOL_VERSION: u32 = 49;
+
+// Spawn eggs use SetBlock's coordinates for the clicked block and reserve six
+// values outside the block registry for the clicked face.
+const SPAWN_EGG_FACE_BASE: BlockState = u16::MAX - 5;
+const _: () = assert!(world::blocks::COUNT <= SPAWN_EGG_FACE_BASE);
+
+pub fn spawn_egg_state(face: usize) -> Option<BlockState> {
+    (face < world::blocks::FACE_NORMALS.len()).then(|| SPAWN_EGG_FACE_BASE + face as u16)
+}
+
+pub fn spawn_egg_face(state: BlockState) -> Option<usize> {
+    state.checked_sub(SPAWN_EGG_FACE_BASE).map(usize::from)
+}
+
 /// Maximum generator ID accepted by the cartography map packet.
 pub const MAX_GENERATOR_ID: u8 = 6;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
@@ -105,7 +119,7 @@ impl MobKind {
         self as u8
     }
 
-    fn from_wire_id(value: u8) -> Result<Self, DecodeError> {
+    pub fn from_wire_id(value: u8) -> Result<Self, DecodeError> {
         match value {
             0 => Ok(Self::Cow),
             1 => Ok(Self::Pig),
