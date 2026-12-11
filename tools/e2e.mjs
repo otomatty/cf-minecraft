@@ -4801,27 +4801,40 @@ async function mobVariants() {
 			await resumePointerLock(page, `${name}: initial pointer lock`);
 			const spawned = await page.waitForFunction(kind => window.__mc.stats().mobs.find(mob => mob.kind === kind),
 				{ timeout: 120000, polling: 100 }, kind);
-			const { id } = await spawned.jsonValue();
+			const { id, position } = await spawned.jsonValue();
 			await spawned.dispose();
 			check(true, `${name}: kind ${kind} spawned in terrain`, `id ${id}`);
 
 			const session = await page.createCDPSession();
 			let matching = 0;
 			for (let attempt = 0; attempt < 3 && matching <= 20; attempt++) {
-				const image = await captureMobScreenshot(page, session, name, async ({ id, aimHeight, eyeBlock }) => {
+				const image = await captureMobScreenshot(page, session, name, async ({ id, aimHeight, eyeBlock, position }) => {
 					const api = window.__mc;
-					const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-					const targetY = y + aimHeight;
 					const block = api.stateId(eyeBlock);
-					for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0]]) {
-						const eye = [x - dx * 1.6, targetY - dy * 1.6, z - dz * 1.6];
-						if (api.getBlock(...eye.map(Math.floor)) !== block || api.raycast(eye, [dx, dy, dz], 1.6)) continue;
-						api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, dy === -1 ? 90 : 0);
-						await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-						return;
+					const air = api.stateId("air");
+					let lastPosition = position;
+					for (let retry = 0; retry <= 20; retry++) {
+						if (retry > 0) await new Promise(resolve => setTimeout(resolve, 250));
+						const mob = api.stats().mobs.find(mob => mob.id === id);
+						if (!mob) continue;
+						lastPosition = mob.position;
+						const [x, y, z] = lastPosition;
+						const targetY = y + aimHeight;
+						for (const distance of [1.6, 2.4, 1.2]) {
+							for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0]]) {
+								const eye = [x - dx * distance, targetY - dy * distance, z - dz * distance];
+								const state = api.getBlock(...eye.map(Math.floor));
+								const clearEye = state === block || (eyeBlock === "water" &&
+									(state === air || api.stateName(state).split("[", 1)[0] === "flowing_water"));
+								if (!clearEye || api.raycast(eye, [dx, dy, dz], distance)) continue;
+								api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, dy === -1 ? 90 : 0);
+								await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+								return;
+							}
+						}
 					}
-					throw new Error("no clear view of the variant");
-				}, { id, aimHeight, eyeBlock });
+					throw new Error(`no clear view of the variant (last mob position: ${lastPosition.join(", ")})`);
+				}, { id, aimHeight, eyeBlock, position });
 				writeFileSync(join(shots, `mobs-${name}.png`), Buffer.from(image, "base64"));
 				matching = await countMobFixturePixels(page, image, fixtureMobColors[name]);
 			}
