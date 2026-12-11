@@ -297,8 +297,10 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 				await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "ログイン",
 					{ timeout: LOAD_TIMEOUT });
 				assertPlayNext(page.url(), url);
-				page.off("request", unauthenticated);
+				// Leave the game to cancel pending loads while the handler is still active.
+				await page.goto("about:blank");
 				await page.setRequestInterception(false);
+				page.off("request", unauthenticated);
 				await page.goto(edge + "/", { waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT });
 				await page.waitForSelector("#texture-drop", { timeout: LOAD_TIMEOUT });
 				const assertLocked = async () => {
