@@ -986,6 +986,31 @@ fn axes_strip_each_log_in_both_modes_and_interrupt_mining() {
 }
 
 #[test]
+fn stripping_a_log_keeps_mining_in_progress_at_another_position() {
+    let (mut s, pos @ [x, y, z]) = setup();
+    s.world.set_block(x, y, z, blocks::STONE).unwrap();
+    s.world.set_block(x, y + 1, z, blocks::OAK_LOG).unwrap();
+    let axe = Stack {
+        item: items::by_name("wooden_axe").unwrap(),
+        count: 1,
+        damage: 0,
+    };
+    s.clients
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .set(0, Some(axe))
+        .unwrap();
+    start(&mut s, pos);
+    s.tick();
+    assert_eq!(s.clients[&1].dig.as_ref().map(|dig| dig.pos), Some(pos));
+
+    s.apply(1, C2S::UseBlock { x, y: y + 1, z });
+    assert_eq!(s.get_block(x, y + 1, z), Some(blocks::STRIPPED_OAK_LOG));
+    assert_eq!(s.clients[&1].dig.as_ref().map(|dig| dig.pos), Some(pos));
+}
+
+#[test]
 fn axe_use_rejections_resend_inventory_and_workstations_still_open() {
     use inventory::Screen;
     for (state, item, offset, screen) in [

@@ -1722,7 +1722,6 @@ impl Server {
                     }
                     _ if let Some(state) = stripped_log => {
                         self.change_block_naturally(pos, state);
-                        self.abort_dig(id);
                         self.wear_held_item(id);
                     }
                     Some(state) if held.is_some_and(|item| item.name == "bone_meal") => {
