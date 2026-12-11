@@ -53,6 +53,8 @@ pub struct ItemInfo {
     pub food_healing: Option<u8>,
     pub compost_chance: Option<u8>,
     pub texture: Option<&'static str>,
+    /// Wire ID of the mob created by a spawn egg.
+    pub spawn_mob: Option<u8>,
     pub tool: Option<Tool>,
     pub armor: Option<Armor>,
     pub id: u16,

@@ -8,7 +8,7 @@ import type { DigBounds } from "./dig.ts";
 // Wrapper around the client WebAssembly module (crates/wasm-client): the
 // local mirror of the world, packet codec, mesher and ray casts.
 
-export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; compostChance?: number | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
+export interface ItemInfo { id: number; name: string; maxStack: number; block: number | null; texture: string | null; food: number | null; compostChance?: number | null; spawnMob?: MobKind | null; durability: number | null; armor: { slot: ArmorSlot; defense: number } | null }
 export type ArmorSlot = 0 | 1 | 2 | 3; // Head, chest, legs, feet.
 export interface InventorySlot { item: number; count: number; damage: number }
 export interface TradeOffer {
@@ -136,6 +136,7 @@ export interface ClientExports {
 	client_player_position(axis: number): number;
 	client_enc_teleport(x: number, y: number, z: number): number;
 	client_enc_pos(x: number, y: number, z: number, yaw: number, pitch: number): number;
+	client_enc_spawn_egg(x: number, y: number, z: number, face: number): number;
 	client_enc_set_block(x: number, y: number, z: number, block: number): number;
 	client_biome_colors(): number;
 	client_map_palette(): number;
@@ -613,6 +614,9 @@ export class ClientCore {
 	miningDrops(block: number, held: number): boolean { return Boolean(this.x.client_mining_drops(block, held)); }
 	miningTicks(block: number, held: number): number | null { const ticks = this.x.client_mining_ticks(block, held); return ticks < 0 ? null : ticks; }
 	encodeDigAbort(): Uint8Array<ArrayBuffer> { return this.out(this.x.client_enc_dig_abort()); }
+	encodeSpawnEgg({ x, y, z, face }: RayHit): Uint8Array<ArrayBuffer> {
+		return this.out(this.x.client_enc_spawn_egg(x, y, z, face));
+	}
 	encodeSetBlock(x: number, y: number, z: number, block: number): Uint8Array<ArrayBuffer> {
 		return this.out(this.x.client_enc_set_block(x, y, z, block));
 	}

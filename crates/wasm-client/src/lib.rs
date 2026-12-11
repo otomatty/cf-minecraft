@@ -1708,6 +1708,11 @@ pub extern "C" fn client_enc_set_block(x: i32, y: i32, z: i32, block: u32) -> us
 }
 
 #[no_mangle]
+pub extern "C" fn client_enc_spawn_egg(x: i32, y: i32, z: i32, face: usize) -> usize {
+    protocol::spawn_egg_state(face).map_or(0, |block| client_enc_set_block(x, y, z, block.into()))
+}
+
+#[no_mangle]
 pub extern "C" fn client_enc_dig_start(x: i32, y: i32, z: i32) -> usize {
     emit(state(), C2S::DigStart { x, y, z }.encode())
 }
@@ -1963,7 +1968,7 @@ pub extern "C" fn client_item_registry() -> usize {
         }
         write!(
             out,
-            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"compostChance\":{},\"durability\":{},\"armor\":{}}}",
+            "{{\"id\":{},\"name\":{:?},\"maxStack\":{},\"block\":{},\"texture\":{},\"food\":{},\"compostChance\":{},\"spawnMob\":{},\"durability\":{},\"armor\":{}}}",
             item.id,
             item.name,
             item.max_stack,
@@ -1971,6 +1976,7 @@ pub extern "C" fn client_item_registry() -> usize {
             item.texture.map_or("null".into(), |t| format!("{t:?}")),
             item.food.map_or("null".into(), |value| value.to_string()),
             item.compost_chance.map_or("null".into(), |value| value.to_string()),
+            item.spawn_mob.map_or("null".into(), |kind| kind.to_string()),
             item.durability.map_or("null".into(), |value| value.to_string()),
             item.armor.map_or("null".into(), |armor| format!(
                 "{{\"slot\":{},\"defense\":{}}}",

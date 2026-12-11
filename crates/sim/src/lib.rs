@@ -1836,6 +1836,13 @@ impl Server {
             }
             C2S::StopSleeping => self.stop_sleeping(id),
             C2S::SetBlock { x, y, z, state } => {
+                if let Some(face) = protocol::spawn_egg_face(state) {
+                    if !self.use_spawn_egg(id, [x, y, z], face) {
+                        self.stats.packets_rejected += 1;
+                        self.correct_block(id, x, y, z);
+                    }
+                    return;
+                }
                 let old = self.world.get_block(x, y, z);
                 let tall_plant_lower = blocks::tall_plant_is_upper(state) == Some(false);
                 let survival_ok = self.game_mode == GameMode::Creative
@@ -2686,45 +2693,51 @@ impl Server {
         }
     }
 
+    fn edit_target(&self, client: &Client, [x, y, z]: [i32; 3]) -> Option<u16> {
+        if !client.joined
+            || !(MIN_Y..MIN_Y + HEIGHT).contains(&y)
+            || !client.sent.contains(&(x >> 4, z >> 4))
+            || !self.within_reach(client.pos, [x, y, z])
+        {
+            return None;
+        }
+        self.world.get_block(x, y, z)
+    }
+
     fn can_edit(&self, id: u32, x: i32, y: i32, z: i32, state: u16) -> bool {
-        let Some(client) = self.clients.get(&id) else {
+        let Some(old) = self
+            .clients
+            .get(&id)
+            .filter(|_| blocks::is_valid(state))
+            .and_then(|client| self.edit_target(client, [x, y, z]))
+        else {
             return false;
         };
-        if !client.joined || !blocks::is_valid(state) || !(MIN_Y..MIN_Y + HEIGHT).contains(&y) {
-            return false;
+        if let Some(face) = blocks::attachment_face(state) {
+            let [dx, dy, dz] = blocks::FACE_NORMALS[face];
+            return (matches!(old, blocks::AIR | blocks::SHORT_GRASS) || blocks::is_water(old))
+                && self.world.has_full_face([x - dx, y - dy, z - dz], face);
         }
-        if !client.sent.contains(&(x >> 4, z >> 4)) {
-            return false;
+        if let Some(face) = blocks::vine_face(state) {
+            return old == blocks::AIR
+                && (self.world.get_block(x, y + 1, z) == Some(state)
+                    || self.vine_side_support([x, y, z], face) == Some(true));
         }
-        self.within_reach(client.pos, [x, y, z])
-            && self.world.get_block(x, y, z).is_some_and(|old| {
-                if let Some(face) = blocks::attachment_face(state) {
-                    let [dx, dy, dz] = blocks::FACE_NORMALS[face];
-                    return (matches!(old, blocks::AIR | blocks::SHORT_GRASS)
-                        || blocks::is_water(old))
-                        && self.world.has_full_face([x - dx, y - dy, z - dz], face);
-                }
-                if let Some(face) = blocks::vine_face(state) {
-                    return old == blocks::AIR
-                        && (self.world.get_block(x, y + 1, z) == Some(state)
-                            || self.vine_side_support([x, y, z], face) == Some(true));
-                }
-                if state == blocks::pointed_dripstone_down() {
-                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
-                    return old == blocks::AIR && blocks::pointed_dripstone_supported(state, above);
-                }
-                if blocks::is_cave_vine(state) {
-                    let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
-                    return old == blocks::AIR
-                        && state == blocks::cave_vine_head()
-                        && blocks::cave_vine_can_hang_from(above);
-                }
-                blocks::can_place(
-                    old,
-                    state,
-                    self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR),
-                )
-            })
+        if state == blocks::pointed_dripstone_down() {
+            let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+            return old == blocks::AIR && blocks::pointed_dripstone_supported(state, above);
+        }
+        if blocks::is_cave_vine(state) {
+            let above = self.world.get_block(x, y + 1, z).unwrap_or(blocks::AIR);
+            return old == blocks::AIR
+                && state == blocks::cave_vine_head()
+                && blocks::cave_vine_can_hang_from(above);
+        }
+        blocks::can_place(
+            old,
+            state,
+            self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR),
+        )
     }
 
     fn correct_block(&mut self, id: u32, x: i32, y: i32, z: i32) {
