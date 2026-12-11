@@ -2215,3 +2215,292 @@ block = "moss_carpet"
 name = "bamboo"
 id = 630
 block = "bamboo"
+
+[[items]]
+name = "polished_deepslate"
+id = 631
+block = "polished_deepslate"
+
+[[items]]
+name = "deepslate_bricks"
+id = 632
+block = "deepslate_bricks"
+
+[[items]]
+name = "deepslate_tiles"
+id = 633
+block = "deepslate_tiles"
+
+[[items]]
+name = "cracked_deepslate_bricks"
+id = 634
+block = "cracked_deepslate_bricks"
+
+[[items]]
+name = "cracked_deepslate_tiles"
+id = 635
+block = "cracked_deepslate_tiles"
+
+[[items]]
+name = "chiseled_deepslate"
+id = 636
+block = "chiseled_deepslate"
+
+[[items]]
+name = "polished_tuff"
+id = 637
+block = "polished_tuff"
+
+[[items]]
+name = "tuff_bricks"
+id = 638
+block = "tuff_bricks"
+
+[[items]]
+name = "chiseled_tuff"
+id = 639
+block = "chiseled_tuff"
+
+[[items]]
+name = "chiseled_tuff_bricks"
+id = 640
+block = "chiseled_tuff_bricks"
+
+[[items]]
+name = "packed_mud"
+id = 641
+block = "packed_mud"
+
+[[items]]
+name = "mud_bricks"
+id = 642
+block = "mud_bricks"
+
+[[items]]
+name = "cut_sandstone"
+id = 643
+block = "cut_sandstone"
+
+[[items]]
+name = "chiseled_sandstone"
+id = 644
+block = "chiseled_sandstone"
+
+[[items]]
+name = "cut_red_sandstone"
+id = 645
+block = "cut_red_sandstone"
+
+[[items]]
+name = "chiseled_red_sandstone"
+id = 646
+block = "chiseled_red_sandstone"
+
+[[items]]
+name = "quartz_block"
+id = 647
+block = "quartz_block"
+
+[[items]]
+name = "quartz_bricks"
+id = 648
+block = "quartz_bricks"
+
+[[items]]
+name = "quartz_pillar"
+id = 649
+block = "quartz_pillar"
+
+[[items]]
+name = "chiseled_quartz_block"
+id = 650
+block = "chiseled_quartz_block"
+
+[[items]]
+name = "smooth_quartz"
+id = 651
+block = "smooth_quartz"
+
+[[items]]
+name = "prismarine"
+id = 652
+block = "prismarine"
+
+[[items]]
+name = "prismarine_bricks"
+id = 653
+block = "prismarine_bricks"
+
+[[items]]
+name = "dark_prismarine"
+id = 654
+block = "dark_prismarine"
+
+[[items]]
+name = "glowstone"
+id = 655
+block = "glowstone"
+
+[[items]]
+name = "sea_lantern"
+id = 656
+block = "sea_lantern"
+
+[[items]]
+name = "cut_copper"
+id = 657
+block = "cut_copper"
+
+[[items]]
+name = "chiseled_copper"
+id = 658
+block = "chiseled_copper"
+
+[[items]]
+name = "emerald_block"
+id = 659
+block = "emerald_block"
+
+[[items]]
+name = "bone_block"
+id = 660
+block = "bone_block"
+
+[[items]]
+name = "hay_block"
+id = 661
+block = "hay_block"
+
+[[items]]
+name = "white_glazed_terracotta"
+id = 662
+block = "white_glazed_terracotta"
+
+[[items]]
+name = "orange_glazed_terracotta"
+id = 663
+block = "orange_glazed_terracotta"
+
+[[items]]
+name = "magenta_glazed_terracotta"
+id = 664
+block = "magenta_glazed_terracotta"
+
+[[items]]
+name = "light_blue_glazed_terracotta"
+id = 665
+block = "light_blue_glazed_terracotta"
+
+[[items]]
+name = "yellow_glazed_terracotta"
+id = 666
+block = "yellow_glazed_terracotta"
+
+[[items]]
+name = "lime_glazed_terracotta"
+id = 667
+block = "lime_glazed_terracotta"
+
+[[items]]
+name = "pink_glazed_terracotta"
+id = 668
+block = "pink_glazed_terracotta"
+
+[[items]]
+name = "gray_glazed_terracotta"
+id = 669
+block = "gray_glazed_terracotta"
+
+[[items]]
+name = "light_gray_glazed_terracotta"
+id = 670
+block = "light_gray_glazed_terracotta"
+
+[[items]]
+name = "cyan_glazed_terracotta"
+id = 671
+block = "cyan_glazed_terracotta"
+
+[[items]]
+name = "purple_glazed_terracotta"
+id = 672
+block = "purple_glazed_terracotta"
+
+[[items]]
+name = "blue_glazed_terracotta"
+id = 673
+block = "blue_glazed_terracotta"
+
+[[items]]
+name = "brown_glazed_terracotta"
+id = 674
+block = "brown_glazed_terracotta"
+
+[[items]]
+name = "green_glazed_terracotta"
+id = 675
+block = "green_glazed_terracotta"
+
+[[items]]
+name = "red_glazed_terracotta"
+id = 676
+block = "red_glazed_terracotta"
+
+[[items]]
+name = "black_glazed_terracotta"
+id = 677
+block = "black_glazed_terracotta"
+
+[[items]]
+name = "stripped_oak_log"
+id = 678
+block = "stripped_oak_log"
+fuel = 320
+
+[[items]]
+name = "stripped_spruce_log"
+id = 679
+block = "stripped_spruce_log"
+fuel = 320
+
+[[items]]
+name = "stripped_birch_log"
+id = 680
+block = "stripped_birch_log"
+fuel = 320
+
+[[items]]
+name = "stripped_jungle_log"
+id = 681
+block = "stripped_jungle_log"
+fuel = 320
+
+[[items]]
+name = "stripped_acacia_log"
+id = 682
+block = "stripped_acacia_log"
+fuel = 320
+
+[[items]]
+name = "stripped_dark_oak_log"
+id = 683
+block = "stripped_dark_oak_log"
+fuel = 320
+
+[[items]]
+name = "stripped_cherry_log"
+id = 684
+block = "stripped_cherry_log"
+fuel = 320
+
+[[items]]
+name = "stripped_mangrove_log"
+id = 685
+block = "stripped_mangrove_log"
+fuel = 320
+
+[[items]]
+name = "stripped_pale_oak_log"
+id = 686
+block = "stripped_pale_oak_log"
+fuel = 320

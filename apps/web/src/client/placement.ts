@@ -215,6 +215,11 @@ export function canTill(heldName: string | undefined, blockName: string | undefi
 		&& heldName !== undefined && /^(wooden|stone|copper|iron|golden|diamond)_hoe$/.test(heldName);
 }
 
+export function canStrip(heldName: string | undefined, blockName: string | undefined): boolean {
+	return heldName !== undefined && /^(wooden|stone|copper|iron|golden|diamond)_axe$/.test(heldName)
+		&& blockName !== undefined && /^(oak|spruce|birch|jungle|acacia|dark_oak|cherry|mangrove|pale_oak)_log$/.test(blockName);
+}
+
 export function canFertilize(heldName: string | undefined, blockName: string | undefined, aboveName: string | undefined): boolean {
 	return heldName === "bone_meal" && blockName !== undefined
 		&& (isSapling(blockName) || (blockName === "grass_block" && aboveName === "air"));

@@ -73,7 +73,10 @@ impl Server {
                 } else if let Some(tree) = saplings::decaying_tree(state) {
                     let pos = [x, y, z];
                     if !leaf_path_reaches_log(&self.world, pos, saplings::is_leaf, |state| {
-                        saplings::TREES.iter().any(|tree| tree.log == state)
+                        matches!(
+                            state,
+                            blocks::STRIPPED_OAK_LOG..=blocks::STRIPPED_PALE_OAK_LOG
+                        ) || saplings::TREES.iter().any(|tree| tree.log == state)
                     }) {
                         self.change_block_naturally(pos, blocks::AIR);
                         if self.game_mode == GameMode::Survival
@@ -227,7 +230,7 @@ impl Server {
 
 fn leaf_has_support(world: &World, start: [i32; 3]) -> bool {
     leaf_path_reaches_log(world, start, blocks::is_oak_leaves, |state| {
-        blocks::info(state).name == "oak_log"
+        matches!(state, blocks::OAK_LOG | blocks::STRIPPED_OAK_LOG)
     })
 }
 
@@ -737,9 +740,12 @@ mod tests {
 
     #[test]
     fn new_leaves_can_reach_any_log_through_mixed_leaves_within_six_steps() {
-        for tree in saplings::TREES {
+        for log in saplings::TREES
+            .iter()
+            .flat_map(|tree| [tree.log, blocks::stripped_log(tree.log).unwrap()])
+        {
             let mut server = empty_world(1);
-            put(&mut server, [3, 70, 8], tree.log);
+            put(&mut server, [3, 70, 8], log);
             for (x, state) in (4..=10).zip([
                 blocks::PLACED_OAK_LEAVES,
                 blocks::CHERRY_LEAVES + 1,
@@ -792,8 +798,7 @@ mod tests {
     #[test]
     fn leaves_count_the_log_step_and_can_use_placed_leaves_as_support() {
         let mut server = empty_world(1);
-        let log_states = blocks::block(blocks::OAK_LOG).unwrap();
-        for log in log_states.first..log_states.first + log_states.count {
+        for log in [blocks::OAK_LOG, blocks::STRIPPED_OAK_LOG] {
             put(&mut server, [3, 70, 8], log);
             for x in 4..=10 {
                 put(&mut server, [x, 70, 8], blocks::OAK_LEAVES);

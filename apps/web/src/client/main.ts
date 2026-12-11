@@ -35,7 +35,7 @@ import { setupSkinSettings } from "./skin-settings.ts";
 import { emptyArmorSlotImages, hotbarSlotPaths, packArtDimensions, type EffectName, type TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
-import { blockInteraction, bucketTarget, canFertilize, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
@@ -1799,7 +1799,8 @@ async function main(): Promise<void> {
 			const block = targetBlock;
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
-			if (open || compost || canTill(held?.name, block?.name, above?.name) || canFertilize(held?.name, block?.name, above?.name)) {
+			if (open || compost || canTill(held?.name, block?.name, above?.name)
+				|| canStrip(held?.name, block?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);
 					sendPosition();

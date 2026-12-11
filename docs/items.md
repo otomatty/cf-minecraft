@@ -313,7 +313,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 `lily_pad` と `vine` はブロックを置くアイテムで、絵には公式パックの `waterlily_carried` と `vine_carried` を使う。スイレンの葉は水源の上の空気に置け、壊すと自身を落とす。ツタは支持面の向きに合わせて置くか、真上のツタと同じ向きで垂らせる。サバイバルでツタを壊してもアイテムは落ちない。
 
-洞窟のブロックはレジストリの末尾に、それぞれ置くためのアイテムを 1 つ足してある。深層岩、丸石深層岩、深層岩の石炭・銅・鉄・金・ダイヤモンド・エメラルド鉱石、鍾乳石ブロック、鍾乳石の先端、苔の床である。絵は対応するブロックの面を使う。鍾乳石の先端はアイテム 1 つで、天井の下面に置くと下向き、床の上面に置くと上向きになる。洞窟のつる（`cave_vines`）とスカルク（`sculk`）にはアイテムが無い。スカルクは掘っても何も落ちない。
+深層岩、丸石深層岩、深層岩の石炭・銅・鉄・金・ダイヤモンド・エメラルド鉱石、鍾乳石ブロック、鍾乳石の先端、苔の床には、それぞれ対応する設置用アイテムがある。絵は対応するブロックの面を使う。鍾乳石の先端はアイテム 1 つで、天井の下面に置くと下向き、床の上面に置くと上向きになる。洞窟のつる（`cave_vines`）とスカルク（`sculk`）にはアイテムが無い。スカルクは掘っても何も落ちない。
 
 ## 食べ物
 
@@ -436,6 +436,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 - 1 tick 以上かかるブロックを掘り終える。道具の種類がブロックに合わない場合も消耗する。0 tick のブロックでは消耗しない。
 - Mob を叩いてダメージを与える。無敵時間中に弾かれた攻撃では消耗しない。
 - 鍬で土や草ブロックを耕す。
+- [斧で原木の皮をはぐ](mining.md#斧で原木の皮をはぐ)。
 - 弓から矢を実際に放つ。
 - はさみで羊の毛を刈る。
 
@@ -456,3 +457,73 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 ## 竹
 
 アイテム `bamboo`(ID 630)で竹を置く。竹・土・砂・砂利などの上に置け、竹の上に積める。葉つきの竹を掘っても同じアイテムを落とす。
+
+## 立方体の建材
+
+すべて 64 個まで積める。設置すると表のブロック状態になり、アイテムの表示にはブロック面の画像を使う。クォーツの柱は縦向きで、彩釉テラコッタの模様は置く向きにかかわらず一定。グロウストーンとシーランタンの明るさは 15。
+
+| アイテム ID | 名前 | 状態 ID |
+|---:|---|---:|
+| 631 | `polished_deepslate` | 612 |
+| 632 | `deepslate_bricks` | 613 |
+| 633 | `deepslate_tiles` | 614 |
+| 634 | `cracked_deepslate_bricks` | 615 |
+| 635 | `cracked_deepslate_tiles` | 616 |
+| 636 | `chiseled_deepslate` | 617 |
+| 637 | `polished_tuff` | 618 |
+| 638 | `tuff_bricks` | 619 |
+| 639 | `chiseled_tuff` | 620 |
+| 640 | `chiseled_tuff_bricks` | 621 |
+| 641 | `packed_mud` | 622 |
+| 642 | `mud_bricks` | 623 |
+| 643 | `cut_sandstone` | 624 |
+| 644 | `chiseled_sandstone` | 625 |
+| 645 | `cut_red_sandstone` | 626 |
+| 646 | `chiseled_red_sandstone` | 627 |
+| 647 | `quartz_block` | 628 |
+| 648 | `quartz_bricks` | 629 |
+| 649 | `quartz_pillar` | 630 |
+| 650 | `chiseled_quartz_block` | 631 |
+| 651 | `smooth_quartz` | 632 |
+| 652 | `prismarine` | 633 |
+| 653 | `prismarine_bricks` | 634 |
+| 654 | `dark_prismarine` | 635 |
+| 655 | `glowstone` | 636 |
+| 656 | `sea_lantern` | 637 |
+| 657 | `cut_copper` | 638 |
+| 658 | `chiseled_copper` | 639 |
+| 659 | `emerald_block` | 640 |
+| 660 | `bone_block` | 641 |
+| 661 | `hay_block` | 642 |
+| 662 | `white_glazed_terracotta` | 643 |
+| 663 | `orange_glazed_terracotta` | 644 |
+| 664 | `magenta_glazed_terracotta` | 645 |
+| 665 | `light_blue_glazed_terracotta` | 646 |
+| 666 | `yellow_glazed_terracotta` | 647 |
+| 667 | `lime_glazed_terracotta` | 648 |
+| 668 | `pink_glazed_terracotta` | 649 |
+| 669 | `gray_glazed_terracotta` | 650 |
+| 670 | `light_gray_glazed_terracotta` | 651 |
+| 671 | `cyan_glazed_terracotta` | 652 |
+| 672 | `purple_glazed_terracotta` | 653 |
+| 673 | `blue_glazed_terracotta` | 654 |
+| 674 | `brown_glazed_terracotta` | 655 |
+| 675 | `green_glazed_terracotta` | 656 |
+| 676 | `red_glazed_terracotta` | 657 |
+| 677 | `black_glazed_terracotta` | 658 |
+
+## 皮をはいだ原木
+
+原木と同じく 64 個まで積める。かまどの燃料に使うと 1 個で 320 tick 燃える。設置すると縦向きの立方体になる。
+
+| アイテム ID | アイテム名 | 状態 ID |
+| ---: | --- | ---: |
+| 678 | `stripped_oak_log` | 659 |
+| 679 | `stripped_spruce_log` | 660 |
+| 680 | `stripped_birch_log` | 661 |
+| 681 | `stripped_jungle_log` | 662 |
+| 682 | `stripped_acacia_log` | 663 |
+| 683 | `stripped_dark_oak_log` | 664 |
+| 684 | `stripped_cherry_log` | 665 |
+| 685 | `stripped_mangrove_log` | 666 |
+| 686 | `stripped_pale_oak_log` | 667 |

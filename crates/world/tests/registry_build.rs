@@ -1038,3 +1038,73 @@ fn village_professions_use_trade_order_and_default_for_unlisted_ids() {
     );
     assert_eq!(weights(u16::MAX), weights(id("flower_lea")));
 }
+
+#[test]
+fn stonecutting_groups_building_materials_by_input_in_display_order() {
+    use world::{items, recipes::STONECUTTING};
+
+    let id = |name| items::by_name(name).unwrap();
+    let cases: &[(&str, &[(&str, u8)])] = &[
+        (
+            "cobbled_deepslate",
+            &[
+                ("polished_deepslate", 1),
+                ("deepslate_bricks", 1),
+                ("deepslate_tiles", 1),
+                ("chiseled_deepslate", 1),
+            ],
+        ),
+        (
+            "polished_deepslate",
+            &[
+                ("deepslate_bricks", 1),
+                ("deepslate_tiles", 1),
+                ("chiseled_deepslate", 1),
+            ],
+        ),
+        ("deepslate_bricks", &[("deepslate_tiles", 1)]),
+        (
+            "tuff",
+            &[
+                ("polished_tuff", 1),
+                ("tuff_bricks", 1),
+                ("chiseled_tuff", 1),
+                ("chiseled_tuff_bricks", 1),
+            ],
+        ),
+        (
+            "polished_tuff",
+            &[("tuff_bricks", 1), ("chiseled_tuff_bricks", 1)],
+        ),
+        ("tuff_bricks", &[("chiseled_tuff_bricks", 1)]),
+        (
+            "sandstone",
+            &[("cut_sandstone", 1), ("chiseled_sandstone", 1)],
+        ),
+        (
+            "red_sandstone",
+            &[("cut_red_sandstone", 1), ("chiseled_red_sandstone", 1)],
+        ),
+        (
+            "quartz_block",
+            &[
+                ("quartz_bricks", 1),
+                ("quartz_pillar", 1),
+                ("chiseled_quartz_block", 1),
+            ],
+        ),
+        ("prismarine", &[("prismarine_bricks", 1)]),
+        ("copper_block", &[("cut_copper", 4), ("chiseled_copper", 4)]),
+        ("cut_copper", &[("chiseled_copper", 1)]),
+    ];
+    for &(input, outputs) in cases {
+        let mut entries = STONECUTTING.iter().filter(|&&(item, _)| item == id(input));
+        let &(_, actual) = entries.next().unwrap();
+        let expected: Vec<_> = outputs
+            .iter()
+            .map(|&(name, count)| (id(name), count))
+            .collect();
+        assert_eq!(actual, expected, "{input}");
+        assert!(entries.next().is_none(), "{input}");
+    }
+}

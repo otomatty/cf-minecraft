@@ -1035,3 +1035,200 @@ results = [{ item = "polished_granite", count = 1 }]
 [[recipes]]
 ingredients = ["wheat", "wheat", "wheat", "coal"]
 result = { item = "empty_map", count = 1 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "cobbled_deepslate" }
+result = { item = "polished_deepslate", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "polished_deepslate" }
+result = { item = "deepslate_bricks", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "deepslate_bricks" }
+result = { item = "deepslate_tiles", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "tuff" }
+result = { item = "polished_tuff", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "polished_tuff" }
+result = { item = "tuff_bricks", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "packed_mud" }
+result = { item = "mud_bricks", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "sandstone" }
+result = { item = "cut_sandstone", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "red_sandstone" }
+result = { item = "cut_red_sandstone", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "quartz_block" }
+result = { item = "quartz_bricks", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "prismarine" }
+result = { item = "prismarine_bricks", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { X = "copper_block" }
+result = { item = "cut_copper", count = 4 }
+
+[[recipes]]
+ingredients = ["mud", "wheat"]
+result = { item = "packed_mud", count = 1 }
+
+[[recipes]]
+pattern = ["CCC", "CKC", "CCC"]
+key = { C = "cobblestone", K = "kelp" }
+table_only = true
+result = { item = "prismarine", count = 8 }
+
+[[recipes]]
+pattern = ["PPP", "PBP", "PPP"]
+key = { P = "prismarine", B = "black_dye" }
+table_only = true
+result = { item = "dark_prismarine", count = 8 }
+
+[[recipes]]
+pattern = [" T ", "TGT", " T "]
+key = { T = "torch", G = "gold_ingot" }
+table_only = true
+result = { item = "glowstone", count = 2 }
+
+[[recipes]]
+pattern = [" P ", "PGP", " P "]
+key = { P = "prismarine", G = "glowstone" }
+table_only = true
+result = { item = "sea_lantern", count = 2 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "emerald" }
+table_only = true
+result = { item = "emerald_block", count = 1 }
+
+[[recipes]]
+ingredients = ["emerald_block"]
+result = { item = "emerald", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "bone_meal" }
+table_only = true
+result = { item = "bone_block", count = 1 }
+
+[[recipes]]
+ingredients = ["bone_block"]
+result = { item = "bone_meal", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { X = "wheat" }
+table_only = true
+result = { item = "hay_block", count = 1 }
+
+[[recipes]]
+ingredients = ["hay_block"]
+result = { item = "wheat", count = 9 }
+
+[[stonecutting]]
+input = "cobbled_deepslate"
+results = [{ item = "polished_deepslate", count = 1 }, { item = "deepslate_bricks", count = 1 }, { item = "deepslate_tiles", count = 1 }, { item = "chiseled_deepslate", count = 1 }]
+
+[[stonecutting]]
+input = "polished_deepslate"
+results = [{ item = "deepslate_bricks", count = 1 }, { item = "deepslate_tiles", count = 1 }, { item = "chiseled_deepslate", count = 1 }]
+
+[[stonecutting]]
+input = "deepslate_bricks"
+results = [{ item = "deepslate_tiles", count = 1 }]
+
+[[stonecutting]]
+input = "tuff"
+results = [{ item = "polished_tuff", count = 1 }, { item = "tuff_bricks", count = 1 }, { item = "chiseled_tuff", count = 1 }, { item = "chiseled_tuff_bricks", count = 1 }]
+
+[[stonecutting]]
+input = "polished_tuff"
+results = [{ item = "tuff_bricks", count = 1 }, { item = "chiseled_tuff_bricks", count = 1 }]
+
+[[stonecutting]]
+input = "tuff_bricks"
+results = [{ item = "chiseled_tuff_bricks", count = 1 }]
+
+[[stonecutting]]
+input = "sandstone"
+results = [{ item = "cut_sandstone", count = 1 }, { item = "chiseled_sandstone", count = 1 }]
+
+[[stonecutting]]
+input = "red_sandstone"
+results = [{ item = "cut_red_sandstone", count = 1 }, { item = "chiseled_red_sandstone", count = 1 }]
+
+[[stonecutting]]
+input = "quartz_block"
+results = [{ item = "quartz_bricks", count = 1 }, { item = "quartz_pillar", count = 1 }, { item = "chiseled_quartz_block", count = 1 }]
+
+[[stonecutting]]
+input = "prismarine"
+results = [{ item = "prismarine_bricks", count = 1 }]
+
+[[stonecutting]]
+input = "copper_block"
+results = [{ item = "cut_copper", count = 4 }, { item = "chiseled_copper", count = 4 }]
+
+[[stonecutting]]
+input = "cut_copper"
+results = [{ item = "chiseled_copper", count = 1 }]
+
+[[recipes]]
+ingredients = ["stripped_oak_log"]
+result = { item = "oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_spruce_log"]
+result = { item = "spruce_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_birch_log"]
+result = { item = "birch_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_jungle_log"]
+result = { item = "jungle_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_acacia_log"]
+result = { item = "acacia_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_dark_oak_log"]
+result = { item = "dark_oak_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_cherry_log"]
+result = { item = "cherry_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_mangrove_log"]
+result = { item = "mangrove_planks", count = 4 }
+
+[[recipes]]
+ingredients = ["stripped_pale_oak_log"]
+result = { item = "pale_oak_planks", count = 4 }
