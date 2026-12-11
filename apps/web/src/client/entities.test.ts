@@ -428,6 +428,29 @@ test("render items are capped before vertex generation and preserve input order"
 });
 
 
+test("fishing sprites reserve space ahead of drops and held items", () => {
+	const eye: Vec3 = [0, 0, 0];
+	const fishingArt = fishingSprites({
+		position: [0, 0, 5], tip: [1, -0.5, 1], texture: 7, biting: false, light: [15, 0],
+	}, eye, [1, 0, 0], [0, 1, 0]);
+	assert.equal(fishingArt.length, 2);
+	const heldItems = [{ ...fishingArt[0], texture: 8 }];
+	const drop: RenderItem = { position: [0, 0, 0], texture: 0, light: [15, 0], flat: true };
+	for (const dropCount of [MAX_RENDER_ITEMS, MAX_RENDER_ITEMS + 1, MAX_RENDER_ITEMS - 3]) {
+		const items = Array<RenderItem>(dropCount).fill(drop);
+		const limited = limitRenderItems(items, fishingArt.length);
+		const vertices = itemVertices(limited, eye, 0, [...fishingArt, ...heldItems]);
+		const shades = component(vertices, 5, ITEM_VERTEX_FLOATS);
+		const textures = component(vertices, 6, ITEM_VERTEX_FLOATS);
+		assert.equal(limited.length, Math.min(dropCount, MAX_RENDER_ITEMS - 2));
+		assert.equal(textures.length, MAX_RENDER_ITEMS * 12);
+		assert.equal(textures.filter((texture, i) => texture === 7 && shades[i] === 1).length, 12);
+		assert.equal(textures.filter((texture, i) => texture === 7 && shades[i] === -1).length, 12);
+		assert.equal(textures.filter(texture => texture === 8).length, dropCount === MAX_RENDER_ITEMS - 3 ? 12 : 0);
+	}
+	assert.equal(limitRenderItems([drop], MAX_RENDER_ITEMS + 1).length, 0);
+});
+
 test("non-block drops are rotating double-sided planes with full sprite UVs", () => {
 	const item: RenderItem = { position: [3, 4, 5], texture: 28, light: [15, 0], flat: true };
 	const vertices = itemVertices([item], [0, 0, 0], 0);

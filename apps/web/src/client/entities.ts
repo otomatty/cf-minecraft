@@ -185,9 +185,9 @@ export function dropBlockFaces(item: ItemInfo, registry: readonly BlockStateInfo
 	return faces.map(name => ({ name, texture: textureNames.indexOf(name) }));
 }
 
-/** Keep vertex uploads within the item buffer capacity, preserving input order. */
-export function limitRenderItems(items: readonly RenderItem[]): readonly RenderItem[] {
-	return items.slice(0, MAX_RENDER_ITEMS);
+/** Preserve input order while leaving room for priority sprites. */
+export function limitRenderItems(items: readonly RenderItem[], reservedSprites = 0): readonly RenderItem[] {
+	return items.slice(0, Math.max(0, MAX_RENDER_ITEMS - reservedSprites));
 }
 
 const corners = [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]];

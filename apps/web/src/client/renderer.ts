@@ -1204,7 +1204,7 @@ export class Renderer {
 		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins, armorVertices);
 		const armorData = new Float32Array(armorVertices);
 		const fishingArt = fishing.flatMap(bobber => fishingSprites(bobber, eye, side, up));
-		const itemData = itemVertices(limitRenderItems(items), eye, now, [...fishingArt, ...heldItems]);
+		const itemData = itemVertices(limitRenderItems(items, fishingArt.length), eye, now, [...fishingArt, ...heldItems]);
 		const flameData = flameVertices(visibleMobs, eye, now, ...(this.effectFrames.get("fire") ?? [0, 0] as const));
 		const { effects, fragments } = particleVertices(particles, eye, side, up, now, this.effectFrames);
 		if (itemData.length) this.device.queue.writeBuffer(this.itemBuffer, 0, itemData);

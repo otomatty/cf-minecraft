@@ -2017,15 +2017,21 @@ impl Server {
             return;
         }
         let mob = &self.mobs[&id];
-        let client = self.clients.get_mut(&player).unwrap();
-        let held = client
-            .inventory
-            .selected_stack()
-            .and_then(|stack| items::info(stack.item));
+        let client = &self.clients[&player];
+        let selected = client.inventory.selected_stack();
+        let held = selected.and_then(|stack| items::info(stack.item));
         if mob.kind == MobKind::Mooshroom && held.is_some_and(|item| item.name == "bowl") {
             // The animal growth countdown is zero for adults.
             if mob.sheep.growth == 0 {
+                // Stew cannot stack. Using the last bowl frees its slot for the stew.
+                if self.remaining_entity_ids() == 0
+                    && selected.is_some_and(|stack| stack.count > 1)
+                    && client.inventory.slots().iter().all(Option::is_some)
+                {
+                    return;
+                }
                 let stew = items::by_name("mushroom_stew").unwrap();
+                let client = self.clients.get_mut(&player).unwrap();
                 let overflow = client.inventory.exchange_selected_one(stew);
                 client.inventory_dirty = true;
                 let pos = client.pos;
@@ -4306,6 +4312,42 @@ mod tests {
                     assert!(server.entities.is_empty());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn mooshroom_stew_requires_an_inventory_slot_when_entity_ids_are_exhausted() {
+        let bowl = items::by_name("bowl").unwrap();
+        let stew = items::by_name("mushroom_stew").unwrap();
+        for (count, full, stew_slot) in [(2, true, None), (1, true, Some(0)), (2, false, Some(1))] {
+            let (mut server, id) = combat(GameMode::Survival);
+            server.mobs.get_mut(&id).unwrap().kind = MobKind::Mooshroom;
+            server.next_entity_id = 0;
+            let client = server.clients.get_mut(&1).unwrap();
+            let bowls = Stack {
+                item: bowl,
+                count,
+                damage: 0,
+            };
+            for slot in 1..SLOT_COUNT as u8 {
+                client
+                    .inventory
+                    .set(slot, full.then_some(Stack { count: 64, ..bowls }))
+                    .unwrap();
+            }
+            client.inventory.set(0, Some(bowls)).unwrap();
+            client.inventory_dirty = false;
+
+            server.apply(1, C2S::UseEntity { id });
+
+            let client = &server.clients[&1];
+            assert_eq!(client.inventory.first_slot_with(stew), stew_slot);
+            assert_eq!(client.inventory_dirty, stew_slot.is_some());
+            assert_eq!(
+                count_item(&server, "bowl"),
+                count - u8::from(stew_slot.is_some())
+            );
+            assert!(server.entities.is_empty());
         }
     }
 
