@@ -15,6 +15,8 @@ const notice = panel + " [role=status]";
 
 // Puppeteer runs this function in the page, with the renderer labels passed as an argument.
 export function observeTexturePackUploads(atlasLabels) {
+	if (!window.GPUQueue) return;
+
 	const write = GPUQueue.prototype.writeTexture, writeBuffer = GPUQueue.prototype.writeBuffer;
 	const destroyBuffer = GPUBuffer.prototype.destroy;
 	let atlas, cloudBuffer;
