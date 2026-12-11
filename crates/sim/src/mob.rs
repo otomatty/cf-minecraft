@@ -243,6 +243,7 @@ const SPAWN_INTERVAL: i64 = 400;
 const HERD_KIND_SALT: u64 = 17;
 const HERD_KINDS: [MobKind; 4] = [MobKind::Cow, MobKind::Pig, MobKind::Chicken, MobKind::Sheep];
 const LOCAL_LIMIT: usize = 8;
+const SPAWN_EGG_LOCAL_LIMIT: usize = 64;
 const EGG_INTERVAL_SALT: u64 = 22;
 const WOOL_COLOR_SALT: u64 = 28;
 const SHEAR_LOOT_SALT: u64 = 29;
@@ -2146,6 +2147,16 @@ impl Server {
         }
 
         let pos = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+        if self
+            .mobs
+            .values()
+            .filter(|mob| distance_squared(mob.pos(), pos) <= 64.0 * 64.0)
+            .take(SPAWN_EGG_LOCAL_LIMIT)
+            .count()
+            == SPAWN_EGG_LOCAL_LIMIT
+        {
+            return false;
+        }
         let [px, _, pz] = client.pos;
         let Some(id) = self.spawn_mob_at(kind, pos, None) else {
             return false;
@@ -3075,6 +3086,39 @@ mod tests {
             server.clients[&1].inventory.selected_stack().unwrap().count,
             1
         );
+    }
+
+    #[test]
+    fn spawn_eggs_cap_all_mobs_within_64_horizontal_blocks() {
+        let item = items::by_name("husk_spawn_egg").unwrap();
+        let [x, y, z] = EGG_POS;
+        for (mode, remaining) in [(GameMode::Survival, 1), (GameMode::Creative, 2)] {
+            let mut server = spawn_egg_server(mode, item);
+            for _ in 0..62 {
+                server.spawn_mob(MobKind::Cow, EGG_POS);
+            }
+            server.spawn_mob(MobKind::Bat, [x + 64.0, y + 100.0, z]);
+            server.spawn_mob(MobKind::Stray, [x + 64.25, y, z]);
+            server.spawn_item(item, 1, EGG_POS, [0.0; 3], 0);
+
+            let id = server.next_entity_id;
+            apply_spawn_egg(&mut server, EGG_TARGET, 1);
+            assert_eq!(server.mobs[&id].kind, MobKind::Husk);
+            assert_eq!(server.mobs.len(), 65);
+            assert_eq!(server.stats.packets_rejected, 0);
+            assert_eq!(
+                server.clients[&1].inventory.selected_stack().unwrap().count,
+                remaining
+            );
+
+            apply_spawn_egg(&mut server, EGG_TARGET, 1);
+            assert_eq!(server.mobs.len(), 65);
+            assert_eq!(server.stats.packets_rejected, 1);
+            assert_eq!(
+                server.clients[&1].inventory.selected_stack().unwrap().count,
+                remaining
+            );
+        }
     }
 
     #[test]
