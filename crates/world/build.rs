@@ -1545,6 +1545,9 @@ const MOB_NAMES: &[&str] = &[
     "mooshroom",
     "glow_squid",
     "zombie_villager",
+    "cod",
+    "salmon",
+    "pufferfish",
 ];
 
 fn generate_loot(root: &Path, out: &mut String, items: &[Item], blocks: &[Block]) {

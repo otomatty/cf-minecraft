@@ -1,9 +1,20 @@
-import type { ArmorSlot, ItemInfo } from "../client-core.ts";
+import type { ArmorSlot, ItemInfo, MobKind } from "../client-core.ts";
 import type { MobBone, MobCube, Vec3 } from "./model.ts";
+
+export const fishNames = ["cod", "salmon", "pufferfish"] as const;
+export const fishHitboxes = {
+	18: { width: 0.5, height: 0.3 },
+	19: { width: 0.7, height: 0.4 },
+	20: { width: 0.7, height: 0.7 },
+} as const;
+
+export function isFishKind(kind: MobKind): kind is keyof typeof fishHitboxes {
+	return Object.hasOwn(fishHitboxes, kind);
+}
 
 /** MobKind follows protocol order. */
 export const mobNames = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager",
-	"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"] as const;
+	"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager", ...fishNames] as const;
 export const variantMobBases = {
 	husk: "zombie", stray: "skeleton", drowned: "zombie", cave_spider: "spider", mooshroom: "cow",
 	glow_squid: "squid", zombie_villager: "zombie",
@@ -101,6 +112,9 @@ const basePoses = {
 		restRotation: { body: [40, 0, 0] },
 	},
 	villager: { walkPitch: { leg0: 32, leg1: -32 }, restRotation: { arms: [-43, 0, 0], brim: [-90, 0, 0] } },
+	cod: { walkPitch: {} },
+	salmon: { walkPitch: {} },
+	pufferfish: { walkPitch: {} },
 	player: { walkPitch: humanoidWalk(25, 20) },
 } satisfies Record<Exclude<EntityName, keyof typeof variantMobBases>, Pose>;
 

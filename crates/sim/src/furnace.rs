@@ -177,6 +177,26 @@ mod tests {
     }
 
     #[test]
+    fn cooks_cod_and_salmon_in_a_furnace_and_smoker() {
+        for kind in [FurnaceKind::Furnace, FurnaceKind::Smoker] {
+            for (input, output) in [("raw_cod", "cooked_cod"), ("raw_salmon", "cooked_salmon")] {
+                let mut furnace = Furnace {
+                    kind,
+                    slots: [stack(input, 1), stack("coal", 1), None],
+                    ..Furnace::default()
+                };
+                for _ in 1..kind.ticks() {
+                    furnace.tick();
+                    assert_eq!(furnace.slots[2], None);
+                }
+                furnace.tick();
+                assert_eq!(furnace.slots[0], None);
+                assert_eq!(furnace.slots[2], stack(output, 1));
+            }
+        }
+    }
+
+    #[test]
     fn smelts_normal_and_deepslate_ores_into_the_same_ingots() {
         for (ore, deepslate, ingot) in [
             ("copper_ore", "deepslate_copper_ore", "copper_ingot"),

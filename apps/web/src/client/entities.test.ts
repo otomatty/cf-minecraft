@@ -462,9 +462,23 @@ test("mob frustum culling keeps the extended leg of a walking cow", () => {
 	assert.equal(mobInFrustum(cow, cow.position, planes), true);
 });
 
+test("fish swing only their tail when swimming, with a half-second period", () => {
+	for (const kind of [18, 19, 20] as const) {
+		const fish: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: true, swimming: true, hurt: false, light: [15, 0] };
+		const still = mobVertices([{ ...fish, swimming: false }], fish.position, 125);
+		const left = mobVertices([fish], fish.position, 125);
+		const right = mobVertices([fish], fish.position, 375);
+		assert.deepEqual(left, mobVertices([fish], fish.position, 625));
+		assert.deepEqual(still.slice(0, boxFloats), left.slice(0, boxFloats));
+		assert.notDeepEqual(left.slice(boxFloats), still.slice(boxFloats));
+		assert.notDeepEqual(left.slice(boxFloats), right.slice(boxFloats));
+		assert.notDeepEqual(left, mobVertices([{ ...fish, yaw: 90 }], fish.position, 125));
+	}
+});
+
 test("mobs stand on the ground at model scale and use the skin for their protocol kind", () => {
 	assert.deepEqual(mobNames, ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat", "villager",
-		"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"]);
+		"husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager", "cod", "salmon", "pufferfish"]);
 	for (const kind of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
 		const mob: RenderMob = { kind, position: [0, 0, 0], yaw: 0, moving: false, hurt: false, light: [15, 3] };
 		const asset = fixtureMobs[kind];

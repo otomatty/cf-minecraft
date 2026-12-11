@@ -200,12 +200,12 @@ mod tests {
         for item in ITEMS {
             let expected = match item.id {
                 49 | 73 => Some(4),
-                56 | 99 => Some(5),
+                56 | 99 | 706 => Some(5),
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
-                67 | 71 | 100 | 102 => Some(2),
-                68 | 72 | 592 => Some(6),
-                98 => Some(1),
+                67 | 71 | 100 | 102 | 705 | 707 => Some(2),
+                68 | 72 | 592 | 708 => Some(6),
+                98 | 709 | 710 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);

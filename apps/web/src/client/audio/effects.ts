@@ -39,6 +39,7 @@ const mobs: { readonly [Kind in MobKind]: Timbre } = [
 	...baseMobTimbres,
 	baseMobTimbres[4], baseMobTimbres[5], baseMobTimbres[4], baseMobTimbres[7],
 	baseMobTimbres[0], baseMobTimbres[8], baseMobTimbres[4],
+	baseMobTimbres[8], baseMobTimbres[8], baseMobTimbres[8],
 ];
 
 const playerHurt: Timbre = { duration: 0.24, tone: [185, 77, 0.30, "triangle"], noise: [450, 0.25, "bandpass"] };

@@ -3,7 +3,7 @@ import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-
 import { boxInFrustum } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
-import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fleeceColors, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, variantMobBases, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
+import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fishHitboxes, fishNames, fleeceColors, isFishKind, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, variantMobBases, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
 import { cubeFaces, type MobAsset, type MobBone, type MobCube, type NativeImage, type Vec3 } from "./mobs/model.ts";
 import { SKIN_SIZE, type SkinLayer } from "./mobs/player-skins.ts";
 import { missingTile, TEX_SIZE } from "./textures.ts";
@@ -34,6 +34,7 @@ const mobHitboxes = [
 	{ width: 0.9, height: 1.3 },
 	{ width: 0.8, height: 0.8 },
 	{ width: 0.6, height: 1.95 },
+	fishHitboxes[18], fishHitboxes[19], fishHitboxes[20],
 ] as const satisfies Record<MobKind, { width: number; height: number }>;
 
 const babyVillagerHitbox = { width: 0.4, height: 0.95 };
@@ -223,6 +224,7 @@ interface RenderPose {
 
 export interface RenderMob extends RenderPose {
 	kind: MobKind;
+	swimming?: boolean;
 	hurt: boolean;
 	fuse?: number;
 	burning?: boolean;
@@ -340,7 +342,8 @@ function compileMob(asset: MobAsset, name: EntityName, { height, width }: { heig
 		const [pitch, yaw, roll] = rest && Object.hasOwn(rest, bone.name) ? rest[bone.name]! : [0, 0, 0];
 		const rotation: Vec3 = [x + pitch, y + yaw, z + roll];
 		const walkPitch = Object.hasOwn(animation.walkPitch, bone.name) ? animation.walkPitch[bone.name]! : 0;
-		const walkYaw = animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
+		const tail = fishNames.some(fish => fish === name) && bone.name.toLowerCase().includes("tail");
+		const walkYaw = tail ? 25 : animation.walkYaw && Object.hasOwn(animation.walkYaw, bone.name) ? animation.walkYaw[bone.name]! : 0;
 		const swimYaw = (name === "squid" || name === "glow_squid") && walkPitch ? Math.atan2(-bone.pivot[0], bone.pivot[2]) / radians : undefined;
 		const pose = rotate(bone.pivot, rotation, 0, poses[parent] ?? (point => point));
 		poses.push(pose);
@@ -522,7 +525,8 @@ export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
 		const glowSquid = "kind" in mob && mob.kind === 16;
 		const squid = glowSquid || ("kind" in mob && mob.kind === 8);
 		const bat = "kind" in mob && mob.kind === 9;
-		const stride = bat ? Math.sin(timeMs * 2 * Math.PI / 250)
+		const stride = "kind" in mob && isFishKind(mob.kind) ? (mob.swimming ? Math.sin(timeMs * 2 * Math.PI / 500) : 0)
+			: bat ? Math.sin(timeMs * 2 * Math.PI / 250)
 			: mob.moving ? (squid ? (1 - Math.cos(timeMs / 100)) / 2 : Math.sin(timeMs / 100)) : 0;
 		const shadeSign = "hurt" in mob && mob.hurt ? -1 : 1;
 		// Like emissive sprites, a coordinate above the lightmap range bypasses lighting.

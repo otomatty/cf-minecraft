@@ -642,9 +642,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 671);
-	assert.equal(count, 673);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 161], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 680);
+	assert.equal(count, 682);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 170], requiredLimit: undefined });
 });
 
 test("sunflower resolves both cutout textures and uses the front as its item sprite", () => {
@@ -792,7 +792,7 @@ test("right-click uses bone meal on either sapling stage or on uncovered grass",
 
 test("all spawn eggs have a creative item and a distinct sprite in the texture pack", () => {
 	const mobs = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
-		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"];
+		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager", "cod", "salmon", "pufferfish"];
 	const eggs = core.itemRegistry().filter(item => item.spawnMob != null);
 	const { names, spriteStart } = gameTextureLayout(core);
 	assert.equal(eggs.length, mobs.length);
@@ -801,7 +801,7 @@ test("all spawn eggs have a creative item and a distinct sprite in the texture p
 		const item = eggs[kind];
 		const texture = `spawn_egg_${mob}`;
 		assert.deepEqual([item.id, item.name, item.spawnMob, item.block, item.maxStack, item.texture],
-			[687 + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
+			[(kind < 18 ? 687 : 693) + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
 		assert.equal(hotbarStates([{ item: item.id }], eggs)[0], 0);
 		assert.ok(names.indexOf(texture) >= spriteStart, texture);
 		const pixels = packTile(texture);
@@ -810,6 +810,21 @@ test("all spawn eggs have a creative item and a distinct sprite in the texture p
 		sprites.add(pixels.join(","));
 	}
 	assert.equal(sprites.size, mobs.length);
+});
+
+test("fish food resolves the configured atlas sprites", () => {
+	const { names, spriteStart } = gameTextureLayout(core);
+	const items = core.itemRegistry();
+	for (const [offset, [name, texture, food]] of [
+		["raw_cod", "fish", 2], ["cooked_cod", "cooked_fish", 5],
+		["raw_salmon", "salmon", 2], ["cooked_salmon", "cooked_salmon", 6],
+		["pufferfish", "pufferfish", 1], ["tropical_fish", "clownfish", 1],
+	].entries()) {
+		const item = items.find(item => item.id === 705 + offset)!;
+		assert.deepEqual([item.name, item.texture, item.food], [name, texture, food]);
+		assert.ok(names.indexOf(String(texture)) >= spriteStart, name);
+		assert.notDeepEqual(packTile(String(texture)), missingTile, name);
+	}
 });
 
 test("a spawn egg request and mob spawn cross both WASM cores", () => {

@@ -335,12 +335,20 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 100 | beetroot（ビート） | beetroot | 64 | 2 |
 | 102 | melon_slice（スイカの切り身） | melon_slice | 64 | 2 |
 | 105 | pumpkin_pie（カボチャパイ） | pumpkin_pie | 64 | 8 |
+| 705 | raw_cod（生のタラ） | fish | 64 | 2 |
+| 706 | cooked_cod（焼いたタラ） | cooked_fish | 64 | 5 |
+| 707 | raw_salmon（生のサケ） | salmon | 64 | 2 |
+| 708 | cooked_salmon（焼いたサケ） | cooked_salmon | 64 | 6 |
+| 709 | pufferfish（フグ） | pufferfish | 64 | 1 |
+| 710 | tropical_fish（熱帯魚） | clownfish | 64 | 1 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
 
 生の鶏肉はかまどで焼いた鶏肉に精錬できる。
 
 生の羊肉はかまどで焼いた羊肉に精錬できる。
+
+生のタラとサケはかまどまたは燻製器で焼ける。サバイバルでフグを食べると満腹度が 1 回復し、体力が 2 減る。体力は 1 を下限とする。
 
 ## 卵と羽根
 
@@ -532,6 +540,7 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 
 | アイテム ID | 名前 | 最大個数 |
 | ---: | --- | ---: |
-| 687〜704 | `<モブ名>_spawn_egg`（全 18 種） | 64 |
+| 687〜704 | `<モブ名>_spawn_egg`（ウシからゾンビ村人まで） | 64 |
+| 711〜713 | `cod_spawn_egg`、`salmon_spawn_egg`、`pufferfish_spawn_egg` | 64 |
 
 クリエイティブのアイテム選択画面に表示する。`spawn` に指定したモブ名はビルド時に種類 ID へ変換する。個別の ID・画像キーと使い方は [スポーンエッグ](mobs.md#スポーンエッグ) を参照。

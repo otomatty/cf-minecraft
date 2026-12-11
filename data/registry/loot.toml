@@ -183,3 +183,33 @@ mob = "zombie_villager"
 item = "emerald"
 min = 0
 max = 1
+
+[[loot]]
+mob = "cod"
+item = "raw_cod"
+min = 1
+max = 1
+
+[[loot]]
+mob = "cod"
+item = "bone"
+min = 0
+max = 1
+
+[[loot]]
+mob = "salmon"
+item = "raw_salmon"
+min = 1
+max = 1
+
+[[loot]]
+mob = "salmon"
+item = "bone"
+min = 0
+max = 1
+
+[[loot]]
+mob = "pufferfish"
+item = "pufferfish"
+min = 1
+max = 1

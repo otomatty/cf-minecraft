@@ -2630,3 +2630,60 @@ id = 704
 max_stack = 64
 texture = "spawn_egg_zombie_villager"
 spawn = "zombie_villager"
+
+[[items]]
+name = "raw_cod"
+id = 705
+texture = "fish"
+food = 2
+
+[[items]]
+name = "cooked_cod"
+id = 706
+texture = "cooked_fish"
+food = 5
+
+[[items]]
+name = "raw_salmon"
+id = 707
+texture = "salmon"
+food = 2
+
+[[items]]
+name = "cooked_salmon"
+id = 708
+texture = "cooked_salmon"
+food = 6
+
+[[items]]
+name = "pufferfish"
+id = 709
+texture = "pufferfish"
+food = 1
+
+[[items]]
+name = "tropical_fish"
+id = 710
+texture = "clownfish"
+food = 1
+
+[[items]]
+name = "cod_spawn_egg"
+id = 711
+max_stack = 64
+texture = "spawn_egg_cod"
+spawn = "cod"
+
+[[items]]
+name = "salmon_spawn_egg"
+id = 712
+max_stack = 64
+texture = "spawn_egg_salmon"
+spawn = "salmon"
+
+[[items]]
+name = "pufferfish_spawn_egg"
+id = 713
+max_stack = 64
+texture = "spawn_egg_pufferfish"
+spawn = "pufferfish"

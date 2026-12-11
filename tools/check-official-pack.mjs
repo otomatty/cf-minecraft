@@ -4,7 +4,7 @@ import { packSoundEvents } from "../apps/web/src/client/audio/pack-events.ts";
 import { packSoundEvent } from "../apps/web/src/client/audio/pack-events.ts";
 import { effectNames, missingEntityArt, packArtDimensions } from "../apps/web/src/client/texture-pack.ts";
 import { babyVillagerAssets, entityNames } from "../apps/web/src/client/mobs/catalog.ts";
-import { mobNames, variantMobBases } from "../apps/web/src/client/mobs/catalog.ts";
+import { fishNames, mobNames, variantMobBases } from "../apps/web/src/client/mobs/catalog.ts";
 import { crc32 } from "../apps/web/src/shared/world-archive.ts";
 
 const referenceCrcs = new Map([
@@ -112,6 +112,8 @@ async function checkPack(path) {
 		"spawn_egg_bat", "spawn_egg_villager", "spawn_egg_husk",
 		"spawn_egg_stray", "spawn_egg_drowned", "spawn_egg_cave_spider",
 		"spawn_egg_mooshroom", "spawn_egg_glow_squid", "spawn_egg_zombie_villager",
+		"fish", "cooked_fish", "salmon", "cooked_salmon", "pufferfish", "clownfish",
+		"spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish",
 	])];
 	const art = [...packArtDimensions.keys()];
 	const visuals = [...entityNames, ...babyVillagerAssets, "sheep/baby", ...effectNames];
@@ -125,7 +127,7 @@ async function checkPack(path) {
 	for (const name of visuals) {
 		console.log(`${name}: ${missingVisuals.includes(name) ? "missing" : "resolved"}`);
 	}
-	for (const name of Object.keys(variantMobBases)) {
+	for (const name of [...Object.keys(variantMobBases), ...fishNames]) {
 		const mob = mobNames.indexOf(name);
 		const events = new Set(["mobAmbient", "mobHurt", "mobDeath"].map(kind => packSoundEvent({ kind, mob })));
 		for (const event of events) console.log(`${name} / ${event}: ${pack.sounds?.has(event) ? "resolved" : "missing"}`);

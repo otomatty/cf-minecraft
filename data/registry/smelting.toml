@@ -148,3 +148,11 @@ output = "red_glazed_terracotta"
 [[smelting]]
 input = "black_terracotta"
 output = "black_glazed_terracotta"
+
+[[smelting]]
+input = "raw_cod"
+output = "cooked_cod"
+
+[[smelting]]
+input = "raw_salmon"
+output = "cooked_salmon"
