@@ -13,7 +13,7 @@ import { digVertices, type RenderDig } from "./dig.ts";
 // arithmetic before anything becomes a float. Rendering stays exact at the
 // world border.
 
-import { flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { fishingSprites, flameVertices, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobInFrustum, mobVertices, prepareEntityModels, selectPlayerSkin, type RenderFishing, type RenderItem, type RenderMob, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, PlayerSkinCache, SKIN_SIZE } from "./mobs/player-skins.ts";
 import type { TintRect } from "./tint-map.ts";
 import { fixedBlockTint, leafTextures, tintedLeafTextures } from "./block-tints.ts";
@@ -261,6 +261,8 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
 	} else {
 		pixel = sampleAtlas(in.uv, in.layer);
 	}
+	// A negative shade in the item pass marks the solid fishing line.
+	if (entityPass == 1u && in.shade < 0.0) { pixel = vec4<f32>(0.24, 0.24, 0.24, 1.0); }
 	var color = pixel.rgb;
 	var shade = in.shade;
 	var grassSide = false;
@@ -1114,7 +1116,7 @@ export class Renderer {
 	 * `viewDistance` is in chunks and drives fog and the far plane.
 	 * `dayTime` includes the presentation-only partial tick from time packet arrivals.
 	 */
-	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }): FrameStats {
+	render(camera: Camera, viewDistance: number, target: RayHit | null, fovY = FOV_Y, dayTime = 6000, items: readonly RenderItem[] = [], now = 0, digs: readonly RenderDig[] = [], mobs: readonly RenderMob[] = [], particles: readonly Particle[] = [], players: readonly RenderPlayer[] = [], weather?: PrecipitationField & { eye?: Vec3 }, fishing: readonly RenderFishing[] = []): FrameStats {
 		this.resize();
 		const sky = skyState(dayTime, viewDistance, weather?.strength);
 		this.device.queue.writeTexture({ texture: this.lightTexture }, lightmap(sky.skylight, this.brightness), { bytesPerRow: 64 }, [16, 16]);
@@ -1201,7 +1203,8 @@ export class Renderer {
 		const mobData = mobVertices(this.entityModels, packEntities, eye, now, { output: heldItems, textures: this.heldItemTextures }, playerSkins, armorVertices);
 		const customData = mobVertices(this.entityModels, customPlayers, eye, now, undefined, playerSkins, armorVertices);
 		const armorData = new Float32Array(armorVertices);
-		const itemData = itemVertices(limitRenderItems(items), eye, now, heldItems);
+		const fishingArt = fishing.flatMap(bobber => fishingSprites(bobber, eye, side, up));
+		const itemData = itemVertices(limitRenderItems(items), eye, now, [...fishingArt, ...heldItems]);
 		const flameData = flameVertices(visibleMobs, eye, now, ...(this.effectFrames.get("fire") ?? [0, 0] as const));
 		const { effects, fragments } = particleVertices(particles, eye, side, up, now, this.effectFrames);
 		if (itemData.length) this.device.queue.writeBuffer(this.itemBuffer, 0, itemData);

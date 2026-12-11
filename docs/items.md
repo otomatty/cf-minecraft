@@ -340,6 +340,12 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 702 | beetroot_soup（ビートのスープ） | beetroot_soup | 1 | 6 |
 | 703 | golden_apple（金のリンゴ） | golden_apple | 64 | 4 |
 | 704 | golden_carrot（金のニンジン） | golden_carrot | 64 | 6 |
+| 709 | cod（タラ） | cod | 64 | 2 |
+| 710 | cooked_cod（焼いたタラ） | cooked_cod | 64 | 5 |
+| 711 | salmon（サケ） | salmon | 64 | 2 |
+| 712 | cooked_salmon（焼いたサケ） | cooked_salmon | 64 | 6 |
+| 713 | tropical_fish（熱帯魚） | tropical_fish | 64 | 1 |
+| 714 | pufferfish（フグ） | pufferfish | 64 | 1 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
 
@@ -559,3 +565,8 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 705 | `raw_iron_block` | 668 |
 | 706 | `raw_copper_block` | 669 |
 | 707 | `raw_gold_block` | 670 |
+
+
+## 釣り竿
+
+釣り竿（`fishing_rod`）のアイテム ID は 708。最大スタック数は 1、耐久値は 64。選択して右クリックすると浮きを投げ、もう一度右クリックすると引き戻す。浮きが出ている間は、選択中のホットバーの竿に投げた状態のアイコンを表示する。釣果と耐久の条件は [釣り](entities.md#釣り) を参照。

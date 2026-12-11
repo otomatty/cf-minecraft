@@ -1914,6 +1914,20 @@ mod crafting_tests {
     }
 
     #[test]
+    fn table_crafts_a_fishing_rod_from_sticks_and_string() {
+        let stick = stack(items::by_name("stick").unwrap(), 1);
+        let thread = stack(items::by_name("string").unwrap(), 1);
+        let mut inv = Inventory {
+            screen: Screen::CraftingTable { pos: [0; 3] },
+            table: [None, None, stick, None, stick, thread, stick, None, thread],
+            ..Inventory::default()
+        };
+        inv.click(50, 0, false).unwrap();
+        assert_eq!(inv.cursor, stack(items::by_name("fishing_rod").unwrap(), 1));
+        assert_eq!(inv.table, [None; 9]);
+    }
+
+    #[test]
     fn table_crafts_bow_and_arrows_from_their_ingredients() {
         let stick = stack(items::by_name("stick").unwrap(), 1);
         let thread = stack(items::by_name("string").unwrap(), 1);

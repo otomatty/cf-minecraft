@@ -1370,3 +1370,9 @@ pattern = ["NNN", "NCN", "NNN"]
 key = { "N" = "gold_nugget", "C" = "carrot" }
 table_only = true
 result = { item = "golden_carrot", count = 1 }
+
+[[recipes]]
+pattern = ["  |", " |S", "| S"]
+key = { "|" = "stick", "S" = "string" }
+table_only = true
+result = { item = "fishing_rod", count = 1 }

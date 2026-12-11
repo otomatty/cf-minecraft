@@ -4,7 +4,7 @@ import { packSoundEvents } from "./audio/pack-events.ts";
 import { MAX_PACK_SOUND_BYTES, MAX_SOUND_VARIANTS, soundRanges, type PackSound, type PackSounds } from "./audio/pack-sounds.ts";
 import { armorSkins, armorSkinSize, babyVillagerAssets, babyVillagerBiomeAssets, entityNames, villagerClothingAssets, type EntityAssetKey } from "./mobs/catalog.ts";
 import { geometryDefinitions, imageDimensions, record, resolveGeometry, vector, type GeometryDefinition, type MobAsset, type NativeImage } from "./mobs/model.ts";
-import { bowPullingTextures, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
+import { bowPullingTextures, castRodTexture, fishingHookTexture, missingTile, TEX_SIZE, WATER_FRAME_COUNT, type TextureLayout } from "./textures.ts";
 
 const MiB = 1024 ** 2;
 const maxArchive = 256 * MiB, maxExpanded = 512 * MiB, maxSelected = 32 * MiB;
@@ -107,6 +107,11 @@ const bindings = new Map<string, Binding>([
 	["brewing_stand_item", ["brewing_stand", "brewing_stand"]],
 	["wheat_seeds", ["seeds_wheat", "seeds_wheat"]], ["bow", ["bow_standby", "bow_standby"]],
 	["book", ["book_normal", "book_normal"]],
+	["fishing_rod", ["fishing_rod", "fishing_rod", 0]],
+	[castRodTexture, ["fishing_rod", castRodTexture, 1]],
+	["cod", ["fish", "fish"]],
+	["cooked_cod", ["cooked_fish", "cooked_fish"]],
+	["tropical_fish", ["clownfish", "clownfish"]],
 	["golden_apple", ["apple_golden", "apple_golden"]],
 	["golden_carrot", ["carrot_golden", "carrot_golden"]],
 	["string", ["string", "string"]],
@@ -599,9 +604,10 @@ export async function importTexturePack(
 			const item = sprites.has(name);
 			// These carried sprites are catalogued in Bedrock's terrain atlas.
 			const carriedBlockSprite = item && (name === "waterlily_carried" || name === "vine_carried");
-			const path = carriedBlockSprite && Object.hasOwn(terrain, name)
-				? imagePath(name, terrain, false)
-				: imagePath(name, item ? items : terrain, item);
+			const path = name === fishingHookTexture ? "textures/entity/fishing_hook"
+				: carriedBlockSprite && Object.hasOwn(terrain, name)
+					? imagePath(name, terrain, false)
+					: imagePath(name, item ? items : terrain, item);
 			const entry = path && (files.get(resource + path + ".png") ?? files.get(resource + path + ".tga"));
 			if (!entry) continue;
 			const aliases = images.get(entry);

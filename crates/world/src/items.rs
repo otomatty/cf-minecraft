@@ -196,15 +196,28 @@ mod tests {
         assert_eq!(by_name("gunpowder"), Some(76));
         assert_eq!(info(66).unwrap().max_stack, 16);
         assert_eq!(info(70).unwrap().block, Some(blocks::WHITE_WOOL));
+        for (id, name) in (708..=714).zip([
+            "fishing_rod",
+            "cod",
+            "cooked_cod",
+            "salmon",
+            "cooked_salmon",
+            "tropical_fish",
+            "pufferfish",
+        ]) {
+            assert_eq!(by_name(name), Some(id));
+        }
+        let rod = info(708).unwrap();
+        assert_eq!((rod.max_stack, rod.durability), (1, Some(64)));
         for item in ITEMS {
             let expected = match item.id {
                 49 | 73 | 703 => Some(4),
-                56 | 99 => Some(5),
+                56 | 99 | 710 => Some(5),
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
-                67 | 71 | 100 | 102 | 700 => Some(2),
-                68 | 72 | 592 | 701 | 702 | 704 => Some(6),
-                98 => Some(1),
+                67 | 71 | 100 | 102 | 700 | 709 | 711 => Some(2),
+                68 | 72 | 592 | 701 | 702 | 704 | 712 => Some(6),
+                98 | 713 | 714 => Some(1),
                 _ => None,
             };
             assert_eq!(food(item.id), expected);

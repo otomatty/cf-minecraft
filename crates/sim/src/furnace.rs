@@ -156,6 +156,27 @@ mod tests {
         assert_eq!(f.slots[2], stack("iron_ingot", 4));
     }
     #[test]
+    fn cooks_fish_in_the_furnace_and_smoker() {
+        use smelting::FurnaceKind;
+        for kind in [FurnaceKind::Furnace, FurnaceKind::Smoker] {
+            for (input, output) in [("cod", "cooked_cod"), ("salmon", "cooked_salmon")] {
+                let mut furnace = Furnace {
+                    kind,
+                    slots: [stack(input, 1), stack("coal", 1), None],
+                    ..Furnace::default()
+                };
+                for _ in 1..kind.ticks() {
+                    furnace.tick();
+                    assert_eq!(furnace.slots[2], None);
+                }
+                furnace.tick();
+                assert_eq!(furnace.slots[0], None);
+                assert_eq!(furnace.slots[2], stack(output, 1));
+            }
+        }
+    }
+
+    #[test]
     fn smelts_raw_beef_gold_ore_and_potatoes() {
         for (input, output) in [
             ("raw_beef", "cooked_beef"),

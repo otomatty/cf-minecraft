@@ -1,6 +1,6 @@
 import { blockItemTint, type BlockItemTint } from "./block-tints.ts";
 import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-core.ts";
-import { boxInFrustum } from "./math.ts";
+import { boxInFrustum, forward, right } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
 import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fleeceColors, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, variantMobBases, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
@@ -127,6 +127,52 @@ export interface RenderSprite {
 	light: readonly [number, number];
 	uv?: readonly [number, number, number, number];
 	tint?: readonly number[];
+}
+
+export interface RenderFishing {
+	position: Vec3;
+	tip?: Vec3;
+	texture: number;
+	biting: boolean;
+	light: RenderItem["light"];
+}
+
+export function fishingRodTip(origin: Vec3, yaw: number, pitch: number, own: boolean): Vec3 {
+	const [rx, , rz] = right(yaw);
+	const [fx, fy, fz] = forward(yaw, own ? pitch : 0);
+	const reach = own ? 0.72 : 0.16;
+	return [origin[0] + rx * 0.34 + fx * reach,
+		origin[1] + (own ? -0.24 : 0.95) + fy * reach,
+		origin[2] + rz * 0.34 + fz * reach];
+}
+
+export function fishingSprites(bobber: RenderFishing, eye: Vec3, side: Vec3, up: Vec3): RenderSprite[] {
+	const { position, tip, texture, biting, light } = bobber;
+	const center: Vec3 = [position[0] - eye[0], position[1] - eye[1] - (biting ? 0.13 : 0), position[2] - eye[2]];
+	const halfSize = 0.125;
+	const corners: Vec3[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [
+		center[0] + halfSize * (x * side[0] + y * up[0]),
+		center[1] + halfSize * (x * side[1] + y * up[1]),
+		center[2] + halfSize * (x * side[2] + y * up[2]),
+	]);
+	const sprites = [{ corners, texture, light }];
+	if (!tip) return sprites;
+
+	const start: Vec3 = [tip[0] - eye[0], tip[1] - eye[1], tip[2] - eye[2]];
+	const [dx, dy, dz] = center.map((value, axis) => value - start[axis]);
+	// Cross the line with the view ray to keep the narrow quad facing the viewer.
+	const [x, y, z] = start;
+	const across: Vec3 = [dy * z - dz * y, dz * x - dx * z, dx * y - dy * x];
+	const width = Math.hypot(...across);
+	if (width < 1e-6) return sprites;
+	const edge = (point: Vec3, sign: number): Vec3 => {
+		const offset = sign * 0.008 / width;
+		return [point[0] + offset * across[0], point[1] + offset * across[1], point[2] + offset * across[2]];
+	};
+	return [...sprites, {
+		corners: [edge(start, -1), edge(center, -1), edge(center, 1), edge(start, 1)],
+		texture, light, shade: -1,
+	}];
 }
 
 export const MAX_RENDER_ITEMS = 1024;

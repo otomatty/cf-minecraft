@@ -243,3 +243,11 @@ output = "brick"
 [[smelting]]
 input = "clay"
 output = "terracotta"
+
+[[smelting]]
+input = "cod"
+output = "cooked_cod"
+
+[[smelting]]
+input = "salmon"
+output = "cooked_salmon"

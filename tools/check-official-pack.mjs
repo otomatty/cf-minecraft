@@ -80,6 +80,8 @@ async function checkPack(path) {
 		"bowl", "cookie", "mushroom_stew", "beetroot_soup",
 		// These resolve item_texture.json's book_normal, apple_golden, carrot_golden and bow_pulling.
 		"book", "golden_apple", "golden_carrot", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2",
+		"fishing_rod", "fishing_rod_cast", "cod", "cooked_cod", "salmon", "cooked_salmon",
+		"tropical_fish", "pufferfish", "fishing_hook",
 		"polished_deepslate", "deepslate_bricks", "deepslate_tiles", "cracked_deepslate_bricks",
 		"cracked_deepslate_tiles", "chiseled_deepslate",
 		"polished_tuff", "tuff_bricks", "chiseled_tuff", "chiseled_tuff_top",

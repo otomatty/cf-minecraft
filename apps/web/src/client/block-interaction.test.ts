@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ClientCore, FACE_NORMALS, gameTextureLayout, type RayHit } from "./client-core.ts";
 import { Generator, ServerCore } from "../shared/server-core.ts";
-import { BOW_MAX_DRAW, bowPullingTextures, bowTexture, missingTile } from "./textures.ts";
+import { BOW_MAX_DRAW, castRodTexture, fishingHookTexture, fishingItemTextures, bowPullingTextures, bowTexture, missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
 import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
@@ -645,9 +645,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 677);
-	assert.equal(count, 679);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 167], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 686);
+	assert.equal(count, 688);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 176], requiredLimit: undefined });
 });
 
 test("local bow uses three pulling stages and returns to the standby sprite at zero", () => {
@@ -655,13 +655,23 @@ test("local bow uses three pulling stages and returns to the standby sprite at z
 		["bow", "bow_pulling_0", "bow_pulling_0", "bow_pulling_1",
 			"bow_pulling_1", "bow_pulling_2", "bow_pulling_2", "bow_pulling_2"]);
 	const layout = gameTextureLayout(core);
-	assert.deepEqual(layout.names.slice(-3), bowPullingTextures);
+	const fishingStart = layout.names.indexOf("fishing_rod");
+	assert.deepEqual(layout.names.slice(fishingStart - bowPullingTextures.length, fishingStart), bowPullingTextures);
+	assert.deepEqual(layout.names.slice(fishingStart), [...fishingItemTextures, castRodTexture, fishingHookTexture]);
 	assert.notDeepEqual(packTile(bowPullingTextures[0]), packTile(bowPullingTextures[1]));
 	assert.notDeepEqual(packTile(bowPullingTextures[1]), packTile(bowPullingTextures[2]));
 	for (const name of [...bowPullingTextures, "book", "golden_apple", "golden_carrot", "raw_iron_block",
 		"raw_copper_block", "raw_gold_block", "charcoal", "mushroom_stew", "beetroot_soup"]) {
 		assert.notDeepEqual(packTile(name), missingTile, name);
 	}
+});
+
+test("the pack resolves both rod variants and the fishing hook entity image", () => {
+	const names = [...fishingItemTextures, castRodTexture, fishingHookTexture];
+	for (const name of names) assert.notDeepEqual(packTile(name), missingTile, name);
+	assert.notDeepEqual(packTile("fishing_rod"), packTile(castRodTexture));
+	assert.deepEqual(core.itemRegistry().slice(-7).map(item => [item.id, item.name]),
+		fishingItemTextures.map((name, index) => [708 + index, name]));
 });
 
 test("a bowl targets an adult mooshroom for interaction", () => {

@@ -414,6 +414,10 @@ impl Server {
             self.throw_egg(id);
             return;
         }
+        if client.joined && client.fishing_rod_selected() {
+            self.use_fishing_rod(id);
+            return;
+        }
         if client.joined && client.bow_selected() {
             let arrow = items::by_name("arrow").unwrap();
             if self.game_mode == GameMode::Creative
@@ -506,6 +510,7 @@ impl Server {
     }
 
     pub(crate) fn finish_player_death(&mut self, id: u32) {
+        self.bobbers.remove(&id);
         self.wake(id);
         self.abort_dig(id);
         let client = self.clients.get_mut(&id).unwrap();

@@ -30,6 +30,31 @@ fn chunk([x, _, z]: [f64; 3]) -> (i32, i32) {
     (x.floor() as i32 >> 4, z.floor() as i32 >> 4)
 }
 
+/// Sweep a projectile's center against a box expanded by its radius.
+pub(super) fn sweep_entry(
+    pos: [f64; 3],
+    velocity: [f64; 3],
+    bounds: Aabb,
+    radius: f64,
+) -> Option<f64> {
+    let mut enter: f64 = 0.0;
+    let mut exit = f64::INFINITY;
+    for (axis, velocity) in velocity.into_iter().enumerate() {
+        let min = bounds.min[axis] - radius - pos[axis];
+        let max = bounds.max[axis] + radius - pos[axis];
+        if velocity == 0.0 {
+            if min > 0.0 || (min == 0.0 && radius > 0.0) || max <= 0.0 {
+                return None;
+            }
+        } else {
+            let (a, b) = (min / velocity, max / velocity);
+            enter = enter.max(a.min(b));
+            exit = exit.min(a.max(b));
+        }
+    }
+    (enter <= 1.0 && enter < exit).then_some(enter)
+}
+
 impl Egg {
     pub(super) fn chunk(&self) -> (i32, i32) {
         chunk(self.pos)
@@ -39,24 +64,8 @@ impl Egg {
         std::array::from_fn(|axis| self.pos[axis] + time * self.velocity[axis])
     }
 
-    // Sweep the egg's box by expanding the target and tracing the egg's center.
     fn entry(&self, bounds: Aabb, radius: f64) -> Option<f64> {
-        let mut enter: f64 = 0.0;
-        let mut exit = f64::INFINITY;
-        for (axis, velocity) in self.velocity.into_iter().enumerate() {
-            let min = bounds.min[axis] - radius - self.pos[axis];
-            let max = bounds.max[axis] + radius - self.pos[axis];
-            if velocity == 0.0 {
-                if min >= 0.0 || max <= 0.0 {
-                    return None;
-                }
-            } else {
-                let (a, b) = (min / velocity, max / velocity);
-                enter = enter.max(a.min(b));
-                exit = exit.min(a.max(b));
-            }
-        }
-        (enter <= 1.0 && enter < exit).then_some(enter)
+        sweep_entry(self.pos, self.velocity, bounds, radius)
     }
 
     fn environment_hit(&self, world: &World, end: [f64; 3]) -> Option<(f64, Impact)> {

@@ -2620,3 +2620,46 @@ block = "raw_copper_block"
 name = "raw_gold_block"
 id = 707
 block = "raw_gold_block"
+
+[[items]]
+name = "fishing_rod"
+id = 708
+texture = "fishing_rod"
+max_stack = 1
+durability = 64
+
+[[items]]
+name = "cod"
+id = 709
+texture = "cod"
+food = 2
+
+[[items]]
+name = "cooked_cod"
+id = 710
+texture = "cooked_cod"
+food = 5
+
+[[items]]
+name = "salmon"
+id = 711
+texture = "salmon"
+food = 2
+
+[[items]]
+name = "cooked_salmon"
+id = 712
+texture = "cooked_salmon"
+food = 6
+
+[[items]]
+name = "tropical_fish"
+id = 713
+texture = "tropical_fish"
+food = 1
+
+[[items]]
+name = "pufferfish"
+id = 714
+texture = "pufferfish"
+food = 1
