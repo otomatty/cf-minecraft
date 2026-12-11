@@ -20,64 +20,59 @@ pub(super) struct Egg {
     age: u8,
 }
 
-pub(super) enum Impact {
+enum Impact {
     Vanish,
     Block,
     Mob(u32),
-    Water([i32; 3]),
 }
 
 fn chunk([x, _, z]: [f64; 3]) -> (i32, i32) {
     (x.floor() as i32 >> 4, z.floor() as i32 >> 4)
 }
 
-pub(super) struct ProjectileSweep {
-    pub pos: [f64; 3],
-    pub velocity: [f64; 3],
-    pub radius: f64,
+/// Sweep a projectile's center against a box expanded by its radius.
+pub(super) fn sweep_entry(
+    pos: [f64; 3],
+    velocity: [f64; 3],
+    bounds: Aabb,
+    radius: f64,
+) -> Option<f64> {
+    let mut enter: f64 = 0.0;
+    let mut exit = f64::INFINITY;
+    for (axis, velocity) in velocity.into_iter().enumerate() {
+        let min = bounds.min[axis] - radius - pos[axis];
+        let max = bounds.max[axis] + radius - pos[axis];
+        if velocity == 0.0 {
+            if min > 0.0 || (min == 0.0 && radius > 0.0) || max <= 0.0 {
+                return None;
+            }
+        } else {
+            let (a, b) = (min / velocity, max / velocity);
+            enter = enter.max(a.min(b));
+            exit = exit.min(a.max(b));
+        }
+    }
+    (enter <= 1.0 && enter < exit).then_some(enter)
 }
 
 impl Egg {
     pub(super) fn chunk(&self) -> (i32, i32) {
         chunk(self.pos)
     }
-}
 
-impl ProjectileSweep {
-    pub(super) fn at(&self, time: f64) -> [f64; 3] {
+    fn at(&self, time: f64) -> [f64; 3] {
         std::array::from_fn(|axis| self.pos[axis] + time * self.velocity[axis])
     }
 
-    // Sweep the egg's box by expanding the target and tracing the egg's center.
-    fn entry(&self, bounds: Aabb, radius: f64, include_min: bool) -> Option<f64> {
-        let mut enter: f64 = 0.0;
-        let mut exit = f64::INFINITY;
-        for (axis, velocity) in self.velocity.into_iter().enumerate() {
-            let min = bounds.min[axis] - radius - self.pos[axis];
-            let max = bounds.max[axis] + radius - self.pos[axis];
-            if velocity == 0.0 {
-                if min > 0.0 || (min == 0.0 && !include_min) || max <= 0.0 {
-                    return None;
-                }
-            } else {
-                let (a, b) = (min / velocity, max / velocity);
-                enter = enter.max(a.min(b));
-                exit = exit.min(a.max(b));
-            }
-        }
-        (enter <= 1.0 && enter < exit).then_some(enter)
+    fn entry(&self, bounds: Aabb, radius: f64) -> Option<f64> {
+        sweep_entry(self.pos, self.velocity, bounds, radius)
     }
 
-    pub(super) fn environment_hit(
-        &self,
-        world: &World,
-        end: [f64; 3],
-        stop_on_water: bool,
-    ) -> Option<(f64, Impact)> {
+    fn environment_hit(&self, world: &World, end: [f64; 3]) -> Option<(f64, Impact)> {
         let lo: [i32; 3] =
-            std::array::from_fn(|i| (self.pos[i].min(end[i]) - self.radius).floor() as i32);
+            std::array::from_fn(|i| (self.pos[i].min(end[i]) - RADIUS).floor() as i32);
         let hi: [i32; 3] =
-            std::array::from_fn(|i| (self.pos[i].max(end[i]) + self.radius).floor() as i32);
+            std::array::from_fn(|i| (self.pos[i].max(end[i]) + RADIUS).floor() as i32);
         let mut hit = (end[1] < f64::from(MIN_Y)).then(|| {
             (
                 (f64::from(MIN_Y) - self.pos[1]) / self.velocity[1],
@@ -92,7 +87,7 @@ impl ProjectileSweep {
             }
         };
 
-        let (start_x, start_z) = chunk(self.pos);
+        let (start_x, start_z) = self.chunk();
         let (end_x, end_z) = chunk(end);
         for cx in start_x.min(end_x)..=start_x.max(end_x) {
             for cz in start_z.min(end_z)..=start_z.max(end_z) {
@@ -112,7 +107,7 @@ impl ProjectileSweep {
                             column.max[axis] = f64::INFINITY;
                         }
                     }
-                    if let Some(time) = self.entry(column, 0.0, false) {
+                    if let Some(time) = self.entry(column, 0.0) {
                         record(time, Impact::Vanish);
                     } else if (cx, cz) == (end_x, end_z) {
                         record(1.0, Impact::Vanish);
@@ -130,22 +125,12 @@ impl ProjectileSweep {
                 // Fences can extend into the cell above their owner.
                 for y in (lo[1] - 1).max(MIN_Y)..=hi[1].min(MIN_Y + HEIGHT - 1) {
                     if let Some(bounds) = lava_bounds(world, x, y, z) {
-                        if let Some(time) = self.entry(bounds, self.radius, false) {
+                        if let Some(time) = self.entry(bounds, RADIUS) {
                             record(time, Impact::Vanish);
                         }
                     } else {
-                        if stop_on_water
-                            && world
-                                .get_block(x, y, z)
-                                .is_some_and(world::blocks::contains_water)
-                        {
-                            // Floored coordinates put the center on the cell's minimum face inside it.
-                            if let Some(time) = self.entry(Aabb::block(x, y, z), 0.0, true) {
-                                record(time, Impact::Water([x, y, z]));
-                            }
-                        }
                         collisions.collision_boxes(x, y, z, &mut |bounds| {
-                            if let Some(time) = self.entry(bounds, self.radius, false) {
+                            if let Some(time) = self.entry(bounds, RADIUS) {
                                 record(time, Impact::Block);
                             }
                         });
@@ -221,19 +206,14 @@ impl Server {
             return false;
         }
 
-        let sweep = ProjectileSweep {
-            pos: egg.pos,
-            velocity: egg.velocity,
-            radius: RADIUS,
-        };
-        let end = sweep.at(1.0);
-        let obstacle = sweep.environment_hit(&self.world, end, false);
+        let end = egg.at(1.0);
+        let obstacle = egg.environment_hit(&self.world, end);
         let target = self
             .mobs
             .iter()
             .filter(|(_, mob)| mob.health != 0)
             .filter_map(|(&mob, target)| {
-                let time = sweep.entry(target.bounds(), RADIUS, false)?;
+                let time = egg.entry(target.bounds(), RADIUS)?;
                 obstacle
                     .as_ref()
                     .is_none_or(|(wall, _)| time < *wall)
@@ -252,7 +232,6 @@ impl Server {
         match impact {
             Impact::Vanish => return false,
             Impact::Block => {}
-            Impact::Water(_) => unreachable!("eggs pass through water"),
             Impact::Mob(target) => self.mobs.get_mut(&target).unwrap().hit_by_egg(
                 egg.velocity,
                 self.seed,
@@ -260,7 +239,7 @@ impl Server {
                 self.game_time,
             ),
         }
-        let pos = sweep.at(time);
+        let pos = egg.at(time);
         self.egg_sound(pos, true);
         if sample(self.seed, id, self.game_time, HATCH_SALT).is_multiple_of(8) {
             self.hatch_chicken(pos);

@@ -335,20 +335,29 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 100 | beetroot（ビート） | beetroot | 64 | 2 |
 | 102 | melon_slice（スイカの切り身） | melon_slice | 64 | 2 |
 | 105 | pumpkin_pie（カボチャパイ） | pumpkin_pie | 64 | 8 |
-| 705 | raw_cod（生のタラ） | fish | 64 | 2 |
-| 706 | cooked_cod（焼いたタラ） | cooked_fish | 64 | 5 |
-| 707 | raw_salmon（生のサケ） | salmon | 64 | 2 |
-| 708 | cooked_salmon（焼いたサケ） | cooked_salmon | 64 | 6 |
-| 709 | pufferfish（フグ） | pufferfish | 64 | 1 |
-| 710 | tropical_fish（熱帯魚） | clownfish | 64 | 1 |
+| 718 | cookie（クッキー） | cookie | 64 | 2 |
+| 719 | mushroom_stew（きのこシチュー） | mushroom_stew | 1 | 6 |
+| 720 | beetroot_soup（ビートのスープ） | beetroot_soup | 1 | 6 |
+| 721 | golden_apple（金のリンゴ） | golden_apple | 64 | 4 |
+| 722 | golden_carrot（金のニンジン） | golden_carrot | 64 | 6 |
+| 727 | cod（タラ） | cod | 64 | 2 |
+| 728 | cooked_cod（焼いたタラ） | cooked_cod | 64 | 5 |
+| 729 | salmon（サケ） | salmon | 64 | 2 |
+| 730 | cooked_salmon（焼いたサケ） | cooked_salmon | 64 | 6 |
+| 731 | tropical_fish（熱帯魚） | tropical_fish | 64 | 1 |
+| 732 | pufferfish（フグ） | pufferfish | 64 | 1 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
+
+`food_healing` は食べたときに回復する体力を 1〜20 の整数で指定する。金のリンゴは体力も 4 回復する。
+
+任意キー `remainder` は食べ終えたあとに残るアイテムの名前を指定する。定義済みのアイテム名、`food`、`max_stack = 1` が必要。きのこシチューとビートのスープを食べると、選択枠にボウルが 1 個残る。
 
 生の鶏肉はかまどで焼いた鶏肉に精錬できる。
 
 生の羊肉はかまどで焼いた羊肉に精錬できる。
 
-生のタラとサケはかまどまたは燻製器で焼ける。サバイバルでフグを食べると満腹度が 1 回復し、体力が 2 減る。体力は 1 を下限とする。
+サバイバルでフグを食べると満腹度が 1 回復し、体力が最大 2 減る。体力は 1 を下限とする。
 
 ## 卵と羽根
 
@@ -435,7 +444,6 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | ダイヤモンドのつるはし・斧・シャベル・鍬 | 1024 |
 | 剣 | 木 60、石 120、銅 200、鉄 320、金 40、ダイヤモンド 1280 |
 | 弓 | 128 |
-| 釣り竿 | 64 |
 | はさみ | 120 |
 
 各スタックの `damage` は消費した耐久値を表す。新品は 0 で、残りは最大耐久値から `damage` を引いた値。捨てたときや死亡時に落としたとき、拾ったとき、カーソル、クラフト枠、作業台、かまど、チェスト、防具欄の間で動かしたときも引き継ぐ。修理は無い。
@@ -542,14 +550,33 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | アイテム ID | 名前 | 最大個数 |
 | ---: | --- | ---: |
 | 687〜704 | `<モブ名>_spawn_egg`（ウシからゾンビ村人まで） | 64 |
-| 711〜713 | `cod_spawn_egg`、`salmon_spawn_egg`、`pufferfish_spawn_egg` | 64 |
+| 733〜735 | `cod_spawn_egg`、`salmon_spawn_egg`、`pufferfish_spawn_egg` | 64 |
 
 クリエイティブのアイテム選択画面に表示する。`spawn` に指定したモブ名はビルド時に種類 ID へ変換する。個別の ID・画像キーと使い方は [スポーンエッグ](mobs.md#スポーンエッグ) を参照。
 
+## 原石・小物
+
+表のアイテムはすべて 64 個まで積める。木炭の燃料値は 1600 tick。原石ブロックのアイコンはブロックの面から描画する。[入手と作り方](crafting.md#原石塊と小物)
+
+| アイテム ID | 名前 | 状態 ID |
+| --- | --- | --- |
+| 705 | `raw_iron` | — |
+| 706 | `raw_copper` | — |
+| 707 | `raw_gold` | — |
+| 708 | `iron_nugget` | — |
+| 709 | `copper_nugget` | — |
+| 710 | `gold_nugget` | — |
+| 711 | `charcoal` | — |
+| 712 | `flint` | — |
+| 713 | `clay_ball` | — |
+| 714 | `brick` | — |
+| 715 | `paper` | — |
+| 716 | `book` | — |
+| 717 | `bowl` | — |
+| 723 | `raw_iron_block` | 668 |
+| 724 | `raw_copper_block` | 669 |
+| 725 | `raw_gold_block` | 670 |
+
 ## 釣り竿
 
-| ID | アイテム名 | 画像キー | 最大個数 | 燃料時間 |
-| ---: | --- | --- | ---: | ---: |
-| 714 | `fishing_rod` | `fishing_rod` | 1 | 300 tick |
-
-投げ方、耐久を消費する条件、魚の抽選は [釣り](fishing.md) を参照。
+釣り竿（`fishing_rod`）のアイテム ID は 726。最大スタック数は 1、耐久値は 64。選択して右クリックすると浮きを投げ、もう一度右クリックすると引き戻す。浮きが出ている間は、選択中のホットバーの竿に投げた状態のアイコンを表示する。釣果と耐久の条件は [釣り](entities.md#釣り) を参照。

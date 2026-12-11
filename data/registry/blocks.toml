@@ -114,6 +114,7 @@ textures = [
   "stripped_cherry_log_side", "stripped_cherry_log_top",
   "stripped_mangrove_log_side", "stripped_mangrove_log_top",
   "stripped_pale_oak_log_side", "stripped_pale_oak_log_top",
+  "raw_iron_block", "raw_copper_block", "raw_gold_block",
 ]
 legacy_count = 14
 
@@ -399,6 +400,7 @@ texture = "coal_ore"
 
 [[blocks]]
 name = "copper_ore"
+drop = "raw_copper"
 tool = "pickaxe"
 min_tier = 2
 dig_ticks = 90
@@ -407,6 +409,7 @@ texture = "copper_ore"
 
 [[blocks]]
 name = "iron_ore"
+drop = "raw_iron"
 tool = "pickaxe"
 min_tier = 2
 dig_ticks = 90
@@ -415,6 +418,7 @@ texture = "iron_ore"
 
 [[blocks]]
 name = "gold_ore"
+drop = "raw_gold"
 tool = "pickaxe"
 min_tier = 3
 dig_ticks = 90
@@ -3127,6 +3131,7 @@ texture = "deepslate_coal_ore"
 
 [[blocks]]
 name = "deepslate_copper_ore"
+drop = "raw_copper"
 id = 598
 texture = "deepslate_copper_ore"
 tool = "pickaxe"
@@ -3135,6 +3140,7 @@ dig_ticks = 135
 
 [[blocks]]
 name = "deepslate_iron_ore"
+drop = "raw_iron"
 id = 599
 texture = "deepslate_iron_ore"
 tool = "pickaxe"
@@ -3143,6 +3149,7 @@ dig_ticks = 135
 
 [[blocks]]
 name = "deepslate_gold_ore"
+drop = "raw_gold"
 id = 600
 texture = "deepslate_gold_ore"
 tool = "pickaxe"
@@ -3712,3 +3719,27 @@ dig_ticks = 40
 top = "stripped_pale_oak_log_top"
 bottom = "stripped_pale_oak_log_top"
 side = "stripped_pale_oak_log_side"
+
+[[blocks]]
+name = "raw_iron_block"
+id = 668
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+texture = "raw_iron_block"
+
+[[blocks]]
+name = "raw_copper_block"
+id = 669
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 100
+texture = "raw_copper_block"
+
+[[blocks]]
+name = "raw_gold_block"
+id = 670
+tool = "pickaxe"
+min_tier = 3
+dig_ticks = 100
+texture = "raw_gold_block"

@@ -252,7 +252,7 @@ export function bucketTarget(
 const dyeNames = new Set(["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
 	"light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"].map(color => `${color}_dye`));
 
-/** Feeding, trading, shearing and dyeing take priority over block and item actions. */
+/** Mob interactions take priority over block and item actions. */
 export function useEntityTarget(held: string | undefined,
 	target?: { id: number; kind: MobKind; baby?: boolean; profession?: number }): number | null {
 	if (!target) return null;
@@ -265,5 +265,6 @@ export function useEntityTarget(held: string | undefined,
 		if (target.baby) return null;
 		if (target.profession || (held !== undefined && villagerFoodNames.has(held))) return target.id;
 	}
+	if (target.kind === 15 && held === "bowl" && !target.baby) return target.id;
 	return held === "shears" ? target.id : null;
 }

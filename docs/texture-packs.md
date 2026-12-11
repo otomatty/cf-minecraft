@@ -18,7 +18,13 @@
 
 皮をはいだ原木は `terrain_texture.json` の `stripped_<wood>_log_side` を側面に、`stripped_<wood>_log_top` を上下に使います。`<wood>` は `oak`、`spruce`、`birch`、`jungle`、`acacia`、`dark_oak`、`cherry`、`mangrove`、`pale_oak` です。必要な画像キーは計 18 個で、アイテムの表示にも同じ画像を使います。
 
-WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイテム画像の数 + ひび 10 + 水 2×32 + 欠け 1」で、655 層です。1 枚あたりアダプター上限までを入れ、最大 3 枚に分けます。上限 256 のアダプターでは 256 層、256 層、143 層に分かれます。
+原石ブロックは `terrain_texture.json` の `raw_iron_block`、`raw_copper_block`、`raw_gold_block` を各 6 面に使います。
+
+`item_texture.json` では `raw_iron`、`raw_copper`、`raw_gold`、`iron_nugget`、`copper_nugget`、`gold_nugget`、`charcoal`、`flint`、`clay_ball`、`brick`、`paper`、`bowl`、`cookie`、`mushroom_stew`、`beetroot_soup` を使います。本は `book_normal`、金のリンゴは `apple_golden`、金のニンジンは `carrot_golden` です。ホットバーで選択中の弓のアイコンには、引いていないときは `bow_standby`、引いている間は `bow_pulling` の添字 0〜2 を引き具合に応じて使います。
+
+釣り竿は `item_texture.json` の `fishing_rod` の添字 0、投げている間のホットバーの絵は添字 1 を使います。タラは `fish`、焼いたタラは `cooked_fish`、サケは `salmon`、焼いたサケは `cooked_salmon`、熱帯魚は `clownfish`、フグは `pufferfish` です。浮きはパックの `textures/entity/fishing_hook` を直接読み込み、スプライトの層に入れます。画像が欠けた浮きはほかのエンティティと同じ市松模様で表示します。
+
+WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイテム画像の数（スポーンエッグと弓・釣り竿の差し替え用を含む）+ 浮き 1 + ひび 10 + 水 2×32 + 欠け 1」で、706 層です。1 枚あたりアダプター上限までを入れ、最大 3 枚に分けます。上限 256 のアダプターでは 256 層、256 層、194 層に分かれます。
 
 1 枚目が既定の上限 256 を超える場合は、その層数を起動時のデバイス作成で要求します。必要層数がアダプター上限の 3 倍を超えると起動を中止し、ゲーム画面に必要数とアダプター上限を表示します。
 

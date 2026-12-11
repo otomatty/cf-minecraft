@@ -2,6 +2,18 @@ import { blockItemTint, WATER_TINT, type BlockItemTint } from "./block-tints.ts"
 export { GRASS_TINT, LEAVES_TINT, WATER_TINT } from "./block-tints.ts";
 export const TEX_SIZE = 16;
 export const WATER_FRAME_COUNT = 32;
+export const BOW_MAX_DRAW = 20;
+export const bowPullingTextures = ["bow_pulling_0", "bow_pulling_1", "bow_pulling_2"] as const;
+
+export const fishingHookTexture = "fishing_hook";
+export const castRodTexture = "fishing_rod_cast";
+export const fishingItemTextures = [
+	"fishing_rod", "cod", "cooked_cod", "salmon", "cooked_salmon", "tropical_fish", "pufferfish",
+] as const;
+
+export function bowTexture(draw: number): string {
+	return draw > 0 ? bowPullingTextures[Math.min(2, Math.floor(draw / BOW_MAX_DRAW * 3))] : "bow";
+}
 
 export interface TextureLayout {
 	readonly names: readonly string[];

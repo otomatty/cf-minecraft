@@ -150,9 +150,104 @@ input = "black_terracotta"
 output = "black_glazed_terracotta"
 
 [[smelting]]
-input = "raw_cod"
+input = "raw_iron"
+output = "iron_ingot"
+blast_furnace = true
+
+[[smelting]]
+input = "raw_copper"
+output = "copper_ingot"
+blast_furnace = true
+
+[[smelting]]
+input = "raw_gold"
+output = "gold_ingot"
+blast_furnace = true
+
+[[smelting]]
+input = "oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "spruce_log"
+output = "charcoal"
+
+[[smelting]]
+input = "birch_log"
+output = "charcoal"
+
+[[smelting]]
+input = "jungle_log"
+output = "charcoal"
+
+[[smelting]]
+input = "acacia_log"
+output = "charcoal"
+
+[[smelting]]
+input = "dark_oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "cherry_log"
+output = "charcoal"
+
+[[smelting]]
+input = "mangrove_log"
+output = "charcoal"
+
+[[smelting]]
+input = "pale_oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_spruce_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_birch_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_jungle_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_acacia_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_dark_oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_cherry_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_mangrove_log"
+output = "charcoal"
+
+[[smelting]]
+input = "stripped_pale_oak_log"
+output = "charcoal"
+
+[[smelting]]
+input = "clay_ball"
+output = "brick"
+
+[[smelting]]
+input = "clay"
+output = "terracotta"
+
+[[smelting]]
+input = "cod"
 output = "cooked_cod"
 
 [[smelting]]
-input = "raw_salmon"
+input = "salmon"
 output = "cooked_salmon"

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { readFileSync } from "node:fs";
 import { quadCenters, sortedQuadIndices, sortSections, splitMeshLayers, updateTranslucentSort } from "./mesh-layers.ts";
-import { missingTile, TEX_SIZE, WATER_FRAME_COUNT, downsample, textureIconPixels } from "./textures.ts";
+import { bowPullingTextures, castRodTexture, fishingHookTexture, fishingItemTextures, missingTile, TEX_SIZE, WATER_FRAME_COUNT, downsample, textureIconPixels } from "./textures.ts";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_SHORT_GRASS_TINT, CARRIED_LEAVES_TINT, WATER_TINT, type BlockItemTint } from "./block-tints.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { iconTintChanged } from "./hotbar.ts";
@@ -26,12 +26,17 @@ const packTile = (name: string): Uint8Array => {
 test("the registry texture array includes block and item layers, cracks, water and the missing tile", () => {
 	const blockLayers = coreLayout.names.slice(0, coreLayout.spriteStart);
 	const itemTextures = core.itemRegistry().flatMap(item => item.texture && !blockLayers.includes(item.texture) ? [item.texture] : []);
-	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), itemTextures);
-	assert.equal(atlas.tiles.length, coreLayout.spriteStart + itemTextures.length);
+	const fishingStart = itemTextures.indexOf("fishing_rod");
+	const sprites = [
+		...itemTextures.slice(0, fishingStart), ...bowPullingTextures,
+		...itemTextures.slice(fishingStart), castRodTexture, fishingHookTexture,
+	];
+	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), sprites);
+	assert.equal(atlas.tiles.length, coreLayout.spriteStart + sprites.length);
 	assert.equal(atlas.water.length, 64);
 	const layers = textureArrayLayerCount(coreLayout.names);
-	assert.equal(layers, coreLayout.spriteStart + itemTextures.length + 10 + 64 + 1);
-	assert.ok(layers > 256);
+	assert.equal(layers, coreLayout.spriteStart + sprites.length + 10 + 64 + 1);
+	assert.equal(layers, 709);
 });
 
 test("the atlas plan respects the adapter limit and requests only limits above the default", () => {
@@ -747,13 +752,17 @@ test("registry sprite layers resolve pack art for inventory, drops and held item
 	const keys = core.itemRegistry().flatMap(item => item.texture ? [item.texture] : []);
 	const layout = gameTextureLayout(core);
 	const blockLayers = new Set(layout.names.slice(0, layout.spriteStart));
-	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...keys.filter(name => !blockLayers.has(name)), "bow"])]);
+	const lastSprites: string[] = [
+		...fishingItemTextures, "spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish", castRodTexture, fishingHookTexture,
+	];
+	const previous = keys.filter(name => !blockLayers.has(name) && !lastSprites.includes(name));
+	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...previous, "bow", ...bowPullingTextures, ...lastSprites])]);
 	for (const block of core.blockRegistry().filter(block => block.name !== "air")) {
 		for (const name of block.faces) assert.ok(blockLayers.has(name), name);
 	}
 	const prepared = preparePackTextures(layout.names, fixture);
 	const futureDrops = ["arrow", "bone", "gunpowder", "rotten_flesh"];
-	for (const name of [...keys, ...futureDrops, "bow"]) {
+	for (const name of [...keys, ...futureDrops, "bow", ...bowPullingTextures, ...lastSprites]) {
 		const pixels = packTile(name);
 		assert.ok(pixels, name);
 		assert.equal(pixels.length, 16 * 16 * 4);

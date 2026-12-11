@@ -75,6 +75,13 @@ async function checkPack(path) {
 		"smooth_stone", "andesite", "polished_andesite", "diorite", "polished_diorite",
 		"granite", "polished_granite", "cobblestone_mossy",
 		"coal_block", "copper_block", "iron_block", "gold_block", "diamond_block",
+		"raw_iron_block", "raw_copper_block", "raw_gold_block", "raw_iron", "raw_copper", "raw_gold",
+		"iron_nugget", "copper_nugget", "gold_nugget", "charcoal", "flint", "clay_ball", "brick", "paper",
+		"bowl", "cookie", "mushroom_stew", "beetroot_soup",
+		// These resolve item_texture.json's book_normal, apple_golden, carrot_golden and bow_pulling.
+		"book", "golden_apple", "golden_carrot", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2",
+		"fishing_rod", "fishing_rod_cast", "cod", "cooked_cod", "salmon", "cooked_salmon",
+		"tropical_fish", "pufferfish", "fishing_hook",
 		"polished_deepslate", "deepslate_bricks", "deepslate_tiles", "cracked_deepslate_bricks",
 		"cracked_deepslate_tiles", "chiseled_deepslate",
 		"polished_tuff", "tuff_bricks", "chiseled_tuff", "chiseled_tuff_top",
@@ -112,7 +119,6 @@ async function checkPack(path) {
 		"spawn_egg_bat", "spawn_egg_villager", "spawn_egg_husk",
 		"spawn_egg_stray", "spawn_egg_drowned", "spawn_egg_cave_spider",
 		"spawn_egg_mooshroom", "spawn_egg_glow_squid", "spawn_egg_zombie_villager",
-		"fish", "cooked_fish", "salmon", "cooked_salmon", "pufferfish", "clownfish",
 		"spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish",
 	])];
 	const art = [...packArtDimensions.keys()];

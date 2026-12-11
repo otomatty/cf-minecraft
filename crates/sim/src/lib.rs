@@ -202,9 +202,9 @@ struct Client {
     dig: Option<Dig>,
     visible_entities: BTreeMap<u32, ([f64; 3], u8)>,
     visible_mobs: BTreeMap<u32, ([f64; 3], f32)>,
-    visible_bobbers: BTreeMap<u32, [f64; 3]>,
     visible_eggs: BTreeMap<u32, [f64; 3]>,
     egg_cooldown: u8,
+    visible_bobbers: BTreeMap<u32, ([f64; 3], bool)>,
     visible_arrows: BTreeMap<u32, arrow::ArrowMotion>,
     /// Connection ids this client has been told about, with the last sent feet and look.
     visible_players: BTreeMap<u32, ([f64; 3], f32, f32)>,
@@ -954,8 +954,8 @@ impl Server {
                 visible_mobs: BTreeMap::new(),
                 visible_arrows: BTreeMap::new(),
                 visible_eggs: BTreeMap::new(),
-                visible_bobbers: BTreeMap::new(),
                 egg_cooldown: 0,
+                visible_bobbers: BTreeMap::new(),
                 visible_players: BTreeMap::new(),
                 synced_armor: inventory
                     .armor()
@@ -1268,7 +1268,7 @@ impl Server {
         }
     }
     pub fn disconnect(&mut self, id: u32) {
-        self.remove_bobber(id);
+        self.bobbers.remove(&id);
         self.return_crafting(id);
         self.abort_dig(id);
         if let Some(client) = self.clients.remove(&id).filter(|client| client.joined) {
@@ -1426,7 +1426,7 @@ impl Server {
         self.tick_mobs();
         self.tick_eggs();
         self.tick_health();
-        self.tick_bobbers();
+        self.tick_fishing();
         self.tick_screens();
         self.flush_digs();
         if self.game_time % TIME_UPDATE_INTERVAL == 0 {
@@ -1462,7 +1462,7 @@ impl Server {
         self.sync_players();
         self.sync_arrows();
         self.sync_eggs();
-        self.sync_bobbers();
+        self.sync_fishing();
         let changed: Vec<_> = self
             .clients
             .iter()
@@ -1515,9 +1515,6 @@ impl Server {
         );
         if before != after {
             self.abort_dig(id);
-            if fishing::is_rod(before.1) && (before.0 != after.0 || !fishing::is_rod(after.1)) {
-                self.remove_bobber(id);
-            }
         }
         {
             let client = self.clients.get_mut(&id).unwrap();
@@ -1526,6 +1523,7 @@ impl Server {
                 client.health.bow = None;
             }
         }
+        self.check_fishing_owner(id);
         self.flush_pending_wakes();
     }
 
@@ -2300,16 +2298,6 @@ impl Server {
     }
 
     fn wear_held_item(&mut self, id: u32) {
-        let item = self.clients[&id]
-            .inventory
-            .selected_stack()
-            .map(|stack| stack.item);
-        if !fishing::is_rod(item) {
-            self.damage_held_item(id);
-        }
-    }
-
-    fn damage_held_item(&mut self, id: u32) {
         if self.game_mode != GameMode::Survival {
             return;
         }
@@ -3013,6 +3001,8 @@ impl Server {
                 .retain(|_, arrow| waiting_for_save.binary_search(&arrow.chunk()).is_err());
             self.eggs
                 .retain(|_, egg| waiting_for_save.binary_search(&egg.chunk()).is_err());
+            self.bobbers
+                .retain(|_, bobber| waiting_for_save.binary_search(&bobber.chunk()).is_err());
         }
         self.unload_chunks(&removed);
     }
@@ -3034,6 +3024,7 @@ impl Server {
             self.mobs.retain(|_, mob| mob.chunk() != (cx, cz));
             self.arrows.retain(|_, arrow| arrow.chunk() != (cx, cz));
             self.eggs.retain(|_, egg| egg.chunk() != (cx, cz));
+            self.bobbers.retain(|_, bobber| bobber.chunk() != (cx, cz));
         }
     }
 
@@ -3453,7 +3444,7 @@ impl Server {
         self.hash_workplaces(&mut h);
         self.hash_arrows(&mut h);
         self.hash_eggs(&mut h);
-        self.hash_bobbers(&mut h);
+        self.hash_fishing(&mut h);
         self.world.hash_into(&mut h);
         self.maps.hash_into(&mut h);
         h.finish()

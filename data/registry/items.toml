@@ -2632,66 +2632,178 @@ texture = "spawn_egg_zombie_villager"
 spawn = "zombie_villager"
 
 [[items]]
-name = "raw_cod"
+name = "raw_iron"
 id = 705
-texture = "fish"
+texture = "raw_iron"
+
+[[items]]
+name = "raw_copper"
+id = 706
+texture = "raw_copper"
+
+[[items]]
+name = "raw_gold"
+id = 707
+texture = "raw_gold"
+
+[[items]]
+name = "iron_nugget"
+id = 708
+texture = "iron_nugget"
+
+[[items]]
+name = "copper_nugget"
+id = 709
+texture = "copper_nugget"
+
+[[items]]
+name = "gold_nugget"
+id = 710
+texture = "gold_nugget"
+
+[[items]]
+name = "charcoal"
+id = 711
+texture = "charcoal"
+fuel = 1600
+
+[[items]]
+name = "flint"
+id = 712
+texture = "flint"
+
+[[items]]
+name = "clay_ball"
+id = 713
+texture = "clay_ball"
+
+[[items]]
+name = "brick"
+id = 714
+texture = "brick"
+
+[[items]]
+name = "paper"
+id = 715
+texture = "paper"
+
+[[items]]
+name = "book"
+id = 716
+texture = "book"
+
+[[items]]
+name = "bowl"
+id = 717
+texture = "bowl"
+
+[[items]]
+name = "cookie"
+id = 718
+texture = "cookie"
+food = 2
+
+[[items]]
+name = "mushroom_stew"
+id = 719
+texture = "mushroom_stew"
+food = 6
+max_stack = 1
+remainder = "bowl"
+
+[[items]]
+name = "beetroot_soup"
+id = 720
+texture = "beetroot_soup"
+food = 6
+max_stack = 1
+remainder = "bowl"
+
+[[items]]
+name = "golden_apple"
+id = 721
+texture = "golden_apple"
+food = 4
+food_healing = 4
+
+[[items]]
+name = "golden_carrot"
+id = 722
+texture = "golden_carrot"
+food = 6
+
+[[items]]
+name = "raw_iron_block"
+id = 723
+block = "raw_iron_block"
+
+[[items]]
+name = "raw_copper_block"
+id = 724
+block = "raw_copper_block"
+
+[[items]]
+name = "raw_gold_block"
+id = 725
+block = "raw_gold_block"
+
+[[items]]
+name = "fishing_rod"
+id = 726
+texture = "fishing_rod"
+max_stack = 1
+durability = 64
+
+[[items]]
+name = "cod"
+id = 727
+texture = "cod"
 food = 2
 
 [[items]]
 name = "cooked_cod"
-id = 706
-texture = "cooked_fish"
+id = 728
+texture = "cooked_cod"
 food = 5
 
 [[items]]
-name = "raw_salmon"
-id = 707
+name = "salmon"
+id = 729
 texture = "salmon"
 food = 2
 
 [[items]]
 name = "cooked_salmon"
-id = 708
+id = 730
 texture = "cooked_salmon"
 food = 6
 
 [[items]]
+name = "tropical_fish"
+id = 731
+texture = "tropical_fish"
+food = 1
+
+[[items]]
 name = "pufferfish"
-id = 709
+id = 732
 texture = "pufferfish"
 food = 1
 
 [[items]]
-name = "tropical_fish"
-id = 710
-texture = "clownfish"
-food = 1
-
-[[items]]
 name = "cod_spawn_egg"
-id = 711
-max_stack = 64
+id = 733
 texture = "spawn_egg_cod"
 spawn = "cod"
 
 [[items]]
 name = "salmon_spawn_egg"
-id = 712
-max_stack = 64
+id = 734
 texture = "spawn_egg_salmon"
 spawn = "salmon"
 
 [[items]]
 name = "pufferfish_spawn_egg"
-id = 713
-max_stack = 64
+id = 735
 texture = "spawn_egg_pufferfish"
 spawn = "pufferfish"
-
-[[items]]
-name = "fishing_rod"
-id = 714
-texture = "fishing_rod"
-max_stack = 1
-durability = 64
-fuel = 300

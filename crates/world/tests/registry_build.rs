@@ -889,6 +889,33 @@ fn loot_requires_known_mobs_blocks_and_items_and_an_ordered_range() {
 }
 
 #[test]
+fn food_remainder_requires_a_known_item_food_and_a_single_item_stack() {
+    let items = include_str!("../../../data/registry/items.toml");
+    for (from, to, reason) in [
+        (
+            "remainder = \"bowl\"",
+            "remainder = \"unknown_container\"",
+            "unknown remainder item unknown_container",
+        ),
+        (
+            "food = 6\nmax_stack = 1\nremainder",
+            "max_stack = 1\nremainder",
+            "remainder requires food",
+        ),
+        (
+            "max_stack = 1\nremainder",
+            "max_stack = 2\nremainder",
+            "remainder requires max_stack = 1",
+        ),
+    ] {
+        assert!(items.contains(from));
+        let error =
+            generate_items_fixture(BLOCKS, BIOMES, &items.replacen(from, to, 1)).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn durability_requires_a_single_item_stack_and_a_nonzero_u16() {
     let items = include_str!("../../../data/registry/items.toml");
     let error = generate_items_fixture(

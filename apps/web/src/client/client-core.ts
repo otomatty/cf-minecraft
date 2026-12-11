@@ -1,4 +1,4 @@
-import type { TextureLayout } from "./textures.ts";
+import { bowPullingTextures, castRodTexture, fishingHookTexture, type TextureLayout } from "./textures.ts";
 import type { BlockStateInfo } from "./placement.ts";
 import type { LayerCounts } from "./mesh-layers.ts";
 import type { LightMutation } from "./light-pool.ts";
@@ -25,7 +25,6 @@ export interface TradeOffers {
 export interface ItemEntity extends InventorySlot { id: number; position: [number, number, number]; previous: [number, number, number] }
 export type MobKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
 export type WoolColor = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
-export interface BobberEntity extends EggEntity { owner: number; local: boolean }
 export interface EggEntity { id: number; position: [number, number, number]; previous: [number, number, number] }
 export interface ArrowEntity { id: number; position: [number, number, number]; previous: [number, number, number]; velocity: [number, number, number]; fresh: boolean }
 export interface MobEntity { id: number; kind: MobKind; position: [number, number, number]; previous: [number, number, number]; yaw: number; hurt: number; fuse: number; burning: boolean; woolColor: WoolColor; sheared: boolean; profession: number; villagerBiome: number; baby: boolean }
@@ -152,7 +151,7 @@ export interface ClientExports {
 }
 
 /** Server-to-client packet ids (crates/protocol). */
-export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36, MobHearts: 37, MapData: 38, Dye: 39, BobberSpawn: 40, FishingSound: 41 } as const;
+export const S2C = { Welcome: 0, ChunkData: 1, UnloadChunk: 2, BlockUpdate: 3, TimeUpdate: 4, PlayerCorrect: 5, Inventory: 6, EntitySpawn: 7, EntityMove: 8, EntityCount: 9, EntityRemove: 10, DigProgress: 11, PlayerStatus: 12, MobSpawn: 13, MobMove: 14, MobHurt: 15, ArrowSpawn: 16, ArrowMove: 17, MobFuse: 18, Chat: 19, PlayerKnockback: 20, MobBurning: 21, Explosion: 22, PlayerSpawn: 23, PlayerMove: 24, PlayerRemove: 25, ToolBreak: 26, SheepAppearance: 27, Shear: 28, EggSpawn: 29, EggSound: 30, Sleeping: 31, Weather: 32, PlayerArmor: 33, CartographyMap: 34, VillagerAppearance: 35, TradeOffers: 36, MobHearts: 37, MapData: 38, Dye: 39, FishingSpawn: 40, FishingMove: 41, FishingSplash: 42 } as const;
 
 export const CLIENT_ABI_VERSION = 1;
 export const WORDS_PER_QUAD = 8;
@@ -199,6 +198,12 @@ export const FACE_NORMALS: ReadonlyArray<readonly [number, number, number]> = [
 	[-1, 0, 0],
 	[1, 0, 0],
 ];
+
+export interface FishingEntity extends EggEntity {
+	owner: number;
+	own: boolean;
+	biting: boolean;
+}
 
 export class ClientCore {
 	get entities(): ItemEntity[] {
@@ -286,6 +291,21 @@ export class ClientCore {
 		return result;
 	}
 
+	get bobbers(): FishingEntity[] {
+		const bytes = this.out(this.x.client_bobbers());
+		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+		const result: FishingEntity[] = [];
+		for (let offset = 0; offset < bytes.length; offset += 58) {
+			result.push({
+				id: view.getUint32(offset), owner: view.getUint32(offset + 4),
+				own: view.getUint8(offset + 8) !== 0, biting: view.getUint8(offset + 9) !== 0,
+				position: [view.getFloat64(offset + 10), view.getFloat64(offset + 18), view.getFloat64(offset + 26)],
+				previous: [view.getFloat64(offset + 34), view.getFloat64(offset + 42), view.getFloat64(offset + 50)],
+			});
+		}
+		return result;
+	}
+
 	get eggs(): EggEntity[] {
 		const bytes = this.out(this.x.client_eggs());
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -295,25 +315,6 @@ export class ClientCore {
 				id: view.getUint32(offset),
 				position: [view.getFloat64(offset + 4), view.getFloat64(offset + 12), view.getFloat64(offset + 20)],
 				previous: [view.getFloat64(offset + 28), view.getFloat64(offset + 36), view.getFloat64(offset + 44)],
-			});
-		}
-		return result;
-	}
-
-	get bobbers(): BobberEntity[] {
-		const bytes = this.out(this.x.client_bobbers());
-		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		const result: BobberEntity[] = [];
-		const vector = (offset: number): [number, number, number] => [
-			view.getFloat64(offset), view.getFloat64(offset + 8), view.getFloat64(offset + 16),
-		];
-		for (let offset = 0; offset < bytes.length; offset += 57) {
-			result.push({
-				id: view.getUint32(offset),
-				owner: view.getUint32(offset + 4),
-				local: view.getUint8(offset + 8) === 1,
-				position: vector(offset + 9),
-				previous: vector(offset + 33),
 			});
 		}
 		return result;
@@ -736,6 +737,10 @@ export class ClientCore {
 
 export function gameTextureLayout(core: ClientCore): TextureLayout {
 	const names = core.textureNames();
+	// Keep the existing draw frames ahead of the newly registered fishing items.
+	const fishing = names.indexOf("fishing_rod");
+	const added = fishing < 0 ? [] : names.splice(fishing);
 	if (!names.includes("bow")) names.push("bow");
+	names.push(...bowPullingTextures, ...added, castRodTexture, fishingHookTexture);
 	return { names, spriteStart: core.spriteStart() };
 }

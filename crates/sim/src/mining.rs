@@ -83,6 +83,12 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
                     items::by_name("dirt")
                 );
             }
+            blocks::CLAY => {
+                assert_eq!(s.entities.len(), 1);
+                let drop = s.entities.values().next().unwrap();
+                assert_eq!(Some(drop.item), items::by_name("clay_ball"));
+                assert_eq!(drop.count, 4);
+            }
             blocks::RED_MUSHROOM_BLOCK | blocks::BROWN_MUSHROOM_BLOCK => {
                 let mut same_roll = Server::new(s.seed, Generator::Flat);
                 same_roll.game_time = started + i64::from(ticks);
@@ -1162,13 +1168,13 @@ fn survival_tools_use_exact_duration_and_gate_drops() {
             blocks::GOLD_ORE,
             Some("copper_pickaxe"),
             18,
-            Some("gold_ore"),
+            Some("raw_gold"),
         ),
         (
             blocks::IRON_ORE,
             Some("golden_pickaxe"),
             10,
-            Some("iron_ore"),
+            Some("raw_iron"),
         ),
         (blocks::DIAMOND_ORE, Some("stone_pickaxe"), 50, None),
         (blocks::DIAMOND_ORE, Some("copper_pickaxe"), 40, None),
@@ -1484,13 +1490,13 @@ fn last_use_finishes_mining_or_tilling_and_sends_break_and_empty_slot() {
 
 #[test]
 fn deepslate_ores_match_stone_ore_tiers_and_drops() {
-    for (stone_name, same_drop) in [
-        ("coal_ore", true),
-        ("copper_ore", false),
-        ("iron_ore", false),
-        ("gold_ore", false),
-        ("diamond_ore", true),
-        ("emerald_ore", true),
+    for (stone_name, drop) in [
+        ("coal_ore", "coal"),
+        ("copper_ore", "raw_copper"),
+        ("iron_ore", "raw_iron"),
+        ("gold_ore", "raw_gold"),
+        ("diamond_ore", "diamond"),
+        ("emerald_ore", "emerald"),
     ] {
         let stone = blocks::parse_state(stone_name).unwrap();
         let deep = blocks::parse_state(&format!("deepslate_{stone_name}")).unwrap();
@@ -1502,14 +1508,9 @@ fn deepslate_ores_match_stone_ore_tiers_and_drops() {
             u32::from(deep_info.dig_ticks.unwrap()) * 2,
             u32::from(stone_info.dig_ticks.unwrap()) * 3
         );
-        let stone_drop = items::mining_drop(stone).unwrap();
-        let deep_drop = items::mining_drop(deep).unwrap();
-        if same_drop {
-            assert_eq!(stone_drop, deep_drop);
-        } else {
-            assert_eq!(items::info(deep_drop).unwrap().block, Some(deep));
-            assert_ne!(stone_drop, deep_drop);
-        }
+        let drop = items::by_name(drop).unwrap();
+        assert_eq!(items::mining_drop(stone), Some(drop));
+        assert_eq!(items::mining_drop(deep), Some(drop));
         for tool in [
             None,
             Some("wooden_pickaxe"),
@@ -1545,11 +1546,21 @@ fn deepslate_ores_match_stone_ore_tiers_and_drops() {
         ),
         ("deepslate", None, None),
         ("deepslate_coal_ore", Some("wooden_pickaxe"), Some("coal")),
+        ("copper_ore", Some("wooden_pickaxe"), None),
+        ("copper_ore", Some("stone_pickaxe"), Some("raw_copper")),
+        ("deepslate_copper_ore", Some("wooden_pickaxe"), None),
+        (
+            "deepslate_copper_ore",
+            Some("stone_pickaxe"),
+            Some("raw_copper"),
+        ),
+        ("iron_ore", Some("wooden_pickaxe"), None),
+        ("iron_ore", Some("stone_pickaxe"), Some("raw_iron")),
         ("deepslate_iron_ore", Some("wooden_pickaxe"), None),
         (
             "deepslate_iron_ore",
             Some("stone_pickaxe"),
-            Some("deepslate_iron_ore"),
+            Some("raw_iron"),
         ),
         (
             "deepslate_diamond_ore",
@@ -1562,10 +1573,12 @@ fn deepslate_ores_match_stone_ore_tiers_and_drops() {
             Some("emerald"),
         ),
         ("deepslate_gold_ore", Some("stone_pickaxe"), None),
+        ("gold_ore", Some("stone_pickaxe"), None),
+        ("gold_ore", Some("copper_pickaxe"), Some("raw_gold")),
         (
             "deepslate_gold_ore",
             Some("copper_pickaxe"),
-            Some("deepslate_gold_ore"),
+            Some("raw_gold"),
         ),
     ] {
         let block = blocks::parse_state(block_name).unwrap();
@@ -1587,8 +1600,14 @@ fn deepslate_ores_match_stone_ore_tiers_and_drops() {
         }
         assert_eq!(s.get_block(x, y, z), Some(blocks::AIR), "{block_name}");
         assert_eq!(
-            s.entities.values().next().map(|entity| entity.item),
-            drop.and_then(items::by_name),
+            s.entities
+                .values()
+                .map(|entity| (entity.item, entity.count))
+                .collect::<Vec<_>>(),
+            drop.and_then(items::by_name)
+                .map(|item| (item, 1))
+                .into_iter()
+                .collect::<Vec<_>>(),
             "{block_name} {tool:?}"
         );
     }

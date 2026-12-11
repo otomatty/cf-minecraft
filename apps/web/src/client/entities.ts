@@ -1,6 +1,6 @@
 import { blockItemTint, type BlockItemTint } from "./block-tints.ts";
 import type { ItemInfo, MobKind, PlayerSkin, RayHit, WoolColor } from "./client-core.ts";
-import { boxInFrustum } from "./math.ts";
+import { boxInFrustum, forward, right } from "./math.ts";
 import type { BlockStateInfo } from "./placement.ts";
 
 import { armorSkins, armorSkinSize, babyVillagerBiomeAssets, entityPoses, fishHitboxes, fishNames, fleeceColors, isFishKind, mobNames, playerArmorCubes, sheepPixels, skeletonBow, spiderPixels, variantMobBases, villagerBiomeAssets, villagerProfessionAssets, type ArmorSkin, type EntityName } from "./mobs/catalog.ts";
@@ -130,6 +130,52 @@ export interface RenderSprite {
 	tint?: readonly number[];
 }
 
+export interface RenderFishing {
+	position: Vec3;
+	tip?: Vec3;
+	texture: number;
+	biting: boolean;
+	light: RenderItem["light"];
+}
+
+export function fishingRodTip(origin: Vec3, yaw: number, pitch: number, own: boolean): Vec3 {
+	const [rx, , rz] = right(yaw);
+	const [fx, fy, fz] = forward(yaw, own ? pitch : 0);
+	const reach = own ? 0.72 : 0.16;
+	return [origin[0] + rx * 0.34 + fx * reach,
+		origin[1] + (own ? -0.24 : 0.95) + fy * reach,
+		origin[2] + rz * 0.34 + fz * reach];
+}
+
+export function fishingSprites(bobber: RenderFishing, eye: Vec3, side: Vec3, up: Vec3): RenderSprite[] {
+	const { position, tip, texture, biting, light } = bobber;
+	const center: Vec3 = [position[0] - eye[0], position[1] - eye[1] - (biting ? 0.13 : 0), position[2] - eye[2]];
+	const halfSize = 0.125;
+	const corners: Vec3[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [
+		center[0] + halfSize * (x * side[0] + y * up[0]),
+		center[1] + halfSize * (x * side[1] + y * up[1]),
+		center[2] + halfSize * (x * side[2] + y * up[2]),
+	]);
+	const sprites = [{ corners, texture, light }];
+	if (!tip) return sprites;
+
+	const start: Vec3 = [tip[0] - eye[0], tip[1] - eye[1], tip[2] - eye[2]];
+	const [dx, dy, dz] = center.map((value, axis) => value - start[axis]);
+	// Cross the line with the view ray to keep the narrow quad facing the viewer.
+	const [x, y, z] = start;
+	const across: Vec3 = [dy * z - dz * y, dz * x - dx * z, dx * y - dy * x];
+	const width = Math.hypot(...across);
+	if (width < 1e-6) return sprites;
+	const edge = (point: Vec3, sign: number): Vec3 => {
+		const offset = sign * 0.008 / width;
+		return [point[0] + offset * across[0], point[1] + offset * across[1], point[2] + offset * across[2]];
+	};
+	return [...sprites, {
+		corners: [edge(start, -1), edge(center, -1), edge(center, 1), edge(start, 1)],
+		texture, light, shade: -1,
+	}];
+}
+
 export const MAX_RENDER_ITEMS = 1024;
 export const ITEM_VERTEX_FLOATS = 10;
 
@@ -140,9 +186,9 @@ export function dropBlockFaces(item: ItemInfo, registry: readonly BlockStateInfo
 	return faces.map(name => ({ name, texture: textureNames.indexOf(name) }));
 }
 
-/** Keep vertex uploads within the item buffer capacity, preserving input order. */
-export function limitRenderItems(items: readonly RenderItem[]): readonly RenderItem[] {
-	return items.slice(0, MAX_RENDER_ITEMS);
+/** Preserve input order while leaving room for priority sprites. */
+export function limitRenderItems(items: readonly RenderItem[], reservedSprites = 0): readonly RenderItem[] {
+	return items.slice(0, Math.max(0, MAX_RENDER_ITEMS - reservedSprites));
 }
 
 const corners = [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]];
@@ -220,11 +266,6 @@ interface RenderPose {
 	light: readonly [number, number];
 	uv?: readonly [number, number, number, number];
 	tint?: readonly number[];
-}
-
-export interface RenderBobber extends RenderPose {
-	bobber: true;
-	lineStart?: Vec3;
 }
 
 export interface RenderMob extends RenderPose {
@@ -396,23 +437,6 @@ function classicPlayerAsset(asset: MobAsset): MobAsset {
 		: bone) };
 }
 
-function fallbackBobber(): MobAsset {
-	const pixels = new Uint8Array(16 * 16 * 4);
-	for (let i = 0; i < pixels.length; i += 4) {
-		const tone = i < pixels.length / 2 ? 255 : 48;
-		pixels.set([255, tone, tone, 255], i);
-	}
-	const top = { uv: [0, 0], uv_size: [16, 8] } as const;
-	const bottom = { uv: [0, 8], uv_size: [16, 8] } as const;
-	return {
-		texture: { width: 16, height: 16, pixels }, uvWidth: 16, uvHeight: 16,
-		bones: [{ name: "body", pivot: [0, 0, 0], cubes: [{
-			origin: [-2, -2, -2], size: [4, 4, 4],
-			uv: { north: fullUv, south: fullUv, east: fullUv, west: fullUv, up: top, down: bottom },
-		}] }],
-	};
-}
-
 export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new Map(), art?: ReadonlyMap<string, Uint8Array>) {
 	const [armorWidth, armorHeight] = armorSkinSize;
 	const availableArmor = armorSkins.flatMap(path => {
@@ -498,9 +522,7 @@ export function prepareEntityModels(assets: ReadonlyMap<string, MobAsset> = new 
 		armorLayers.set(path, skins.length);
 		skins.push({ width: armorWidth, height: armorHeight, pixels });
 	}
-	const bobber = compile("fishing_hook", { width: 0.4, height: 0.6 }, "fishing_hook",
-		assets.get("fishing_hook") ?? fallbackBobber());
-	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy, bobber,
+	return { width, height, skins, armorLayers, mobs, player, slimPlayer, customClassic, customSlim, customSlimLegacy,
 		shearedSheep, lamb, babyVillager, babyVillagerBiomes, villagerBiomes, villagerProfessions };
 }
 
@@ -515,11 +537,10 @@ export function selectPlayerSkin(models: ReturnType<typeof prepareEntityModels>,
 }
 
 export function mobVertices(models: ReturnType<typeof prepareEntityModels>,
-	mobs: readonly (RenderMob | RenderPlayer | RenderBobber)[], camera: readonly number[], timeMs: number,
+	mobs: readonly (RenderMob | RenderPlayer)[], camera: readonly number[], timeMs: number,
 	sprites?: { output: RenderSprite[]; textures: ReadonlyMap<string, number> },
 	playerSkins?: ReadonlyMap<number, ReturnType<typeof selectPlayerSkin>>, armorVertices?: number[]): Float32Array {
 	const draws = mobs.map(mob => {
-		if ("bobber" in mob) return { model: models.bobber, layer: models.bobber.layer, overlays: [] };
 		if (!("kind" in mob)) return { ...(playerSkins?.get(mob.id) ?? selectPlayerSkin(models, mob.skin)), overlays: [] };
 		if (mob.kind === 10 && mob.baby) {
 			const model = models.babyVillager;

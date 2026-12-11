@@ -19,8 +19,8 @@ export const variantMobBases = {
 	husk: "zombie", stray: "skeleton", drowned: "zombie", cave_spider: "spider", mooshroom: "cow",
 	glow_squid: "squid", zombie_villager: "zombie",
 } as const satisfies Partial<Record<typeof mobNames[number], typeof mobNames[number]>>;
-export const entityNames = [...mobNames, "player", "fishing_hook"] as const;
-export type EntityName = typeof entityNames[number];
+export const entityNames = [...mobNames, "player"] as const;
+export type EntityName = typeof mobNames[number] | "player";
 // IDs match the protocol's VillagerProfession and VillagerBiome.
 export const villagerProfessions = ["unemployed", "armorer", "weaponsmith", "toolsmith", "butcher",
 	"cartographer", "fletcher", "librarian", "stonemason", "leatherworker", "fisherman", "shepherd", "farmer", "cleric"] as const;
@@ -115,7 +115,6 @@ const basePoses = {
 	cod: { walkPitch: {} },
 	salmon: { walkPitch: {} },
 	pufferfish: { walkPitch: {} },
-	fishing_hook: { walkPitch: {}, feetY: 0 },
 	player: { walkPitch: humanoidWalk(25, 20) },
 } satisfies Record<Exclude<EntityName, keyof typeof variantMobBases>, Pose>;
 
