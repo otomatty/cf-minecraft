@@ -1678,6 +1678,10 @@ impl Server {
                 client.inventory_dirty = true;
                 let furnace_kind = target.and_then(FurnaceKind::for_block);
                 let job_site = target.and_then(JobSite::for_block);
+                let held_tool = held.and_then(|item| item.tool).map(|tool| tool.kind);
+                let stripped_log = target
+                    .filter(|_| held_tool == Some(items::ToolKind::Axe))
+                    .and_then(blocks::stripped_log);
                 match target {
                     Some(state) if is_storage_container(state) => {
                         self.chests.entry(pos).or_default();
@@ -1710,12 +1714,14 @@ impl Server {
                         client.inventory.screen = inventory::Screen::CraftingTable { pos };
                     }
                     Some(blocks::GRASS_BLOCK | blocks::DIRT)
-                        if held
-                            .and_then(|item| item.tool)
-                            .is_some_and(|tool| tool.kind == items::ToolKind::Hoe)
+                        if held_tool == Some(items::ToolKind::Hoe)
                             && self.world.get_block(x, y + 1, z) == Some(blocks::AIR) =>
                     {
                         self.change_block_naturally(pos, blocks::FARMLAND);
+                        self.wear_held_item(id);
+                    }
+                    _ if let Some(state) = stripped_log => {
+                        self.change_block_naturally(pos, state);
                         self.wear_held_item(id);
                     }
                     Some(state) if held.is_some_and(|item| item.name == "bone_meal") => {

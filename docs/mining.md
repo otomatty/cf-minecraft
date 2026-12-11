@@ -12,7 +12,7 @@
 | oak_planks | 40 |
 | bedrock | 壊せない |
 | sand | 12 |
-| oak_log | 40 |
+| 原木と皮をはいだ原木（各 9 種） | 40 |
 | bricks | 70 |
 | lamp_block | 10 |
 | glass | 8 |
@@ -59,6 +59,13 @@
 | smooth_stone | 80 |
 | coal_block, copper_block, iron_block, gold_block | 100 |
 | diamond_block | 120 |
+| 深層岩・凝灰岩の加工品、プリズマリン 3 種 | 70 |
+| packed_mud | 30 |
+| mud_bricks、彩釉テラコッタ 16 色 | 60 |
+| 砂岩・赤い砂岩の加工品、クォーツ 5 種 | 50 |
+| cut_copper, chiseled_copper, emerald_block | 100 |
+| bone_block | 40 |
+| glowstone, sea_lantern, hay_block | 10 |
 | crafting_table | 40 |
 | furnace | 70 |
 | placed_oak_leaves | 6 |
@@ -143,7 +150,11 @@ Survival の左ボタンは押している状態を毎フレーム調べ、Creat
 | packed_ice, blue_ice | pickaxe | 0 |
 | 各色の coral_block | pickaxe | 0 |
 | red_sandstone, calcite, tuff | pickaxe | 1 |
-| oak_log, oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
+| 深層岩・凝灰岩・砂岩・赤い砂岩の加工品、クォーツ 5 種、プリズマリン 3 種、彩釉テラコッタ 16 色、mud_bricks、bone_block | pickaxe | 1 |
+| cut_copper, chiseled_copper, emerald_block | pickaxe | 2 |
+| packed_mud | pickaxe | 0 |
+| glowstone, sea_lantern, hay_block | なし | 0 |
+| 原木と皮をはいだ原木（各 9 種）、oak_planks, oak_slab, oak_stairs, oak_fence, crafting_table | axe | 0 |
 | red_mushroom_block, brown_mushroom_block, mushroom_stem | axe | 0 |
 | dirt, coarse_dirt, grass_block, sand, gravel, snow_block, farmland | shovel | 0 |
 | podzol, red_sand, mud, clay, moss_block, mycelium | shovel | 0 |
@@ -180,6 +191,12 @@ DigStart 処理時に選択中のアイテムで時間とドロップ可否を�
 鍾乳石の先端は、`direction=down` なら真上が遮蔽するブロックか同じ down のときだけ残り、`direction=up` なら真下が遮蔽するブロックか同じ up のときだけ残る。苔の床は真下が遮蔽するブロックのときだけ残る。洞窟のつるは、真上が遮蔽するブロックか胴（`part=body`）のときだけ残る。支えが消えると、連なった先端やつるも順に壊れる。苔の床と鍾乳石の先端は自分を落とし、洞窟のつるは落とさない。
 
 アイコンは16×16の透明背景に柄と種類別の頭をコード生成し、段階で頭の色を変える。ブロック以外のドロップは両面の平たい板で描き、透明画素を破棄し、縦軸まわりに回転する。
+
+## 斧で原木の皮をはぐ
+
+木・石・銅・鉄・金・ダイヤモンドの斧を持ち、手が届く範囲で原木を右クリックすると、その場で同じ木の `stripped_<wood>_log` に変わる。対象はオーク、トウヒ、シラカバ、ジャングル、アカシア、ダークオーク、サクラ、マングローブ、ペールオーク。真上がふさがっていても使える。作業台などの画面を閉じているときに使える。
+
+皮をはぐと、その原木を掘っているプレイヤー全員（斧を使った本人を含む）の採掘を中断する。別のブロックの採掘は続く。木の設置音が鳴り、落とし物は出ない。サバイバルでは斧の耐久値を 1 消費し、クリエイティブでは消費しない。皮をはいだ原木も葉を支え、地図では木の色になる。
 
 ## かまど追加時のドロップ更新
 

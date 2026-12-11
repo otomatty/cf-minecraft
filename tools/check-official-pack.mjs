@@ -75,6 +75,17 @@ async function checkPack(path) {
 		"smooth_stone", "andesite", "polished_andesite", "diorite", "polished_diorite",
 		"granite", "polished_granite", "cobblestone_mossy",
 		"coal_block", "copper_block", "iron_block", "gold_block", "diamond_block",
+		"polished_deepslate", "deepslate_bricks", "deepslate_tiles", "cracked_deepslate_bricks",
+		"cracked_deepslate_tiles", "chiseled_deepslate",
+		"polished_tuff", "tuff_bricks", "chiseled_tuff", "chiseled_tuff_top",
+		"chiseled_tuff_bricks", "chiseled_tuff_bricks_top", "packed_mud", "mud_bricks",
+		"cut_sandstone", "chiseled_sandstone", "cut_red_sandstone", "chiseled_red_sandstone",
+		"quartz_block_side", "quartz_block_top", "quartz_block_bottom", "quartz_bricks",
+		"quartz_pillar_side", "quartz_pillar_top", "chiseled_quartz_block_side",
+		"chiseled_quartz_block_top", "smooth_quartz",
+		"prismarine", "prismarine_bricks", "dark_prismarine", "glowstone", "sea_lantern",
+		"cut_copper", "chiseled_copper", "emerald_block", "bone_block_side", "bone_block_top",
+		"hayblock_side", "hayblock_top",
 		"hardened_clay",
 		"dirt_podzol_top", "dirt_podzol_side", "red_sand",
 		"redsandstone_top", "redsandstone_side", "redsandstone_bottom",
@@ -90,8 +101,11 @@ async function checkPack(path) {
 		"tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
 		...colors.flatMap(color => ["dye", "stained_glass", "terracotta", "concrete", "concrete_powder"]
 			.map(material => `${color}_${material}`)),
+		...colors.map(color => (color === "light_gray" ? "silver" : color) + "_glazed_terracotta"),
 		...colors.filter(color => !["white", "gray", "brown", "black"].includes(color))
 			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
+		...["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]
+			.flatMap(wood => [`stripped_${wood}_log_side`, `stripped_${wood}_log_top`]),
 	])];
 	const art = [...packArtDimensions.keys()];
 	const visuals = [...entityNames, ...babyVillagerAssets, "sheep/baby", ...effectNames];

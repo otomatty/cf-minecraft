@@ -149,6 +149,21 @@ pub fn is_oak_leaves(state: BlockState) -> bool {
     matches!(state, OAK_LEAVES | PLACED_OAK_LEAVES)
 }
 
+pub fn stripped_log(state: BlockState) -> Option<BlockState> {
+    match state {
+        OAK_LOG => Some(STRIPPED_OAK_LOG),
+        SPRUCE_LOG => Some(STRIPPED_SPRUCE_LOG),
+        BIRCH_LOG => Some(STRIPPED_BIRCH_LOG),
+        JUNGLE_LOG => Some(STRIPPED_JUNGLE_LOG),
+        ACACIA_LOG => Some(STRIPPED_ACACIA_LOG),
+        DARK_OAK_LOG => Some(STRIPPED_DARK_OAK_LOG),
+        CHERRY_LOG => Some(STRIPPED_CHERRY_LOG),
+        MANGROVE_LOG => Some(STRIPPED_MANGROVE_LOG),
+        PALE_OAK_LOG => Some(STRIPPED_PALE_OAK_LOG),
+        _ => None,
+    }
+}
+
 pub fn is_leaves(state: BlockState) -> bool {
     backed_leaf_texture(state).is_some()
 }
@@ -1008,7 +1023,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 612));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 668));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -1046,7 +1061,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 612));
+        assert_eq!((BED, COUNT), (86, 668));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

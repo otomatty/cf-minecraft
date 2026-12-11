@@ -389,21 +389,35 @@ fn color(name: &str) -> u8 {
         }
         _ if name.ends_with("_leaves") => 2,
         "water" | "flowing_water" => 3,
-        "sand" | "sandstone" => 4,
+        "sand" | "sandstone" | "cut_sandstone" | "chiseled_sandstone" | "hay_block"
+        | "glowstone" => 4,
         "furnace" | "blast_furnace" | "smoker" => 5,
-        "dirt" | "coarse_dirt" | "podzol" | "mud" | "farmland" | "dirt_path" => 6,
+        "dirt" | "coarse_dirt" | "podzol" | "mud" | "packed_mud" | "mud_bricks" | "farmland"
+        | "dirt_path" => 6,
         "bookshelf" | "crafting_table" | "barrel" | "grindstone" | "smithing_table"
         | "stonecutter" | "loom" | "fletching_table" | "cartography_table" | "lectern"
         | "cauldron" | "brewing_stand" | "composter" => 7,
         _ if is_wood(name) => 7,
-        "snow_block" | "calcite" => 8,
+        "snow_block"
+        | "calcite"
+        | "quartz_block"
+        | "quartz_bricks"
+        | "quartz_pillar"
+        | "chiseled_quartz_block"
+        | "smooth_quartz"
+        | "bone_block"
+        | "sea_lantern" => 8,
         "ice" | "packed_ice" => 9,
         "lava" | "flowing_lava" => 10,
         "clay" => 11,
-        "red_sand" | "red_sandstone" | "terracotta" => 12,
+        "red_sand"
+        | "red_sandstone"
+        | "cut_red_sandstone"
+        | "chiseled_red_sandstone"
+        | "terracotta" => 12,
         "obsidian" | "coal_block" | "bedrock" => 13,
-        "iron_block" | "gold_block" | "copper_block" | "diamond_block" | "anvil" | "bell"
-        | "lantern" => 14,
+        "iron_block" | "gold_block" | "copper_block" | "diamond_block" | "cut_copper"
+        | "chiseled_copper" | "emerald_block" | "anvil" | "bell" | "lantern" => 14,
         _ if name.ends_with("_mushroom") => 15,
         _ => dye_color(name).unwrap_or(5),
     }
@@ -412,6 +426,11 @@ fn color(name: &str) -> u8 {
 fn is_wood(name: &str) -> bool {
     let Some((wood, shape)) = name.rsplit_once('_') else {
         return false;
+    };
+    let wood = if shape == "log" {
+        wood.strip_prefix("stripped_").unwrap_or(wood)
+    } else {
+        wood
     };
     matches!(
         shape,
@@ -435,6 +454,7 @@ fn dye_color(name: &str) -> Option<u8> {
         "_wool",
         "_concrete",
         "_concrete_powder",
+        "_glazed_terracotta",
         "_terracotta",
         "_stained_glass",
     ]
@@ -697,12 +717,82 @@ mod tests {
             ("flowing_water", 3),
             ("lantern", 14),
             ("blast_furnace", 5),
+            ("polished_deepslate", 5),
+            ("deepslate_bricks", 5),
+            ("deepslate_tiles", 5),
+            ("cracked_deepslate_bricks", 5),
+            ("cracked_deepslate_tiles", 5),
+            ("chiseled_deepslate", 5),
+            ("polished_tuff", 5),
+            ("tuff_bricks", 5),
+            ("chiseled_tuff", 5),
+            ("chiseled_tuff_bricks", 5),
+            ("packed_mud", 6),
+            ("mud_bricks", 6),
+            ("cut_sandstone", 4),
+            ("chiseled_sandstone", 4),
+            ("cut_red_sandstone", 12),
+            ("chiseled_red_sandstone", 12),
+            ("quartz_block", 8),
+            ("quartz_bricks", 8),
+            ("quartz_pillar", 8),
+            ("chiseled_quartz_block", 8),
+            ("smooth_quartz", 8),
+            ("prismarine", 5),
+            ("prismarine_bricks", 5),
+            ("dark_prismarine", 5),
+            ("glowstone", 4),
+            ("sea_lantern", 8),
+            ("cut_copper", 14),
+            ("chiseled_copper", 14),
+            ("emerald_block", 14),
+            ("bone_block", 8),
+            ("hay_block", 4),
         ] {
             let state = blocks::registry()
                 .find(|block| block.name == name)
                 .unwrap()
                 .first;
             assert_eq!(STATE_COLORS[usize::from(state)], expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn stripped_logs_use_the_wood_color() {
+        for state in blocks::STRIPPED_OAK_LOG..=blocks::STRIPPED_PALE_OAK_LOG {
+            assert_eq!(STATE_COLORS[usize::from(state)], 7);
+        }
+    }
+
+    #[test]
+    fn glazed_terracotta_uses_each_dye_color() {
+        for (index, dye) in [
+            "white",
+            "orange",
+            "magenta",
+            "light_blue",
+            "yellow",
+            "lime",
+            "pink",
+            "gray",
+            "light_gray",
+            "cyan",
+            "purple",
+            "blue",
+            "brown",
+            "green",
+            "red",
+            "black",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let name = format!("{dye}_glazed_terracotta");
+            let state = blocks::registry()
+                .find(|block| block.name == name)
+                .unwrap()
+                .first;
+            assert_eq!(STATE_COLORS[usize::from(state)], 16 + index as u8, "{name}");
         }
     }
 

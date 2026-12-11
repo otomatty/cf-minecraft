@@ -201,11 +201,44 @@ mod tests {
 
     #[test]
     fn smelts_building_blocks_using_a_coal_block() {
-        for (input, output) in [
+        let materials = [
             ("stone", "smooth_stone"),
             ("stone_bricks", "cracked_stone_bricks"),
             ("coarse_dirt", "terracotta"),
-        ] {
+            ("deepslate_bricks", "cracked_deepslate_bricks"),
+            ("deepslate_tiles", "cracked_deepslate_tiles"),
+            ("calcite", "quartz_block"),
+            ("quartz_block", "smooth_quartz"),
+        ];
+        let glazed = [
+            "white",
+            "orange",
+            "magenta",
+            "light_blue",
+            "yellow",
+            "lime",
+            "pink",
+            "gray",
+            "light_gray",
+            "cyan",
+            "purple",
+            "blue",
+            "brown",
+            "green",
+            "red",
+            "black",
+        ]
+        .map(|color| {
+            (
+                format!("{color}_terracotta"),
+                format!("{color}_glazed_terracotta"),
+            )
+        });
+        for (input, output) in materials.into_iter().chain(
+            glazed
+                .iter()
+                .map(|(input, output)| (input.as_str(), output.as_str())),
+        ) {
             let mut f = Furnace {
                 slots: [stack(input, 1), stack("coal_block", 1), None],
                 ..Furnace::default()
@@ -215,7 +248,7 @@ mod tests {
                 assert_eq!(f.slots[2], None);
             }
             f.tick();
-            assert_eq!(f.slots, [None, None, stack(output, 1)]);
+            assert_eq!(f.slots, [None, None, stack(output, 1)], "{input}");
             assert_eq!(
                 (f.total, f.burn),
                 (12800, 12800 - u32::from(smelting::SMELT_TICKS))

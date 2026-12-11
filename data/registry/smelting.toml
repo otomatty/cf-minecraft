@@ -68,3 +68,83 @@ blast_furnace = true
 input = "deepslate_gold_ore"
 output = "gold_ingot"
 blast_furnace = true
+
+[[smelting]]
+input = "deepslate_bricks"
+output = "cracked_deepslate_bricks"
+
+[[smelting]]
+input = "deepslate_tiles"
+output = "cracked_deepslate_tiles"
+
+[[smelting]]
+input = "calcite"
+output = "quartz_block"
+
+[[smelting]]
+input = "quartz_block"
+output = "smooth_quartz"
+
+[[smelting]]
+input = "white_terracotta"
+output = "white_glazed_terracotta"
+
+[[smelting]]
+input = "orange_terracotta"
+output = "orange_glazed_terracotta"
+
+[[smelting]]
+input = "magenta_terracotta"
+output = "magenta_glazed_terracotta"
+
+[[smelting]]
+input = "light_blue_terracotta"
+output = "light_blue_glazed_terracotta"
+
+[[smelting]]
+input = "yellow_terracotta"
+output = "yellow_glazed_terracotta"
+
+[[smelting]]
+input = "lime_terracotta"
+output = "lime_glazed_terracotta"
+
+[[smelting]]
+input = "pink_terracotta"
+output = "pink_glazed_terracotta"
+
+[[smelting]]
+input = "gray_terracotta"
+output = "gray_glazed_terracotta"
+
+[[smelting]]
+input = "light_gray_terracotta"
+output = "light_gray_glazed_terracotta"
+
+[[smelting]]
+input = "cyan_terracotta"
+output = "cyan_glazed_terracotta"
+
+[[smelting]]
+input = "purple_terracotta"
+output = "purple_glazed_terracotta"
+
+[[smelting]]
+input = "blue_terracotta"
+output = "blue_glazed_terracotta"
+
+[[smelting]]
+input = "brown_terracotta"
+output = "brown_glazed_terracotta"
+
+[[smelting]]
+input = "green_terracotta"
+output = "green_glazed_terracotta"
+
+[[smelting]]
+input = "red_terracotta"
+output = "red_glazed_terracotta"
+
+[[smelting]]
+input = "black_terracotta"
+output = "black_glazed_terracotta"

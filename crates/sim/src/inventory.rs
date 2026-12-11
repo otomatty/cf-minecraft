@@ -1557,6 +1557,25 @@ mod crafting_tests {
     }
 
     #[test]
+    fn crafts_four_matching_planks_from_each_stripped_log() {
+        for wood in [
+            "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove",
+            "pale_oak",
+        ] {
+            let log = items::by_name(&format!("stripped_{wood}_log")).unwrap();
+            let planks = items::by_name(&format!("{wood}_planks")).unwrap();
+            let mut inv = Inventory {
+                crafting: [None, None, None, stack(log, 2)],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), stack(planks, 4));
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(planks, 4));
+            assert_eq!(inv.crafting, [None, None, None, stack(log, 1)]);
+        }
+    }
+
+    #[test]
     fn crafts_stone_variants_in_the_personal_grid() {
         let get = |name, count| stack(items::by_name(name).unwrap(), count);
         let one = |name| get(name, 1);
@@ -1570,6 +1589,7 @@ mod crafting_tests {
                 [one("birch_leaves"), one("stone_bricks"), None, None],
                 one("mossy_stone_bricks"),
             ),
+            ([None, one("wheat"), one("mud"), None], one("packed_mud")),
         ];
         for (first, second, output) in [
             ("cobblestone", "gravel", "andesite"),
@@ -1582,6 +1602,17 @@ mod crafting_tests {
             ("andesite", "polished_andesite"),
             ("diorite", "polished_diorite"),
             ("granite", "polished_granite"),
+            ("cobbled_deepslate", "polished_deepslate"),
+            ("polished_deepslate", "deepslate_bricks"),
+            ("deepslate_bricks", "deepslate_tiles"),
+            ("tuff", "polished_tuff"),
+            ("polished_tuff", "tuff_bricks"),
+            ("packed_mud", "mud_bricks"),
+            ("sandstone", "cut_sandstone"),
+            ("red_sandstone", "cut_red_sandstone"),
+            ("quartz_block", "quartz_bricks"),
+            ("prismarine", "prismarine_bricks"),
+            ("copper_block", "cut_copper"),
         ] {
             cases.push(([one(raw); 4], get(polished, 4)));
         }
@@ -1617,6 +1648,9 @@ mod crafting_tests {
             ("iron_ingot", "iron_block", None),
             ("gold_ingot", "gold_block", None),
             ("diamond", "diamond_block", None),
+            ("emerald", "emerald_block", None),
+            ("bone_meal", "bone_block", get("white_dye", 1)),
+            ("wheat", "hay_block", None),
         ] {
             let mut inv = Inventory {
                 crafting: [get(material, 9), None, None, None],
@@ -1634,6 +1668,39 @@ mod crafting_tests {
             inv.click(40, 0, false).unwrap();
             assert_eq!(inv.cursor, get(material, 9));
             assert_eq!(inv.crafting, [None; 4]);
+        }
+    }
+
+    #[test]
+    fn crafts_prismarine_and_lights_at_the_table() {
+        let get = |name, count| stack(items::by_name(name).unwrap(), count);
+        for (outer, center, output, count, corners) in [
+            ("cobblestone", "kelp", "prismarine", 8, true),
+            ("prismarine", "black_dye", "dark_prismarine", 8, true),
+            ("torch", "gold_ingot", "glowstone", 2, false),
+            ("prismarine", "glowstone", "sea_lantern", 2, false),
+        ] {
+            let edge = get(outer, 1);
+            let corner = if corners { edge } else { None };
+            let mut inv = Inventory {
+                screen: Screen::CraftingTable { pos: [0; 3] },
+                table: [
+                    corner,
+                    edge,
+                    corner,
+                    edge,
+                    get(center, 1),
+                    edge,
+                    corner,
+                    edge,
+                    corner,
+                ],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), get(output, count));
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(inv.cursor, get(output, count));
+            assert_eq!(inv.table, [None; 9]);
         }
     }
 
