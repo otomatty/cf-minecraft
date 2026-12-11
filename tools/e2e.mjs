@@ -3738,6 +3738,38 @@ async function eggs() {
 	} finally { await page.close(); }
 }
 
+async function fishing() {
+	const { page, errors } = await open(`server=local&world=e2e-fishing-${run}&mode=creative&gen=flat&seed=2026&view=4&time=6000`);
+	try {
+		await settle(page, "fishing", chunksInView(4));
+		await resumePointerLock(page, "fishing: initial pointer lock");
+		await page.keyboard.press("KeyE");
+		await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+		await page.click('#block-grid [data-block="fishing_rod"]');
+		await page.waitForFunction(() => document.querySelector("#hotbar canvas.selected")?.title === "fishing_rod");
+		await page.keyboard.press("KeyE");
+		await resumePointerLock(page, "fishing: resume after selecting the rod");
+		await page.mouse.move(640, 360);
+		await page.evaluate(() => {
+			const api = window.__mc;
+			const { x, y, z } = api.stats().camera;
+			api.setCamera(x, y, z, 0, 12);
+		});
+		await page.mouse.click(640, 360, { button: "right" });
+		const cast = await page.waitForFunction(() => window.__mc.stats().bobbers.find(bobber => bobber.own)?.id, { timeout: 3000 });
+		const id = await cast.jsonValue();
+		await cast.dispose();
+		check(id > 0, "fishing: right-click casts a bobber", `id ${id}`);
+		await page.mouse.click(640, 360, { button: "right" });
+		await page.waitForFunction(id => !window.__mc.stats().bobbers.some(bobber => bobber.id === id), { timeout: 3000 }, id);
+		check(true, "fishing: right-click reels the bobber in");
+		check(errors.length === 0, "fishing: no page errors", errors.join(" | "));
+	} catch (err) {
+		await diagnoseFailure(page, "fishing", err);
+		throw err;
+	} finally { await page.close(); }
+}
+
 async function mobCombat() {
 	const { page, errors } = await open(`server=local&world=e2e-mob-combat-${run}&mode=survival&gen=flat&seed=2026&view=4&time=6000`);
 	try {
@@ -5248,6 +5280,7 @@ async function fullRun() {
 	await mobCombat();
 	await bow();
 	await eggs();
+	await fishing();
 	await audio();
 	await chat();
 	await chatCommands();

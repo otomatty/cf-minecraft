@@ -23,6 +23,7 @@ mod egg;
 pub mod entity;
 mod entity_storage;
 mod falling_blocks;
+mod fishing;
 pub mod furnace;
 mod health;
 pub mod inventory;
@@ -203,6 +204,7 @@ struct Client {
     visible_mobs: BTreeMap<u32, ([f64; 3], f32)>,
     visible_eggs: BTreeMap<u32, [f64; 3]>,
     egg_cooldown: u8,
+    visible_bobbers: BTreeMap<u32, ([f64; 3], bool)>,
     visible_arrows: BTreeMap<u32, arrow::ArrowMotion>,
     /// Connection ids this client has been told about, with the last sent feet and look.
     visible_players: BTreeMap<u32, ([f64; 3], f32, f32)>,
@@ -363,6 +365,7 @@ pub struct Server {
     workplace_releases: BTreeMap<[i32; 3], (i64, u32)>,
     arrows: BTreeMap<u32, arrow::Arrow>,
     eggs: BTreeMap<u32, egg::Egg>,
+    bobbers: BTreeMap<u32, fishing::Bobber>,
     next_entity_id: u32,
     entity_persistence: bool,
     entity_changes: BTreeSet<ChunkPos>,
@@ -432,6 +435,7 @@ impl Server {
             workplace_releases: BTreeMap::new(),
             arrows: BTreeMap::new(),
             eggs: BTreeMap::new(),
+            bobbers: BTreeMap::new(),
             next_entity_id: 1,
             entity_persistence: true,
             entity_changes: BTreeSet::new(),
@@ -951,6 +955,7 @@ impl Server {
                 visible_arrows: BTreeMap::new(),
                 visible_eggs: BTreeMap::new(),
                 egg_cooldown: 0,
+                visible_bobbers: BTreeMap::new(),
                 visible_players: BTreeMap::new(),
                 synced_armor: inventory
                     .armor()
@@ -1263,6 +1268,7 @@ impl Server {
         }
     }
     pub fn disconnect(&mut self, id: u32) {
+        self.bobbers.remove(&id);
         self.return_crafting(id);
         self.abort_dig(id);
         if let Some(client) = self.clients.remove(&id).filter(|client| client.joined) {
@@ -1420,6 +1426,7 @@ impl Server {
         self.tick_mobs();
         self.tick_eggs();
         self.tick_health();
+        self.tick_fishing();
         self.tick_screens();
         self.flush_digs();
         if self.game_time % TIME_UPDATE_INTERVAL == 0 {
@@ -1455,6 +1462,7 @@ impl Server {
         self.sync_players();
         self.sync_arrows();
         self.sync_eggs();
+        self.sync_fishing();
         let changed: Vec<_> = self
             .clients
             .iter()
@@ -1515,6 +1523,7 @@ impl Server {
                 client.health.bow = None;
             }
         }
+        self.check_fishing_owner(id);
         self.flush_pending_wakes();
     }
 
@@ -2992,6 +3001,8 @@ impl Server {
                 .retain(|_, arrow| waiting_for_save.binary_search(&arrow.chunk()).is_err());
             self.eggs
                 .retain(|_, egg| waiting_for_save.binary_search(&egg.chunk()).is_err());
+            self.bobbers
+                .retain(|_, bobber| waiting_for_save.binary_search(&bobber.chunk()).is_err());
         }
         self.unload_chunks(&removed);
     }
@@ -3013,6 +3024,7 @@ impl Server {
             self.mobs.retain(|_, mob| mob.chunk() != (cx, cz));
             self.arrows.retain(|_, arrow| arrow.chunk() != (cx, cz));
             self.eggs.retain(|_, egg| egg.chunk() != (cx, cz));
+            self.bobbers.retain(|_, bobber| bobber.chunk() != (cx, cz));
         }
     }
 
@@ -3432,6 +3444,7 @@ impl Server {
         self.hash_workplaces(&mut h);
         self.hash_arrows(&mut h);
         self.hash_eggs(&mut h);
+        self.hash_fishing(&mut h);
         self.world.hash_into(&mut h);
         self.maps.hash_into(&mut h);
         h.finish()

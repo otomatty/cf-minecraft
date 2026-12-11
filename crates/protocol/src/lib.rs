@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 48;
+pub const PROTOCOL_VERSION: u32 = 49;
 
 // Spawn eggs use SetBlock's coordinates for the clicked block and reserve six
 // values outside the block registry for the clicked face.
@@ -22,6 +22,7 @@ pub fn spawn_egg_state(face: usize) -> Option<BlockState> {
 pub fn spawn_egg_face(state: BlockState) -> Option<usize> {
     state.checked_sub(SPAWN_EGG_FACE_BASE).map(usize::from)
 }
+
 /// Maximum generator ID accepted by the cartography map packet.
 pub const MAX_GENERATOR_ID: u8 = 6;
 pub const SCREEN_BLAST_FURNACE: u8 = 4;
@@ -655,6 +656,21 @@ pub enum S2C {
         pos: [f64; 3],
         velocity: [f64; 3],
     },
+    FishingSpawn {
+        id: u32,
+        pos: [f64; 3],
+        owner: u32,
+        own: bool,
+        biting: bool,
+    },
+    FishingMove {
+        id: u32,
+        pos: [f64; 3],
+        biting: bool,
+    },
+    FishingSplash {
+        pos: [f64; 3],
+    },
     EggSpawn {
         id: u32,
         pos: [f64; 3],
@@ -852,6 +868,9 @@ pub mod id {
     pub const S2C_MOB_HEARTS: u8 = 0x25;
     pub const S2C_MAP_DATA: u8 = 0x26;
     pub const S2C_DYE: u8 = 0x27;
+    pub const S2C_FISHING_SPAWN: u8 = 0x28;
+    pub const S2C_FISHING_MOVE: u8 = 0x29;
+    pub const S2C_FISHING_SPLASH: u8 = 0x2a;
     pub const S2C_PLAYER_REMOVE: u8 = 0x19;
     pub const S2C_ENTITY_REMOVE: u8 = 0x0a;
     pub const C2S_SELECT_SLOT: u8 = 0x04;
@@ -1121,6 +1140,40 @@ impl S2C {
             S2C::ToolBreak => w.u8(id::S2C_TOOL_BREAK),
             S2C::Shear => w.u8(id::S2C_SHEAR),
             S2C::Dye => w.u8(id::S2C_DYE),
+            S2C::FishingSpawn {
+                id: entity,
+                pos,
+                owner,
+                own,
+                biting,
+            } => {
+                w.u8(id::S2C_FISHING_SPAWN);
+                w.i32(*entity as i32);
+                for &axis in pos {
+                    w.f64(axis);
+                }
+                w.i32(*owner as i32);
+                w.u8(u8::from(*own));
+                w.u8(u8::from(*biting));
+            }
+            S2C::FishingMove {
+                id: entity,
+                pos,
+                biting,
+            } => {
+                w.u8(id::S2C_FISHING_MOVE);
+                w.i32(*entity as i32);
+                for &axis in pos {
+                    w.f64(axis);
+                }
+                w.u8(u8::from(*biting));
+            }
+            S2C::FishingSplash { pos } => {
+                w.u8(id::S2C_FISHING_SPLASH);
+                for &axis in pos {
+                    w.f64(axis);
+                }
+            }
             S2C::EggSpawn { id: entity, pos } => {
                 w.u8(id::S2C_EGG_SPAWN);
                 w.i32(*entity as i32);
@@ -1472,6 +1525,21 @@ impl S2C {
             id::S2C_TOOL_BREAK => S2C::ToolBreak,
             id::S2C_SHEAR => S2C::Shear,
             id::S2C_DYE => S2C::Dye,
+            id::S2C_FISHING_SPAWN => S2C::FishingSpawn {
+                id: entity_id(&mut r)?,
+                pos: entity_pos(&mut r)?,
+                owner: r.i32()? as u32,
+                own: read_bool(&mut r)?,
+                biting: read_bool(&mut r)?,
+            },
+            id::S2C_FISHING_MOVE => S2C::FishingMove {
+                id: entity_id(&mut r)?,
+                pos: entity_pos(&mut r)?,
+                biting: read_bool(&mut r)?,
+            },
+            id::S2C_FISHING_SPLASH => S2C::FishingSplash {
+                pos: entity_pos(&mut r)?,
+            },
             id::S2C_EGG_SPAWN => S2C::EggSpawn {
                 id: entity_id(&mut r)?,
                 pos: entity_pos(&mut r)?,
@@ -1903,6 +1971,14 @@ fn read_stack(r: &mut Reader<'_>) -> Result<Option<ItemStack>, DecodeError> {
     Ok(Some((item, count, damage)))
 }
 
+fn read_bool(r: &mut Reader<'_>) -> Result<bool, DecodeError> {
+    match r.u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(DecodeError),
+    }
+}
+
 fn entity_id(r: &mut Reader<'_>) -> Result<u32, DecodeError> {
     let id = r.i32()? as u32;
     if id == 0 {
@@ -2108,7 +2184,7 @@ mod tests {
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2365,7 +2441,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2384,7 +2460,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2639,7 +2715,7 @@ mod tests {
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2655,7 +2731,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2774,7 +2850,7 @@ mod tests {
 
     #[test]
     fn protocol_44_villager_spawn_and_appearance_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2818,7 +2894,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2853,7 +2929,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2891,7 +2967,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2915,7 +2991,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -3007,7 +3083,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -3021,7 +3097,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -3456,7 +3532,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 48);
+        assert_eq!(PROTOCOL_VERSION, 49);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);
@@ -3584,6 +3660,63 @@ mod tests {
             },
         ] {
             assert!(S2C::decode(&packet.encode()).is_err());
+        }
+    }
+
+    #[test]
+    fn fishing_packets_preserve_position_ownership_and_bite_flags() {
+        assert_eq!(PROTOCOL_VERSION, 49);
+        let pos = [29_999_998.25, -3.125, 6.0];
+        let xyz: Vec<_> = pos.into_iter().flat_map(f64::to_be_bytes).collect();
+        for (own, biting) in [(false, false), (false, true), (true, false), (true, true)] {
+            let packet = S2C::FishingSpawn {
+                id: u32::MAX,
+                pos,
+                owner: 36,
+                own,
+                biting,
+            };
+            let mut wire = vec![0x28, 255, 255, 255, 255];
+            wire.extend(&xyz);
+            wire.extend([0, 0, 0, 36, u8::from(own), u8::from(biting)]);
+            assert_eq!(packet.encode(), wire);
+            assert_eq!(S2C::decode(&wire), Ok(packet));
+            for index in [33, 34] {
+                let mut invalid = wire.clone();
+                invalid[index] = 2;
+                assert!(S2C::decode(&invalid).is_err());
+            }
+            assert!(S2C::decode(&wire[..34]).is_err());
+        }
+        for biting in [false, true] {
+            let packet = S2C::FishingMove {
+                id: 19,
+                pos,
+                biting,
+            };
+            let mut wire = vec![0x29, 0, 0, 0, 19];
+            wire.extend(&xyz);
+            wire.push(u8::from(biting));
+            assert_eq!(packet.encode(), wire);
+            assert_eq!(S2C::decode(&wire), Ok(packet));
+            wire[29] = 2;
+            assert!(S2C::decode(&wire).is_err());
+        }
+        let mut wire = vec![0x2a];
+        wire.extend(&xyz);
+        assert_eq!(S2C::FishingSplash { pos }.encode(), wire);
+        assert_eq!(S2C::decode(&wire), Ok(S2C::FishingSplash { pos }));
+        for invalid in [
+            S2C::FishingMove {
+                id: 0,
+                pos,
+                biting: true,
+            },
+            S2C::FishingSplash {
+                pos: [0.0, f64::NAN, 0.0],
+            },
+        ] {
+            assert!(S2C::decode(&invalid.encode()).is_err());
         }
     }
 

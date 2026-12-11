@@ -1232,3 +1232,147 @@ result = { item = "mangrove_planks", count = 4 }
 [[recipes]]
 ingredients = ["stripped_pale_oak_log"]
 result = { item = "pale_oak_planks", count = 4 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "raw_iron" }
+table_only = true
+result = { item = "raw_iron_block", count = 1 }
+
+[[recipes]]
+ingredients = ["raw_iron_block"]
+result = { item = "raw_iron", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "iron_nugget" }
+table_only = true
+result = { item = "iron_ingot", count = 1 }
+
+[[recipes]]
+ingredients = ["iron_ingot"]
+result = { item = "iron_nugget", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "raw_copper" }
+table_only = true
+result = { item = "raw_copper_block", count = 1 }
+
+[[recipes]]
+ingredients = ["raw_copper_block"]
+result = { item = "raw_copper", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "copper_nugget" }
+table_only = true
+result = { item = "copper_ingot", count = 1 }
+
+[[recipes]]
+ingredients = ["copper_ingot"]
+result = { item = "copper_nugget", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "raw_gold" }
+table_only = true
+result = { item = "raw_gold_block", count = 1 }
+
+[[recipes]]
+ingredients = ["raw_gold_block"]
+result = { item = "raw_gold", count = 9 }
+
+[[recipes]]
+pattern = ["XXX", "XXX", "XXX"]
+key = { "X" = "gold_nugget" }
+table_only = true
+result = { item = "gold_ingot", count = 1 }
+
+[[recipes]]
+ingredients = ["gold_ingot"]
+result = { item = "gold_nugget", count = 9 }
+
+[[recipes]]
+pattern = ["c", "|"]
+key = { "c" = "charcoal", "|" = "stick" }
+result = { item = "torch", count = 4 }
+
+[[recipes]]
+ingredients = ["charcoal"]
+result = { item = "black_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["gravel", "gravel", "gravel"]
+result = { item = "flint", count = 1 }
+
+[[recipes]]
+pattern = ["X", "|", "F"]
+key = { "X" = "flint", "|" = "stick", "F" = "feather" }
+table_only = true
+result = { item = "arrow", count = 4 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { "X" = "clay_ball" }
+result = { item = "clay", count = 1 }
+
+[[recipes]]
+pattern = ["XX", "XX"]
+key = { "X" = "brick" }
+result = { item = "bricks", count = 1 }
+
+[[recipes]]
+pattern = ["BBB"]
+key = { "B" = "bamboo" }
+table_only = true
+result = { item = "paper", count = 3 }
+
+[[recipes]]
+ingredients = ["paper", "paper", "paper", "leather"]
+result = { item = "book", count = 1 }
+
+[[recipes]]
+pattern = ["PPP", "BBB", "PPP"]
+key = { "P" = "#planks", "B" = "book" }
+table_only = true
+result = { item = "bookshelf", count = 1 }
+
+[[recipes]]
+pattern = ["P P", " P "]
+key = { "P" = "#planks" }
+table_only = true
+result = { item = "bowl", count = 4 }
+
+[[recipes]]
+ingredients = ["bowl", "red_mushroom", "brown_mushroom"]
+result = { item = "mushroom_stew", count = 1 }
+
+[[recipes]]
+ingredients = ["bowl", "beetroot", "beetroot", "beetroot", "beetroot", "beetroot", "beetroot"]
+table_only = true
+result = { item = "beetroot_soup", count = 1 }
+
+[[recipes]]
+pattern = ["WDW"]
+key = { "W" = "wheat", "D" = "brown_dye" }
+table_only = true
+result = { item = "cookie", count = 8 }
+
+[[recipes]]
+pattern = ["GGG", "GAG", "GGG"]
+key = { "G" = "gold_ingot", "A" = "apple" }
+table_only = true
+result = { item = "golden_apple", count = 1 }
+
+[[recipes]]
+pattern = ["NNN", "NCN", "NNN"]
+key = { "N" = "gold_nugget", "C" = "carrot" }
+table_only = true
+result = { item = "golden_carrot", count = 1 }
+
+[[recipes]]
+pattern = ["  |", " |S", "| S"]
+key = { "|" = "stick", "S" = "string" }
+table_only = true
+result = { item = "fishing_rod", count = 1 }

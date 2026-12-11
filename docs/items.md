@@ -335,8 +335,23 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 100 | beetroot（ビート） | beetroot | 64 | 2 |
 | 102 | melon_slice（スイカの切り身） | melon_slice | 64 | 2 |
 | 105 | pumpkin_pie（カボチャパイ） | pumpkin_pie | 64 | 8 |
+| 718 | cookie（クッキー） | cookie | 64 | 2 |
+| 719 | mushroom_stew（きのこシチュー） | mushroom_stew | 1 | 6 |
+| 720 | beetroot_soup（ビートのスープ） | beetroot_soup | 1 | 6 |
+| 721 | golden_apple（金のリンゴ） | golden_apple | 64 | 4 |
+| 722 | golden_carrot（金のニンジン） | golden_carrot | 64 | 6 |
+| 727 | cod（タラ） | cod | 64 | 2 |
+| 728 | cooked_cod（焼いたタラ） | cooked_cod | 64 | 5 |
+| 729 | salmon（サケ） | salmon | 64 | 2 |
+| 730 | cooked_salmon（焼いたサケ） | cooked_salmon | 64 | 6 |
+| 731 | tropical_fish（熱帯魚） | tropical_fish | 64 | 1 |
+| 732 | pufferfish（フグ） | pufferfish | 64 | 1 |
 
 `items.toml` の任意キー `food` は、1個を食べたときに回復する満腹度を1〜20の整数で指定する。`items::food(id)` で取得できる。リンゴに対応するブロックはなく、採掘したオークの葉の代わりに落ちることがある。入手と食事の規則は [health.md](health.md#空腹と食べ物) を参照。
+
+`food_healing` は食べたときに回復する体力を 1〜20 の整数で指定する。金のリンゴは体力も 4 回復する。
+
+任意キー `remainder` は食べ終えたあとに残るアイテムの名前を指定する。定義済みのアイテム名、`food`、`max_stack = 1` が必要。きのこシチューとビートのスープを食べると、選択枠にボウルが 1 個残る。
 
 生の鶏肉はかまどで焼いた鶏肉に精錬できる。
 
@@ -535,3 +550,30 @@ InventoryはWelcome直後、および選択枠を含む変更があったtickに
 | 687〜704 | `<モブ名>_spawn_egg`（全 18 種） | 64 |
 
 クリエイティブのアイテム選択画面に表示する。`spawn` に指定したモブ名はビルド時に種類 ID へ変換する。個別の ID・画像キーと使い方は [スポーンエッグ](mobs.md#スポーンエッグ) を参照。
+
+## 原石・小物
+
+表のアイテムはすべて 64 個まで積める。木炭の燃料値は 1600 tick。原石ブロックのアイコンはブロックの面から描画する。[入手と作り方](crafting.md#原石塊と小物)
+
+| アイテム ID | 名前 | 状態 ID |
+| --- | --- | --- |
+| 705 | `raw_iron` | — |
+| 706 | `raw_copper` | — |
+| 707 | `raw_gold` | — |
+| 708 | `iron_nugget` | — |
+| 709 | `copper_nugget` | — |
+| 710 | `gold_nugget` | — |
+| 711 | `charcoal` | — |
+| 712 | `flint` | — |
+| 713 | `clay_ball` | — |
+| 714 | `brick` | — |
+| 715 | `paper` | — |
+| 716 | `book` | — |
+| 717 | `bowl` | — |
+| 723 | `raw_iron_block` | 668 |
+| 724 | `raw_copper_block` | 669 |
+| 725 | `raw_gold_block` | 670 |
+
+## 釣り竿
+
+釣り竿（`fishing_rod`）のアイテム ID は 726。最大スタック数は 1、耐久値は 64。選択して右クリックすると浮きを投げ、もう一度右クリックすると引き戻す。浮きが出ている間は、選択中のホットバーの竿に投げた状態のアイコンを表示する。釣果と耐久の条件は [釣り](entities.md#釣り) を参照。

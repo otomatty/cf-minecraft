@@ -1,8 +1,9 @@
+import type { Vec3 } from "./math.ts";
 import { EXPLOSION_SMOKE_SHADE, particleVertices, type Particle } from "./particles.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CARRIED_GRASS_TOP_TINT, CARRIED_GRASS_SIDE_TINT, CARRIED_LEAVES_TINT, CARRIED_SHORT_GRASS_TINT, type BlockItemTint } from "./block-tints.ts";
-import { aimedMob, dropBlockFaces, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, selectPlayerSkin, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
+import { aimedMob, fishingRodTip, fishingSprites, dropBlockFaces, flameVertices, mobInFrustum, mobVertices as renderMobVertices, prepareEntityModels, selectPlayerSkin, interpolateEntity, ITEM_VERTEX_FLOATS, itemVertices, limitRenderItems, MAX_RENDER_ITEMS, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderItem, type RenderPlayer, type RenderSprite } from "./entities.ts";
 import { MAX_CUSTOM_SKINS, normalizeSkin, PlayerSkinCache } from "./mobs/player-skins.ts";
 import { entityPoses, mobNames } from "./mobs/catalog.ts";
 import { resolveGeometry } from "./mobs/model.ts";
@@ -426,6 +427,29 @@ test("render items are capped before vertex generation and preserve input order"
 	assert.equal(limitRenderItems(items.slice(0, MAX_RENDER_ITEMS)).length, MAX_RENDER_ITEMS);
 });
 
+
+test("fishing sprites reserve space ahead of drops and held items", () => {
+	const eye: Vec3 = [0, 0, 0];
+	const fishingArt = fishingSprites({
+		position: [0, 0, 5], tip: [1, -0.5, 1], texture: 7, biting: false, light: [15, 0],
+	}, eye, [1, 0, 0], [0, 1, 0]);
+	assert.equal(fishingArt.length, 2);
+	const heldItems = [{ ...fishingArt[0], texture: 8 }];
+	const drop: RenderItem = { position: [0, 0, 0], texture: 0, light: [15, 0], flat: true };
+	for (const dropCount of [MAX_RENDER_ITEMS, MAX_RENDER_ITEMS + 1, MAX_RENDER_ITEMS - 3]) {
+		const items = Array<RenderItem>(dropCount).fill(drop);
+		const limited = limitRenderItems(items, fishingArt.length);
+		const vertices = itemVertices(limited, eye, 0, [...fishingArt, ...heldItems]);
+		const shades = component(vertices, 5, ITEM_VERTEX_FLOATS);
+		const textures = component(vertices, 6, ITEM_VERTEX_FLOATS);
+		assert.equal(limited.length, Math.min(dropCount, MAX_RENDER_ITEMS - 2));
+		assert.equal(textures.length, MAX_RENDER_ITEMS * 12);
+		assert.equal(textures.filter((texture, i) => texture === 7 && shades[i] === 1).length, 12);
+		assert.equal(textures.filter((texture, i) => texture === 7 && shades[i] === -1).length, 12);
+		assert.equal(textures.filter(texture => texture === 8).length, dropCount === MAX_RENDER_ITEMS - 3 ? 12 : 0);
+	}
+	assert.equal(limitRenderItems([drop], MAX_RENDER_ITEMS + 1).length, 0);
+});
 
 test("non-block drops are rotating double-sided planes with full sprite UVs", () => {
 	const item: RenderItem = { position: [3, 4, 5], texture: 28, light: [15, 0], flat: true };
@@ -1153,6 +1177,51 @@ test("WASM egg positions interpolate and render as a centered flat item", async 
 	assert.equal(core.packet(packet(S2C.EggSpawn, previous)), S2C.EggSpawn);
 	core.resetWorld();
 	assert.deepEqual(core.eggs, []);
+});
+
+test("WASM fishing packets track the owner and bite, and the line follows the dipping bobber", async () => {
+	const { readFileSync } = await import("node:fs");
+	const { ClientCore, S2C } = await import("./client-core.ts");
+	const { instance } = await WebAssembly.instantiate(readFileSync(new URL("../wasm/client.wasm", import.meta.url)), {});
+	const core = new ClientCore(instance);
+	const id = 42, owner = 7;
+	const spawn = new Uint8Array(35), move = new Uint8Array(30);
+	const previous = [4, 8, 9], next = [4.5, 8.5, 9];
+	for (const [bytes, tag, pos] of [[spawn, S2C.FishingSpawn, previous], [move, S2C.FishingMove, next]] as const) {
+		const view = new DataView(bytes.buffer);
+		view.setUint8(0, tag);
+		view.setUint32(1, id);
+		pos.forEach((value, axis) => view.setFloat64(5 + axis * 8, value));
+	}
+	new DataView(spawn.buffer).setUint32(29, owner);
+	spawn[33] = 1;
+	move[29] = 1;
+	assert.equal(core.packet(spawn), S2C.FishingSpawn);
+	assert.deepEqual(core.bobbers, [{ id, owner, own: true, biting: false, previous, position: previous }]);
+	assert.equal(core.packet(move), S2C.FishingMove);
+	assert.deepEqual(core.bobbers, [{ id, owner, own: true, biting: true, previous, position: next }]);
+
+	const [bobber] = core.bobbers;
+	const position = interpolateEntity(bobber.previous, bobber.position, 25);
+	const eye: Vec3 = [4, 9, 5];
+	const tip = fishingRodTip(eye, 0, 0, true);
+	assert.deepEqual(tip, [3.66, 8.76, 5.72]);
+	assert.deepEqual(fishingRodTip([0, 0, 0], 0, 0, false), [-0.34, 0.95, 0.16]);
+	const render = { ...bobber, position, tip, texture: 7, light: [15, 3] as [number, number] };
+	const [hook, line] = fishingSprites(render, eye, [-1, 0, 0], [0, 1, 0]);
+	const [still] = fishingSprites({ ...render, biting: false }, eye, [-1, 0, 0], [0, 1, 0]);
+	assert.ok(Math.abs(still.corners[0][1] - hook.corners[0][1] - 0.13) < 1e-9);
+	assert.equal(line.shade, -1);
+	assert.ok(Math.abs((line.corners[1][1] + line.corners[2][1]) / 2 - (position[1] - eye[1] - 0.13)) < 1e-9);
+	assert.equal(itemVertices([], eye, 0, [hook, line]).length, 24 * ITEM_VERTEX_FLOATS);
+
+	assert.equal(core.packet(Uint8Array.of(S2C.EntityRemove, 0, 0, 0, id)), S2C.EntityRemove);
+	assert.deepEqual(core.bobbers, []);
+	spawn[33] = 0;
+	assert.equal(core.packet(spawn), S2C.FishingSpawn);
+	assert.equal(core.bobbers[0].own, false);
+	core.resetWorld();
+	assert.deepEqual(core.bobbers, []);
 });
 
 test("missing entity variants draw the shared checker at their hitbox dimensions", () => {

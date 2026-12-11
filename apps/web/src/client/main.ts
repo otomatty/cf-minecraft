@@ -39,7 +39,7 @@ import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, placem
 import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
-import { dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
+import { fishingRodTip, dropBlockFaces, interpolateEntity, mobBeforeBlock, playerBeforeTargets, type RenderMob, type RenderPlayer } from "./entities.ts";
 import { itemArmorSkin } from "./mobs/catalog.ts";
 import { appendParticles, MAX_PARTICLES, miningFace, particleKinds, rainSplashes, spawnParticles, splashSurface, submerged, torchCells, torchParticles, updateParticles, type Particle, type ParticleEvent, type ParticleKind } from "./particles.ts";
 import { containsWater } from "./audio/events.ts";
@@ -48,7 +48,7 @@ import { forward, type Vec3 } from "./math.ts";
 import { type Camera, type FrameStats, Renderer } from "./renderer.ts";
 import type { Precipitation } from "./precipitation.ts";
 import { parseStartTime, partialDayTicks } from "./sky.ts";
-import { TEX_SIZE, textureIconPixels } from "./textures.ts";
+import { BOW_MAX_DRAW, bowTexture, castRodTexture, fishingHookTexture, TEX_SIZE, textureIconPixels } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
 import { blockItemTint, GRASS_TINT, LEAVES_TINT, type BlockItemTint } from "./block-tints.ts";
 import { LocalTransport, type ServerStats, type Transport, type TransportHandlers, WebSocketTransport } from "./transport.ts";
@@ -62,7 +62,6 @@ const LEFT_REPEAT_MS = 250;
 const MOB_HURT_MS = 500;
 const PLAYER_MOVING_DISTANCE_SQUARED = 0.01 ** 2;
 const STEVE_SKIN: PlayerSkin = { kind: "steve", model: "classic", hash: null };
-const BOW_MAX_DRAW = 20;
 const DOUBLE_TAP_TICKS = 7;
 const MESH_BUDGET_MS = 4;
 
@@ -208,6 +207,7 @@ async function main(): Promise<void> {
 	if (serverKind === "ws" && !me.open && !await canEnterWorld()) return;
 	const lightPool = new LightPool(core, () => new Worker(new URL("./light.worker.ts", import.meta.url), { type: "module" }));
 	const arrowTexture = textureNames.indexOf("arrow");
+	const hookLayer = textureNames.indexOf(fishingHookTexture);
 	const eggTexture = textureNames.indexOf("egg");
 	const renderer = await Renderer.create(canvas, layout, new PlayerNames($("player-names")), pack);
 	const tintMap = new TintMap(core.biomeColors(), (cx, cz) => core.tintCells(core.seed, generator!, cx, cz));
@@ -517,7 +517,8 @@ async function main(): Promise<void> {
 				for (const [player, d] of remoteDigs) if ((d.x >> 4) === v.getInt32(1) && (d.z >> 4) === v.getInt32(5)) remoteDigs.delete(player);
 			}
 			if (id === S2C.EntitySpawn || id === S2C.EntityMove || id === S2C.MobSpawn || id === S2C.MobMove ||
-				id === S2C.ArrowSpawn || id === S2C.ArrowMove || id === S2C.EggSpawn) {
+				id === S2C.ArrowSpawn || id === S2C.ArrowMove || id === S2C.EggSpawn ||
+				id === S2C.FishingSpawn || id === S2C.FishingMove) {
 				const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
 				entityReceivedAt.set(view.getUint32(1), performance.now());
 			}
@@ -709,6 +710,7 @@ async function main(): Promise<void> {
 	let iconTint: BlockItemTint | null = null;
 	let pendingSelectedSlot: number | null = null;
 	const eatProgress = $<HTMLProgressElement>("eat-progress");
+	const rodItemId = items.find(item => item.name === "fishing_rod")?.id;
 	const arrowItemId = items.find(item => item.name === "arrow")?.id;
 	let usingItem: { kind: "food" | "bow"; item: number; count: number; startedAt: number } | null = null;
 	function endUsingItem(release = false): void {
@@ -731,6 +733,9 @@ async function main(): Promise<void> {
 	}
 	let dig = newDigState();
 	let heldInventory = "";
+	const bowItemId = items.find(item => item.name === "bow")?.id;
+	let animatedHotbarSlot: number | null = null;
+	let animatedHotbarTexture: string | undefined;
 	const bedHead = registry.find(info => info.stateName === "bed[facing=north,part=head]");
 	function paintIcon(c: HTMLCanvasElement, state: number, tint?: BlockItemTint | null): void {
 		c.width = c.height = ICON_SIZE;
@@ -768,27 +773,43 @@ async function main(): Promise<void> {
 	}
 	function paintHotbar(inventory: readonly (InventorySlot | null)[]): void {
 		for (let i = 0; i < 9; i++) {
-			const c = slots[i];
-			paintItemIcon(c, inventory[i]?.item, inventory[i]?.damage, iconTint);
-			const count = inventory[i]?.count ?? 0;
-			c.dataset.count = String(count);
-			if (count >= 2) {
-				const icon = document.createElement("canvas");
-				icon.width = c.width;
-				icon.height = c.height;
-				icon.getContext("2d")!.drawImage(c, 0, 0);
-				c.width = c.height = 64;
-				const ctx = c.getContext("2d")!;
-				ctx.imageSmoothingEnabled = false;
-				ctx.drawImage(icon, 0, 0, 64, 64);
-				ctx.font = "bold 23px monospace";
-				ctx.textAlign = "right";
-				ctx.lineWidth = 4;
-				ctx.strokeStyle = "black";
-				ctx.strokeText(String(count), 62, 61);
-				ctx.fillStyle = "white";
-				ctx.fillText(String(count), 62, 61);
-			}
+			paintHotbarSlot(i, inventory[i]);
+		}
+	}
+	function paintHotbarSlot(slot: number, stack: InventorySlot | null): void {
+		const c = slots[slot];
+		const animatedItem = animatedHotbarTexture === castRodTexture ? rodItemId : bowItemId;
+		const texture = slot === animatedHotbarSlot && stack?.item === animatedItem ? animatedHotbarTexture : undefined;
+		paintItemIcon(c, stack?.item, stack?.damage, iconTint, texture);
+		const count = stack?.count ?? 0;
+		c.dataset.count = String(count);
+		if (count >= 2) {
+			const icon = document.createElement("canvas");
+			icon.width = c.width;
+			icon.height = c.height;
+			icon.getContext("2d")!.drawImage(c, 0, 0);
+			c.width = c.height = 64;
+			const ctx = c.getContext("2d")!;
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(icon, 0, 0, 64, 64);
+			ctx.font = "bold 23px monospace";
+			ctx.textAlign = "right";
+			ctx.lineWidth = 4;
+			ctx.strokeStyle = "black";
+			ctx.strokeText(String(count), 62, 61);
+			ctx.fillStyle = "white";
+			ctx.fillText(String(count), 62, 61);
+		}
+	}
+	function updateHotbarAnimation(texture: string | undefined): void {
+		const slot = texture ? selectedSlot : null;
+		if (slot !== animatedHotbarSlot || texture !== animatedHotbarTexture) {
+			const previous = animatedHotbarSlot;
+			animatedHotbarSlot = slot;
+			animatedHotbarTexture = texture;
+			const inventory = core.inventory;
+			if (previous !== null && previous !== slot) paintHotbarSlot(previous, inventory[previous]);
+			if (slot !== null) paintHotbarSlot(slot, inventory[slot]);
 		}
 	}
 	function syncInventory(): void {
@@ -811,13 +832,14 @@ async function main(): Promise<void> {
 			}
 		}
 	}
-	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null): void {
+	function paintItemIcon(c: HTMLCanvasElement, id?: number, damage = 0, tint?: BlockItemTint | null, sprite?: string): void {
 		const item = items.find(item => item.id === id);
-		paintIcon(c, item?.texture ? 0 : item?.block ?? 0, tint);
-		if (item?.texture) {
+		const texture = sprite ?? item?.texture;
+		paintIcon(c, texture ? 0 : item?.block ?? 0, tint);
+		if (texture) {
 			c.width = c.height = TEX_SIZE;
-			const pixels = renderer.texturePixels.get(item.texture);
-			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(item.texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
+			const pixels = renderer.texturePixels.get(texture);
+			if (pixels) c.getContext("2d")!.putImageData(new ImageData(textureIconPixels(texture, pixels, tint), TEX_SIZE, TEX_SIZE), 0, 0);
 		}
 		const max = item?.durability ?? null;
 		if (item) c.title = item.name;
@@ -1774,7 +1796,7 @@ async function main(): Promise<void> {
 				transport.send(core.encodeUseEntity(mob));
 				return;
 			}
-			const useInstantly = held?.name === "egg" || held?.armor || held?.name === "empty_map" || held?.name === "filled_map";
+			const useInstantly = held?.name === "egg" || held?.name === "fishing_rod" || held?.armor || held?.name === "empty_map" || held?.name === "filled_map";
 			if (useInstantly && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
@@ -2542,7 +2564,21 @@ async function main(): Promise<void> {
 			const bounds = core.selectionBounds(d.x, d.y, d.z);
 			return bounds ? [{ ...d, bounds }] : [];
 		});
-		const fov = settings.fov * (1 - 0.1 * bowDraw(now) / BOW_MAX_DRAW);
+		const draw = bowDraw(now);
+		const bobbers = core.bobbers;
+		const cast = held?.item === rodItemId && bobbers.some(bobber => bobber.own);
+		const texture = cast ? castRodTexture : draw > 0 && held?.item === bowItemId ? bowTexture(draw) : undefined;
+		updateHotbarAnimation(texture);
+		const renderFishing = bobbers.map(bobber => {
+			const owner = bobber.own ? undefined : renderPlayers.find(player => player.id === bobber.owner);
+			const tip = bobber.own ? fishingRodTip(eye, camera.yaw, camera.pitch, true)
+				: owner && fishingRodTip(owner.position, owner.yaw, owner.pitch, false);
+			return {
+				position: interpolateEntity(bobber.previous, bobber.position, now - (entityReceivedAt.get(bobber.id) ?? now)),
+				tip, texture: hookLayer, biting: bobber.biting, light: core.entityLight(bobber.position),
+			};
+		});
+		const fov = settings.fov * (1 - 0.1 * draw / BOW_MAX_DRAW);
 		const dayTime = core.dayTime + partialDayTicks(now, timeReceivedAt, joined && connection === "open");
 		if (joined) audio.updateMusic(dayTime);
 		pendingTintCells.clear();
@@ -2601,7 +2637,7 @@ async function main(): Promise<void> {
 		frame = renderer.render(
 			view, viewDistance, target, fov, dayTime,
 			[...renderArrows, ...renderEggs, ...renderItems], now, renderDigs, renderMobs, particles, playersToDraw,
-			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z), eye },
+			{ strength: rain, kindAt: precipitationAt, rainHeight: (x, z) => core.rainHeight(x, z), eye }, renderFishing,
 		);
 		renderedExplosionParticles = particles.filter(particle => now >= particle.startedAt &&
 			(particle.kind === "explosionFlash" || particle.kind === "explosionSmoke")).length;
@@ -2643,6 +2679,7 @@ async function main(): Promise<void> {
 				players: core.players.map(({ id, name, position }) => ({ id, name, position })),
 				bowDraw: bowDraw(performance.now()),
 				eggs: core.eggs,
+				bobbers: core.bobbers,
 				arrows: core.arrows.map(({ id, position, velocity }) => ({ id, position, velocity })),
 				dig: dig.active,
 				inventory: core.inventory,

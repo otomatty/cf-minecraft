@@ -234,6 +234,22 @@ impl Inventory {
         self.take_selected_stack().map(|stack| stack.item)
     }
 
+    /// Exchange one selected item, returning the replacement if it did not fit.
+    pub(crate) fn exchange_selected_one(&mut self, replacement: u16) -> Option<Stack> {
+        self.take_selected()?;
+        let stack = Stack {
+            item: replacement,
+            count: 1,
+            damage: 0,
+        };
+        if self.selected_stack().is_none() {
+            self.set(self.selected(), Some(stack)).unwrap();
+            None
+        } else {
+            (self.add_stack(stack) != 0).then_some(stack)
+        }
+    }
+
     pub(crate) fn take_selected_stack(&mut self) -> Option<Stack> {
         let slot = &mut self.slots[self.selected as usize];
         let stack = (*slot)?;
@@ -1644,9 +1660,15 @@ mod crafting_tests {
         let get = |name, count| stack(items::by_name(name).unwrap(), count);
         for (material, block, personal_result) in [
             ("coal", "coal_block", get("black_dye", 1)),
-            ("copper_ingot", "copper_block", None),
-            ("iron_ingot", "iron_block", None),
-            ("gold_ingot", "gold_block", None),
+            ("copper_ingot", "copper_block", get("copper_nugget", 9)),
+            ("iron_ingot", "iron_block", get("iron_nugget", 9)),
+            ("gold_ingot", "gold_block", get("gold_nugget", 9)),
+            ("iron_nugget", "iron_ingot", None),
+            ("copper_nugget", "copper_ingot", None),
+            ("gold_nugget", "gold_ingot", None),
+            ("raw_iron", "raw_iron_block", None),
+            ("raw_copper", "raw_copper_block", None),
+            ("raw_gold", "raw_gold_block", None),
             ("diamond", "diamond_block", None),
             ("emerald", "emerald_block", None),
             ("bone_meal", "bone_block", get("white_dye", 1)),
@@ -1875,21 +1897,34 @@ mod crafting_tests {
     }
 
     #[test]
-    fn coal_above_a_stick_crafts_four_torches_in_the_personal_grid() {
-        let coal = stack(items::by_name("coal").unwrap(), 2);
+    fn coal_or_charcoal_above_a_stick_crafts_four_torches_in_the_personal_grid() {
+        for fuel in ["coal", "charcoal"] {
+            let fuel = items::by_name(fuel).unwrap();
+            let stick = stack(items::by_name("stick").unwrap(), 1);
+            let mut inv = Inventory {
+                crafting: [None, stick, None, stack(fuel, 2)],
+                ..Inventory::default()
+            };
+            assert_eq!(inv.result(), None);
+            inv.crafting.swap(1, 3);
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, stack(items::by_name("torch").unwrap(), 4));
+            assert_eq!(inv.crafting, [None, stack(fuel, 1), None, None]);
+        }
+    }
+
+    #[test]
+    fn table_crafts_a_fishing_rod_from_sticks_and_string() {
         let stick = stack(items::by_name("stick").unwrap(), 1);
+        let thread = stack(items::by_name("string").unwrap(), 1);
         let mut inv = Inventory {
-            crafting: [None, stick, None, coal],
+            screen: Screen::CraftingTable { pos: [0; 3] },
+            table: [None, None, stick, None, stick, thread, stick, None, thread],
             ..Inventory::default()
         };
-        assert_eq!(inv.result(), None);
-        inv.crafting.swap(1, 3);
-        inv.click(40, 0, false).unwrap();
-        assert_eq!(inv.cursor, stack(items::by_name("torch").unwrap(), 4));
-        assert_eq!(
-            inv.crafting,
-            [None, stack(items::by_name("coal").unwrap(), 1), None, None]
-        );
+        inv.click(50, 0, false).unwrap();
+        assert_eq!(inv.cursor, stack(items::by_name("fishing_rod").unwrap(), 1));
+        assert_eq!(inv.table, [None; 9]);
     }
 
     #[test]
@@ -1897,6 +1932,7 @@ mod crafting_tests {
         let stick = stack(items::by_name("stick").unwrap(), 1);
         let thread = stack(items::by_name("string").unwrap(), 1);
         let feather = stack(items::by_name("feather").unwrap(), 1);
+        let flint = stack(items::by_name("flint").unwrap(), 1);
         for (table, result, count) in [
             (
                 [
@@ -1909,6 +1945,11 @@ mod crafting_tests {
                 [None, None, None, None, stick, None, None, feather, None],
                 "arrow",
                 2,
+            ),
+            (
+                [None, flint, None, None, stick, None, None, feather, None],
+                "arrow",
+                4,
             ),
         ] {
             let mut inv = Inventory {
@@ -2052,6 +2093,84 @@ mod crafting_tests {
         inv.click(50, 0, false).unwrap();
         assert_eq!(inv.cursor, one("pumpkin_pie"));
         assert_eq!(inv.table, [None; 9]);
+    }
+
+    #[test]
+    fn crafts_small_materials_and_mushroom_stew_in_the_personal_grid() {
+        let one = |name| stack(items::by_name(name).unwrap(), 1);
+        for (pattern, output) in [
+            (["gravel", "", "gravel", "gravel"], "flint"),
+            (["charcoal", "", "", ""], "black_dye"),
+            (["clay_ball"; 4], "clay"),
+            (["brick"; 4], "bricks"),
+            (["paper", "leather", "paper", "paper"], "book"),
+            (
+                ["bowl", "", "brown_mushroom", "red_mushroom"],
+                "mushroom_stew",
+            ),
+        ] {
+            let mut inv = Inventory {
+                crafting: pattern.map(|name| (!name.is_empty()).then(|| one(name)).flatten()),
+                ..Inventory::default()
+            };
+            inv.click(40, 0, false).unwrap();
+            assert_eq!(inv.cursor, one(output), "{output}");
+            assert_eq!(inv.crafting, [None; 4]);
+        }
+    }
+
+    #[test]
+    fn crafts_paper_bookshelves_bowls_and_food_at_the_table() {
+        let check = |pattern: [&str; 9], output, count| {
+            let mut inv = Inventory {
+                screen: Screen::CraftingTable { pos: [0; 3] },
+                table: pattern.map(|name| items::by_name(name).and_then(|item| stack(item, 1))),
+                ..Inventory::default()
+            };
+            inv.click(50, 0, false).unwrap();
+            assert_eq!(
+                inv.cursor,
+                stack(items::by_name(output).unwrap(), count),
+                "{output}"
+            );
+            assert_eq!(inv.table, [None; 9]);
+        };
+        let mut grid = [""; 9];
+        grid[3..6].fill("bamboo");
+        check(grid, "paper", 3);
+        grid = ["pale_oak_planks"; 9];
+        grid[3..6].fill("book");
+        check(grid, "bookshelf", 1);
+        check(
+            [
+                "oak_planks",
+                "",
+                "spruce_planks",
+                "",
+                "birch_planks",
+                "",
+                "",
+                "",
+                "",
+            ],
+            "bowl",
+            4,
+        );
+        grid = ["beetroot"; 9];
+        grid[4] = "bowl";
+        grid[6..8].fill("");
+        check(grid, "beetroot_soup", 1);
+        check(
+            ["", "", "", "wheat", "brown_dye", "wheat", "", "", ""],
+            "cookie",
+            8,
+        );
+        grid = ["gold_ingot"; 9];
+        grid[4] = "apple";
+        check(grid, "golden_apple", 1);
+        grid = ["gold_nugget"; 9];
+        grid[4] = "carrot";
+        check(grid, "golden_carrot", 1);
     }
 
     #[test]

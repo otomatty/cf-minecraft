@@ -183,3 +183,9 @@ mob = "zombie_villager"
 item = "emerald"
 min = 0
 max = 1
+
+[[loot]]
+block = "clay"
+item = "clay_ball"
+min = 4
+max = 4
