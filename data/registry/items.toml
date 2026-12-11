@@ -2504,3 +2504,129 @@ name = "stripped_pale_oak_log"
 id = 686
 block = "stripped_pale_oak_log"
 fuel = 320
+
+[[items]]
+name = "cow_spawn_egg"
+id = 687
+max_stack = 64
+texture = "spawn_egg_cow"
+spawn = "cow"
+
+[[items]]
+name = "pig_spawn_egg"
+id = 688
+max_stack = 64
+texture = "spawn_egg_pig"
+spawn = "pig"
+
+[[items]]
+name = "chicken_spawn_egg"
+id = 689
+max_stack = 64
+texture = "spawn_egg_chicken"
+spawn = "chicken"
+
+[[items]]
+name = "sheep_spawn_egg"
+id = 690
+max_stack = 64
+texture = "spawn_egg_sheep"
+spawn = "sheep"
+
+[[items]]
+name = "zombie_spawn_egg"
+id = 691
+max_stack = 64
+texture = "spawn_egg_zombie"
+spawn = "zombie"
+
+[[items]]
+name = "skeleton_spawn_egg"
+id = 692
+max_stack = 64
+texture = "spawn_egg_skeleton"
+spawn = "skeleton"
+
+[[items]]
+name = "creeper_spawn_egg"
+id = 693
+max_stack = 64
+texture = "spawn_egg_creeper"
+spawn = "creeper"
+
+[[items]]
+name = "spider_spawn_egg"
+id = 694
+max_stack = 64
+texture = "spawn_egg_spider"
+spawn = "spider"
+
+[[items]]
+name = "squid_spawn_egg"
+id = 695
+max_stack = 64
+texture = "spawn_egg_squid"
+spawn = "squid"
+
+[[items]]
+name = "bat_spawn_egg"
+id = 696
+max_stack = 64
+texture = "spawn_egg_bat"
+spawn = "bat"
+
+[[items]]
+name = "villager_spawn_egg"
+id = 697
+max_stack = 64
+texture = "spawn_egg_villager"
+spawn = "villager"
+
+[[items]]
+name = "husk_spawn_egg"
+id = 698
+max_stack = 64
+texture = "spawn_egg_husk"
+spawn = "husk"
+
+[[items]]
+name = "stray_spawn_egg"
+id = 699
+max_stack = 64
+texture = "spawn_egg_stray"
+spawn = "stray"
+
+[[items]]
+name = "drowned_spawn_egg"
+id = 700
+max_stack = 64
+texture = "spawn_egg_drowned"
+spawn = "drowned"
+
+[[items]]
+name = "cave_spider_spawn_egg"
+id = 701
+max_stack = 64
+texture = "spawn_egg_cave_spider"
+spawn = "cave_spider"
+
+[[items]]
+name = "mooshroom_spawn_egg"
+id = 702
+max_stack = 64
+texture = "spawn_egg_mooshroom"
+spawn = "mooshroom"
+
+[[items]]
+name = "glow_squid_spawn_egg"
+id = 703
+max_stack = 64
+texture = "spawn_egg_glow_squid"
+spawn = "glow_squid"
+
+[[items]]
+name = "zombie_villager_spawn_egg"
+id = 704
+max_stack = 64
+texture = "spawn_egg_zombie_villager"
+spawn = "zombie_villager"

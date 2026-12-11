@@ -4769,6 +4769,25 @@ async function bats() {
 	} finally { await page.close(); }
 }
 
+function countMobFixturePixels(page, image, rgb) {
+	return page.evaluate(async (data, [red, green, blue]) => {
+		const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+		const canvas = new OffscreenCanvas(img.width, img.height);
+		const ctx = canvas.getContext("2d");
+		ctx.drawImage(img, 0, 0);
+		const span = Math.round(img.height / 8);
+		const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
+			2 * span, 2 * span).data;
+		let count = 0;
+		for (let i = 0; i < pixels.length; i += 4) {
+			const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+			const tolerance = Math.max(1.5, b * 0.07);
+			if (b >= 5 && Math.abs(r - b * red / blue) <= tolerance && Math.abs(g - b * green / blue) <= tolerance) count++;
+		}
+		return count;
+	}, image, rgb);
+}
+
 async function mobVariants() {
 	for (const [kind, name, aimHeight, eyeBlock] of [
 		[13, "drowned", 0.95, "water"], [14, "cave_spider", 0.25, "air"],
@@ -4804,27 +4823,77 @@ async function mobVariants() {
 					throw new Error("no clear view of the variant");
 				}, { id, aimHeight, eyeBlock });
 				writeFileSync(join(shots, `mobs-${name}.png`), Buffer.from(image, "base64"));
-				matching = await page.evaluate(async (data, [red, green, blue]) => {
-					const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
-					const canvas = new OffscreenCanvas(img.width, img.height);
-					const ctx = canvas.getContext("2d");
-					ctx.drawImage(img, 0, 0);
-					const span = Math.round(img.height / 8);
-					const pixels = ctx.getImageData(Math.floor(img.width / 2) - span, Math.floor(img.height / 2) - span,
-						2 * span, 2 * span).data;
-					let count = 0;
-					for (let i = 0; i < pixels.length; i += 4) {
-						const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-						const tolerance = Math.max(1.5, b * 0.07);
-						if (b >= 5 && Math.abs(r - b * red / blue) <= tolerance && Math.abs(g - b * green / blue) <= tolerance) count++;
-					}
-					return count;
-				}, image, fixtureMobColors[name]);
+				matching = await countMobFixturePixels(page, image, fixtureMobColors[name]);
 			}
 			check(matching > 20, `${name}: the variant fixture skin is visible`, `${matching} matching pixels`);
 			check(errors.length === 0, `${name}: no page errors`, errors.join(" | "));
 		} catch (err) {
 			await diagnoseFailure(page, name, err, true);
+			throw err;
+		} finally { await page.close(); }
+	}
+}
+
+async function spawnEggs() {
+	for (const [kind, name, aimHeight] of [[11, "husk", 1.5], [15, "mooshroom", 1.0]]) {
+		const label = `spawn egg: ${name}`;
+		const { page, errors } = await open(`server=local&world=e2e-egg-${name}-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
+		try {
+			const { spawn } = await settle(page, label, chunksInView(2));
+			await resumePointerLock(page, label);
+			const item = `${name}_spawn_egg`;
+			await page.keyboard.press("KeyE");
+			await page.waitForFunction(() => !document.getElementById("block-picker").hidden && !document.pointerLockElement);
+			await page.click(`#block-grid [data-block="${item}"]`);
+			await page.waitForFunction(item => document.querySelector("#hotbar canvas.selected")?.title === item, {}, item);
+			await page.mouse.move(640, 360);
+			await page.keyboard.press("KeyE");
+			await page.waitForFunction(() => document.getElementById("block-picker").hidden);
+			await resumePointerLock(page, label);
+
+			const [x, y, z] = [Math.floor(spawn[0]) + 2, Math.floor(spawn[1]) - 1, Math.floor(spawn[2])];
+			const before = await page.evaluate(({ x, y, z, kind }) => {
+				const api = window.__mc;
+				api.setCamera(x + 0.5, y + 3, z + 0.5, 0, 90);
+				return api.stats().mobs.filter(mob => mob.kind === kind).map(mob => mob.id);
+			}, { x, y, z, kind });
+			await page.waitForFunction(({ x, y, z }) => {
+				const api = window.__mc;
+				const [px, py, pz] = api.playerPosition();
+				const hit = api.raycast([px, py + 1.62, pz], [0, -1, 0], 5);
+				return hit?.x === x && hit.y === y && hit.z === z && hit.face === 1;
+			}, { timeout: 10000 }, { x, y, z });
+			await page.mouse.click(640, 360, { button: "right" });
+			const spawned = await page.waitForFunction(({ kind, before }) => window.__mc.stats().mobs
+				.find(mob => mob.kind === kind && !before.includes(mob.id)), { timeout: 10000 }, { kind, before });
+			const { id } = await spawned.jsonValue();
+			await spawned.dispose();
+			check(true, `${label}: kind ${kind} appeared after right-clicking`, `id ${id}`);
+			check(await page.evaluate(({ x, y, z }) => {
+				const api = window.__mc;
+				return api.getBlock(x, y + 1, z) === api.stateId("air")
+					&& document.querySelector("#hotbar canvas.selected")?.dataset.count === "1";
+			}, { x, y, z }), `${label}: no block placement or item consumption`);
+
+			const session = await page.createCDPSession();
+			let matching = 0;
+			for (let attempt = 0; attempt < 3 && matching <= 20; attempt++) {
+				const image = await captureMobScreenshot(page, session, label, async ({ id, aimHeight }) => {
+					const api = window.__mc;
+					const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
+					const eyeHeight = 1.9;
+					const pitch = Math.atan2(eyeHeight - aimHeight, 2) * 180 / Math.PI;
+					api.setCamera(x, y + eyeHeight, z - 2, 0, pitch);
+					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				}, { id, aimHeight });
+				writeFileSync(join(shots, `spawn-egg-${name}.png`), Buffer.from(image, "base64"));
+				matching = await countMobFixturePixels(page, image, fixtureMobColors[name]);
+			}
+			await session.detach();
+			check(matching > 20, `${label}: the fixture skin is visible`, `${matching} matching pixels`);
+			check(errors.length === 0, `${label}: no page errors`, errors.join(" | "));
+		} catch (err) {
+			await diagnoseFailure(page, `spawn-egg-${name}`, err, true);
 			throw err;
 		} finally { await page.close(); }
 	}
@@ -5205,6 +5274,7 @@ async function fullRun() {
 	await squids();
 	await bats();
 	await mobVariants();
+	await spawnEggs();
 	await villagers();
 	await sheepBreeding();
 	await heldMap();

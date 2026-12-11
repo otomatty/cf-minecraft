@@ -176,7 +176,7 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             max_fall_speed: None,
             takes_fall_damage: true,
             burns_in_sunlight: false,
-            loot: &[],
+            loot: items::VILLAGER_LOOT,
         },
         MobKind::Bat => &MobSpec {
             width: 0.5,
@@ -2112,6 +2112,55 @@ impl Server {
         }
     }
 
+    pub(super) fn use_spawn_egg(&mut self, player: u32, target: [i32; 3], face: usize) -> bool {
+        let client = &self.clients[&player];
+        let kind = client
+            .inventory
+            .selected_stack()
+            .and_then(|stack| items::info(stack.item))
+            .and_then(|item| item.spawn_mob)
+            .and_then(|kind| MobKind::from_wire_id(kind).ok());
+        let Some(kind) = kind else {
+            return false;
+        };
+        if client.inventory.screen != crate::inventory::Screen::None {
+            return false;
+        }
+        let Some(state) = self.edit_target(client, target) else {
+            return false;
+        };
+        let [x, y, z] = target;
+        if blocks::selection_boxes(state, |dx, dy, dz| {
+            self.get_block(x + dx, y + dy, z + dz)
+                .unwrap_or(blocks::AIR)
+        })
+        .is_empty()
+        {
+            return false;
+        }
+        let [dx, dy, dz] = blocks::FACE_NORMALS[face];
+        let [x, y, z] = [x + dx, y + dy, z + dz];
+        if self.edit_target(client, [x, y, z]).is_none() || cell_is_full_cube(&self.world, x, y, z)
+        {
+            return false;
+        }
+
+        let pos = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+        let [px, _, pz] = client.pos;
+        let Some(id) = self.spawn_mob_at(kind, pos, None) else {
+            return false;
+        };
+        if px != pos[0] || pz != pos[2] {
+            self.mobs.get_mut(&id).unwrap().yaw = heading(px - pos[0], pz - pos[2]);
+        }
+        if self.game_mode == GameMode::Survival {
+            let client = self.clients.get_mut(&player).unwrap();
+            client.inventory.take_selected();
+            client.inventory_dirty = true;
+        }
+        true
+    }
+
     pub(super) fn spawn_mob(&mut self, kind: MobKind, pos: [f64; 3]) {
         self.spawn_mob_at(kind, pos, None);
     }
@@ -2876,6 +2925,156 @@ mod tests {
             }
         }
         world
+    }
+
+    const EGG_TARGET: [i32; 3] = [5, 0, 5];
+    const EGG_POS: [f64; 3] = [5.5, 1.0, 5.5];
+
+    fn spawn_egg_server(mode: GameMode, item: u16) -> Server {
+        let mut server = Server::new(2026, Generator::Flat);
+        server.set_game_mode(mode);
+        server.world = arena(16);
+        server.connect(1);
+        let client = server.clients.get_mut(&1).unwrap();
+        client.joined = true;
+        client.sent.insert((0, 0));
+        client.pos = [5.5, 1.0, 3.5];
+        client
+            .inventory
+            .set(
+                0,
+                Some(Stack {
+                    item,
+                    count: 2,
+                    damage: 0,
+                }),
+            )
+            .unwrap();
+        server
+    }
+
+    fn apply_spawn_egg(server: &mut Server, [x, y, z]: [i32; 3], face: usize) {
+        let packet = C2S::SetBlock {
+            x,
+            y,
+            z,
+            state: protocol::spawn_egg_state(face).unwrap(),
+        };
+        server.handle_packet(1, &packet.encode());
+        let (client, packet) = server.pending.pop().unwrap();
+        server.apply(client, packet);
+    }
+
+    #[test]
+    fn spawn_eggs_map_all_mobs_and_reuse_their_initial_state() {
+        let kinds = [
+            ("cow", MobKind::Cow),
+            ("pig", MobKind::Pig),
+            ("chicken", MobKind::Chicken),
+            ("sheep", MobKind::Sheep),
+            ("zombie", MobKind::Zombie),
+            ("skeleton", MobKind::Skeleton),
+            ("creeper", MobKind::Creeper),
+            ("spider", MobKind::Spider),
+            ("squid", MobKind::Squid),
+            ("bat", MobKind::Bat),
+            ("villager", MobKind::Villager),
+            ("husk", MobKind::Husk),
+            ("stray", MobKind::Stray),
+            ("drowned", MobKind::Drowned),
+            ("cave_spider", MobKind::CaveSpider),
+            ("mooshroom", MobKind::Mooshroom),
+            ("glow_squid", MobKind::GlowSquid),
+            ("zombie_villager", MobKind::ZombieVillager),
+        ];
+        assert_eq!(
+            items::ITEMS
+                .iter()
+                .filter(|item| item.spawn_mob.is_some())
+                .count(),
+            kinds.len()
+        );
+        for (name, kind) in kinds {
+            let item = items::by_name(&format!("{name}_spawn_egg")).unwrap();
+            assert_eq!(item, 687 + u16::from(kind.wire_id()));
+            assert_eq!(items::info(item).unwrap().spawn_mob, Some(kind.wire_id()));
+            let mut natural = spawn_egg_server(GameMode::Creative, item);
+            // Use a nonwhite wool draw so default initialization cannot pass.
+            if kind == MobKind::Sheep {
+                natural.game_time = (0..100)
+                    .find(|&time| {
+                        sample(natural.seed, natural.next_entity_id, time, WOOL_COLOR_SALT) % 100
+                            >= 70
+                    })
+                    .unwrap();
+            }
+            let id = natural.next_entity_id;
+            if kind == MobKind::Villager {
+                assert_eq!(natural.clients[&1].yaw, 0.0);
+                natural.command_summon(1, "villager");
+            } else {
+                natural.spawn_mob(kind, EGG_POS);
+            }
+            let expected = &natural.mobs[&id];
+            for (mode, count) in [(GameMode::Survival, 1), (GameMode::Creative, 2)] {
+                let mut server = spawn_egg_server(mode, item);
+                server.game_time = natural.game_time;
+                apply_spawn_egg(&mut server, EGG_TARGET, 1);
+                assert_eq!(server.mobs.len(), 1, "{name}");
+                let mob = &server.mobs[&id];
+                assert_eq!(mob.kind, kind);
+                assert_eq!(mob.pos(), EGG_POS);
+                assert_eq!(mob.yaw, 180.0);
+                assert_eq!(mob.health, expected.health);
+                assert_eq!(mob.egg_ticks, expected.egg_ticks);
+                assert_eq!(mob.wool_color, expected.wool_color);
+                assert_eq!(
+                    mob.hostile.as_ref().and_then(|ai| ai.shot_ticks),
+                    expected.hostile.as_ref().and_then(|ai| ai.shot_ticks)
+                );
+                assert_eq!(mob.villager, expected.villager);
+                assert!(!mob.is_baby_villager());
+                assert_eq!(
+                    server.clients[&1].inventory.selected_stack().unwrap().count,
+                    count
+                );
+                server.sync_mobs();
+                assert!(server.take_outbox().iter().any(|(client, bytes)| *client == 1
+                    && matches!(S2C::decode(bytes), Ok(S2C::MobSpawn { kind: actual, .. }) if actual == kind)));
+            }
+        }
+    }
+
+    #[test]
+    fn spawn_eggs_validate_cells_and_consume_only_on_success() {
+        let item = items::by_name("squid_spawn_egg").unwrap();
+        let mut server = spawn_egg_server(GameMode::Survival, item);
+        server.clients.get_mut(&1).unwrap().joined = false;
+        apply_spawn_egg(&mut server, EGG_TARGET, 1);
+        server.clients.get_mut(&1).unwrap().joined = true;
+        apply_spawn_egg(&mut server, [5, 0, 13], 1);
+        apply_spawn_egg(&mut server, [5, 2, 5], 1);
+        server.world.set_block(5, 1, 5, blocks::GLASS).unwrap();
+        apply_spawn_egg(&mut server, EGG_TARGET, 1);
+        server.world.set_block(5, 1, 5, blocks::WATER).unwrap();
+        let next_id = server.next_entity_id;
+        server.next_entity_id = 0;
+        apply_spawn_egg(&mut server, EGG_TARGET, 1);
+        assert!(server.mobs.is_empty());
+        assert_eq!(server.stats.packets_rejected, 5);
+        assert_eq!(
+            server.clients[&1].inventory.selected_stack().unwrap().count,
+            2
+        );
+
+        server.next_entity_id = next_id;
+        server.world.set_block(5, 0, 5, blocks::WATER).unwrap();
+        apply_spawn_egg(&mut server, [5, 0, 4], 3);
+        assert_eq!(server.mobs[&next_id].pos(), [5.5, 0.0, 5.5]);
+        assert_eq!(
+            server.clients[&1].inventory.selected_stack().unwrap().count,
+            1
+        );
     }
 
     #[test]

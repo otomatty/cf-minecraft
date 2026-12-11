@@ -106,6 +106,12 @@ async function checkPack(path) {
 			.map(color => "wool_colored_" + (color === "light_gray" ? "silver" : color)),
 		...["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "pale_oak"]
 			.flatMap(wood => [`stripped_${wood}_log_side`, `stripped_${wood}_log_top`]),
+		"spawn_egg_cow", "spawn_egg_pig", "spawn_egg_chicken",
+		"spawn_egg_sheep", "spawn_egg_zombie", "spawn_egg_skeleton",
+		"spawn_egg_creeper", "spawn_egg_spider", "spawn_egg_squid",
+		"spawn_egg_bat", "spawn_egg_villager", "spawn_egg_husk",
+		"spawn_egg_stray", "spawn_egg_drowned", "spawn_egg_cave_spider",
+		"spawn_egg_mooshroom", "spawn_egg_glow_squid", "spawn_egg_zombie_villager",
 	])];
 	const art = [...packArtDimensions.keys()];
 	const visuals = [...entityNames, ...babyVillagerAssets, "sheep/baby", ...effectNames];
