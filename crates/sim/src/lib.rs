@@ -1515,7 +1515,7 @@ impl Server {
         );
         if before != after {
             self.abort_dig(id);
-            if fishing::is_rod(before.1) && !fishing::is_rod(after.1) {
+            if fishing::is_rod(before.1) && (before.0 != after.0 || !fishing::is_rod(after.1)) {
                 self.remove_bobber(id);
             }
         }

@@ -49,14 +49,14 @@ impl ProjectileSweep {
     }
 
     // Sweep the egg's box by expanding the target and tracing the egg's center.
-    fn entry(&self, bounds: Aabb, radius: f64) -> Option<f64> {
+    fn entry(&self, bounds: Aabb, radius: f64, include_min: bool) -> Option<f64> {
         let mut enter: f64 = 0.0;
         let mut exit = f64::INFINITY;
         for (axis, velocity) in self.velocity.into_iter().enumerate() {
             let min = bounds.min[axis] - radius - self.pos[axis];
             let max = bounds.max[axis] + radius - self.pos[axis];
             if velocity == 0.0 {
-                if min >= 0.0 || max <= 0.0 {
+                if min > 0.0 || (min == 0.0 && !include_min) || max <= 0.0 {
                     return None;
                 }
             } else {
@@ -112,7 +112,7 @@ impl ProjectileSweep {
                             column.max[axis] = f64::INFINITY;
                         }
                     }
-                    if let Some(time) = self.entry(column, 0.0) {
+                    if let Some(time) = self.entry(column, 0.0, false) {
                         record(time, Impact::Vanish);
                     } else if (cx, cz) == (end_x, end_z) {
                         record(1.0, Impact::Vanish);
@@ -130,7 +130,7 @@ impl ProjectileSweep {
                 // Fences can extend into the cell above their owner.
                 for y in (lo[1] - 1).max(MIN_Y)..=hi[1].min(MIN_Y + HEIGHT - 1) {
                     if let Some(bounds) = lava_bounds(world, x, y, z) {
-                        if let Some(time) = self.entry(bounds, self.radius) {
+                        if let Some(time) = self.entry(bounds, self.radius, false) {
                             record(time, Impact::Vanish);
                         }
                     } else {
@@ -139,12 +139,13 @@ impl ProjectileSweep {
                                 .get_block(x, y, z)
                                 .is_some_and(world::blocks::contains_water)
                         {
-                            if let Some(time) = self.entry(Aabb::block(x, y, z), 0.0) {
+                            // Floored coordinates put the center on the cell's minimum face inside it.
+                            if let Some(time) = self.entry(Aabb::block(x, y, z), 0.0, true) {
                                 record(time, Impact::Water([x, y, z]));
                             }
                         }
                         collisions.collision_boxes(x, y, z, &mut |bounds| {
-                            if let Some(time) = self.entry(bounds, self.radius) {
+                            if let Some(time) = self.entry(bounds, self.radius, false) {
                                 record(time, Impact::Block);
                             }
                         });
@@ -232,7 +233,7 @@ impl Server {
             .iter()
             .filter(|(_, mob)| mob.health != 0)
             .filter_map(|(&mob, target)| {
-                let time = sweep.entry(target.bounds(), RADIUS)?;
+                let time = sweep.entry(target.bounds(), RADIUS, false)?;
                 obstacle
                     .as_ref()
                     .is_none_or(|(wall, _)| time < *wall)

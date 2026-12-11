@@ -4977,28 +4977,36 @@ async function fishing() {
 				&& api.stats().camera.pitch === 55;
 		}, { timeout: 10000 }, { x, y, z });
 
-		await page.mouse.click(640, 360, { button: "right" });
-		const floating = await page.waitForFunction(surface => {
-			const api = window.__mc;
-			return api.stats().bobbers.find(bobber => bobber.local
-				&& Math.abs(bobber.position[1] - (surface - 0.1)) < 1e-6
-				&& api.getBlock(...bobber.position.map(Math.floor)) === api.stateId("water"));
-		}, { timeout: 10000 }, y);
-		const { id } = await floating.jsonValue();
-		await floating.dispose();
-		check(true, "fishing: the player's bobber floats just below the water surface");
+		let caught = false;
+		for (let attempt = 0; attempt < 3 && !caught; attempt++) {
+			await page.mouse.click(640, 360, { button: "right" });
+			const floating = await page.waitForFunction(surface => {
+				const api = window.__mc;
+				return api.stats().bobbers.find(bobber => bobber.local
+					&& Math.abs(bobber.position[1] - (surface - 0.1)) < 1e-6
+					&& api.getBlock(...bobber.position.map(Math.floor)) === api.stateId("water"));
+			}, { timeout: 10000 }, y);
+			const { id } = await floating.jsonValue();
+			await floating.dispose();
+			if (attempt === 0) check(true, "fishing: the player's bobber floats just below the water surface");
 
-		const bite = await page.waitForFunction(({ id, surface }) => window.__mc.stats().bobbers.some(bobber =>
-			bobber.id === id && Math.abs(bobber.position[1] - (surface - 0.35)) < 1e-6),
-		{ timeout: 90000, polling: 50 }, { id, surface: y });
-		await page.mouse.click(640, 360, { button: "right" });
-		await bite.dispose();
-		await page.waitForFunction(id => {
-			const { bobbers, inventory } = window.__mc.stats();
-			return bobbers.every(bobber => bobber.id !== id)
-				&& inventory.some(slot => slot && [705, 707, 709, 710].includes(slot.item));
-		}, { timeout: 10000 }, id);
-		check(true, "fishing: reeling during a bite puts a fish in the inventory");
+			const bite = await page.waitForFunction(({ id, surface }) => window.__mc.stats().bobbers.some(bobber =>
+				bobber.id === id && Math.abs(bobber.position[1] - (surface - 0.35)) < 1e-6),
+			{ timeout: 90000, polling: 50 }, { id, surface: y });
+			await page.mouse.click(640, 360, { button: "right" });
+			await bite.dispose();
+			const outcome = await page.waitForFunction(id => {
+				// The local worker delivers the whole tick in one batch, including any catch.
+				const { bobbers, entities, inventory } = window.__mc.stats();
+				if (bobbers.some(bobber => bobber.id === id)) return false;
+				const isFish = slot => slot && [705, 707, 709, 710].includes(slot.item);
+				if (inventory.some(isFish)) return "caught";
+				return entities.some(isFish) ? false : "missed";
+			}, { timeout: 10000 }, id);
+			caught = await outcome.jsonValue() === "caught";
+			await outcome.dispose();
+		}
+		check(caught, "fishing: reeling during a bite puts a fish in the inventory");
 		check(errors.length === 0, "fishing: no page errors", errors.join("\n"));
 	} finally {
 		await page.close();

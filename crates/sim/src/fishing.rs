@@ -221,11 +221,8 @@ impl Server {
                 State::Flying | State::Stopped => self.fishing_wait(id, top),
             };
             bobber.pos[1] = f64::from(top[1] + 1) - 0.1;
-            if let State::Biting(ticks) = bobber.state {
+            if matches!(bobber.state, State::Biting(_)) {
                 bobber.pos[1] -= 0.25;
-                if ticks == BITE_TICKS {
-                    self.fishing_sound(bobber.pos, FishingSound::Bite);
-                }
             }
             bobber.velocity = [bobber.velocity[0] * 0.8, 0.0, bobber.velocity[2] * 0.8];
             bobber.dry_ticks = 0;
@@ -237,7 +234,11 @@ impl Server {
             }
             bobber.dry_ticks += 1;
         }
-        in_range(bobber.pos, feet) && bobber.dry_ticks < DRY_LIMIT
+        let keep = in_range(bobber.pos, feet) && bobber.dry_ticks < DRY_LIMIT;
+        if keep && bobber.state == State::Biting(BITE_TICKS) {
+            self.fishing_sound(bobber.pos, FishingSound::Bite);
+        }
+        keep
     }
 
     pub(super) fn sync_bobbers(&mut self) {
@@ -457,6 +458,28 @@ mod tests {
     }
 
     #[test]
+    fn bobber_crossing_water_in_one_tick_uses_the_floored_cell_on_a_face() {
+        for (x, floats) in [(5.0, true), (6.0, false)] {
+            let mut s = server(GameMode::Creative);
+            s.world.set_block(5, 1, 5, blocks::WATER);
+            let id = cast(&mut s);
+            let b = s.bobbers.get_mut(&id).unwrap();
+            b.pos = [x, 1.7, 4.9];
+            b.velocity = [0.0, 0.5, 0.4];
+            advance(&mut s);
+            let b = &s.bobbers[&id];
+            assert_eq!(b.pos[0], x);
+            if floats {
+                assert_eq!(b.pos[1], 1.9);
+                assert!(matches!(b.state, State::Waiting(100..=400)));
+            } else {
+                assert_eq!(b.pos[1], 2.2);
+                assert_eq!(b.state, State::Flying);
+            }
+        }
+    }
+
+    #[test]
     fn rain_shortens_each_wait_and_bite_lasts_twenty_ticks_then_rerolls() {
         let mut s = server(GameMode::Creative);
         let id = cast(&mut s);
@@ -533,6 +556,51 @@ mod tests {
                 .any(|(_, bytes)| S2C::decode(bytes).unwrap() == S2C::ToolBreak);
             assert_eq!(broke, expected.is_none());
         }
+    }
+
+    #[test]
+    fn a_bite_that_sinks_out_of_range_removes_the_bobber_without_sound() {
+        let mut s = server(GameMode::Creative);
+        let id = make_biting(&mut s);
+        let b = s.bobbers.get_mut(&id).unwrap();
+        b.pos = [4.5, 3.9, 8.5];
+        b.velocity = [0.0; 3];
+        b.state = State::Waiting(1);
+        s.clients.get_mut(&1).unwrap().pos = [4.5, 3.9 + 31.9, 8.5];
+        s.sync_bobbers();
+        s.take_outbox();
+
+        advance(&mut s);
+        s.sync_bobbers();
+        assert!(s.bobbers.is_empty());
+        let packets: Vec<_> = s
+            .take_outbox()
+            .iter()
+            .map(|(_, bytes)| S2C::decode(bytes).unwrap())
+            .collect();
+        assert_eq!(packets, [S2C::EntityRemove { id }]);
+    }
+
+    #[test]
+    fn switching_to_another_rod_clears_the_bite_before_using_the_new_rod() {
+        let mut s = server(GameMode::Survival);
+        let biting = make_biting(&mut s);
+        let second_rod = stack("fishing_rod", 5);
+        s.clients
+            .get_mut(&1)
+            .unwrap()
+            .inventory
+            .set(1, second_rod)
+            .unwrap();
+
+        s.apply(1, C2S::SelectSlot { slot: 1 });
+        assert!(s.bobbers.is_empty());
+        // The next use may arrive before the next simulation tick.
+        let fresh = cast(&mut s);
+        assert_ne!(fresh, biting);
+        assert_eq!(s.bobbers[&fresh].state, State::Flying);
+        assert!(s.entities.is_empty());
+        assert_eq!(s.clients[&1].inventory.selected_stack(), second_rod);
     }
 
     #[test]

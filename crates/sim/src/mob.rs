@@ -867,7 +867,8 @@ impl Mob {
 
     fn touches_lava(&self, world: &World) -> bool {
         let [x, y, z] = self.pos();
-        point_in_lava(world, self.eye()) || point_in_lava(world, [x, y + LAVA_FEET_OFFSET, z])
+        let feet_offset = LAVA_FEET_OFFSET.min(self.spec().height - 0.1);
+        point_in_lava(world, self.eye()) || point_in_lava(world, [x, y + feet_offset, z])
     }
 
     /// Same sunlight exposure as `sunlight_hit`, or the lava contact used for damage.
@@ -5526,6 +5527,44 @@ mod tests {
             block_at(&world, cow.pos(), spec(MobKind::Cow).head_offset),
             Some(blocks::AIR)
         );
+    }
+
+    #[test]
+    fn lava_above_submerged_cod_only_burns_after_the_fish_enters_it() {
+        let mut world = arena(0);
+        world.set_block(2, 1, 2, blocks::WATER);
+        world.set_block(2, 2, 2, blocks::LAVA);
+        let water_pos = [2.5, 1.65, 2.5];
+        let mut cod = Mob::new(MobKind::Cod, water_pos);
+        assert!(!cod.burning_now(&world, false));
+        for _ in 0..LAVA_INTERVAL {
+            assert_eq!(cod.environment_damage(&world, water_pos), None);
+        }
+        assert_eq!(cod.health, spec(MobKind::Cod).health);
+
+        let lava_pos = [2.5, 2.2, 2.5];
+        cod.body.position = lava_pos;
+        assert!(cod.burning_now(&world, false));
+        for _ in 1..LAVA_INTERVAL {
+            assert_eq!(cod.environment_damage(&world, lava_pos), None);
+        }
+        assert_eq!(
+            cod.environment_damage(&world, lava_pos),
+            Some(DeathCause::Lava)
+        );
+        assert_eq!(cod.health, 0);
+    }
+
+    #[test]
+    fn chicken_and_cave_spider_still_check_lava_at_the_old_feet_offset() {
+        let mut world = arena(0);
+        world.set_block(2, 2, 2, blocks::LAVA);
+        // Both eyes are outside the lava, while the feet probes at +0.4 are inside.
+        for (kind, y) in [(MobKind::Chicken, 2.45), (MobKind::CaveSpider, 1.62)] {
+            let mob = Mob::new(kind, [2.5, y, 2.5]);
+            assert!(!point_in_lava(&world, mob.eye()));
+            assert!(mob.touches_lava(&world));
+        }
     }
 
     #[test]
