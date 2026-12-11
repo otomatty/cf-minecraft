@@ -2789,3 +2789,21 @@ name = "pufferfish"
 id = 732
 texture = "pufferfish"
 food = 1
+
+[[items]]
+name = "cod_spawn_egg"
+id = 733
+texture = "spawn_egg_cod"
+spawn = "cod"
+
+[[items]]
+name = "salmon_spawn_egg"
+id = 734
+texture = "spawn_egg_salmon"
+spawn = "salmon"
+
+[[items]]
+name = "pufferfish_spawn_egg"
+id = 735
+texture = "spawn_egg_pufferfish"
+spawn = "pufferfish"

@@ -387,6 +387,12 @@ impl Client {
             self.health.vitals.food = (self.health.vitals.food + food.food.unwrap()).min(MAX_FOOD);
             self.health.vitals.health =
                 (self.health.vitals.health + food.food_healing.unwrap_or(0)).min(MAX_HEALTH);
+            if food.name == "pufferfish" {
+                let damage = self.health.vitals.health.saturating_sub(1).min(2);
+                if damage != 0 {
+                    self.health.damage(damage, DeathCause::Pufferfish);
+                }
+            }
             eating.ticks = 0;
         }
         self.health.eating = Some(eating);
@@ -1641,6 +1647,26 @@ mod tests {
     }
 
     #[test]
+    fn eating_pufferfish_restores_food_and_cannot_kill_the_player() {
+        let item = items::by_name("pufferfish").unwrap();
+        for (health, remaining) in [(5, 3), (3, 1), (2, 1), (1, 1)] {
+            let mut server = with_food(GameMode::Survival, 10, item);
+            server.clients.get_mut(&1).unwrap().health.vitals.health = health;
+            send(&mut server, C2S::UseItem);
+            advance(&mut server, 32);
+            let state = vitals(&server);
+            assert_eq!(
+                (state.health, state.food, state.dead, state.cause),
+                (remaining, 11, false, DeathCause::None)
+            );
+            assert_eq!(
+                server.clients[&1].inventory.selected_stack().unwrap().count,
+                1
+            );
+        }
+    }
+
+    #[test]
     fn eating_repeats_every_32_ticks_and_clamps_food() {
         let mut s = with_food(GameMode::Survival, 15, 49);
         send(&mut s, C2S::UseItem);
@@ -1961,7 +1987,7 @@ mod tests {
             assert_eq!(bytes[256], 5);
             assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);
-            bytes[256] = 12;
+            bytes[256] = 13;
             assert!(crate::Inventory::from_bytes(&bytes).is_err());
             release_and_reconnect(&mut s);
             assert_eq!(vitals(&s), dead);

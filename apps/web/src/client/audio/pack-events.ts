@@ -40,6 +40,9 @@ const mobs: Record<typeof mobNames[number], readonly [ambient: string, hurt: str
 	mooshroom: ["mob.cow.say", "mob.cow.hurt", "mob.cow.hurt"],
 	glow_squid: ["mob.glow_squid.ambient", "mob.glow_squid.hurt", "mob.glow_squid.death"],
 	zombie_villager: ["mob.zombie_villager.say", "mob.zombie_villager.hurt", "mob.zombie_villager.death"],
+	cod: ["mob.fish.flop", "mob.fish.hurt", "mob.fish.hurt"],
+	salmon: ["mob.fish.flop", "mob.fish.hurt", "mob.fish.hurt"],
+	pufferfish: ["mob.fish.flop", "mob.pufferfish.hurt", "mob.pufferfish.death"],
 };
 const mobIndex = { mobAmbient: 0, mobHurt: 1, mobDeath: 2 } as const;
 
@@ -82,6 +85,11 @@ const effects = {
 
 export const rainPackEvent = "ambient.weather.rain";
 const cherryDoor = { doorOpen: "open.cherry_wood_door", doorClose: "close.cherry_wood_door" };
+export const packSoundAliases: Readonly<Record<string, string>> = {
+	"mob.pufferfish.hurt": "mob.puffer_fish.hurt",
+	"mob.pufferfish.death": "mob.puffer_fish.death",
+};
+
 export const packSoundEvents: readonly string[] = [...new Set([
 	...Object.values(blocks).flat(),
 	...Object.values(mobs).flat(),

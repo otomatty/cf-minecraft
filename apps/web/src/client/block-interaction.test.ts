@@ -645,9 +645,9 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 704);
-	assert.equal(count, 706);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 194], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 707);
+	assert.equal(count, 709);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 197], requiredLimit: undefined });
 });
 
 test("local bow uses three pulling stages and returns to the standby sprite at zero", () => {
@@ -657,7 +657,9 @@ test("local bow uses three pulling stages and returns to the standby sprite at z
 	const layout = gameTextureLayout(core);
 	const fishingStart = layout.names.indexOf("fishing_rod");
 	assert.deepEqual(layout.names.slice(fishingStart - bowPullingTextures.length, fishingStart), bowPullingTextures);
-	assert.deepEqual(layout.names.slice(fishingStart), [...fishingItemTextures, castRodTexture, fishingHookTexture]);
+	assert.deepEqual(layout.names.slice(fishingStart), [
+		...fishingItemTextures, "spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish", castRodTexture, fishingHookTexture,
+	]);
 	assert.notDeepEqual(packTile(bowPullingTextures[0]), packTile(bowPullingTextures[1]));
 	assert.notDeepEqual(packTile(bowPullingTextures[1]), packTile(bowPullingTextures[2]));
 	for (const name of [...bowPullingTextures, "book", "golden_apple", "golden_carrot", "raw_iron_block",
@@ -670,7 +672,7 @@ test("the pack resolves both rod variants and the fishing hook entity image", ()
 	const names = [...fishingItemTextures, castRodTexture, fishingHookTexture];
 	for (const name of names) assert.notDeepEqual(packTile(name), missingTile, name);
 	assert.notDeepEqual(packTile("fishing_rod"), packTile(castRodTexture));
-	assert.deepEqual(core.itemRegistry().slice(-7).map(item => [item.id, item.name]),
+	assert.deepEqual(core.itemRegistry().filter(item => item.id >= 726 && item.id <= 732).map(item => [item.id, item.name]),
 		fishingItemTextures.map((name, index) => [726 + index, name]));
 });
 
@@ -826,7 +828,7 @@ test("right-click uses bone meal on either sapling stage or on uncovered grass",
 
 test("all spawn eggs have a creative item and a distinct sprite in the texture pack", () => {
 	const mobs = ["cow", "pig", "chicken", "sheep", "zombie", "skeleton", "creeper", "spider", "squid", "bat",
-		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager"];
+		"villager", "husk", "stray", "drowned", "cave_spider", "mooshroom", "glow_squid", "zombie_villager", "cod", "salmon", "pufferfish"];
 	const eggs = core.itemRegistry().filter(item => item.spawnMob != null);
 	const { names, spriteStart } = gameTextureLayout(core);
 	assert.equal(eggs.length, mobs.length);
@@ -835,7 +837,7 @@ test("all spawn eggs have a creative item and a distinct sprite in the texture p
 		const item = eggs[kind];
 		const texture = `spawn_egg_${mob}`;
 		assert.deepEqual([item.id, item.name, item.spawnMob, item.block, item.maxStack, item.texture],
-			[687 + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
+			[(kind < 18 ? 687 : 715) + kind, `${mob}_spawn_egg`, kind, null, 64, texture]);
 		assert.equal(hotbarStates([{ item: item.id }], eggs)[0], 0);
 		assert.ok(names.indexOf(texture) >= spriteStart, texture);
 		const pixels = packTile(texture);

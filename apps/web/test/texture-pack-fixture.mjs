@@ -2,8 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { ClientCore, gameTextureLayout } from "../src/client/client-core.ts";
 import { villagerBiomeAssets, villagerProfessionAssets } from "../src/client/mobs/catalog.ts";
-import { variantMobBases } from "../src/client/mobs/catalog.ts";
-import { packSoundEvents } from "../src/client/audio/pack-events.ts";
+import { fishNames, variantMobBases } from "../src/client/mobs/catalog.ts";
+import { packSoundAliases, packSoundEvents } from "../src/client/audio/pack-events.ts";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-custom.js";
 import { crc32 } from "../src/shared/world-archive.ts";
@@ -140,6 +140,7 @@ const featuredColors = {
 	spawn_egg_mooshroom: [184, 52, 49],
 	spawn_egg_glow_squid: [46, 202, 178],
 	spawn_egg_zombie_villager: [104, 133, 71],
+	spawn_egg_cod: [84, 160, 185], spawn_egg_salmon: [151, 79, 100], spawn_egg_pufferfish: [204, 157, 64],
 };
 const chestFaces = ["chest_top", "chest_side", "chest_front"];
 const coralColors = ["blue", "pink", "purple", "red", "yellow"];
@@ -487,6 +488,13 @@ const withPlayerOverlays = bones => [...bones, ...playerOverlays.map(([name, par
 })];
 const classicBones = fixtureModels.player[2];
 fixtureModels.player[2] = withPlayerOverlays(classicBones);
+for (const [name, width, height, length] of [["cod", 5, 4, 8], ["salmon", 6, 5, 9], ["pufferfish", 8, 8, 8]]) {
+	fixtureModels[name] = [32, 32, [
+		{ name: "body", pivot: [0, 0, 0], cubes: [{ origin: [-width / 2, 0, -length / 2], size: [width, height, length], uv: [0, 0] }] },
+		{ name: "rearTail", parent: "body", pivot: [0, 2, length / 2], cubes: [{ origin: [-1, 1, length / 2], size: [2, 3, 3], uv: [0, 16] }] },
+	]];
+}
+
 fixtureModels.alex = [64, 64, withPlayerOverlays(classicBones.map(bone => {
 	if (!bone.name.endsWith("Arm")) return bone;
 	const [cube] = bone.cubes;
@@ -508,6 +516,7 @@ export const fixtureMobColors = {
 	spider: [216, 54, 145], squid: [246, 78, 35], bat: [75, 240, 253], villager: [183, 130, 97], alex: [237, 127, 44],
 	husk: [221, 177, 73], stray: [151, 203, 248], drowned: [208, 72, 246], cave_spider: [72, 125, 235],
 	mooshroom: [242, 52, 68], glow_squid: [64, 250, 169], zombie_villager: [165, 242, 73],
+	cod: [243, 81, 174], salmon: [234, 108, 79], pufferfish: [239, 218, 78],
 };
 const fixtureVariantTextures = {
 	husk: "zombie/husk", stray: "skeleton/stray", drowned: "zombie/drowned", cave_spider: "spider/cave_spider",
@@ -540,6 +549,7 @@ function fixtureSkin(name, width, height, bones) {
 			husk: fixtureMobColors.husk, stray: fixtureMobColors.stray, drowned: fixtureMobColors.drowned,
 			cave_spider: fixtureMobColors.cave_spider, mooshroom: fixtureMobColors.mooshroom,
 			glow_squid: fixtureMobColors.glow_squid, zombie_villager: fixtureMobColors.zombie_villager,
+			cod: fixtureMobColors.cod, salmon: fixtureMobColors.salmon, pufferfish: fixtureMobColors.pufferfish,
 		}[name];
 		for (const [face, rect] of faceRects(cube).entries()) {
 			if (name === "skeleton" && bone.name === "body" && face === 4) continue; // Open rib cage.
@@ -587,7 +597,7 @@ export function fixtureEntityEntries() {
 	const entries = [];
 	for (const [name, [width, height, originalBones]] of Object.entries(fixtureModels)) {
 		const id = { alex: "geometry.humanoid.customSlim", squid: "geometry.squid", bat: "geometry.bat_v2", villager: "geometry.villager_v2" }[name] ?? "geometry.fixture." + name;
-		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2", villager: "villager2/villager" }[name] ?? "fixture_" + name);
+		const texture = "textures/entity/" + ({ alex: "alex", squid: "squid", bat: "bat_v2", villager: "villager2/villager" }[name] ?? (fishNames.includes(name) ? "fish/" + name : "fixture_" + name));
 		const bones = originalBones.map(bone => bone.cubes ? { ...bone, cubes: bone.cubes.map(cube => {
 			const { uvSize, ...rest } = cube;
 			if (!uvSize) return rest;
@@ -603,7 +613,10 @@ export function fixtureEntityEntries() {
 			}] };
 		entries.push(["resource_pack/models/entity/" + (name === "bat" ? "bat_v2" : "fixture_" + name) + ".geo.json", JSON.stringify(document)]);
 		if (name === "sheared") continue;
-		const geometry = base ? { default: id, sheared: base } : { default: id };
+		const geometry = base ? { default: id, sheared: base }
+			: name === "salmon" ? { adult: id, alternative: "geometry.fixture.cod" }
+			: name === "pufferfish" ? { large: "geometry.fixture.cod", default: id }
+			: { default: id };
 		const textures = { [name === "villager" ? "base" : "default"]: texture };
 		if (name === "villager") {
 			geometry.baby = "geometry.villager.baby";
@@ -746,7 +759,7 @@ function fixtureSounds() {
 	const pcm = "sounds/fixture/pcm";
 	const adpcm = "sounds/fixture/adpcm";
 	const sound_definitions = Object.fromEntries(packSoundEvents.map(event => [
-		event, { sounds: [pcm, { name: adpcm, volume: 0.75, pitch: 1.1, weight: 2 }] },
+		packSoundAliases[event] ?? event, { sounds: [pcm, { name: adpcm, volume: 0.75, pitch: 1.1, weight: 2 }] },
 	]));
 	const tone = (period, level) => Int16Array.from({ length: 512 }, (_, i) =>
 		Math.round(Math.sin(i * 2 * Math.PI / period) * level * (1 - i / 512)));

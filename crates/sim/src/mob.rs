@@ -222,6 +222,30 @@ const fn spec(kind: MobKind) -> &'static MobSpec {
             loot: items::GLOW_SQUID_LOOT,
             ..SQUID_SPEC
         },
+        MobKind::Cod => &MobSpec {
+            width: 0.5,
+            height: 0.3,
+            head_offset: 0.15,
+            health: 3,
+            loot: items::COD_LOOT,
+            ..SQUID_SPEC
+        },
+        MobKind::Salmon => &MobSpec {
+            width: 0.7,
+            height: 0.4,
+            head_offset: 0.2,
+            health: 3,
+            loot: items::SALMON_LOOT,
+            ..SQUID_SPEC
+        },
+        MobKind::Pufferfish => &MobSpec {
+            width: 0.7,
+            height: 0.7,
+            head_offset: 0.35,
+            health: 3,
+            loot: items::PUFFERFISH_LOOT,
+            ..SQUID_SPEC
+        },
         MobKind::ZombieVillager => &MobSpec {
             chase_forward: Some(0.7),
             loot: items::ZOMBIE_VILLAGER_LOOT,
@@ -307,6 +331,22 @@ const BAT_SPAWN_HEIGHT_SALT: u64 = 56;
 const BAT_FLEE_DIRECTION_SALT: u64 = 57;
 const BAT_FLEE_DISTANCE_SALT: u64 = 58;
 const BAT_LOCAL_LIMIT: usize = 3;
+const FISH_SPAWN_COLUMN_SALT: u64 = 80;
+const FISH_SPAWN_COUNT_SALT: u64 = 81;
+const FISH_SPAWN_DEPTH_SALT: u64 = 82;
+const FISH_HOP_DIRECTION_SALT: u64 = 83;
+const FISH_LOCAL_LIMIT: usize = 8;
+const PUFFERFISH_STING_INTERVAL: u8 = 20;
+const AQUATIC_NEIGHBORS: [(i32, i32); 8] = [
+    (1, 0),
+    (0, 1),
+    (-1, 0),
+    (0, -1),
+    (1, 1),
+    (-1, 1),
+    (-1, -1),
+    (1, -1),
+];
 
 /// Horizontal unit from the attacker toward the player, scaled to the
 /// knockback speed. A zero horizontal distance leaves only the upward component.
@@ -369,6 +409,8 @@ pub struct Mob {
     suffocation_ticks: u8,
     lava_ticks: u8,
     dry_ticks: u8,
+    fish_ground_ticks: u8,
+    sting_ticks: u8,
     last_dry_pos: [f64; 3],
     egg_ticks: Option<u16>,
     egg_knockback: bool,
@@ -396,6 +438,8 @@ impl Mob {
             suffocation_ticks: 0,
             lava_ticks: 0,
             dry_ticks: 0,
+            fish_ground_ticks: 0,
+            sting_ticks: 0,
             last_dry_pos: pos,
             egg_ticks: None,
             egg_knockback: false,
@@ -444,7 +488,19 @@ impl Mob {
     }
 
     pub(super) fn is_ambient(&self) -> bool {
-        variants::is_squid(self.kind) || self.kind == MobKind::Bat
+        self.swims() || self.kind == MobKind::Bat
+    }
+
+    fn swims(&self) -> bool {
+        variants::is_squid(self.kind) || is_fish(self.kind)
+    }
+
+    fn sting_bounds(&self) -> physics::Aabb {
+        let bounds = self.bounds();
+        physics::Aabb {
+            min: bounds.min.map(|edge| edge - 0.3),
+            max: bounds.max.map(|edge| edge + 0.3),
+        }
     }
 
     pub(super) fn velocity(&self) -> [f64; 3] {
@@ -750,6 +806,9 @@ impl Mob {
                 *ticks = ticks.saturating_sub(1);
             }
         }
+        if self.kind == MobKind::Pufferfish {
+            self.sting_ticks = self.sting_ticks.saturating_sub(1);
+        }
         let hold = self.advance_fuse(world, chase);
         self.age = self.age.saturating_add(1);
         if self.fuse_ticks() == Some(CREEPER_FUSE_LIMIT) {
@@ -808,7 +867,8 @@ impl Mob {
 
     fn touches_lava(&self, world: &World) -> bool {
         let [x, y, z] = self.pos();
-        point_in_lava(world, self.eye()) || point_in_lava(world, [x, y + LAVA_FEET_OFFSET, z])
+        let feet_offset = LAVA_FEET_OFFSET.min(self.spec().height - 0.1);
+        point_in_lava(world, self.eye()) || point_in_lava(world, [x, y + feet_offset, z])
     }
 
     /// Same sunlight exposure as `sunlight_hit`, or the lava contact used for damage.
@@ -902,8 +962,12 @@ impl Mob {
         if interval(&mut self.lava_ticks, in_lava, LAVA_INTERVAL) && self.take_damage(LAVA_DAMAGE) {
             cause = Some(DeathCause::Lava);
         }
-        if variants::is_squid(self.kind)
-            && interval(&mut self.dry_ticks, !squid_in_water(world, pos), 20)
+        if self.swims()
+            && interval(
+                &mut self.dry_ticks,
+                !swimmer_in_water(world, self.kind, pos),
+                20,
+            )
             && self.take_damage(1)
         {
             cause = Some(DeathCause::Suffocation);
@@ -921,8 +985,8 @@ impl Mob {
         chase: Option<[f64; 3]>,
         hold: bool,
     ) -> bool {
-        if variants::is_squid(self.kind) {
-            self.move_squid(habitat, seed, id, time);
+        if self.swims() {
+            self.move_swimmer(habitat, seed, id, time);
             return false;
         }
         if self.kind == MobKind::Bat {
@@ -1089,12 +1153,22 @@ impl Mob {
         turn
     }
 
-    fn move_squid(&mut self, habitat: &mut DriftHabitat, seed: i64, id: u32, time: i64) {
+    fn move_swimmer(&mut self, habitat: &mut DriftHabitat, seed: i64, id: u32, time: i64) {
         let world = habitat.world;
         let before = self.pos();
         let collisions = mob_collisions(world);
         self.egg_knockback = false;
-        if !squid_in_water(world, before) {
+        let fish = is_fish(self.kind);
+        if !swimmer_in_water(world, self.kind, before) {
+            if fish && self.body.is_grounded(&collisions) {
+                self.fish_ground_ticks += 1;
+                if self.fish_ground_ticks == 10 {
+                    self.fish_ground_ticks = 0;
+                    let [dx, dz] = direction(sample(seed, id, time, FISH_HOP_DIRECTION_SALT));
+                    self.body.velocity = [dx * 0.1, 0.3, dz * 0.1];
+                    self.yaw = heading(dx, dz);
+                }
+            }
             self.body.tick(Input::default(), &collisions);
             self.elapse_drift_flee();
             return;
@@ -1103,16 +1177,25 @@ impl Mob {
         self.body.in_water = true;
         self.body.on_ground = false;
         self.body.velocity = [0.0; 3];
+        self.fish_ground_ticks = 0;
+        let (chance, distance_steps, vertical_steps, vertical_offset) = if fish {
+            (20, 301, 201, 1.0)
+        } else {
+            (40, 401, 301, 1.5)
+        };
         if self.ai == Wander::Idle
-            && sample(seed, id, time, SQUID_SWIM_CHANCE_SALT).is_multiple_of(40)
+            && sample(seed, id, time, SQUID_SWIM_CHANCE_SALT).is_multiple_of(chance)
         {
             let [x, y, z] = before;
             let [dx, dz] = direction(sample(seed, id, time, SQUID_SWIM_DIRECTION_SALT));
-            let distance =
-                2.0 + (sample(seed, id, time, SQUID_SWIM_DISTANCE_SALT) % 401) as f64 / 100.0;
-            let dy = (sample(seed, id, time, SQUID_SWIM_VERTICAL_SALT) % 301) as f64 / 100.0 - 1.5;
+            let distance = 2.0
+                + (sample(seed, id, time, SQUID_SWIM_DISTANCE_SALT) % distance_steps) as f64
+                    / 100.0;
+            let dy = (sample(seed, id, time, SQUID_SWIM_VERTICAL_SALT) % vertical_steps) as f64
+                / 100.0
+                - vertical_offset;
             let target = [x + dx * distance, y + dy, z + dz * distance];
-            if squid_in_water(world, target) {
+            if swimmer_in_water(world, self.kind, target) {
                 self.ai = Wander::Drifting {
                     target,
                     ticks_left: 100,
@@ -1192,6 +1275,8 @@ impl Mob {
         let speed = match (self.kind, fleeing) {
             (MobKind::Bat, true) => 0.16,
             (MobKind::Bat, false) => 0.1,
+            (kind, true) if is_fish(kind) => 0.14,
+            (kind, false) if is_fish(kind) => 0.08,
             (_, true) => 0.12,
             (_, false) => 0.06,
         };
@@ -1328,8 +1413,14 @@ impl Mob {
         hash_height(h, self.fall_start_y);
         h.u8(self.suffocation_ticks);
         h.u8(self.lava_ticks);
-        if variants::is_squid(self.kind) {
+        if self.swims() {
             h.u8(self.dry_ticks);
+        }
+        if is_fish(self.kind) {
+            h.u8(self.fish_ground_ticks);
+        }
+        if self.kind == MobKind::Pufferfish {
+            h.u8(self.sting_ticks);
         }
         for v in self.last_dry_pos {
             h.bytes(&v.to_bits().to_be_bytes());
@@ -1532,8 +1623,23 @@ fn flee_target(pos: [f64; 3], seed: i64, id: u32, time: i64, away: Option<[f64; 
     [pos[0] + dx * range, pos[2] + dz * range]
 }
 
-fn squid_in_water(world: &World, feet: [f64; 3]) -> bool {
-    block_at(world, feet, spec(MobKind::Squid).head_offset).is_some_and(blocks::contains_water)
+fn is_fish(kind: MobKind) -> bool {
+    matches!(kind, MobKind::Cod | MobKind::Salmon | MobKind::Pufferfish)
+}
+
+fn swimmer_in_water(world: &World, kind: MobKind, feet: [f64; 3]) -> bool {
+    block_at(world, feet, spec(kind).head_offset).is_some_and(blocks::contains_water)
+}
+
+fn fish_school(biome: &world::biomes::Biome, roll: u64) -> (MobKind, usize) {
+    use world::biomes::TerrainKind;
+    if biome.terrain == TerrainKind::River || biome.freeze {
+        (MobKind::Salmon, 2 + (roll % 3) as usize)
+    } else if (biome.temperature[0] + biome.temperature[1]) * 0.5 >= 0.8 {
+        (MobKind::Pufferfish, 1 + (roll % 2) as usize)
+    } else {
+        (MobKind::Cod, 3 + (roll % 3) as usize)
+    }
 }
 
 fn bat_flight_cells(feet: [f64; 3]) -> [[i32; 3]; 2] {
@@ -1572,7 +1678,7 @@ impl<'a> DriftHabitat<'a> {
 
     fn allows(&mut self, kind: MobKind, position: [f64; 3], occupied: &[[i32; 3]]) -> bool {
         if kind != MobKind::Bat {
-            return squid_in_water(self.world, position);
+            return swimmer_in_water(self.world, kind, position);
         }
         let [feet, head] = bat_flight_cells(position);
         // Only entering a new cell requires a skylight check, even when retrying a move.
@@ -2085,6 +2191,10 @@ impl Server {
     }
 
     pub(crate) fn drop_mob_loot(&mut self, id: u32, mob: Mob, burned: bool) {
+        if is_fish(mob.kind) {
+            // Keep the lethal hit audible even when the fish dies on the first hit.
+            self.send_mob_hurt(id);
+        }
         if mob.is_persistent() {
             self.dirty_entity_chunk(mob.chunk());
         }
@@ -2392,7 +2502,13 @@ impl Server {
         pos: [f64; 3],
         players: &[(u32, [f64; 3])],
     ) {
+        // Cod represents the shared fish spawn attempt until the center biome is known.
         let (limit, column_salt, count_salt) = match kind {
+            MobKind::Cod => (
+                FISH_LOCAL_LIMIT,
+                FISH_SPAWN_COLUMN_SALT,
+                Some(FISH_SPAWN_COUNT_SALT),
+            ),
             MobKind::Bat => (
                 BAT_LOCAL_LIMIT,
                 BAT_SPAWN_COLUMN_SALT,
@@ -2418,7 +2534,10 @@ impl Server {
         let nearby = self
             .mobs
             .values()
-            .filter(|mob| mob.kind == kind && distance_squared(mob.pos(), pos) <= 64.0 * 64.0)
+            .filter(|mob| {
+                (mob.kind == kind || (kind == MobKind::Cod && is_fish(mob.kind)))
+                    && distance_squared(mob.pos(), pos) <= 64.0 * 64.0
+            })
             .take(limit)
             .count();
         if nearby == limit {
@@ -2454,21 +2573,31 @@ impl Server {
                 MobKind::Squid => {
                     squid_spawn_feet(world, x, z, height_roll(SQUID_SPAWN_DEPTH_SALT))
                 }
+                MobKind::Cod => squid_spawn_feet(world, x, z, height_roll(FISH_SPAWN_DEPTH_SALT)),
                 _ => unreachable!(),
             }
         };
         let Some(center) = valid_column(&self.world, x, z) else {
             return;
         };
+        let roll = count_salt.map_or(0, height_roll);
+        let (kind, count, neighbors) = if kind == MobKind::Cod {
+            let biome =
+                Self::biome_id_at_position(self.terrain.as_ref(), self.generator, seed, center);
+            let (kind, count) = fish_school(&world::biomes::BIOMES[biome as usize], roll);
+            (kind, count, AQUATIC_NEIGHBORS.as_slice())
+        } else {
+            (kind, 1 + (roll % 2) as usize, &AQUATIC_NEIGHBORS[..4])
+        };
         self.spawn_mob(kind, center);
-        if nearby + 1 < limit
-            && count_salt.is_some_and(|salt| sample(self.seed, id, self.game_time, salt) % 2 == 1)
-        {
-            let neighbor = [(1, 0), (0, 1), (-1, 0), (0, -1)]
-                .into_iter()
-                .find_map(|(dx, dz)| valid_column(&self.world, x + dx, z + dz));
-            if let Some(neighbor) = neighbor {
+        let mut remaining = count.min(limit - nearby) - 1;
+        for &(dx, dz) in neighbors {
+            if remaining == 0 {
+                break;
+            }
+            if let Some(neighbor) = valid_column(&self.world, x + dx, z + dz) {
                 self.spawn_mob(kind, neighbor);
+                remaining -= 1;
             }
         }
     }
@@ -2502,6 +2631,7 @@ impl Server {
             200 => Some(MobKind::Squid),
             250 => Some(MobKind::GlowSquid),
             300 => Some(MobKind::Bat),
+            350 => Some(MobKind::Cod),
             _ => None,
         };
         if let Some(kind) = aquatic_or_bat {
@@ -2595,6 +2725,25 @@ impl Server {
                 if burning != mob.burning {
                     mob.burning = burning;
                     burning_updates.push((id, burning));
+                }
+            }
+            if mob.kind == MobKind::Pufferfish
+                && mob.sting_ticks == 0
+                && mob.health != 0
+                && mob.pos()[1] >= VOID_Y
+                && self.game_mode == GameMode::Survival
+            {
+                let bounds = mob.sting_bounds();
+                if let Some((&player, victim)) = self.clients.iter_mut().find(|(_, client)| {
+                    client.joined
+                        && !client.health.vitals.dead
+                        && bounds.intersects(Player::new(client.pos).bounds())
+                }) {
+                    mob.sting_ticks = PUFFERFISH_STING_INTERVAL;
+                    victim.damage(1, DeathCause::Pufferfish, player, &mut self.outbox);
+                    if victim.health.vitals.dead {
+                        player_deaths.push(player);
+                    }
                 }
             }
             if let Some((player, pos)) = target {
@@ -3015,6 +3164,9 @@ mod tests {
             ("mooshroom", MobKind::Mooshroom),
             ("glow_squid", MobKind::GlowSquid),
             ("zombie_villager", MobKind::ZombieVillager),
+            ("cod", MobKind::Cod),
+            ("salmon", MobKind::Salmon),
+            ("pufferfish", MobKind::Pufferfish),
         ];
         assert_eq!(
             items::ITEMS
@@ -3025,7 +3177,8 @@ mod tests {
         );
         for (name, kind) in kinds {
             let item = items::by_name(&format!("{name}_spawn_egg")).unwrap();
-            assert_eq!(item, 687 + u16::from(kind.wire_id()));
+            let first = if is_fish(kind) { 715 } else { 687 };
+            assert_eq!(item, first + u16::from(kind.wire_id()));
             assert_eq!(items::info(item).unwrap().spawn_mob, Some(kind.wire_id()));
             let mut natural = spawn_egg_server(GameMode::Creative, item);
             // Use a nonwhite wool draw so default initialization cannot pass.
@@ -3048,6 +3201,10 @@ mod tests {
             for (mode, count) in [(GameMode::Survival, 1), (GameMode::Creative, 2)] {
                 let mut server = spawn_egg_server(mode, item);
                 server.game_time = natural.game_time;
+                if is_fish(kind) {
+                    let [x, y, z] = EGG_POS.map(|v| v.floor() as i32);
+                    server.world.set_block(x, y, z, blocks::WATER);
+                }
                 apply_spawn_egg(&mut server, EGG_TARGET, 1);
                 assert_eq!(server.mobs.len(), 1, "{name}");
                 let mob = &server.mobs[&id];
@@ -3140,6 +3297,361 @@ mod tests {
     }
 
     #[test]
+    fn fish_have_distinct_hitboxes_and_drop_fish_and_optional_bones() {
+        for (kind, width, height, head, raw, cooked) in [
+            (MobKind::Cod, 0.5, 0.3, 0.15, "cod", "cooked_cod"),
+            (MobKind::Salmon, 0.7, 0.4, 0.2, "salmon", "cooked_salmon"),
+            (
+                MobKind::Pufferfish,
+                0.7,
+                0.7,
+                0.35,
+                "pufferfish",
+                "pufferfish",
+            ),
+        ] {
+            let pos = [5.5, 1.0, 5.5];
+            let mob = Mob::new(kind, pos);
+            let bounds = mob.bounds();
+            assert_eq!(bounds.min, [5.5 - width / 2.0, 1.0, 5.5 - width / 2.0]);
+            assert_eq!(
+                bounds.max,
+                [5.5 + width / 2.0, 1.0 + height, 5.5 + width / 2.0]
+            );
+            assert_eq!(mob.eye()[1], 1.0 + head);
+            assert_eq!(mob.health, 3);
+            assert!(mob.is_ambient());
+            assert!(!mob.is_persistent() && !mob.is_hostile());
+
+            let bone = items::by_name("bone").unwrap();
+            for (burned, name) in [(false, raw), (true, cooked)] {
+                let item = items::by_name(name).unwrap();
+                let mut bone_counts = [false; 2];
+                for id in 1..20 {
+                    let mut server = Server::new(2026, Generator::Flat);
+                    let mut victim = mob.clone();
+                    assert!(victim.take_damage(3));
+                    server.drop_mob_loot(id, victim, burned);
+                    assert_eq!(
+                        server
+                            .entities
+                            .values()
+                            .filter(|drop| drop.item == item && drop.count == 1)
+                            .count(),
+                        1
+                    );
+                    assert!(server
+                        .entities
+                        .values()
+                        .all(|drop| drop.item == item || (drop.item == bone && drop.count == 1)));
+                    bone_counts
+                        [usize::from(server.entities.values().any(|drop| drop.item == bone))] =
+                        true;
+                }
+                assert_eq!(bone_counts, [true, kind != MobKind::Pufferfish]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_fish_killed_by_lava_sends_hurt_before_removal_and_drops_cooked_fish() {
+        let mut server = spawn_egg_server(GameMode::Creative, 733);
+        let [x, y, z] = EGG_POS.map(|v| v.floor() as i32);
+        server.world.set_block(x, y, z, blocks::LAVA);
+        let id = server.spawn_mob_at(MobKind::Cod, EGG_POS, None).unwrap();
+        server.sync_mobs();
+        server.take_outbox();
+
+        for _ in 0..LAVA_INTERVAL {
+            server.tick_mobs();
+        }
+        server.sync_mobs();
+        assert!(!server.mobs.contains_key(&id));
+        assert!(server
+            .entities
+            .values()
+            .any(|drop| Some(drop.item) == items::by_name("cooked_cod")));
+        let packets: Vec<_> = server
+            .take_outbox()
+            .iter()
+            .map(|(_, data)| S2C::decode(data).unwrap())
+            .collect();
+        assert_eq!(
+            packets,
+            [
+                S2C::MobBurning { id, burning: true },
+                S2C::MobHurt { id },
+                S2C::EntityRemove { id },
+            ]
+        );
+    }
+
+    #[test]
+    fn fish_swim_faster_when_fleeing_and_stay_in_water() {
+        let mut world = arena(16);
+        for x in 1..15 {
+            for y in 1..6 {
+                for z in 1..15 {
+                    world.set_block(x, y, z, blocks::WATER);
+                }
+            }
+        }
+        for kind in [MobKind::Cod, MobKind::Salmon, MobKind::Pufferfish] {
+            let seed = 5;
+            let (id, swim_start) = (1..20)
+                .find_map(|id| {
+                    let time = (2..100).find(|&time| {
+                        sample(seed, id, time, SQUID_SWIM_CHANCE_SALT).is_multiple_of(20)
+                    })?;
+                    let roll = sample(seed, id, time, SQUID_SWIM_CHANCE_SALT);
+                    (!sample(seed, id, 1, SQUID_SWIM_CHANCE_SALT).is_multiple_of(20)
+                        && !roll.is_multiple_of(40))
+                    .then_some((id, time))
+                })
+                .unwrap();
+            let start = [8.0, 3.0, 8.0];
+            let mut fish = Mob::new(kind, start);
+            for time in 1..swim_start {
+                fish.tick(&world, seed, id, time, None);
+                assert_eq!(fish.pos(), start);
+            }
+            fish.tick(&world, seed, id, swim_start, None);
+            assert!((spatial_distance(fish.pos(), start) - 0.08).abs() < 1e-12);
+            let before = fish.pos();
+            fish.hurt(
+                &world,
+                1,
+                ([before[0] - 1.0, before[1], before[2]], 0.0),
+                seed,
+                id,
+                swim_start,
+            );
+            fish.tick(&world, seed, id, swim_start + 1, None);
+            assert!((spatial_distance(fish.pos(), before) - 0.14).abs() < 1e-12);
+            for time in swim_start + 2..swim_start + 200 {
+                fish.tick(&world, seed, id, time, None);
+                assert!(swimmer_in_water(&world, kind, fish.pos()));
+            }
+
+            let edge = [14.98, 5.5, 8.5];
+            fish.body.position = edge;
+            fish.ai = Wander::Drifting {
+                target: [17.0, 8.0, 8.5],
+                ticks_left: 100,
+                fleeing: false,
+                blocked: 0,
+            };
+            fish.tick(&world, seed, id, 300, None);
+            assert_eq!(fish.pos(), edge);
+            assert_eq!(fish.ai, Wander::Idle);
+        }
+    }
+
+    #[test]
+    fn fish_hop_every_ten_grounded_ticks_and_dry_every_twenty_ticks() {
+        let world = arena(16);
+        for kind in [MobKind::Cod, MobKind::Salmon, MobKind::Pufferfish] {
+            let pos = [8.5, 1.0, 8.5];
+            let mut fish = Mob::new(kind, pos);
+            let (seed, id) = (5, 7);
+            for time in 1..10 {
+                assert_eq!(fish.tick(&world, seed, id, time, None), None);
+                assert_eq!(fish.pos(), pos);
+                assert_eq!(fish.fish_ground_ticks, time as u8);
+            }
+            let [dx, dz] = direction(sample(seed, id, 10, FISH_HOP_DIRECTION_SALT));
+            assert_eq!(fish.tick(&world, seed, id, 10, None), None);
+            assert_eq!(
+                fish.pos(),
+                [pos[0] + dx * 0.1, pos[1] + 0.3, pos[2] + dz * 0.1]
+            );
+            assert_eq!(fish.fish_ground_ticks, 0);
+            for time in 11..=60 {
+                fish.hurt_ticks = fish.hurt_ticks.saturating_sub(1);
+                let damage = fish.tick(&world, seed, id, time, None);
+                assert_eq!(damage, (time % 20 == 0).then_some(DeathCause::Suffocation));
+                assert_eq!(fish.health, 3 - (time / 20) as u8);
+            }
+        }
+    }
+
+    #[test]
+    fn pufferfish_stings_survival_players_on_a_per_mob_cooldown_without_knockback() {
+        for mode in [GameMode::Survival, GameMode::Creative] {
+            let mut server = joined(mode);
+            let [x, y, z] = server.clients[&1].pos;
+            server.mobs.clear();
+            let feet = [x, y + 2.0, z];
+            for dx in -1..=1 {
+                for dy in 0..=1 {
+                    for dz in -1..=1 {
+                        server.world.set_block(
+                            x.floor() as i32 + dx,
+                            feet[1].floor() as i32 + dy,
+                            z.floor() as i32 + dz,
+                            blocks::WATER,
+                        );
+                    }
+                }
+            }
+            let id = server
+                .spawn_mob_at(MobKind::Pufferfish, feet, None)
+                .unwrap();
+            let initial = server.clients[&1].health.vitals.health;
+            let outside = [
+                [x + 0.951, feet[1], z],
+                [x, feet[1] + 1.001, z],
+                [x, feet[1] - physics::HEIGHT - 0.301, z],
+            ];
+            for pos in outside {
+                server.clients.get_mut(&1).unwrap().pos = pos;
+                server.tick_mobs();
+                assert_eq!(server.clients[&1].health.vitals.health, initial);
+            }
+            let inside = [x + 0.949, feet[1] + 0.999, z + 0.949];
+            server.clients.get_mut(&1).unwrap().pos = inside;
+            server.set_time(1, 6000);
+            server.tick_mobs();
+            let lost = u8::from(mode == GameMode::Survival);
+            assert_eq!(server.clients[&1].health.vitals.health, initial - lost);
+            let before = server.state_hash();
+            server.mobs.get_mut(&id).unwrap().fish_ground_ticks = 1;
+            assert_ne!(server.state_hash(), before);
+            server.mobs.get_mut(&id).unwrap().fish_ground_ticks = 0;
+            assert_eq!(server.state_hash(), before);
+            if mode == GameMode::Survival {
+                server.mobs.get_mut(&id).unwrap().sting_ticks -= 1;
+                assert_ne!(server.state_hash(), before);
+                server.mobs.get_mut(&id).unwrap().sting_ticks += 1;
+            }
+            for _ in 1..20 {
+                server.tick_mobs();
+                assert_eq!(server.clients[&1].health.vitals.health, initial - lost);
+            }
+            if mode == GameMode::Survival {
+                server.clients.get_mut(&1).unwrap().health.vitals.health = 1;
+            }
+            server.tick_mobs();
+            let vitals = server.clients[&1].health.vitals;
+            assert_eq!(vitals.health, initial * (1 - lost));
+            assert_eq!(vitals.dead, lost == 1);
+            assert_eq!(
+                vitals.cause,
+                if lost == 1 {
+                    DeathCause::Pufferfish
+                } else {
+                    DeathCause::None
+                }
+            );
+            assert!(!server
+                .take_outbox()
+                .iter()
+                .any(|(_, data)| matches!(S2C::decode(data), Ok(S2C::PlayerKnockback { .. }))));
+        }
+    }
+
+    #[test]
+    fn school_species_and_size_use_the_center_biome() {
+        use world::biomes::{TerrainKind, BIOMES};
+
+        let temperate = world::biomes::Biome {
+            terrain: TerrainKind::Sea,
+            freeze: false,
+            temperature: [0.5, 1.08],
+            ..BIOMES[0]
+        };
+        let warm = world::biomes::Biome {
+            temperature: [0.6, 1.0],
+            ..temperate
+        };
+        let frozen = world::biomes::Biome {
+            freeze: true,
+            ..warm
+        };
+        let river = world::biomes::Biome {
+            terrain: TerrainKind::River,
+            ..warm
+        };
+        for (biome, kind, sizes) in [
+            (temperate, MobKind::Cod, &[3, 4, 5][..]),
+            (warm, MobKind::Pufferfish, &[1, 2][..]),
+            (frozen, MobKind::Salmon, &[2, 3, 4][..]),
+            (river, MobKind::Salmon, &[2, 3, 4][..]),
+        ] {
+            for (roll, &size) in sizes.iter().chain(sizes).enumerate() {
+                assert_eq!(fish_school(&biome, roll as u64), (kind, size));
+            }
+        }
+    }
+
+    #[test]
+    fn fish_spawn_on_their_tick_in_order_and_share_the_local_cap() {
+        for (mode, day) in [(GameMode::Creative, 6000), (GameMode::Survival, 14000)] {
+            let mut server = joined(mode);
+            let pos = server.clients[&1].pos;
+            let (time, x, z) = (350..4000)
+                .step_by(400)
+                .find_map(|time| {
+                    let roll = sample(server.seed, 1, time, FISH_SPAWN_COLUMN_SALT);
+                    let [dx, dz] = direction(roll);
+                    let radius = 16.75 + ((roll >> 16) % 2251) as f64 / 100.0;
+                    let x = (pos[0] + dx * radius).floor() as i32;
+                    let z = (pos[2] + dz * radius).floor() as i32;
+                    (20.0..=36.0).contains(&radius).then_some((time, x, z))
+                })
+                .unwrap();
+
+            let y = pos[1].floor() as i32 + 4;
+            let columns = [(0, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)];
+            for (dx, dz) in columns {
+                for dy in 0..4 {
+                    server
+                        .world
+                        .set_block(x + dx, y + dy, z + dz, blocks::WATER);
+                }
+            }
+            server.set_time(time - 1, day);
+            server.tick_mobs();
+            assert!(!server.mobs.values().any(|mob| is_fish(mob.kind)));
+            server.set_time(time, day);
+            server.tick_mobs();
+
+            let (expected_kind, expected_count) = fish_school(
+                &world::biomes::BIOMES[0],
+                sample(server.seed, 1, time, FISH_SPAWN_COUNT_SALT),
+            );
+            let school: Vec<_> = server
+                .mobs
+                .values()
+                .filter(|mob| is_fish(mob.kind))
+                .collect();
+            assert_eq!(school.len(), expected_count);
+            for (mob, (dx, dz)) in school.into_iter().zip(columns) {
+                assert_eq!(mob.kind, expected_kind);
+                let feet = mob.pos().map(|v| v.floor() as i32);
+                assert_eq!([feet[0], feet[2]], [x + dx, z + dz]);
+                assert!(matches!(feet[1] - y, 0..=2));
+                assert!(swimmer_in_water(&server.world, mob.kind, mob.pos()));
+            }
+
+            let center = [f64::from(x) + 0.5, f64::from(y + 1), f64::from(z) + 0.5];
+            for i in expected_count..7 {
+                server.spawn_mob(
+                    [MobKind::Cod, MobKind::Salmon, MobKind::Pufferfish][i % 3],
+                    center,
+                );
+            }
+            for _ in 0..2 {
+                server.tick_mobs();
+                assert_eq!(
+                    server.mobs.values().filter(|mob| is_fish(mob.kind)).count(),
+                    8
+                );
+            }
+        }
+    }
+
+    #[test]
     fn squid_has_its_own_body_and_is_ambient() {
         let pos = [8.5, 2.0, 8.5];
         let squid = Mob::new(MobKind::Squid, pos);
@@ -3188,7 +3700,7 @@ mod tests {
         assert!((spatial_distance(start, squid.pos()) - 0.06).abs() < 1e-12);
         for time in swim_start + 1..swim_start + 601 {
             assert_eq!(squid.tick(&world, 5, 7, time, None), None);
-            assert!(squid_in_water(&world, squid.pos()));
+            assert!(swimmer_in_water(&world, MobKind::Squid, squid.pos()));
             assert!(squid.body.in_water);
             assert!(!squid.body.on_ground);
         }
@@ -3261,7 +3773,7 @@ mod tests {
         );
         for elapsed in 1..=60 {
             squid.tick(&world, 5, 7, elapsed + 1, None);
-            assert!(squid_in_water(&world, squid.pos()));
+            assert!(swimmer_in_water(&world, MobKind::Squid, squid.pos()));
             if elapsed == 1 {
                 assert_eq!(squid.velocity(), [0.12, 0.0, 0.0]);
             }
@@ -3323,7 +3835,7 @@ mod tests {
                 assert!((f64::from(y + 1) - 0.06..=f64::from(y + 2) + 0.06).contains(&feet[1]));
                 assert!((feet[0] - (f64::from(x) + 0.5)).abs() <= 0.06);
                 assert!((feet[2] - (f64::from(z) + 0.5 + i as f64)).abs() <= 0.06);
-                assert!(squid_in_water(&server.world, feet));
+                assert!(swimmer_in_water(&server.world, MobKind::Squid, feet));
             }
 
             server.spawn_mob(
@@ -5135,6 +5647,44 @@ mod tests {
             block_at(&world, cow.pos(), spec(MobKind::Cow).head_offset),
             Some(blocks::AIR)
         );
+    }
+
+    #[test]
+    fn lava_above_submerged_cod_only_burns_after_the_fish_enters_it() {
+        let mut world = arena(0);
+        world.set_block(2, 1, 2, blocks::WATER);
+        world.set_block(2, 2, 2, blocks::LAVA);
+        let water_pos = [2.5, 1.65, 2.5];
+        let mut cod = Mob::new(MobKind::Cod, water_pos);
+        assert!(!cod.burning_now(&world, false));
+        for _ in 0..LAVA_INTERVAL {
+            assert_eq!(cod.environment_damage(&world, water_pos), None);
+        }
+        assert_eq!(cod.health, spec(MobKind::Cod).health);
+
+        let lava_pos = [2.5, 2.2, 2.5];
+        cod.body.position = lava_pos;
+        assert!(cod.burning_now(&world, false));
+        for _ in 1..LAVA_INTERVAL {
+            assert_eq!(cod.environment_damage(&world, lava_pos), None);
+        }
+        assert_eq!(
+            cod.environment_damage(&world, lava_pos),
+            Some(DeathCause::Lava)
+        );
+        assert_eq!(cod.health, 0);
+    }
+
+    #[test]
+    fn chicken_and_cave_spider_still_check_lava_at_the_old_feet_offset() {
+        let mut world = arena(0);
+        world.set_block(2, 2, 2, blocks::LAVA);
+        // Both eyes are outside the lava, while the feet probes at +0.4 are inside.
+        for (kind, y) in [(MobKind::Chicken, 2.45), (MobKind::CaveSpider, 1.62)] {
+            let mob = Mob::new(kind, [2.5, y, 2.5]);
+            assert!(!point_in_lava(&world, mob.eye()));
+            assert!(mob.touches_lava(&world));
+        }
     }
 
     #[test]

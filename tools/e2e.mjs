@@ -4833,27 +4833,40 @@ async function mobVariants() {
 			await resumePointerLock(page, `${name}: initial pointer lock`);
 			const spawned = await page.waitForFunction(kind => window.__mc.stats().mobs.find(mob => mob.kind === kind),
 				{ timeout: 120000, polling: 100 }, kind);
-			const { id } = await spawned.jsonValue();
+			const { id, position } = await spawned.jsonValue();
 			await spawned.dispose();
 			check(true, `${name}: kind ${kind} spawned in terrain`, `id ${id}`);
 
 			const session = await page.createCDPSession();
 			let matching = 0;
 			for (let attempt = 0; attempt < 3 && matching <= 20; attempt++) {
-				const image = await captureMobScreenshot(page, session, name, async ({ id, aimHeight, eyeBlock }) => {
+				const image = await captureMobScreenshot(page, session, name, async ({ id, aimHeight, eyeBlock, position }) => {
 					const api = window.__mc;
-					const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-					const targetY = y + aimHeight;
 					const block = api.stateId(eyeBlock);
-					for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0]]) {
-						const eye = [x - dx * 1.6, targetY - dy * 1.6, z - dz * 1.6];
-						if (api.getBlock(...eye.map(Math.floor)) !== block || api.raycast(eye, [dx, dy, dz], 1.6)) continue;
-						api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, dy === -1 ? 90 : 0);
-						await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-						return;
+					const air = api.stateId("air");
+					let lastPosition = position;
+					for (let retry = 0; retry <= 20; retry++) {
+						if (retry > 0) await new Promise(resolve => setTimeout(resolve, 250));
+						const mob = api.stats().mobs.find(mob => mob.id === id);
+						if (!mob) continue;
+						lastPosition = mob.position;
+						const [x, y, z] = lastPosition;
+						const targetY = y + aimHeight;
+						for (const distance of [1.6, 2.4, 1.2]) {
+							for (const [dx, dy, dz] of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, -1, 0]]) {
+								const eye = [x - dx * distance, targetY - dy * distance, z - dz * distance];
+								const state = api.getBlock(...eye.map(Math.floor));
+								const clearEye = state === block || (eyeBlock === "water" &&
+									(state === air || api.stateName(state).split("[", 1)[0] === "flowing_water"));
+								if (!clearEye || api.raycast(eye, [dx, dy, dz], distance)) continue;
+								api.setCamera(...eye, Math.atan2(-dx, dz) * 180 / Math.PI, dy === -1 ? 90 : 0);
+								await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+								return;
+							}
+						}
 					}
-					throw new Error("no clear view of the variant");
-				}, { id, aimHeight, eyeBlock });
+					throw new Error(`no clear view of the variant (last mob position: ${lastPosition.join(", ")})`);
+				}, { id, aimHeight, eyeBlock, position });
 				writeFileSync(join(shots, `mobs-${name}.png`), Buffer.from(image, "base64"));
 				matching = await countMobFixturePixels(page, image, fixtureMobColors[name]);
 			}
@@ -4867,8 +4880,9 @@ async function mobVariants() {
 }
 
 async function spawnEggs() {
-	for (const [kind, name, aimHeight] of [[11, "husk", 1.5], [15, "mooshroom", 1.0]]) {
+	for (const [kind, name, aimHeight] of [[11, "husk", 1.5], [15, "mooshroom", 1.0], [18, "cod", 0.15]]) {
 		const label = `spawn egg: ${name}`;
+		const inWater = kind === 18;
 		const { page, errors } = await open(`server=local&world=e2e-egg-${name}-${run}&mode=creative&gen=flat&seed=2026&view=2&time=6000`);
 		try {
 			const { spawn } = await settle(page, label, chunksInView(2));
@@ -4884,6 +4898,24 @@ async function spawnEggs() {
 			await resumePointerLock(page, label);
 
 			const [x, y, z] = [Math.floor(spawn[0]) + 2, Math.floor(spawn[1]) - 1, Math.floor(spawn[2])];
+			if (inWater) {
+				await page.evaluate(({ x, y, z }) => {
+					const api = window.__mc;
+					const water = api.stateId("water");
+					const stone = api.stateId("stone");
+					api.setCamera(x + 0.5, y + 3, z + 0.5, 0, 90);
+					for (let dx = -1; dx <= 1; dx++) {
+						for (let dz = -3; dz <= 1; dz++) {
+							const state = dx === 0 && dz > -3 && dz < 1 ? water : stone;
+							if (!api.setBlock(x + dx, y + 1, z + dz, state)) throw new Error("could not place the fish pool");
+						}
+					}
+				}, { x, y, z });
+				await page.waitForFunction(({ x, y, z }) => {
+					const api = window.__mc;
+					return api.getBlock(x, y + 1, z) === api.stateId("water");
+				}, {}, { x, y, z });
+			}
 			const before = await page.evaluate(({ x, y, z, kind }) => {
 				const api = window.__mc;
 				api.setCamera(x + 0.5, y + 3, z + 0.5, 0, 90);
@@ -4898,26 +4930,41 @@ async function spawnEggs() {
 			await page.mouse.click(640, 360, { button: "right" });
 			const spawned = await page.waitForFunction(({ kind, before }) => window.__mc.stats().mobs
 				.find(mob => mob.kind === kind && !before.includes(mob.id)), { timeout: 10000 }, { kind, before });
-			const { id } = await spawned.jsonValue();
+			const { id, position } = await spawned.jsonValue();
 			await spawned.dispose();
 			check(true, `${label}: kind ${kind} appeared after right-clicking`, `id ${id}`);
-			check(await page.evaluate(({ x, y, z }) => {
+			check(await page.evaluate(({ x, y, z, inWater }) => {
 				const api = window.__mc;
-				return api.getBlock(x, y + 1, z) === api.stateId("air")
+				return api.getBlock(x, y + 1, z) === api.stateId(inWater ? "water" : "air")
 					&& document.querySelector("#hotbar canvas.selected")?.dataset.count === "1";
-			}, { x, y, z }), `${label}: no block placement or item consumption`);
+			}, { x, y, z, inWater }), `${label}: no block placement or item consumption`);
+			if (inWater) {
+				check(await page.evaluate(position => {
+					const api = window.__mc;
+					return api.getBlock(...position.map(Math.floor)) === api.stateId("water");
+				}, position), `${label}: the cod spawned in water`);
+			}
 
 			const session = await page.createCDPSession();
 			let matching = 0;
 			for (let attempt = 0; attempt < 3 && matching <= 20; attempt++) {
-				const image = await captureMobScreenshot(page, session, label, async ({ id, aimHeight }) => {
+				const image = await captureMobScreenshot(page, session, label, async ({ id, aimHeight, inWater }) => {
 					const api = window.__mc;
 					const { position: [x, y, z] } = api.stats().mobs.find(mob => mob.id === id);
-					const eyeHeight = 1.9;
-					const pitch = Math.atan2(eyeHeight - aimHeight, 2) * 180 / Math.PI;
-					api.setCamera(x, y + eyeHeight, z - 2, 0, pitch);
+					if (inWater) {
+						const eyeY = y + aimHeight;
+						const block = eyeZ => api.getBlock(Math.floor(x), Math.floor(eyeY), Math.floor(eyeZ));
+						const water = api.stateId("water");
+						if (block(z - 1.25) === water) api.setCamera(x, eyeY, z - 1.25, 0, 0);
+						else if (block(z + 1.25) === water) api.setCamera(x, eyeY, z + 1.25, 180, 0);
+						else throw new Error("no clear view of the cod in the pool");
+					} else {
+						const eyeHeight = 1.9;
+						const pitch = Math.atan2(eyeHeight - aimHeight, 2) * 180 / Math.PI;
+						api.setCamera(x, y + eyeHeight, z - 2, 0, pitch);
+					}
 					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-				}, { id, aimHeight });
+				}, { id, aimHeight, inWater });
 				writeFileSync(join(shots, `spawn-egg-${name}.png`), Buffer.from(image, "base64"));
 				matching = await countMobFixturePixels(page, image, fixtureMobColors[name]);
 			}

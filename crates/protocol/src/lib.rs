@@ -8,7 +8,7 @@
 use world::io::{DecodeError, Reader, Writer};
 use world::{items::ArmorSlot, BlockState};
 
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 
 // Spawn eggs use SetBlock's coordinates for the clicked block and reserve six
 // values outside the block registry for the clicked face.
@@ -112,6 +112,9 @@ pub enum MobKind {
     Mooshroom = 15,
     GlowSquid = 16,
     ZombieVillager = 17,
+    Cod = 18,
+    Salmon = 19,
+    Pufferfish = 20,
 }
 
 impl MobKind {
@@ -139,6 +142,9 @@ impl MobKind {
             15 => Ok(Self::Mooshroom),
             16 => Ok(Self::GlowSquid),
             17 => Ok(Self::ZombieVillager),
+            18 => Ok(Self::Cod),
+            19 => Ok(Self::Salmon),
+            20 => Ok(Self::Pufferfish),
             _ => Err(DecodeError),
         }
     }
@@ -299,6 +305,7 @@ pub enum DeathCause {
     Spider = 9,
     Starvation = 10,
     Player = 11,
+    Pufferfish = 12,
 }
 
 /// Fields shared by the status packet and the player save.
@@ -347,6 +354,7 @@ impl PlayerVitals {
             9 => DeathCause::Spider,
             10 => DeathCause::Starvation,
             11 => DeathCause::Player,
+            12 => DeathCause::Pufferfish,
             _ => return Err(DecodeError),
         };
         let food = if has_food { r.u8()? } else { MAX_FOOD };
@@ -2178,13 +2186,13 @@ mod tests {
         no_cause[1] = 0;
         no_cause[4] = 1;
         assert!(S2C::decode(&no_cause).is_err());
-        no_cause[5] = 12;
+        no_cause[5] = 13;
         assert!(S2C::decode(&no_cause).is_err());
     }
 
     #[test]
     fn protocol_34_player_attack_and_death_causes_round_trip_and_reject_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let attack = C2S::AttackPlayer { id: 0xFEDC_BA98 };
         let mut bytes = attack.encode();
         assert_eq!(bytes, [0x15, 0xFE, 0xDC, 0xBA, 0x98]);
@@ -2193,7 +2201,11 @@ mod tests {
         bytes.push(0);
         assert!(C2S::decode(&bytes).is_err());
 
-        for (cause, tag) in [(DeathCause::Starvation, 10), (DeathCause::Player, 11)] {
+        for (cause, tag) in [
+            (DeathCause::Starvation, 10),
+            (DeathCause::Player, 11),
+            (DeathCause::Pufferfish, 12),
+        ] {
             let status = PlayerVitals {
                 health: 0,
                 dead: true,
@@ -2204,7 +2216,7 @@ mod tests {
             let mut bytes = status.encode();
             assert_eq!(bytes[5], tag);
             assert_eq!(S2C::decode(&bytes), Ok(status));
-            for invalid in [0, 12, u8::MAX] {
+            for invalid in [0, 13, u8::MAX] {
                 bytes[5] = invalid;
                 assert!(S2C::decode(&bytes).is_err());
             }
@@ -2441,7 +2453,7 @@ mod tests {
 
     #[test]
     fn protocol_32_stop_sleeping_and_sleeping_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let stop = C2S::StopSleeping.encode();
         assert_eq!(stop, [0x14]);
         assert_eq!(C2S::decode(&stop), Ok(C2S::StopSleeping));
@@ -2460,7 +2472,7 @@ mod tests {
 
     #[test]
     fn protocol_13_mob_packets_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let spawn = S2C::MobSpawn {
             id: u32::MAX,
             kind: MobKind::Cow,
@@ -2495,7 +2507,7 @@ mod tests {
             if tag == 0x0d {
                 assert_eq!(bytes[5], 0);
                 let mut bad = bytes.clone();
-                bad[5] = 18;
+                bad[5] = 21;
                 assert!(S2C::decode(&bad).is_err());
             }
             let mut trailing = bytes;
@@ -2505,7 +2517,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_48_variant_spawns_round_trip() {
+    fn variant_and_fish_spawns_round_trip() {
         for (wire_id, kind) in [
             (11, MobKind::Husk),
             (12, MobKind::Stray),
@@ -2514,6 +2526,9 @@ mod tests {
             (15, MobKind::Mooshroom),
             (16, MobKind::GlowSquid),
             (17, MobKind::ZombieVillager),
+            (18, MobKind::Cod),
+            (19, MobKind::Salmon),
+            (20, MobKind::Pufferfish),
         ] {
             let spawn = S2C::MobSpawn {
                 id: 7,
@@ -2587,7 +2602,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 4));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        bytes[5] = 18;
+        bytes[5] = 21;
         assert!(S2C::decode(&bytes).is_err());
     }
 
@@ -2682,7 +2697,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 6));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        bytes[5] = 18;
+        bytes[5] = 21;
         assert!(S2C::decode(&bytes).is_err());
 
         for ticks in [0, 1, 30] {
@@ -2709,13 +2724,13 @@ mod tests {
         let mut bytes = status.encode();
         assert_eq!(bytes[5], 8);
         assert_eq!(S2C::decode(&bytes), Ok(status));
-        bytes[5] = 12;
+        bytes[5] = 13;
         assert!(S2C::decode(&bytes).is_err());
     }
 
     #[test]
     fn protocol_38_squid_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Squid,
@@ -2731,7 +2746,7 @@ mod tests {
 
     #[test]
     fn protocol_39_bat_spawn_round_trips() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Bat,
@@ -2850,7 +2865,7 @@ mod tests {
 
     #[test]
     fn protocol_44_villager_spawn_and_appearance_round_trip() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Villager,
@@ -2894,7 +2909,7 @@ mod tests {
 
     #[test]
     fn protocol_33_spider_spawn_and_death_round_trip_and_validate_fields() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let spawn = S2C::MobSpawn {
             id: 12,
             kind: MobKind::Spider,
@@ -2906,7 +2921,7 @@ mod tests {
         let mut bytes = spawn.encode();
         assert_eq!((bytes.len(), bytes[5]), (34, 7));
         assert_eq!(S2C::decode(&bytes), Ok(spawn));
-        for invalid in [18, u8::MAX] {
+        for invalid in [21, u8::MAX] {
             bytes[5] = invalid;
             assert!(S2C::decode(&bytes).is_err());
         }
@@ -2921,7 +2936,7 @@ mod tests {
         let mut bytes = status.encode();
         assert_eq!(bytes[5], 9);
         assert_eq!(S2C::decode(&bytes), Ok(status));
-        for invalid in [0, 12, u8::MAX] {
+        for invalid in [0, 13, u8::MAX] {
             bytes[5] = invalid;
             assert!(S2C::decode(&bytes).is_err());
         }
@@ -2929,7 +2944,7 @@ mod tests {
 
     #[test]
     fn protocol_25_knockback_and_mob_burning_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let packet = S2C::PlayerKnockback {
             velocity: [0.4, 0.36, -0.2],
         };
@@ -2967,7 +2982,7 @@ mod tests {
 
     #[test]
     fn protocol_26_explosion_round_trips_and_rejects_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let packet = S2C::Explosion {
             center: [4.5, 1.85, -8.25],
         };
@@ -2991,7 +3006,7 @@ mod tests {
 
     #[test]
     fn protocol_27_player_packets_round_trip_and_reject_invalid_values() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let name = "🙂".repeat(16);
         assert_eq!(name.len(), 64);
         let pos = [12.25, -60.0, -8.75];
@@ -3083,7 +3098,7 @@ mod tests {
 
     #[test]
     fn protocol_36_weather_round_trips_and_rejects_invalid_bytes() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         for raining in [false, true] {
             let packet = S2C::Weather { raining };
             let bytes = packet.encode();
@@ -3097,7 +3112,7 @@ mod tests {
 
     #[test]
     fn protocol_35_player_spawn_skin_round_trips_and_rejects_invalid_combinations() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let pos = [1.5, 64.0, -2.25];
         let hash = [0xab; 32];
         let slim_hash = [0xcd; 32];
@@ -3532,7 +3547,7 @@ mod tests {
     }
     #[test]
     fn protocol_30_round_trips_use_entity_sheep_appearance_and_shear() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let id = 0x8000_0001;
         let use_entity = C2S::UseEntity { id };
         assert_eq!(use_entity.encode(), [0x13, 0x80, 0, 0, 1]);
@@ -3665,7 +3680,7 @@ mod tests {
 
     #[test]
     fn fishing_packets_preserve_position_ownership_and_bite_flags() {
-        assert_eq!(PROTOCOL_VERSION, 49);
+        assert_eq!(PROTOCOL_VERSION, 50);
         let pos = [29_999_998.25, -3.125, 6.0];
         let xyz: Vec<_> = pos.into_iter().flat_map(f64::to_be_bytes).collect();
         for (own, biting) in [(false, false), (false, true), (true, false), (true, true)] {
