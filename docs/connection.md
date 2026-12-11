@@ -24,7 +24,7 @@ WebSocket が開くとクライアントは Hello を送る。10 秒以内に We
 
 ## プロトコルと WASM ABI
 
-Hello は現行版 49 を送る。次の段落は版 47 時点の記録。
+Hello は現行版 50 を送る。次の段落は版 47 時点の記録。
 
 Hello は現在のプロトコル版 47 を送る。生成方式 5 と 6 は既存のワールド情報で送る。
 
@@ -40,6 +40,7 @@ Hello は現在のプロトコル版 47 を送る。生成方式 5 と 6 は既�
 | 46 | `CartographyMap` の生成方式の上限を 6 に上げる(生成方式 6 の村の地図) |
 | 47 | `SheepAppearance` の末尾に子羊フラグ (u8) を足し、色を 0〜15 にする。`VillagerHearts` を `MobHearts` に改名して羊にも使う。S2C `Dye`（0x27）を追加 |
 | 48 | Hello の現行版。`MobKind` にハスク (11)、ストレイ (12)、ドラウンド (13)、洞窟グモ (14)、ムーシュルーム (15)、発光イカ (16)、ゾンビ村人 (17) を追加 |
+| 50 | `DeathCause` にサボテン (12) を追加 |
 
 サーバー WASM とホスト間の ABI は 16。14 で生成方式 5 の指紋を返す `server_villages2_fingerprint` を、15 で地図の保存用に `server_take_dirty_maps` と `server_load_map` を、16 で生成方式 6 の指紋を返す `server_wild_fingerprint` を追加した。[地図の保存](maps.md#保存)
 

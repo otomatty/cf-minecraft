@@ -16,8 +16,9 @@ pub(crate) use villager::{OpenedDoor, WorkplaceClaim};
 use crate::{
     arrow::{clear_sight, Arrow},
     health::{
-        block_at, hash_height, interval, track_fall, LAVA_DAMAGE, LAVA_FEET_OFFSET, LAVA_INTERVAL,
-        SUFFOCATION_DAMAGE, SUFFOCATION_INTERVAL, VOID_Y,
+        block_at, hash_cactus_ticks, hash_height, interval, touches_cactus, track_fall,
+        CACTUS_INTERVAL, LAVA_DAMAGE, LAVA_FEET_OFFSET, LAVA_INTERVAL, SUFFOCATION_DAMAGE,
+        SUFFOCATION_INTERVAL, VOID_Y,
     },
     point_in_lava, GameMode, Server,
 };
@@ -368,6 +369,7 @@ pub struct Mob {
     fall_start_y: Option<f64>,
     suffocation_ticks: u8,
     lava_ticks: u8,
+    cactus_ticks: u8,
     dry_ticks: u8,
     last_dry_pos: [f64; 3],
     egg_ticks: Option<u16>,
@@ -395,6 +397,7 @@ impl Mob {
             fall_start_y: None,
             suffocation_ticks: 0,
             lava_ticks: 0,
+            cactus_ticks: 0,
             dry_ticks: 0,
             last_dry_pos: pos,
             egg_ticks: None,
@@ -902,6 +905,14 @@ impl Mob {
         if interval(&mut self.lava_ticks, in_lava, LAVA_INTERVAL) && self.take_damage(LAVA_DAMAGE) {
             cause = Some(DeathCause::Lava);
         }
+        if interval(
+            &mut self.cactus_ticks,
+            touches_cactus(world, self.body.bounds()),
+            CACTUS_INTERVAL,
+        ) && self.take_damage(1)
+        {
+            cause = Some(DeathCause::Cactus);
+        }
         if variants::is_squid(self.kind)
             && interval(&mut self.dry_ticks, !squid_in_water(world, pos), 20)
             && self.take_damage(1)
@@ -1328,6 +1339,7 @@ impl Mob {
         hash_height(h, self.fall_start_y);
         h.u8(self.suffocation_ticks);
         h.u8(self.lava_ticks);
+        hash_cactus_ticks(h, self.cactus_ticks);
         if variants::is_squid(self.kind) {
             h.u8(self.dry_ticks);
         }

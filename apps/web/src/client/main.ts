@@ -35,7 +35,7 @@ import { setupSkinSettings } from "./skin-settings.ts";
 import { emptyArmorSlotImages, hotbarSlotPaths, packArtDimensions, type EffectName, type TexturePack } from "./texture-pack.ts";
 import { hasPlaySession } from "./title-route.ts";
 import { durabilityBar, hotbarStates, iconTintChanged, pickBlockItem } from "./hotbar.ts";
-import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
+import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, canUseBerryBush, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { applyMapData, FILLED_MAP_ITEM, HeldMapPanel } from "./map-item.ts";
 import { LightPool } from "./light-pool.ts";
 import { MeshPool, meshWorkerCount } from "./mesh-pool.ts";
@@ -1780,6 +1780,7 @@ async function main(): Promise<void> {
 		const hit = aimedBlock(usesFluidSourceRay(held?.name));
 		const state = hit ? core.getBlock(hit.x, hit.y, hit.z) : 0;
 		const targetBlock = hit ? registry[state] : undefined;
+		const useBerryBush = !shift && canUseBerryBush(targetBlock, state, held?.name);
 		const compost = !shift && targetBlock?.name === "composter"
 			&& (state - targetBlock.first === 8 || !!held?.compostChance);
 		const edit = button === 2 && hit && selected && held?.spawnMob == null ? placementState(registry, selected, hit, camera.yaw,
@@ -1797,7 +1798,7 @@ async function main(): Promise<void> {
 				return;
 			}
 			const useInstantly = held?.name === "egg" || held?.name === "fishing_rod" || held?.armor || held?.name === "empty_map" || held?.name === "filled_map";
-			if (useInstantly && !compost && blockInteraction(targetBlock?.name, shift) !== "open") {
+			if (useInstantly && !compost && !useBerryBush && blockInteraction(targetBlock?.name, shift) !== "open") {
 				heldButtons.delete(2);
 				sendPosition();
 				transport.send(core.encodeUseItem());
@@ -1807,7 +1808,7 @@ async function main(): Promise<void> {
 			const canDraw = held?.name === "bow" && (!survival || inventory.some(slot => slot !== null && slot.item === arrowItemId));
 			const canEat = held?.food && survival && core.food < MAX_FOOD && !edit;
 			const kind = canDraw ? "bow" : canEat ? "food" : null;
-			if (stack && kind && !compost && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
+			if (stack && kind && !compost && !useBerryBush && blockInteraction(targetBlock?.name, kind === "bow" && shift) !== "open") {
 				heldButtons.delete(2);
 				transport.send(core.encodeUseItem());
 				usingItem = { kind, item: stack.item, count: stack.count, startedAt: performance.now() };
@@ -1821,7 +1822,7 @@ async function main(): Promise<void> {
 			const block = targetBlock;
 			const open = blockInteraction(block?.name, shift) === "open";
 			const above = registry[core.getBlock(hit.x, hit.y + 1, hit.z)];
-			if (open || compost || canTill(held?.name, block?.name, above?.name)
+			if (open || compost || useBerryBush || canTill(held?.name, block?.name, above?.name)
 				|| canStrip(held?.name, block?.name) || canFertilize(held?.name, block?.name, above?.name)) {
 				if (!repeat) {
 					heldButtons.delete(2);

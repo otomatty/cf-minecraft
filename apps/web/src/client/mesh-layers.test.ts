@@ -25,15 +25,16 @@ const packTile = (name: string): Uint8Array => {
 
 test("the registry texture array includes block and item layers, cracks, water and the missing tile", () => {
 	const blockLayers = coreLayout.names.slice(0, coreLayout.spriteStart);
-	const itemTextures = core.itemRegistry().flatMap(item => item.texture && !blockLayers.includes(item.texture) ? [item.texture] : []);
+	const itemTextures = core.itemRegistry().filter(item => item.id < 726)
+		.flatMap(item => item.texture && !blockLayers.includes(item.texture) ? [item.texture] : []);
 	const added = [...fishingItemTextures, castRodTexture, fishingHookTexture];
-	const sprites = [...itemTextures.filter(name => !fishingItemTextures.some(fish => fish === name)), ...bowPullingTextures, ...added];
+	const sprites = [...itemTextures, ...bowPullingTextures, ...added, "reeds_item", "sugar", "sweet_berries", "amethyst_shard"];
 	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), sprites);
 	assert.equal(atlas.tiles.length, coreLayout.spriteStart + sprites.length);
 	assert.equal(atlas.water.length, 64);
 	const layers = textureArrayLayerCount(coreLayout.names);
 	assert.equal(layers, coreLayout.spriteStart + sprites.length + 10 + 64 + 1);
-	assert.equal(layers, 706);
+	assert.equal(layers, 747);
 });
 
 test("the atlas plan respects the adapter limit and requests only limits above the default", () => {
@@ -750,8 +751,9 @@ test("registry sprite layers resolve pack art for inventory, drops and held item
 	const layout = gameTextureLayout(core);
 	const blockLayers = new Set(layout.names.slice(0, layout.spriteStart));
 	const fishingSprites: string[] = [...fishingItemTextures, castRodTexture, fishingHookTexture];
-	const previous = keys.filter(name => !blockLayers.has(name) && !fishingSprites.includes(name));
-	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...previous, "bow", ...bowPullingTextures, ...fishingSprites])]);
+	const naturalSprites = ["reeds_item", "sugar", "sweet_berries", "amethyst_shard"];
+	const previous = keys.filter(name => !blockLayers.has(name) && !fishingSprites.includes(name) && !naturalSprites.includes(name));
+	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...previous, "bow", ...bowPullingTextures, ...fishingSprites, ...naturalSprites])]);
 	for (const block of core.blockRegistry().filter(block => block.name !== "air")) {
 		for (const name of block.faces) assert.ok(blockLayers.has(name), name);
 	}

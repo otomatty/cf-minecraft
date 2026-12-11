@@ -331,6 +331,11 @@ const cutoutBlockTextures = new Set([
 	"seagrass_short", "kelp_top", "kelp_a", "waterlily", "vine", "bamboo_leaf",
 	"pointed_dripstone_down_tip", "pointed_dripstone_up_tip", "cave_vines_body", "cave_vines_head_berries",
 	"tube_coral", "brain_coral", "bubble_coral", "fire_coral", "horn_coral",
+	"cactus_top", "cactus_side", "cactus_bottom", "cactus_flower", "reeds",
+	"lilac_bottom", "lilac_top", "peony_bottom", "peony_top", "pink_petals", "wildflowers", "leaf_litter",
+	"bush", "firefly_bush", "azalea_top", "azalea_side", "flowering_azalea_top", "flowering_azalea_side",
+	"tube_coral_fan", "brain_coral_fan", "bubble_coral_fan", "fire_coral_fan", "horn_coral_fan",
+	"small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster",
 	"wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe",
 	"lantern", "ladder",
 	"grindstone_pivot", "grindstone_round", "grindstone_side",
@@ -344,7 +349,7 @@ export function usesCutoutMips(layout: TextureLayout, layer: number): boolean {
 		|| name?.endsWith("_stained_glass")
 		|| isSapling(name ?? "")
 		|| /^(door_.*_(lower|upper)|(cherry|mangrove)_door_(bottom|top))$/.test(name)
-		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine)_[0-3]$/.test(name);
+		|| /^(carrots|potatoes|beetroots|melon_vine|pumpkin_vine|sweet_berry_bush)_[0-3]$/.test(name);
 }
 
 export function dropAlphaTest({ names, spriteStart }: TextureLayout): string {

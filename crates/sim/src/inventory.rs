@@ -870,7 +870,11 @@ mod tests {
             Inventory::from_bytes(&explosion_save),
             Ok((inv.clone(), explosion, None))
         );
-        for cause in [DeathCause::Starvation, DeathCause::Player] {
+        for cause in [
+            DeathCause::Starvation,
+            DeathCause::Player,
+            DeathCause::Cactus,
+        ] {
             let vitals = PlayerVitals { cause, ..vitals };
             let bytes = inv.to_bytes(vitals, None);
             assert_eq!(bytes[0], 9);
@@ -895,7 +899,7 @@ mod tests {
             (155, 0),
             (155, 2),
             (156, 0),
-            (156, 12),
+            (156, 13),
             (157, 21),
         ] {
             for (data, offset) in [(&v5, offset), (&save, offset + 100)] {
@@ -1335,6 +1339,25 @@ pub fn matching_recipe<'a>(
 mod crafting_tests {
     use super::*;
     use world::recipes::Ingredient::{Empty, Group, Item};
+
+    #[test]
+    fn sugar_cane_paper_requires_a_horizontal_row_on_a_crafting_table() {
+        let cane = stack(items::by_name("sugar_cane").unwrap(), 1);
+        let paper = stack(items::by_name("paper").unwrap(), 3);
+        let mut inv = Inventory {
+            crafting: [cane, cane, None, cane],
+            ..Inventory::default()
+        };
+        assert_eq!(inv.result(), None);
+        inv.screen = Screen::CraftingTable { pos: [0; 3] };
+        inv.table[..4].copy_from_slice(&[cane, cane, None, cane]);
+        assert_eq!(inv.result(), None);
+        inv.table[..4].copy_from_slice(&[cane, cane, cane, None]);
+        assert_eq!(inv.result(), paper);
+        inv.click(50, 0, false).unwrap();
+        assert_eq!(inv.cursor, paper);
+        assert_eq!(inv.table, [None; 9]);
+    }
     fn stack(item: u16, count: u8) -> Option<Stack> {
         Some(Stack {
             item,

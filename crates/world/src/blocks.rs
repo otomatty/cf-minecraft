@@ -48,6 +48,10 @@ const BAMBOO_BOX: [Box16; 1] = [Box16 {
     min: [6, 0, 6],
     max: [9, 16, 9],
 }];
+pub const CACTUS_BOX: Box16 = Box16 {
+    min: [1, 0, 1],
+    max: [15, 16, 15],
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Model {
@@ -183,10 +187,15 @@ pub fn has_grass_seed_drops(state: BlockState) -> bool {
 
 /// Whether a two-block plant state is its upper half.
 pub fn tall_plant_is_upper(state: BlockState) -> Option<bool> {
-    (SUNFLOWER..=ROSE_BUSH + 1)
-        .contains(&state)
-        .then(|| (state - SUNFLOWER) % 2 == 1)
+    match state {
+        SUNFLOWER..=ROSE_BUSH_UPPER => Some((state - SUNFLOWER) % 2 == 1),
+        LILAC..=PEONY_UPPER => Some((state - LILAC) % 2 == 1),
+        _ => None,
+    }
 }
+
+const ROSE_BUSH_UPPER: BlockState = ROSE_BUSH + 1;
+const PEONY_UPPER: BlockState = PEONY + 1;
 
 pub fn is_sapling(state: BlockState) -> bool {
     matches!(properties(state), [("stage", "0" | "1")])
@@ -887,7 +896,38 @@ pub fn supports_bamboo(below: BlockState) -> bool {
         )
 }
 
+pub const RIPE_SWEET_BERRY_BUSH: BlockState = SWEET_BERRY_BUSH + 3;
+
+pub fn is_sweet_berry_bush(state: BlockState) -> bool {
+    (SWEET_BERRY_BUSH..=RIPE_SWEET_BERRY_BUSH).contains(&state)
+}
+
+pub fn plant_floor_support(plant: BlockState, below: BlockState) -> Option<bool> {
+    let soil = matches!(
+        below,
+        GRASS_BLOCK | DIRT | COARSE_DIRT | PODZOL | MOSS_BLOCK
+    );
+    let garden_soil = soil || below == MUD;
+    Some(match plant {
+        CACTUS => matches!(below, SAND | RED_SAND | CACTUS),
+        CACTUS_FLOWER => below == CACTUS,
+        SUGAR_CANE => garden_soil || matches!(below, SAND | RED_SAND | SUGAR_CANE),
+        SWEET_BERRY_BUSH..=RIPE_SWEET_BERRY_BUSH => soil || is_farmland(below),
+        PINK_PETALS | WILDFLOWERS | LEAF_LITTER | AZALEA | FLOWERING_AZALEA => garden_soil,
+        BUSH | FIREFLY_BUSH | LILAC | PEONY => occludes(below),
+        SMALL_AMETHYST_BUD..=AMETHYST_CLUSTER => is_solid(below),
+        _ => return None,
+    })
+}
+
 pub fn can_place(old: BlockState, new: BlockState, below: BlockState) -> bool {
+    if tall_plant_is_upper(new).is_none() {
+        if let Some(supported) = plant_floor_support(new, below) {
+            return old == AIR
+                && supported
+                && (!is_sweet_berry_bush(new) || new == SWEET_BERRY_BUSH);
+        }
+    }
     if is_bamboo(new) {
         return matches!(old, AIR | SHORT_GRASS) && supports_bamboo(below);
     }
@@ -1023,7 +1063,7 @@ mod tests {
 
     #[test]
     fn torch_states_emit_light_and_have_only_selection_bounds() {
-        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 671));
+        assert_eq!((TORCH, WALL_TORCH, COUNT), (77, 78, 704));
         assert_eq!(block(TORCH).unwrap().count, 1);
         assert_eq!(block(WALL_TORCH).unwrap().count, 4);
         assert_eq!(torch_for_face(0), None);
@@ -1061,7 +1101,7 @@ mod tests {
 
     #[test]
     fn bed_is_a_nine_sixteenth_box_with_eight_facing_parts() {
-        assert_eq!((BED, COUNT), (86, 671));
+        assert_eq!((BED, COUNT), (86, 704));
         assert_eq!(block(BED).unwrap().count, 8);
         for (facing, name) in ["north", "south", "west", "east"].into_iter().enumerate() {
             for (head, part) in [(false, "foot"), (true, "head")] {

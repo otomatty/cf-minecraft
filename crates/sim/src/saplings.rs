@@ -48,11 +48,18 @@ pub(super) fn is_leaf(state: BlockState) -> bool {
     is_oak_leaves(state) || matches!(properties(state), [("persistent", "false" | "true")])
 }
 
-pub(super) fn decaying_tree(state: BlockState) -> Option<Tree> {
+pub(super) fn decaying_leaf_drop(state: BlockState) -> Option<BlockState> {
     if properties(state) != [("persistent", "false")] {
         return None;
     }
-    TREES.iter().copied().find(|tree| tree.leaves == state)
+    match state {
+        AZALEA_LEAVES => Some(AZALEA),
+        FLOWERING_AZALEA_LEAVES => Some(FLOWERING_AZALEA),
+        _ => TREES
+            .iter()
+            .find(|tree| tree.leaves == state)
+            .map(|tree| tree.sapling),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -235,7 +242,9 @@ impl Server {
     /// Returns whether the target accepts bone meal, even if nothing can grow.
     pub(super) fn fertilize(&mut self, [x, y, z]: Pos, state: BlockState) -> bool {
         let pos = [x, y, z];
-        if is_sapling(state) {
+        if (SWEET_BERRY_BUSH..RIPE_SWEET_BERRY_BUSH).contains(&state) {
+            self.change_block_naturally(pos, state + 1);
+        } else if is_sapling(state) {
             let mut random = self.block_drop_random(pos);
             self.advance_sapling(pos, state, true, &mut random);
         } else if state == GRASS_BLOCK && self.can_plant_on_grass(pos) {

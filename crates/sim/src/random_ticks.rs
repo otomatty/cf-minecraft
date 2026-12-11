@@ -67,10 +67,35 @@ impl Server {
             Some(state @ blocks::WHITE_CONCRETE_POWDER..=blocks::BLACK_CONCRETE_POWDER) => {
                 self.harden_concrete_powder([x, y, z], state);
             }
+            Some(state @ (blocks::CACTUS | blocks::SUGAR_CANE)) => {
+                self.tick_stalk([x, y, z], state, hash);
+            }
+            Some(state) if blocks::is_sweet_berry_bush(state) => {
+                let below = self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR);
+                if blocks::plant_floor_support(state, below) == Some(false) {
+                    self.break_unsupported_block([x, y, z], state, false);
+                } else if state < blocks::RIPE_SWEET_BERRY_BUSH
+                    && JavaRandom::new((hash >> 12) as i64).next_int_bound(5) == 0
+                {
+                    self.change_block_naturally([x, y, z], state + 1);
+                }
+            }
+            Some(blocks::BUDDING_AMETHYST) => {
+                if JavaRandom::new((hash >> 12) as i64).next_int_bound(5) == 0 {
+                    let next = match self.world.get_block(x, y + 1, z) {
+                        Some(blocks::AIR | blocks::WATER) => blocks::SMALL_AMETHYST_BUD,
+                        Some(bud @ blocks::SMALL_AMETHYST_BUD..=blocks::LARGE_AMETHYST_BUD) => {
+                            bud + 1
+                        }
+                        _ => return,
+                    };
+                    self.change_block_naturally([x, y + 1, z], next);
+                }
+            }
             Some(state) => {
                 if let Some(base) = blocks::crop_base(state) {
                     self.tick_crop([x, y, z], state, base, hash);
-                } else if let Some(tree) = saplings::decaying_tree(state) {
+                } else if let Some(drop) = saplings::decaying_leaf_drop(state) {
                     let pos = [x, y, z];
                     if !leaf_path_reaches_log(&self.world, pos, saplings::is_leaf, |state| {
                         matches!(
@@ -82,17 +107,24 @@ impl Server {
                         if self.game_mode == GameMode::Survival
                             && JavaRandom::new((hash >> 12) as i64).next_int_bound(20) == 0
                         {
-                            self.spawn_block_drop(
-                                items::for_block(tree.sapling).unwrap(),
-                                1,
-                                pos,
-                                0.5,
-                            );
+                            self.spawn_block_drop(items::for_block(drop).unwrap(), 1, pos, 0.5);
                         }
                     }
                 }
             }
             _ => {}
+        }
+    }
+
+    fn tick_stalk(&mut self, [x, y, z]: [i32; 3], state: u16, hash: u64) {
+        let above = [x, y + 1, z];
+        if (hash >> 12) & 7 == 0
+            && self.world.get_block(x, y + 1, z) == Some(blocks::AIR)
+            && !(self.world.get_block(x, y - 1, z) == Some(state)
+                && self.world.get_block(x, y - 2, z) == Some(state))
+            && self.plant_neighbors_allow(above, state, state)
+        {
+            self.change_block_naturally(above, state);
         }
     }
 
@@ -114,7 +146,9 @@ impl Server {
             blocks::MOIST_FARMLAND
         } else if state == blocks::MOIST_FARMLAND {
             blocks::FARMLAND
-        } else if !above.is_some_and(blocks::is_crop) {
+        } else if !above
+            .is_some_and(|state| blocks::is_crop(state) || blocks::is_sweet_berry_bush(state))
+        {
             blocks::DIRT
         } else {
             state
@@ -161,6 +195,9 @@ impl Server {
                 || (blocks::is_bamboo(plant) && !blocks::supports_bamboo(state))
                 || (plant == blocks::pointed_dripstone_up()
                     && !blocks::pointed_dripstone_supported(plant, state))
+                || blocks::plant_floor_support(plant, state) == Some(false)
+                || (plant == blocks::SUGAR_CANE
+                    && !self.plant_neighbors_allow([x, y + 1, z], plant, state))
         }) {
             self.break_unsupported_block([x, y + 1, z], plant, exploded);
         }
@@ -168,7 +205,7 @@ impl Server {
 
     pub(super) fn break_unsupported_block(&mut self, pos: [i32; 3], state: u16, exploded: bool) {
         self.change_block_naturally_inner(pos, blocks::AIR, exploded);
-        if self.game_mode == GameMode::Survival {
+        if self.game_mode == GameMode::Survival && blocks::tall_plant_is_upper(state).is_none() {
             self.spawn_mining_drops(pos, state, exploded);
         }
     }
@@ -284,6 +321,78 @@ mod tests {
 
     fn put(server: &mut Server, [x, y, z]: [i32; 3], state: u16) {
         server.world.set_block(x, y, z, state).unwrap();
+    }
+
+    #[test]
+    fn stalks_grow_to_three_and_cacti_break_next_to_solid_blocks() {
+        for (stalk, soil) in [
+            (blocks::CACTUS, blocks::SAND),
+            (blocks::SUGAR_CANE, blocks::MUD),
+        ] {
+            let mut server = empty_world(1);
+            server.set_game_mode(GameMode::Survival);
+            put(&mut server, [8, 69, 8], soil);
+            put(&mut server, [7, 69, 8], blocks::WATER);
+            put(&mut server, [8, 70, 8], stalk);
+            server.random_tick_at([8, 70, 8], 1 << 12);
+            assert_eq!(server.get_block(8, 71, 8), Some(blocks::AIR));
+            put(&mut server, [9, 71, 8], blocks::GLASS);
+            server.random_tick_at([8, 70, 8], 0);
+            assert_eq!(
+                server.get_block(8, 71, 8),
+                Some(if stalk == blocks::CACTUS {
+                    blocks::AIR
+                } else {
+                    stalk
+                })
+            );
+            put(&mut server, [9, 71, 8], blocks::AIR);
+            for y in 70..=72 {
+                server.random_tick_at([8, y, 8], 0);
+                assert_eq!(server.get_block(8, y, 8), Some(stalk));
+            }
+            assert_eq!(server.get_block(8, 73, 8), Some(blocks::AIR));
+            let cut = if stalk == blocks::CACTUS {
+                server.change_block_naturally([9, 71, 8], blocks::GLASS);
+                71
+            } else {
+                server.change_block_naturally([8, 69, 8], blocks::AIR);
+                70
+            };
+            for y in cut..=72 {
+                assert_eq!(server.get_block(8, y, 8), Some(blocks::AIR));
+            }
+            assert_eq!(server.entities.len(), (73 - cut) as usize);
+            assert!(server
+                .entities
+                .values()
+                .all(|drop| Some(drop.item) == items::for_block(stalk)));
+        }
+    }
+
+    #[test]
+    fn budding_amethyst_grows_one_stage_per_winning_tick() {
+        for initial in [blocks::AIR, blocks::WATER, blocks::STONE] {
+            let mut server = empty_world(1);
+            let base = [8, 70, 8];
+            put(&mut server, base, blocks::BUDDING_AMETHYST);
+            put(&mut server, [8, 71, 8], initial);
+            server.random_tick_at(base, roll_hash(5, false));
+            assert_eq!(server.get_block(8, 71, 8), Some(initial));
+            for next in (blocks::SMALL_AMETHYST_BUD..=blocks::AMETHYST_CLUSTER)
+                .chain([blocks::AMETHYST_CLUSTER])
+            {
+                server.random_tick_at(base, roll_hash(5, true));
+                assert_eq!(
+                    server.get_block(8, 71, 8),
+                    Some(if initial == blocks::STONE {
+                        initial
+                    } else {
+                        next
+                    })
+                );
+            }
+        }
     }
 
     #[test]
@@ -768,7 +877,7 @@ mod tests {
     #[test]
     fn new_leaves_decay_and_drop_their_saplings_only_on_a_winning_survival_roll() {
         for state in 0..blocks::COUNT {
-            let Some(tree) = saplings::decaying_tree(state) else {
+            let Some(plant) = saplings::decaying_leaf_drop(state) else {
                 continue;
             };
             for (wins, mode, count) in [
@@ -787,7 +896,7 @@ mod tests {
                 assert_eq!(server.get_block(10, 70, 8), Some(state + 1));
                 assert_eq!(server.entities.len(), count);
                 if let Some(drop) = server.entities.values().next() {
-                    assert_eq!(Some(drop.item), items::for_block(tree.sapling));
+                    assert_eq!(Some(drop.item), items::for_block(plant));
                     assert_eq!(drop.count, 1);
                     assert_eq!(drop.pos, [8.5, 70.5, 8.5]);
                 }

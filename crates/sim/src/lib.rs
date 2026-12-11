@@ -1733,6 +1733,25 @@ impl Server {
                         self.change_block_naturally(pos, state);
                         self.wear_held_item(id);
                     }
+                    Some(state)
+                        if blocks::is_sweet_berry_bush(state)
+                            && state >= blocks::SWEET_BERRY_BUSH + 2
+                            && !held.is_some_and(|item| {
+                                item.name == "bone_meal" && state < blocks::RIPE_SWEET_BERRY_BUSH
+                            }) =>
+                    {
+                        if self.game_mode == GameMode::Survival {
+                            let count = (state - blocks::SWEET_BERRY_BUSH - 1) as u8
+                                + self.block_drop_random(pos).next_int_bound(2) as u8;
+                            self.spawn_block_drop(
+                                items::by_name("sweet_berries").unwrap(),
+                                count,
+                                pos,
+                                0.25,
+                            );
+                        }
+                        self.change_block_naturally(pos, blocks::SWEET_BERRY_BUSH + 1);
+                    }
                     Some(state) if held.is_some_and(|item| item.name == "bone_meal") => {
                         if self.fertilize(pos, state) {
                             if self.game_mode == GameMode::Survival {
@@ -1956,7 +1975,23 @@ impl Server {
             self.abort_digs_at([x, y, z]);
             if self.game_mode == GameMode::Survival {
                 if drops && (removing || blocks::tall_plant_is_upper(old).is_some()) {
-                    self.spawn_mining_drops([x, y, z], old, false);
+                    let pickaxe = old == blocks::AMETHYST_CLUSTER
+                        && self.clients[&id]
+                            .inventory
+                            .selected_stack()
+                            .and_then(|stack| items::info(stack.item))
+                            .and_then(|item| item.tool)
+                            .is_some_and(|tool| tool.kind == items::ToolKind::Pickaxe);
+                    if pickaxe {
+                        self.spawn_block_drop(
+                            items::by_name("amethyst_shard").unwrap(),
+                            4,
+                            [x, y, z],
+                            0.25,
+                        );
+                    } else {
+                        self.spawn_mining_drops([x, y, z], old, false);
+                    }
                 }
                 if !removing && consume {
                     let client = self.clients.get_mut(&id).unwrap();
@@ -2081,12 +2116,19 @@ impl Server {
         }
         for [dx, _, dz] in blocks::FACE_NORMALS[2..].iter().copied() {
             let neighbor = [x + dx, y, z + dz];
-            // A horizontal neighbor can change a stair's corner geometry.
-            if self
-                .world
-                .get_block(x + dx, y, z + dz)
-                .is_some_and(|s| blocks::info(s).model == blocks::Model::Stairs)
+            let neighbor_state = self.world.get_block(x + dx, y, z + dz);
+            if blocks::is_solid(state) && neighbor_state == Some(blocks::CACTUS) {
+                self.break_unsupported_block(neighbor, blocks::CACTUS, exploded);
+            }
+            if !blocks::is_water(state)
+                && neighbor_state != Some(blocks::SUGAR_CANE)
+                && self.world.get_block(x + dx, y + 1, z + dz) == Some(blocks::SUGAR_CANE)
+                && !self.sugar_cane_has_water(neighbor)
             {
+                self.break_unsupported_block([x + dx, y + 1, z + dz], blocks::SUGAR_CANE, exploded);
+            }
+            // A horizontal neighbor can change a stair's corner geometry.
+            if neighbor_state.is_some_and(|s| blocks::info(s).model == blocks::Model::Stairs) {
                 self.check_attachments_supported_by(neighbor, exploded);
             }
         }
@@ -2201,6 +2243,10 @@ impl Server {
             }
         } else if let Some(mut item) = items::mining_drop(state) {
             let count = match state {
+                blocks::AMETHYST_CLUSTER => 2,
+                state if blocks::is_sweet_berry_bush(state) => {
+                    (state - blocks::SWEET_BERRY_BUSH - 1) as u8
+                }
                 blocks::RIPE_WHEAT | RIPE_BEETROOTS => {
                     let produce = if state == blocks::RIPE_WHEAT {
                         "wheat"
@@ -2742,11 +2788,31 @@ impl Server {
                 && state == blocks::cave_vine_head()
                 && blocks::cave_vine_can_hang_from(above);
         }
-        blocks::can_place(
-            old,
-            state,
-            self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR),
-        )
+        let below = self.world.get_block(x, y - 1, z).unwrap_or(blocks::AIR);
+        blocks::can_place(old, state, below) && self.plant_neighbors_allow([x, y, z], state, below)
+    }
+
+    fn sugar_cane_has_water(&self, [x, y, z]: [i32; 3]) -> bool {
+        blocks::FACE_NORMALS[2..].iter().any(|&[dx, _, dz]| {
+            self.world
+                .get_block(x + dx, y, z + dz)
+                .is_some_and(blocks::is_water)
+        })
+    }
+
+    fn plant_neighbors_allow(&self, [x, y, z]: [i32; 3], state: u16, below: u16) -> bool {
+        match state {
+            blocks::CACTUS => blocks::FACE_NORMALS[2..].iter().all(|&[dx, _, dz]| {
+                !self
+                    .world
+                    .get_block(x + dx, y, z + dz)
+                    .is_some_and(blocks::is_solid)
+            }),
+            blocks::SUGAR_CANE => {
+                below == blocks::SUGAR_CANE || self.sugar_cane_has_water([x, y - 1, z])
+            }
+            _ => true,
+        }
     }
 
     fn correct_block(&mut self, id: u32, x: i32, y: i32, z: i32) {
@@ -4984,6 +5050,152 @@ mod tests {
                 assert_eq!(server.entities.len(), 1);
                 assert_eq!(server.entities.values().next().unwrap().item, item);
             }
+        }
+    }
+
+    #[test]
+    fn sugar_cane_needs_water_beside_its_base_and_loses_the_whole_column() {
+        for water in [blocks::WATER, blocks::FLOWING_WATER] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 2, y + 1, z];
+            let item = items::for_block(blocks::SUGAR_CANE).unwrap();
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 2);
+            server.world.set_block(x + 2, y, z, blocks::DIRT);
+            edit(&mut server, pos, blocks::SUGAR_CANE);
+            server.tick();
+            assert_eq!(server.get_block(x + 2, y + 1, z), Some(blocks::AIR));
+            server.world.set_block(x + 2, y, z + 1, water);
+            edit(&mut server, pos, blocks::SUGAR_CANE);
+            edit(&mut server, [x + 2, y + 2, z], blocks::SUGAR_CANE);
+            server.tick();
+            assert_eq!(server.get_block(x + 2, y + 2, z), Some(blocks::SUGAR_CANE));
+            server.change_block_naturally([x + 2, y, z + 1], blocks::AIR);
+            assert_eq!(server.get_block(x + 2, y + 1, z), Some(blocks::AIR));
+            assert_eq!(server.get_block(x + 2, y + 2, z), Some(blocks::AIR));
+            assert_eq!(
+                server
+                    .entities
+                    .values()
+                    .map(|drop| (drop.item, drop.count))
+                    .collect::<Vec<_>>(),
+                [(item, 1); 2]
+            );
+        }
+    }
+
+    #[test]
+    fn berry_bushes_grow_with_random_ticks_and_bone_meal_then_reset_on_use() {
+        for age in [2_u8, 3] {
+            let (mut server, [x, y, z]) = survival();
+            let z = z + 2;
+            let pos = [x, y, z];
+            let berries = items::by_name("sweet_berries").unwrap();
+            server
+                .clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .add(berries, 1);
+            server.world.set_block(x, y - 1, z, blocks::MOSS_BLOCK);
+            edit(&mut server, pos, blocks::SWEET_BERRY_BUSH);
+            server.tick();
+            assert_eq!(server.get_block(x, y, z), Some(blocks::SWEET_BERRY_BUSH));
+            let win = (0..)
+                .find(|&seed| jmath::JavaRandom::new(seed).next_int_bound(5) == 0)
+                .unwrap();
+            server.random_tick_at(pos, (win as u64) << 12);
+            assert_eq!(
+                server.get_block(x, y, z),
+                Some(blocks::SWEET_BERRY_BUSH + 1)
+            );
+
+            let meal = items::by_name("bone_meal").unwrap();
+            server
+                .clients
+                .get_mut(&1)
+                .unwrap()
+                .inventory
+                .add(meal, u32::from(age - 1));
+            let use_block = C2S::UseBlock { x, y, z }.encode();
+            for _ in 1..age {
+                server.handle_packet(1, &use_block);
+            }
+            server.tick();
+            assert_eq!(
+                server.get_block(x, y, z),
+                Some(blocks::SWEET_BERRY_BUSH + u16::from(age))
+            );
+            assert!(server.clients[&1].inventory.selected_stack().is_none());
+            server.handle_packet(1, &use_block);
+            server.tick();
+            assert_eq!(
+                server.get_block(x, y, z),
+                Some(blocks::SWEET_BERRY_BUSH + 1)
+            );
+            assert_eq!(server.entities.len(), 1);
+            let drop = server.entities.values().next().unwrap();
+            assert_eq!(drop.item, berries);
+            assert!((age - 1..=age).contains(&drop.count));
+        }
+    }
+
+    #[test]
+    fn ground_cover_requires_soil_and_drops_when_support_breaks() {
+        for cover in [
+            blocks::PINK_PETALS,
+            blocks::WILDFLOWERS,
+            blocks::LEAF_LITTER,
+        ] {
+            let (mut server, [x, y, z]) = survival();
+            let pos = [x + 2, y + 1, z];
+            let item = items::for_block(cover).unwrap();
+            server.clients.get_mut(&1).unwrap().inventory.add(item, 1);
+            for invalid in [blocks::AIR, blocks::WATER] {
+                server.world.set_block(x + 2, y, z, invalid);
+                edit(&mut server, pos, cover);
+                server.tick();
+                assert_eq!(server.get_block(x + 2, y + 1, z), Some(blocks::AIR));
+            }
+            server.world.set_block(x + 2, y, z, blocks::MUD);
+            edit(&mut server, pos, cover);
+            server.tick();
+            assert_eq!(server.get_block(x + 2, y + 1, z), Some(cover));
+            server.change_block_naturally([x + 2, y, z], blocks::AIR);
+            assert_eq!(server.get_block(x + 2, y + 1, z), Some(blocks::AIR));
+            assert_eq!(
+                server
+                    .entities
+                    .values()
+                    .map(|drop| (drop.item, drop.count))
+                    .collect::<Vec<_>>(),
+                [(item, 1)]
+            );
+        }
+    }
+
+    #[test]
+    fn amethyst_cluster_drops_more_shards_when_mined_with_a_pickaxe() {
+        for (held, count) in [(None, 2), (Some("wooden_pickaxe"), 4)] {
+            let (mut server, [x, y, z]) = survival();
+            let z = z + 2;
+            if let Some(name) = held {
+                server
+                    .clients
+                    .get_mut(&1)
+                    .unwrap()
+                    .inventory
+                    .add(items::by_name(name).unwrap(), 1);
+            }
+            server.world.set_block(x, y, z, blocks::AMETHYST_CLUSTER);
+            dig_start(&mut server, 1, [x, y, z]);
+            server.tick();
+            assert_eq!(server.get_block(x, y, z), Some(blocks::AIR));
+            assert_eq!(server.entities.len(), 1);
+            let drop = server.entities.values().next().unwrap();
+            assert_eq!(
+                (Some(drop.item), drop.count),
+                (items::by_name("amethyst_shard"), count)
+            );
         }
     }
 

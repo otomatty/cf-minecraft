@@ -183,11 +183,14 @@ function fixturePng(name, item, color) {
 	const water = name === "water" || name === "water_flow";
 	const size = name === "water_flow" ? 32 : 16;
 	const stage = ["wheat_sprout", "wheat_shoot", "wheat_green", "wheat_ripe"].indexOf(name);
-	const cropAge = /^(carrots|potatoes|beetroots)_([0-3])$/.exec(name)?.[2];
+	const cropAge = /^(carrots|potatoes|beetroots|sweet_berry_bush)_([0-3])$/.exec(name)?.[2];
 	const stem = name.endsWith("_stem_disconnected");
-	const flower = flowerNames.has(name) || name === "rose_bush_top";
+	const flower = flowerNames.has(name) || ["rose_bush_top", "cactus_flower", "lilac_top", "peony_top"].includes(name);
 	const sunflowerHead = name === "sunflower_front" || name === "sunflower_back";
-	const tallPlant = /^(sunflower|tall_grass|large_fern|rose_bush)_(bottom|top)$/.test(name);
+	const tallPlant = /^(sunflower|tall_grass|large_fern|rose_bush|lilac|peony)_(bottom|top)$/.test(name);
+	const naturalCutout = ["cactus_side", "pink_petals", "wildflowers", "leaf_litter", "bush", "firefly_bush",
+		"small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster"].includes(name)
+		|| name.endsWith("_coral_fan");
 	const leaves = leafTextures.includes(name);
 	const denseLeaf = leaves && name.endsWith("_dense");
 	const frameShades = water ? [0, 36, -20] : [0];
@@ -213,6 +216,7 @@ function fixturePng(name, item, color) {
 		else if (name === "vine" || name.startsWith("cave_vines_") || name.startsWith("pointed_dripstone_")) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (tallPlant) opaque = (x + (y >> 2)) % 4 < 2;
 		else if (leaves && !denseLeaf) opaque = leafOpaque(x, y);
+		else if (naturalCutout) opaque = leafOpaque(x, y);
 		else if ((["short_grass", "fern", "deadbush", "short_dry_grass", "seagrass_short"].includes(name) || name.endsWith("_coral"))) opaque = y > 3 && (x + (y >> 2)) % 4 < 2;
 		else if (name === "mushroom_brown" || name === "mushroom_red") opaque = (y >= 7 && y <= 10 && x >= 3 && x <= 12) || (y > 10 && x >= 7 && x <= 8);
 		else if (stage >= 0) opaque = y > 11 - stage * 3 && x % 4 < 2;
@@ -789,6 +793,7 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 		const itemKey = {
 			book: "book_normal", golden_apple: "apple_golden", golden_carrot: "carrot_golden",
 			cod: "fish", cooked_cod: "cooked_fish", tropical_fish: "clownfish",
+			reeds_item: "reeds",
 		}[name];
 		if (item && itemKey) {
 			const path = folder + itemKey;
@@ -873,13 +878,15 @@ async function fixtureZip({ names, spriteStart }, { colors = {}, artVariant = fa
 			continue;
 		}
 		const path = folder + ({ seagrass_short: "seagrass", grass_block_side: "grass_side", oak_leaves: "leaves_oak", oak_leaves_dense: "leaves_oak_opaque" }[name] ?? name.replace(/^golden_/, "gold_"));
-		if (name.endsWith("_leaves_dense")) continue; // The opaque tile is the second variant.
-		if (name.endsWith("_leaves")) {
+		if (leafTextures.includes(name) && name.endsWith("_dense")) continue; // The opaque tile is the second variant.
+		if (leafTextures.includes(name)) {
 			const key = name === "dark_oak_leaves" ? "big_oak_leaves" : name;
 			const opaquePath = path + "_opaque";
 			atlas[key] = { textures: [path, opaquePath] };
 			const dense = name + "_dense";
 			images.push(["resource_pack/" + opaquePath + ".png", fixturePng(dense, false, colors[dense])]);
+		} else if (["pink_petals", "wildflowers", "leaf_litter", "firefly_bush"].includes(name)) {
+			atlas[name] = { textures: [path, path + "_other"] };
 		} else if (name === "mangrove_propagule") {
 			atlas[name] = { textures: [path, path + "_hanging"] };
 			images.push(["resource_pack/" + path + "_hanging.png", fixturePng(name, false, [105, 81, 44])]);

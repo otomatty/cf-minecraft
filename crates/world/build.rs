@@ -438,6 +438,7 @@ fn model(s: &str) -> &'static str {
         "vine" => "Model::Vine",
         "bed" => "Model::Boxes(&BED_BOX)",
         "bamboo" => "Model::Boxes(&BAMBOO_BOX)",
+        "cactus" => "Model::Boxes(&[CACTUS_BOX])",
         "carpet" => "Model::Boxes(&CARPET_BOX)",
         "bamboo_leaves" => "Model::BambooLeaves",
         "door" => "Model::Door",

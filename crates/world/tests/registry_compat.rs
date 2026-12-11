@@ -180,7 +180,7 @@ fn registry_matches_pre_generation_snapshot() {
             183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 271, 272, 273, 274, 275, 276,
             277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 289, 291, 293, 295, 296, 297,
             298, 299, 307, 315, 323, 331, 339, 347, 355, 358, 361, 364, 367, 370, 373, 376, 377,
-            671, 14
+            704, 14
         ]
     );
     for state in 0..COUNT {
@@ -1335,7 +1335,7 @@ fn raw_metal_blocks_and_small_items_occupy_the_appended_ids() {
         );
     }
     let blocks = ["raw_iron_block", "raw_copper_block", "raw_gold_block"];
-    assert!(TEXTURES.ends_with(&blocks));
+    assert_eq!(&TEXTURES[453..456], &blocks);
     for (state, (item, (name, ore))) in
         (668..=670).zip((723..=725).zip(blocks.into_iter().zip([IRON_ORE, COPPER_ORE, GOLD_ORE])))
     {
@@ -1833,5 +1833,113 @@ fn building_materials_are_appended_cubes_with_the_expected_items_and_faces() {
     }
     for state in [GLOWSTONE, SEA_LANTERN] {
         assert_eq!(info(state).emission, 15);
+    }
+}
+
+#[test]
+fn natural_blocks_and_items_append_to_the_existing_registry() {
+    use world::{items, smelting};
+
+    for (id, name) in (670..=703).zip([
+        "raw_gold_block",
+        "cactus",
+        "cactus_flower",
+        "sugar_cane",
+        "sweet_berry_bush[age=0]",
+        "sweet_berry_bush[age=1]",
+        "sweet_berry_bush[age=2]",
+        "sweet_berry_bush[age=3]",
+        "lilac[half=lower]",
+        "lilac[half=upper]",
+        "peony[half=lower]",
+        "peony[half=upper]",
+        "pink_petals",
+        "wildflowers",
+        "leaf_litter",
+        "bush",
+        "firefly_bush",
+        "azalea",
+        "flowering_azalea",
+        "azalea_leaves[persistent=false]",
+        "azalea_leaves[persistent=true]",
+        "flowering_azalea_leaves[persistent=false]",
+        "flowering_azalea_leaves[persistent=true]",
+        "tube_coral_fan",
+        "brain_coral_fan",
+        "bubble_coral_fan",
+        "fire_coral_fan",
+        "horn_coral_fan",
+        "amethyst_block",
+        "budding_amethyst",
+        "small_amethyst_bud",
+        "medium_amethyst_bud",
+        "large_amethyst_bud",
+        "amethyst_cluster",
+    ]) {
+        assert_eq!(parse_state(name), Some(id));
+        assert_eq!(state_name(id), name);
+    }
+    assert_eq!(COUNT, 704);
+
+    for (id, name) in (732..=760).zip([
+        "pufferfish",
+        "sugar_cane",
+        "sugar",
+        "sweet_berries",
+        "amethyst_shard",
+        "cactus",
+        "cactus_flower",
+        "lilac",
+        "peony",
+        "pink_petals",
+        "wildflowers",
+        "leaf_litter",
+        "bush",
+        "firefly_bush",
+        "azalea",
+        "flowering_azalea",
+        "azalea_leaves",
+        "flowering_azalea_leaves",
+        "tube_coral_fan",
+        "brain_coral_fan",
+        "bubble_coral_fan",
+        "fire_coral_fan",
+        "horn_coral_fan",
+        "amethyst_block",
+        "budding_amethyst",
+        "small_amethyst_bud",
+        "medium_amethyst_bud",
+        "large_amethyst_bud",
+        "amethyst_cluster",
+    ]) {
+        assert_eq!(items::by_name(name), Some(id));
+    }
+    assert_eq!(items::ITEMS.last().unwrap().id, 760);
+    assert_eq!(items::info(735).unwrap().block, Some(SWEET_BERRY_BUSH));
+    assert_eq!(items::info(748).unwrap().block, Some(AZALEA_LEAVES + 1));
+    assert_eq!(
+        items::info(749).unwrap().block,
+        Some(FLOWERING_AZALEA_LEAVES + 1)
+    );
+    assert_eq!(smelting::output(737), items::by_name("green_dye"));
+
+    assert_eq!(collision_boxes(CACTUS, |_, _, _| AIR), [CACTUS_BOX]);
+    assert!(!occludes(CACTUS));
+    assert_eq!(info(LEAF_LITTER).tint, [true; 6]);
+    assert_eq!(info(BUSH).tint, [true; 6]);
+    assert_eq!(
+        info(CACTUS).tex.map(|layer| TEXTURES[usize::from(layer)]),
+        [
+            "cactus_bottom",
+            "cactus_top",
+            "cactus_side",
+            "cactus_side",
+            "cactus_side",
+            "cactus_side"
+        ]
+    );
+    for (state, emission) in (SMALL_AMETHYST_BUD..=AMETHYST_CLUSTER).zip([1, 2, 4, 5]) {
+        assert_eq!(info(state).emission, emission);
+        assert_eq!(info(state).layer, RenderLayer::Cutout);
     }
 }

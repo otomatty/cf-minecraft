@@ -24,7 +24,23 @@
 
 釣り竿は `item_texture.json` の `fishing_rod` の添字 0、投げている間のホットバーの絵は添字 1 を使います。タラは `fish`、焼いたタラは `cooked_fish`、サケは `salmon`、焼いたサケは `cooked_salmon`、熱帯魚は `clownfish`、フグは `pufferfish` です。浮きはパックの `textures/entity/fishing_hook` を直接読み込み、スプライトの層に入れます。画像が欠けた浮きはほかのエンティティと同じ市松模様で表示します。
 
-WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイテム画像の数（スポーンエッグと弓・釣り竿の差し替え用を含む）+ 浮き 1 + ひび 10 + 水 2×32 + 欠け 1」で、706 層です。1 枚あたりアダプター上限までを入れ、最大 3 枚に分けます。上限 256 のアダプターでは 256 層、256 層、194 層に分かれます。
+追加の自然物には、次の `terrain_texture.json` の画像を使います。形・成長・設置の仕様はこのゲーム独自のものです。ブロックアイテムは同じ画像を使い、ライラックとボタンのアイコンには上段の画像を使います。
+
+| ブロック | 画像キー |
+| --- | --- |
+| サボテンと花 | 上 `cactus_top`、側面 `cactus_side`、下 `cactus_bottom`、花 `cactus_flower` |
+| サトウキビとスイートベリーの茂み | `reeds`、成長段階順に `sweet_berry_bush_0`〜`sweet_berry_bush_3` |
+| ライラックとボタン | `lilac_bottom`、`lilac_top`、`peony_bottom`、`peony_top` |
+| 花びら・野の花・落ち葉 | `pink_petals`、`wildflowers`、`leaf_litter` の各 variant 0 |
+| 低木とホタルの茂み | `bush`、`firefly_bush` の variant 0 |
+| ツツジと花の咲いたツツジ | 上 `azalea_top` と `flowering_azalea_top`、側面と下 `azalea_side` と `flowering_azalea_side` |
+| ツツジの葉 | `azalea_leaves` と `azalea_leaves_flowered` の通常面は variant 0、密な面は variant 1 |
+| サンゴの扇 | `tube_coral_fan`、`brain_coral_fan`、`bubble_coral_fan`、`fire_coral_fan`、`horn_coral_fan` |
+| アメジスト | `amethyst_block`、`budding_amethyst`、`small_amethyst_bud`、`medium_amethyst_bud`、`large_amethyst_bud`、`amethyst_cluster` |
+
+落ち葉には固定の茶色 `[0xA2, 0x6E, 0x3C]` を掛け、低木にはバイオームの草の色を掛けます。ツツジの葉には画像の色を使います。`item_texture.json` からはサトウキビのアイコンに `reeds`、砂糖に `sugar`、スイートベリーに `sweet_berries`、アメジストの欠片に `amethyst_shard` を使います。
+
+WebGPU テクスチャ配列の必要層数は「ブロック面の数 + アイテム画像の数（スポーンエッグと弓・釣り竿の差し替え用を含む）+ 浮き 1 + ひび 10 + 水 2×32 + 欠け 1」で、747 層です。1 枚あたりアダプター上限までを入れ、最大 3 枚に分けます。上限 256 のアダプターでは 256 層、256 層、235 層に分かれます。
 
 1 枚目が既定の上限 256 を超える場合は、その層数を起動時のデバイス作成で要求します。必要層数がアダプター上限の 3 倍を超えると起動を中止し、ゲーム画面に必要数とアダプター上限を表示します。
 
