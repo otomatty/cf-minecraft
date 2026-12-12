@@ -197,7 +197,8 @@ impl Server {
                     && !blocks::pointed_dripstone_supported(plant, state))
                 || blocks::plant_floor_support(plant, state) == Some(false)
                 || (plant == blocks::SUGAR_CANE
-                    && !self.plant_neighbors_allow([x, y + 1, z], plant, state))
+                    && state != blocks::SUGAR_CANE
+                    && self.sugar_cane_water_support([x, y, z]) == Some(false))
         }) {
             self.break_unsupported_block([x, y + 1, z], plant, exploded);
         }
@@ -924,6 +925,33 @@ mod tests {
             assert_eq!(server.get_block(9, 70, 8), Some(blocks::AIR));
             assert_eq!(server.get_block(5, 70, 8), Some(blocks::PLACED_OAK_LEAVES));
         }
+    }
+
+    #[test]
+    fn unloaded_water_neighbor_protects_existing_sugar_cane() {
+        let mut server = empty_world(1);
+        server.world.insert_chunk(Chunk::empty(1, 0));
+        put(&mut server, [15, 70, 8], blocks::DIRT);
+        put(&mut server, [16, 70, 8], blocks::WATER);
+        put(&mut server, [14, 70, 8], blocks::WATER);
+        put(&mut server, [15, 71, 8], blocks::SUGAR_CANE);
+
+        server.world.chunks.remove(&(1, 0));
+        assert_eq!(server.get_block(16, 70, 8), None);
+        server.change_block_naturally([14, 70, 8], blocks::AIR);
+        assert_eq!(server.get_block(15, 71, 8), Some(blocks::SUGAR_CANE));
+        server.change_block_naturally([15, 70, 8], blocks::GRASS_BLOCK);
+        assert_eq!(server.get_block(15, 71, 8), Some(blocks::SUGAR_CANE));
+        assert!(!server.plant_neighbors_allow(
+            [15, 71, 8],
+            blocks::SUGAR_CANE,
+            blocks::GRASS_BLOCK
+        ));
+
+        server.world.insert_chunk(Chunk::empty(1, 0));
+        assert_eq!(server.get_block(16, 70, 8), Some(blocks::AIR));
+        server.change_block_naturally([15, 70, 8], blocks::DIRT);
+        assert_eq!(server.get_block(15, 71, 8), Some(blocks::AIR));
     }
 
     #[test]

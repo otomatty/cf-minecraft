@@ -2123,7 +2123,7 @@ impl Server {
             if !blocks::is_water(state)
                 && neighbor_state != Some(blocks::SUGAR_CANE)
                 && self.world.get_block(x + dx, y + 1, z + dz) == Some(blocks::SUGAR_CANE)
-                && !self.sugar_cane_has_water(neighbor)
+                && self.sugar_cane_water_support(neighbor) == Some(false)
             {
                 self.break_unsupported_block([x + dx, y + 1, z + dz], blocks::SUGAR_CANE, exploded);
             }
@@ -2792,12 +2792,17 @@ impl Server {
         blocks::can_place(old, state, below) && self.plant_neighbors_allow([x, y, z], state, below)
     }
 
-    fn sugar_cane_has_water(&self, [x, y, z]: [i32; 3]) -> bool {
-        blocks::FACE_NORMALS[2..].iter().any(|&[dx, _, dz]| {
-            self.world
-                .get_block(x + dx, y, z + dz)
-                .is_some_and(blocks::is_water)
-        })
+    // A missing neighbor leaves support unknown unless another neighbor supplies water.
+    fn sugar_cane_water_support(&self, [x, y, z]: [i32; 3]) -> Option<bool> {
+        let mut support = Some(false);
+        for &[dx, _, dz] in &blocks::FACE_NORMALS[2..] {
+            match self.world.get_block(x + dx, y, z + dz) {
+                Some(state) if blocks::is_water(state) => return Some(true),
+                None => support = None,
+                _ => {}
+            }
+        }
+        support
     }
 
     fn plant_neighbors_allow(&self, [x, y, z]: [i32; 3], state: u16, below: u16) -> bool {
@@ -2809,7 +2814,8 @@ impl Server {
                     .is_some_and(blocks::is_solid)
             }),
             blocks::SUGAR_CANE => {
-                below == blocks::SUGAR_CANE || self.sugar_cane_has_water([x, y - 1, z])
+                below == blocks::SUGAR_CANE
+                    || self.sugar_cane_water_support([x, y - 1, z]) == Some(true)
             }
             _ => true,
         }

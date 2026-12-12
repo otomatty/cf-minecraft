@@ -2055,7 +2055,7 @@ impl TerrainGenerator {
         let cz = 5 + (6.0 * draw(GEODE_Z_SALT)).floor() as usize;
         let cy = -40 + (65.0 * draw(GEODE_Y_SALT)).floor() as i32;
 
-        // Preflight the whole sphere. Cave decorations already present are kept.
+        // Check the whole sphere before writing so the geode cannot remove a decoration's support.
         let mut cells = Vec::new();
         for z in cz - 4..=cz + 4 {
             for x in cx - 4..=cx + 4 {
@@ -2086,10 +2086,7 @@ impl TerrainGenerator {
                         )
                     {
                         cells.push((x, y, z, distance_sq));
-                    } else if !matches!(before, MOSS_BLOCK | MOSS_CARPET | DRIPSTONE_BLOCK | SCULK)
-                        && !is_pointed_dripstone(before)
-                        && !is_cave_vine(before)
-                    {
+                    } else if !matches!(before, MOSS_BLOCK | DRIPSTONE_BLOCK | SCULK) {
                         return;
                     }
                 }
@@ -3830,6 +3827,20 @@ mod tests {
             let before = blocked.clone();
             terrain.place_geode(&mut blocked, &heights);
             assert_eq!(blocked, before);
+        }
+        // Each decoration's stone support lies in the would-be air cavity.
+        for decoration in [
+            pointed_dripstone_down(),
+            pointed_dripstone_up(),
+            cave_vine_body(),
+            cave_vine_head(),
+            MOSS_CARPET,
+        ] {
+            let mut blocked = solid.clone();
+            blocked.set(x + 2, y, z, decoration);
+            let before = blocked.clone();
+            terrain.place_geode(&mut blocked, &heights);
+            assert_eq!(blocked, before, "{}", info(decoration).name);
         }
         let mut shallow = heights;
         shallow[z + 1][x + 5] = y + 8;
