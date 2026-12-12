@@ -251,3 +251,7 @@ output = "cooked_cod"
 [[smelting]]
 input = "salmon"
 output = "cooked_salmon"
+
+[[smelting]]
+input = "cactus"
+output = "green_dye"

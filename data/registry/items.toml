@@ -2807,3 +2807,179 @@ name = "pufferfish_spawn_egg"
 id = 735
 texture = "spawn_egg_pufferfish"
 spawn = "pufferfish"
+
+[[items]]
+name = "sugar_cane"
+id = 736
+block = "sugar_cane"
+texture = "reeds_item"
+compost_chance = 50
+
+[[items]]
+name = "sugar"
+id = 737
+texture = "sugar"
+
+[[items]]
+name = "sweet_berries"
+id = 738
+block = "sweet_berry_bush"
+texture = "sweet_berries"
+food = 2
+compost_chance = 30
+
+[[items]]
+name = "amethyst_shard"
+id = 739
+texture = "amethyst_shard"
+
+[[items]]
+name = "cactus"
+id = 740
+block = "cactus"
+texture = "cactus_side"
+compost_chance = 50
+
+[[items]]
+name = "cactus_flower"
+id = 741
+block = "cactus_flower"
+texture = "cactus_flower"
+compost_chance = 65
+
+[[items]]
+name = "lilac"
+id = 742
+block = "lilac"
+texture = "lilac_top"
+compost_chance = 65
+
+[[items]]
+name = "peony"
+id = 743
+block = "peony"
+texture = "peony_top"
+compost_chance = 65
+
+[[items]]
+name = "pink_petals"
+id = 744
+block = "pink_petals"
+texture = "pink_petals"
+compost_chance = 30
+
+[[items]]
+name = "wildflowers"
+id = 745
+block = "wildflowers"
+texture = "wildflowers"
+compost_chance = 30
+
+[[items]]
+name = "leaf_litter"
+id = 746
+block = "leaf_litter"
+texture = "leaf_litter"
+compost_chance = 30
+
+[[items]]
+name = "bush"
+id = 747
+block = "bush"
+texture = "bush"
+compost_chance = 30
+
+[[items]]
+name = "firefly_bush"
+id = 748
+block = "firefly_bush"
+texture = "firefly_bush"
+compost_chance = 30
+
+[[items]]
+name = "azalea"
+id = 749
+block = "azalea"
+compost_chance = 65
+
+[[items]]
+name = "flowering_azalea"
+id = 750
+block = "flowering_azalea"
+compost_chance = 65
+
+[[items]]
+name = "azalea_leaves"
+id = 751
+block = "azalea_leaves[persistent=true]"
+compost_chance = 30
+
+[[items]]
+name = "flowering_azalea_leaves"
+id = 752
+block = "flowering_azalea_leaves[persistent=true]"
+compost_chance = 30
+
+[[items]]
+name = "tube_coral_fan"
+id = 753
+block = "tube_coral_fan"
+texture = "tube_coral_fan"
+
+[[items]]
+name = "brain_coral_fan"
+id = 754
+block = "brain_coral_fan"
+texture = "brain_coral_fan"
+
+[[items]]
+name = "bubble_coral_fan"
+id = 755
+block = "bubble_coral_fan"
+texture = "bubble_coral_fan"
+
+[[items]]
+name = "fire_coral_fan"
+id = 756
+block = "fire_coral_fan"
+texture = "fire_coral_fan"
+
+[[items]]
+name = "horn_coral_fan"
+id = 757
+block = "horn_coral_fan"
+texture = "horn_coral_fan"
+
+[[items]]
+name = "amethyst_block"
+id = 758
+block = "amethyst_block"
+
+[[items]]
+name = "budding_amethyst"
+id = 759
+block = "budding_amethyst"
+
+[[items]]
+name = "small_amethyst_bud"
+id = 760
+block = "small_amethyst_bud"
+texture = "small_amethyst_bud"
+
+[[items]]
+name = "medium_amethyst_bud"
+id = 761
+block = "medium_amethyst_bud"
+texture = "medium_amethyst_bud"
+
+[[items]]
+name = "large_amethyst_bud"
+id = 762
+block = "large_amethyst_bud"
+texture = "large_amethyst_bud"
+
+[[items]]
+name = "amethyst_cluster"
+id = 763
+block = "amethyst_cluster"
+texture = "amethyst_cluster"

@@ -1844,9 +1844,9 @@ pub extern "C" fn client_block_registry() -> usize {
                 |b| boxes.push([b.min, b.max]));
             boxes
         };
-        format!(r#"{{"name":"{}","stateName":"{}","first":{},"count":{},"model":"{}","occludes":{},"washesAway":{},"waterlogged":{},"digTicks":{},"texture":"{}","faces":{faces:?},"boxes":{boxes:?}}}"#,
+        format!(r#"{{"name":"{}","stateName":"{}","first":{},"count":{},"model":"{}","occludes":{},"solid":{},"washesAway":{},"waterlogged":{},"digTicks":{},"texture":"{}","faces":{faces:?},"boxes":{boxes:?}}}"#,
             block.name, blocks::state_name(state), block.first, block.count, model,
-            info.occludes, info.washes_away, info.waterlogged, info.dig_ticks.map(|n| n.to_string()).unwrap_or_else(|| "null".into()), faces[1])
+            info.occludes, info.solid, info.washes_away, info.waterlogged, info.dig_ticks.map(|n| n.to_string()).unwrap_or_else(|| "null".into()), faces[1])
     }).collect();
     emit(state(), format!("[{}]", entries.join(",")).into_bytes())
 }
@@ -3066,6 +3066,7 @@ mod tests {
                     Generator::Terrain2Villages,
                     Generator::Terrain2VillagesV2,
                     Generator::Terrain2Wild,
+                    Generator::Terrain2Flora,
                 ] {
                     assert_eq!(tint_biome_cells(seed, generator as u32, cx, cz), 16);
                     let cells = unsafe { std::slice::from_raw_parts(tint_out_ptr(), 16) };

@@ -22,6 +22,7 @@ const VOID_DAMAGE: u8 = 4;
 pub(crate) const LAVA_INTERVAL: u8 = 10;
 pub(crate) const LAVA_DAMAGE: u8 = 4;
 pub(crate) const LAVA_FEET_OFFSET: f64 = 0.4;
+pub(crate) const CACTUS_INTERVAL: u8 = 10;
 const REGEN_INTERVAL: u8 = 80;
 const REGEN_HEALTH: u8 = 1;
 const REGEN_FOOD: u8 = 18;
@@ -54,6 +55,7 @@ pub(crate) struct Health {
     drowning_ticks: u8,
     void_ticks: u8,
     lava_ticks: u8,
+    cactus_ticks: u8,
     regen_ticks: u8,
     exhaustion: u16,
     walked: f64,
@@ -162,6 +164,16 @@ impl Health {
                 return;
             }
         }
+        if interval(
+            &mut self.cactus_ticks,
+            touches_cactus(world, physics::Player::new(pos).bounds()),
+            CACTUS_INTERVAL,
+        ) {
+            self.damage(1, DeathCause::Cactus);
+            if self.vitals.dead {
+                return;
+            }
+        }
 
         self.add_exhaustion(1);
         while self.exhaustion >= EXHAUSTION_PER_FOOD {
@@ -227,6 +239,7 @@ impl Health {
             h.u8(eating.slot);
             h.u8(eating.ticks);
         }
+        hash_cactus_ticks(h, self.cactus_ticks);
     }
 }
 
@@ -275,6 +288,30 @@ pub(crate) fn block_at(world: &World, [x, y, z]: [f64; 3], offset: f64) -> Optio
         (y + offset).floor() as i32,
         z.floor() as i32,
     )
+}
+
+pub(crate) fn touches_cactus(world: &World, bounds: physics::Aabb) -> bool {
+    let expanded = physics::Aabb {
+        min: bounds.min.map(|v| v - 1.0 / 16.0),
+        max: bounds.max.map(|v| v + 1.0 / 16.0),
+    };
+    let [x0, y0, z0] = expanded.min.map(|v| v.floor() as i32);
+    let [x1, y1, z1] = expanded.max.map(|v| v.ceil() as i32);
+    (x0..x1).any(|x| {
+        (y0..y1).any(|y| {
+            (z0..z1).any(|z| {
+                world.get_block(x, y, z) == Some(blocks::CACTUS)
+                    && expanded.intersects(physics::shape_box(blocks::CACTUS_BOX, x, y, z))
+            })
+        })
+    })
+}
+
+pub(crate) fn hash_cactus_ticks(h: &mut Fnv64, ticks: u8) {
+    if ticks != 0 {
+        h.bytes(b"cactus_ticks");
+        h.u8(ticks);
+    }
 }
 
 pub(crate) fn grounded(world: &World, pos: [f64; 3]) -> bool {
@@ -1967,6 +2004,31 @@ mod tests {
     }
 
     #[test]
+    fn cactus_contact_uses_the_inset_box_and_hurts_every_ten_survival_ticks() {
+        for (mode, health) in [
+            (GameMode::Survival, MAX_HEALTH - 1),
+            (GameMode::Creative, MAX_HEALTH),
+        ] {
+            let mut s = joined(mode);
+            s.world.set_block(3, 80, 2, blocks::CACTUS);
+            s.clients.get_mut(&1).unwrap().pos[0] = 2.69;
+            for _ in 0..CACTUS_INTERVAL {
+                s.tick_health();
+            }
+            assert_eq!(vitals(&s).health, MAX_HEALTH);
+
+            // The player stands flush with the cactus's inset west face.
+            s.clients.get_mut(&1).unwrap().pos[0] = 3.0625 - physics::WIDTH / 2.0;
+            for _ in 1..CACTUS_INTERVAL {
+                s.tick_health();
+            }
+            assert_eq!(vitals(&s).health, MAX_HEALTH);
+            s.tick_health();
+            assert_eq!(vitals(&s).health, health);
+        }
+    }
+
+    #[test]
     fn lava_hurts_survival_at_feet_or_eyes_without_drowning_and_persists_the_death_cause() {
         for (y, state) in [(80, blocks::LAVA), (81, blocks::FLOWING_LAVA)] {
             let mut s = joined(GameMode::Survival);
@@ -1987,7 +2049,7 @@ mod tests {
             assert_eq!(bytes[256], 5);
             assert_eq!(bytes[258], 0);
             assert_eq!(crate::Inventory::from_bytes(&bytes).unwrap().1, dead);
-            bytes[256] = 13;
+            bytes[256] = 14;
             assert!(crate::Inventory::from_bytes(&bytes).is_err());
             release_and_reconnect(&mut s);
             assert_eq!(vitals(&s), dead);

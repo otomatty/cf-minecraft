@@ -1,4 +1,4 @@
-import { bowPullingTextures, castRodTexture, fishingHookTexture, type TextureLayout } from "./textures.ts";
+import { bowPullingTextures, castRodTexture, fishingHookTexture, fishingItemTextures, type TextureLayout } from "./textures.ts";
 import type { BlockStateInfo } from "./placement.ts";
 import type { LayerCounts } from "./mesh-layers.ts";
 import type { LightMutation } from "./light-pool.ts";
@@ -737,10 +737,11 @@ export class ClientCore {
 
 export function gameTextureLayout(core: ClientCore): TextureLayout {
 	const names = core.textureNames();
-	// Keep the existing draw frames ahead of the newly registered fishing items.
+	// Keep the bow and rod frames in their historical order as sprites are appended.
 	const fishing = names.indexOf("fishing_rod");
-	const added = fishing < 0 ? [] : names.splice(fishing);
+	const tail = fishing < 0 ? [] : names.splice(fishing);
 	if (!names.includes("bow")) names.push("bow");
-	names.push(...bowPullingTextures, ...added, castRodTexture, fishingHookTexture);
+	const fishingSprites = tail.splice(0, fishingItemTextures.length);
+	names.push(...bowPullingTextures, ...fishingSprites, castRodTexture, fishingHookTexture, ...tail);
 	return { names, spriteStart: core.spriteStart() };
 }

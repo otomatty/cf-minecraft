@@ -52,6 +52,7 @@ interface ServerExports {
 	server_villages_fingerprint(seed: bigint): bigint;
 	server_villages2_fingerprint(seed: bigint): bigint;
 	server_wild_fingerprint(seed: bigint): bigint;
+	server_flora_fingerprint(seed: bigint): bigint;
 	server_run_scenario(seed: bigint, ticks: number): bigint;
 }
 
@@ -67,8 +68,8 @@ export function parseWeather(value: unknown): bigint | null {
 	return ticks >= 1n && ticks <= MAX_SAVED_WEATHER_TICKS ? data : null;
 }
 
-export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5, Terrain2Wild: 6 } as const;
-export const DEFAULT_GENERATOR = Generator.Terrain2Wild;
+export const Generator = { Flat: 0, DebugHills: 1, Terrain: 2, Terrain2: 3, Terrain2Villages: 4, Terrain2VillagesV2: 5, Terrain2Wild: 6, Terrain2Flora: 7 } as const;
+export const DEFAULT_GENERATOR = Generator.Terrain2Flora;
 
 export function parseGenerator(value: string | null): number {
 	switch (value) {
@@ -79,13 +80,14 @@ export function parseGenerator(value: string | null): number {
 		case "villages": return Generator.Terrain2Villages;
 		case "villages2": return Generator.Terrain2VillagesV2;
 		case "wild": return Generator.Terrain2Wild;
+		case "flora": case "7": return Generator.Terrain2Flora;
 		default: return DEFAULT_GENERATOR;
 	}
 }
 
 export function isTerrainGenerator(generator: number | null): boolean {
 	return generator === Generator.Terrain || generator === Generator.Terrain2 || generator === Generator.Terrain2Villages
-		|| generator === Generator.Terrain2VillagesV2 || generator === Generator.Terrain2Wild;
+		|| generator === Generator.Terrain2VillagesV2 || generator === Generator.Terrain2Wild || generator === Generator.Terrain2Flora;
 }
 
 export interface PlayerSkin {
@@ -389,6 +391,10 @@ export class ServerCore {
 
 	wildFingerprint(seed: bigint): string {
 		return hashToHex(this.x.server_wild_fingerprint(BigInt.asIntN(64, seed)));
+	}
+
+	floraFingerprint(seed: bigint): string {
+		return hashToHex(this.x.server_flora_fingerprint(BigInt.asIntN(64, seed)));
 	}
 
 	noiseFingerprint(seed: bigint): string {

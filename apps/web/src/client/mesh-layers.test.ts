@@ -27,16 +27,18 @@ test("the registry texture array includes block and item layers, cracks, water a
 	const blockLayers = coreLayout.names.slice(0, coreLayout.spriteStart);
 	const itemTextures = core.itemRegistry().flatMap(item => item.texture && !blockLayers.includes(item.texture) ? [item.texture] : []);
 	const fishingStart = itemTextures.indexOf("fishing_rod");
+	const fishingEnd = fishingStart + fishingItemTextures.length;
 	const sprites = [
 		...itemTextures.slice(0, fishingStart), ...bowPullingTextures,
-		...itemTextures.slice(fishingStart), castRodTexture, fishingHookTexture,
+		...itemTextures.slice(fishingStart, fishingEnd), castRodTexture, fishingHookTexture,
+		...itemTextures.slice(fishingEnd),
 	];
 	assert.deepEqual(coreLayout.names.slice(coreLayout.spriteStart), sprites);
 	assert.equal(atlas.tiles.length, coreLayout.spriteStart + sprites.length);
 	assert.equal(atlas.water.length, 64);
 	const layers = textureArrayLayerCount(coreLayout.names);
 	assert.equal(layers, coreLayout.spriteStart + sprites.length + 10 + 64 + 1);
-	assert.equal(layers, 709);
+	assert.equal(layers, 750);
 });
 
 test("the atlas plan respects the adapter limit and requests only limits above the default", () => {
@@ -753,7 +755,9 @@ test("registry sprite layers resolve pack art for inventory, drops and held item
 	const layout = gameTextureLayout(core);
 	const blockLayers = new Set(layout.names.slice(0, layout.spriteStart));
 	const lastSprites: string[] = [
-		...fishingItemTextures, "spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish", castRodTexture, fishingHookTexture,
+		...fishingItemTextures, castRodTexture, fishingHookTexture,
+		"spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish",
+		"reeds_item", "sugar", "sweet_berries", "amethyst_shard",
 	];
 	const previous = keys.filter(name => !blockLayers.has(name) && !lastSprites.includes(name));
 	assert.deepEqual(layout.names.slice(layout.spriteStart), [...new Set([...previous, "bow", ...bowPullingTextures, ...lastSprites])]);

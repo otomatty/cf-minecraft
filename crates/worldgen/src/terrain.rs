@@ -59,6 +59,27 @@ const CAVE_DECOR_SALT: u64 = 0xd58e_17a3_b04c_92f6;
 const BANDED_TOP_SHARE: f64 = 0.45;
 const BAMBOO_SALT: u64 = 0x1f6a_93d2_0b7e_c458;
 const BAMBOO_HEIGHT_SALT: u64 = 0x93c4_5e0a_d1b8_76f2;
+const FLORA_PLANT_SALT: u64 = 0x99f5_b986_3aee_15be;
+const BERRY_AGE_SALT: u64 = 0x62fb_f8b5_6076_d75c;
+const GROUND_COVER_SALT: u64 = 0x1468_a8d9_2884_fa82;
+const CACTUS_SALT: u64 = 0x0012_41c4_52f6_68e5;
+const CACTUS_HEIGHT_SALT: u64 = 0x8d44_4c17_b742_81a8;
+const CACTUS_FLOWER_SALT: u64 = 0x6f26_5eb3_77c1_f550;
+const SUGAR_CANE_SALT: u64 = 0x7a1f_944f_cf70_f14a;
+const SUGAR_HEIGHT_SALT: u64 = 0x0693_e2b7_8d40_67bf;
+const CORAL_FAN_SALT: u64 = 0x0b89_126e_b8cd_5afa;
+const CORAL_COLOR_SALT: u64 = 0x1295_9cf0_eeaf_cdce;
+const AZALEA_TREE_SALT: u64 = 0x3705_d65a_b990_cca7;
+const AZALEA_BUSH_SALT: u64 = 0xa0b8_d211_9def_af15;
+const AZALEA_FLOWER_SALT: u64 = 0x33e5_de01_3472_43bb;
+const AZALEA_LEAF_SALT: u64 = 0xa530_98ea_adbd_5b00;
+const GEODE_SALT: u64 = 0x987e_270b_0b7a_e3a8;
+const GEODE_X_SALT: u64 = 0x888e_393c_b4fd_9179;
+const GEODE_Z_SALT: u64 = 0x6fd9_ac1b_16d9_2753;
+const GEODE_Y_SALT: u64 = 0xb800_7f0c_d408_e244;
+const GEODE_BUDDING_SALT: u64 = 0x90a9_6b81_4b15_7adc;
+const GEODE_BUD_SALT: u64 = 0x73e2_64e5_55a1_a8eb;
+const GEODE_BUD_SIZE_SALT: u64 = 0x60d6_23e6_a73c_e9dc;
 /// Stone below this height becomes deepslate; the next 8 layers blend.
 const DEEPSLATE_TOP: i32 = 0;
 const DEEPSLATE_BLEND: i32 = 8;
@@ -446,11 +467,18 @@ impl NoiseV2 {
         biomes::select_for(generator, temperature, humidity, kind)
     }
 
-    /// Cave regions of a column (generator 6): the region above `SCULK_TOP`
+    fn is_lush(&self, x: i32, z: i32) -> bool {
+        self.cave_lush
+            .sample2(f64::from(x) / 200.0, f64::from(z) / 200.0)
+            > 0.25
+    }
+
+    /// Cave regions of a column (stage 3): the region above `SCULK_TOP`
     /// and the one below it. The sculk depths win below `SCULK_TOP`.
     fn cave_regions(&self, x: i32, z: i32) -> (CaveRegion, CaveRegion) {
+        let lush = self.is_lush(x, z);
         let (x, z) = (x as f64, z as f64);
-        let upper = if self.cave_lush.sample2(x / 200.0, z / 200.0) > 0.25 {
+        let upper = if lush {
             CaveRegion::Lush
         } else if self.cave_drip.sample2(x / 200.0, z / 200.0) > 0.25 {
             CaveRegion::Dripstone
@@ -607,6 +635,14 @@ impl SurfaceV2 {
     }
 }
 
+fn local_neighbors(x: usize, z: usize) -> impl Iterator<Item = (usize, usize)> {
+    let (x, z) = (x as i32, z as i32);
+    [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)]
+        .into_iter()
+        .filter(|&(x, z)| (0..16).contains(&x) && (0..16).contains(&z))
+        .map(|(x, z)| (x as usize, z as usize))
+}
+
 fn supports_plant(below: BlockState, plant: BlockState) -> bool {
     use blocks::*;
 
@@ -680,7 +716,8 @@ impl TerrainGenerator {
             Generator::Terrain2
             | Generator::Terrain2Villages
             | Generator::Terrain2VillagesV2
-            | Generator::Terrain2Wild => Some(Self {
+            | Generator::Terrain2Wild
+            | Generator::Terrain2Flora => Some(Self {
                 seed,
                 caves: crate::caves::Caves::new(seed),
                 village_layouts: Default::default(),
@@ -697,9 +734,16 @@ impl TerrainGenerator {
         self.generator
     }
 
-    /// Generator 6: the stage 3 landscapes on top of generator 5.
+    /// Stage 3 landscapes shared by generators 6 and 7.
     fn wild(&self) -> bool {
-        self.generator == Generator::Terrain2Wild
+        matches!(
+            self.generator,
+            Generator::Terrain2Wild | Generator::Terrain2Flora
+        )
+    }
+
+    fn flora(&self) -> bool {
+        self.generator == Generator::Terrain2Flora
     }
 
     pub(crate) fn biome_generator(&self) -> u8 {
@@ -1171,6 +1215,9 @@ impl TerrainGenerator {
         if self.wild() && caves && ores {
             self.deepen_rock(&mut chunk);
             self.decorate_caves(&mut chunk, &heights);
+            if self.flora() {
+                self.place_geode(&mut chunk, &heights);
+            }
         }
         let villages = if matches!(decorate, Decoration::All) {
             VillagePlan::for_chunk(self, cx, cz, &mut surface)
@@ -1199,6 +1246,9 @@ impl TerrainGenerator {
             if self.wild() {
                 self.plant_underwater(&mut chunk, &heights, &biomes);
                 self.hang_vines(&mut chunk, &biomes);
+            }
+            if self.flora() {
+                self.plant_flora(&mut chunk, &heights, &biomes, &villages);
             }
         }
         villages.place(self, &mut chunk, cx, cz, &mut surface);
@@ -1778,6 +1828,303 @@ impl TerrainGenerator {
         }
     }
 
+    fn plant_flora(
+        &self,
+        chunk: &mut Chunk,
+        heights: &[[i32; 18]; 18],
+        biomes: &[[BiomeId; 16]; 16],
+        villages: &VillagePlan,
+    ) {
+        use blocks::*;
+
+        let Version::V2(noise) = &self.version else {
+            return;
+        };
+        let (x0, z0) = (chunk.cx * 16, chunk.cz * 16);
+        let mut stalks = Vec::new();
+        let mut cacti = Vec::new();
+        for (z, row) in biomes.iter().enumerate() {
+            for (x, &biome) in row.iter().enumerate() {
+                let b = &BIOMES[biome as usize];
+                let top = heights[z + 1][x + 1];
+                let root = top + 1;
+                let (wx, wz) = (x0 + x as i32, z0 + z as i32);
+                let roll = |salt| lattice(self.seed, i64::from(wx), i64::from(wz), salt);
+                if top < SEA_LEVEL {
+                    if b.coral_fans > 0.0
+                        && chunk.get(x, root, z) == WATER
+                        && roll(CORAL_FAN_SALT) < b.coral_fans
+                    {
+                        let below = chunk.get(x, top, z);
+                        let color = match below {
+                            TUBE_CORAL_BLOCK..=HORN_CORAL_BLOCK => below - TUBE_CORAL_BLOCK,
+                            SAND => (5.0 * roll(CORAL_COLOR_SALT)).floor() as BlockState,
+                            _ => continue,
+                        };
+                        chunk.set(x, root, z, TUBE_CORAL_FAN + color);
+                    }
+                    continue;
+                }
+                if root >= MIN_Y + HEIGHT
+                    || chunk.get(x, root, z) != AIR
+                    || villages.overlaps_decoration(wx, wz, 0)
+                {
+                    continue;
+                }
+
+                let below = chunk.get(x, top, z);
+                if !b.flora_plants.is_empty() {
+                    if let Some(mut plant) = self.pick_plant(
+                        b.flora_plants,
+                        i64::from(wx),
+                        i64::from(wz),
+                        FLORA_PLANT_SALT,
+                    ) {
+                        if plant == SWEET_BERRY_BUSH {
+                            plant += (4.0 * roll(BERRY_AGE_SALT)).floor() as BlockState;
+                            // A berry bush in snowy spruce roots in the soil
+                            // immediately beneath the snow surface.
+                            if below == SNOW_BLOCK && chunk.get(x, top - 1, z) == DIRT {
+                                chunk.set(x, top, z, DIRT);
+                                chunk.set(x, root, z, plant);
+                                continue;
+                            }
+                        }
+                        if plant_floor_support(plant, below)
+                            .unwrap_or_else(|| supports_plant(below, plant))
+                        {
+                            if tall_plant_is_upper(plant) == Some(false) {
+                                if root + 1 < MIN_Y + HEIGHT && chunk.get(x, root + 1, z) == AIR {
+                                    chunk.set(x, root, z, plant);
+                                    chunk.set(x, root + 1, z, plant + 1);
+                                    continue;
+                                }
+                            } else {
+                                chunk.set(x, root, z, plant);
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                if matches!(below, GRASS_BLOCK | MOSS_BLOCK | DIRT) {
+                    let tree = (2..=13).contains(&x)
+                        && (2..=13).contains(&z)
+                        && roll(AZALEA_TREE_SALT) < 0.004;
+                    let bush = roll(AZALEA_BUSH_SALT) < 0.010;
+                    if (tree || bush) && noise.is_lush(wx, wz) {
+                        if tree
+                            && root + 2 < MIN_Y + HEIGHT
+                            && !villages.overlaps_decoration(wx, wz, 2)
+                            && (root + 1..=root + 2).all(|y| {
+                                let state = chunk.get(x, y, z);
+                                state == AIR || is_leaves(state)
+                            })
+                        {
+                            self.grow_azalea_tree(chunk, x, root, z);
+                            continue;
+                        }
+                        if bush {
+                            let state = if roll(AZALEA_FLOWER_SALT) < 0.30 {
+                                FLOWERING_AZALEA
+                            } else {
+                                AZALEA
+                            };
+                            chunk.set(x, root, z, state);
+                            continue;
+                        }
+                    }
+                }
+
+                if !b.ground_cover.is_empty()
+                    && plant_floor_support(LEAF_LITTER, below) == Some(true)
+                {
+                    let clump = smooth((noise.patch_value(wx, wz) - 0.35) / 0.30);
+                    let draw = roll(GROUND_COVER_SALT);
+                    let mut cumulative = 0.0;
+                    for cover in b.ground_cover {
+                        cumulative += cover.chance * clump;
+                        if draw < cumulative {
+                            chunk.set(x, root, z, cover.block);
+                            break;
+                        }
+                    }
+                    if chunk.get(x, root, z) != AIR {
+                        continue;
+                    }
+                }
+
+                // Surface water sources reach only sea level.
+                if top == SEA_LEVEL
+                    && b.precipitation != biomes::Precipitation::Snow
+                    && plant_floor_support(SUGAR_CANE, below) == Some(true)
+                    && roll(SUGAR_CANE_SALT) < 0.20
+                {
+                    stalks.push((
+                        x,
+                        root,
+                        z,
+                        1 + (3.0 * roll(SUGAR_HEIGHT_SALT)).floor() as i32,
+                    ));
+                }
+                if let Some(cactus) = b.cactus {
+                    if matches!(below, SAND | RED_SAND)
+                        && (1..=14).contains(&x)
+                        && (1..=14).contains(&z)
+                        && roll(CACTUS_SALT) < cactus.chance
+                        && !villages.overlaps_decoration(wx, wz, 1)
+                    {
+                        let [min, max] = cactus.height;
+                        let height = i32::from(min)
+                            + (f64::from(max - min + 1) * roll(CACTUS_HEIGHT_SALT)).floor() as i32;
+                        let flower = roll(CACTUS_FLOWER_SALT) < cactus.flower;
+                        cacti.push((x, root, z, height, flower));
+                    }
+                }
+            }
+        }
+
+        // Fans can use water at sea level. Check the surviving sources before
+        // growing cane, and grow cacti last so nothing fills their side clearance.
+        for (x, root, z, height) in stalks {
+            if local_neighbors(x, z).any(|(nx, nz)| {
+                chunk.get(nx, root - 1, nz) == WATER
+                    && !villages.overlaps_decoration(x0 + nx as i32, z0 + nz as i32, 0)
+            }) {
+                for y in root..(root + height).min(MIN_Y + HEIGHT) {
+                    if chunk.get(x, y, z) != AIR {
+                        break;
+                    }
+                    chunk.set(x, y, z, SUGAR_CANE);
+                }
+            }
+        }
+        for (x, root, z, height, flower) in cacti {
+            let mut tip = root;
+            while tip < (root + height).min(MIN_Y + HEIGHT)
+                && chunk.get(x, tip, z) == AIR
+                && local_neighbors(x, z).all(|(nx, nz)| chunk.get(nx, tip, nz) == AIR)
+            {
+                chunk.set(x, tip, z, CACTUS);
+                tip += 1;
+            }
+            if flower
+                && tip > root
+                && tip < MIN_Y + HEIGHT
+                && chunk.get(x, tip, z) == AIR
+                && local_neighbors(x, z).all(|(nx, nz)| chunk.get(nx, tip, nz) != CACTUS)
+            {
+                chunk.set(x, tip, z, CACTUS_FLOWER);
+            }
+        }
+    }
+
+    fn grow_azalea_tree(&self, chunk: &mut Chunk, x: usize, root: i32, z: usize) {
+        use blocks::*;
+        for y in root..=root + 2 {
+            chunk.set(x, y, z, OAK_LOG);
+        }
+        let (x0, z0) = (i64::from(chunk.cx) * 16, i64::from(chunk.cz) * 16);
+        for y in root + 1..=root + 2 {
+            for lz in z - 2..=z + 2 {
+                for lx in x - 2..=x + 2 {
+                    if (lx.abs_diff(x) == 2 && lz.abs_diff(z) == 2) || chunk.get(lx, y, lz) != AIR {
+                        continue;
+                    }
+                    let salt = AZALEA_LEAF_SALT ^ (y as u64).wrapping_mul(0x9e37_79b9);
+                    let state = if lattice(self.seed, x0 + lx as i64, z0 + lz as i64, salt) < 0.25 {
+                        FLOWERING_AZALEA_LEAVES
+                    } else {
+                        AZALEA_LEAVES
+                    };
+                    chunk.set(lx, y, lz, state);
+                }
+            }
+        }
+    }
+
+    fn place_geode(&self, chunk: &mut Chunk, heights: &[[i32; 18]; 18]) {
+        use blocks::*;
+
+        let (x0, z0) = (i64::from(chunk.cx) * 16, i64::from(chunk.cz) * 16);
+        let draw = |salt| lattice(self.seed, x0, z0, salt);
+        if draw(GEODE_SALT) >= 1.0 / 24.0 {
+            return;
+        }
+        let cx = 5 + (6.0 * draw(GEODE_X_SALT)).floor() as usize;
+        let cz = 5 + (6.0 * draw(GEODE_Z_SALT)).floor() as usize;
+        let cy = -40 + (65.0 * draw(GEODE_Y_SALT)).floor() as i32;
+
+        // Check the whole sphere before writing so the geode cannot remove a decoration's support.
+        let mut cells = Vec::new();
+        for z in cz - 4..=cz + 4 {
+            for x in cx - 4..=cx + 4 {
+                let dx = x as f64 - cx as f64;
+                let dz = z as f64 - cz as f64;
+                let horizontal = dx * dx + dz * dz;
+                for y in cy - 4..=cy + 4 {
+                    let dy = f64::from(y - cy);
+                    let distance_sq = horizontal + dy * dy;
+                    if distance_sq > 4.5 * 4.5 {
+                        continue;
+                    }
+                    if y >= heights[z + 1][x + 1] - 8 {
+                        return;
+                    }
+                    let before = chunk.get(x, y, z);
+                    if cave_rock(before)
+                        || matches!(
+                            before,
+                            AIR | COAL_ORE
+                                | COPPER_ORE
+                                | IRON_ORE
+                                | GOLD_ORE
+                                | DIAMOND_ORE
+                                | EMERALD_ORE
+                                | DEEPSLATE_COAL_ORE
+                                ..=DEEPSLATE_EMERALD_ORE
+                        )
+                    {
+                        cells.push((x, y, z, distance_sq));
+                    } else if !matches!(before, MOSS_BLOCK | DRIPSTONE_BLOCK | SCULK) {
+                        return;
+                    }
+                }
+            }
+        }
+        let roll = |x: usize, y: i32, z: usize, salt| {
+            lattice(
+                self.seed,
+                x0 + x as i64,
+                z0 + z as i64,
+                salt ^ (y as u64).wrapping_mul(0x9e37_79b9),
+            )
+        };
+        for &(x, y, z, d) in &cells {
+            let state = if d <= 2.5 * 2.5 {
+                AIR
+            } else if d <= 3.5 * 3.5 {
+                if roll(x, y, z, GEODE_BUDDING_SALT) < 0.10 {
+                    BUDDING_AMETHYST
+                } else {
+                    AMETHYST_BLOCK
+                }
+            } else {
+                CALCITE
+            };
+            chunk.set(x, y, z, state);
+        }
+        for (x, y, z, d) in cells {
+            if d <= 2.5 * 2.5
+                && chunk.get(x, y - 1, z) == BUDDING_AMETHYST
+                && roll(x, y, z, GEODE_BUD_SALT) < 0.50
+            {
+                let size = (4.0 * roll(x, y, z, GEODE_BUD_SIZE_SALT)).floor() as BlockState;
+                chunk.set(x, y, z, SMALL_AMETHYST_BUD + size);
+            }
+        }
+    }
+
     fn hang_vines(&self, chunk: &mut Chunk, biomes: &[[BiomeId; 16]; 16]) {
         let chances = biomes.map(|row| row.map(|biome| BIOMES[biome as usize].vines));
         if !chances.iter().flatten().any(|&chance| chance > 0.0) {
@@ -1961,6 +2308,11 @@ pub fn wild_fingerprint(seed: i64) -> u64 {
     fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Wild, seed).unwrap())
 }
 
+/// FNV-1a of generator 7 over the same chunks as `wild_fingerprint`.
+pub fn flora_fingerprint(seed: i64) -> u64 {
+    fingerprint(&TerrainGenerator::for_generator(Generator::Terrain2Flora, seed).unwrap())
+}
+
 fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     let mut hash = Fnv64::new();
     // Central 5x5 plus 24 spaced probes include ocean floors and mountain caps.
@@ -1983,9 +2335,7 @@ fn fingerprint(terrain: &TerrainGenerator) -> u64 {
     }
     let nearest = match terrain.generator() {
         Generator::Terrain2Villages => village_v1::nearest_village(terrain),
-        Generator::Terrain2VillagesV2 | Generator::Terrain2Wild => {
-            village::nearest_village(terrain)
-        }
+        g if g.has_villages2() => village::nearest_village(terrain),
         _ => None,
     };
     if let Some([x, _, z]) = nearest {
@@ -2045,8 +2395,14 @@ mod tests {
         let with_villages2 = Generator::from_id(5);
         assert_eq!(with_villages2, Generator::Terrain2VillagesV2);
         assert_eq!(Generator::from_id(6), Generator::Terrain2Wild);
-        assert_eq!(Generator::default(), Generator::Terrain2Wild);
-        for generator in [with_villages, with_villages2, Generator::Terrain2Wild] {
+        assert_eq!(Generator::from_id(7), Generator::Terrain2Flora);
+        assert_eq!(Generator::default(), Generator::Terrain2Flora);
+        for generator in [
+            with_villages,
+            with_villages2,
+            Generator::Terrain2Wild,
+            Generator::Terrain2Flora,
+        ] {
             assert!(generator.is_terrain() && generator.has_villages());
             let village_terrain = TerrainGenerator::for_generator(generator, 2026).unwrap();
             assert_eq!(village_terrain.generator(), generator);
@@ -3224,6 +3580,339 @@ mod tests {
             .all(|s| s.states.count(is_bamboo) == 0));
     }
 
+    const FLORA_PROBES: [(i64, &[(i32, i32)]); 3] = [
+        (
+            0,
+            &[
+                (0, 0),       // Shoal
+                (16, 0),      // Flower lea
+                (-32, 16),    // Blossom vale
+                (32, 16),     // Windy downs
+                (0, 32),      // Shoreline
+                (32, 32),     // Mire flats
+                (48, 16),     // Geode
+                (48, 32),     // Broadleaf wood
+                (-16, 48),    // Dune waste
+                (-16, 64),    // Dune waste, flowering cactus
+                (-80, 80),    // Flowering azalea
+                (0, -96),     // Spruce reach
+                (144, -32),   // Azalea tree
+                (-224, -224), // Azalea bush
+            ],
+        ),
+        (
+            2026,
+            &[
+                (-16, -16),
+                (0, 16),
+                (-32, -32),
+                (-32, -16),
+                (32, 0),
+                (-48, -48),
+                (-16, -48),
+                (-48, -32),
+                (-48, -16),
+                (48, 0),
+                (-16, 48),
+                (-32, 64),
+                (-96, -48),
+            ],
+        ),
+        (
+            -71,
+            &[
+                (0, 0),
+                (-16, 0),
+                (-16, 16),
+                (-32, -32),
+                (-16, -32),
+                (-32, 0),
+                (-32, 16),
+                (-32, 32),
+                (-48, -16),
+                (0, 48),
+                (64, -64),
+                (-32, -80),
+                (-96, -16),
+                (-112, 96),
+            ],
+        ),
+    ];
+
+    fn is_stage4(state: BlockState) -> bool {
+        (blocks::CACTUS..=blocks::AMETHYST_CLUSTER).contains(&state)
+    }
+
+    #[test]
+    fn published_generators_have_no_stage4_flora() {
+        for gen in [
+            Generator::Terrain2,
+            Generator::Terrain2Villages,
+            Generator::Terrain2VillagesV2,
+            Generator::Terrain2Wild,
+        ] {
+            for (seed, probes) in FLORA_PROBES {
+                let terrain = TerrainGenerator::for_generator(gen, seed).unwrap();
+                for &(cx, cz) in probes {
+                    let chunk = terrain.generate(cx, cz);
+                    assert!(
+                        chunk
+                            .sections
+                            .iter()
+                            .all(|s| s.states.count(is_stage4) == 0),
+                        "{gen:?} seed {seed} chunk {cx},{cz}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flora_distribution_and_support() {
+        use blocks::*;
+
+        for (seed, probes) in FLORA_PROBES {
+            let terrain = TerrainGenerator::for_generator(Generator::Terrain2Flora, seed).unwrap();
+            let mut seen = std::collections::BTreeSet::new();
+            for &(cx, cz) in probes {
+                let chunk = terrain.generate(cx, cz);
+                for z in 0..16 {
+                    for x in 0..16 {
+                        for y in MIN_Y..MIN_Y + HEIGHT {
+                            let state = chunk.get(x, y, z);
+                            if !is_stage4(state) {
+                                continue;
+                            }
+                            let below = chunk.get(x, y - 1, z);
+                            if let Some(upper) = tall_plant_is_upper(state) {
+                                if upper {
+                                    assert_eq!(below, state - 1);
+                                } else {
+                                    assert_eq!(chunk.get(x, y + 1, z), state + 1);
+                                }
+                            }
+                            if let Some(supported) = plant_floor_support(state, below) {
+                                assert!(supported, "{} on {}", info(state).name, info(below).name);
+                            }
+                            match state {
+                                CACTUS => {
+                                    assert!((1..=14).contains(&x) && (1..=14).contains(&z));
+                                    assert!(local_neighbors(x, z)
+                                        .all(|(nx, nz)| chunk.get(nx, y, nz) == AIR));
+                                }
+                                SUGAR_CANE if below != SUGAR_CANE => {
+                                    assert!(local_neighbors(x, z).any(|(nx, nz)| chunk.get(
+                                        nx,
+                                        y - 1,
+                                        nz
+                                    ) == WATER));
+                                    let col =
+                                        terrain.column_info(cx * 16 + x as i32, cz * 16 + z as i32);
+                                    assert_ne!(
+                                        BIOMES[col.biome as usize].precipitation,
+                                        biomes::Precipitation::Snow
+                                    );
+                                }
+                                TUBE_CORAL_FAN..=HORN_CORAL_FAN => {
+                                    assert!(contains_water(state));
+                                    if below != SAND {
+                                        assert_eq!(
+                                            below,
+                                            TUBE_CORAL_BLOCK + (state - TUBE_CORAL_FAN)
+                                        );
+                                    }
+                                }
+                                _ if is_leaves(state) => {
+                                    assert!(matches!(
+                                        state,
+                                        AZALEA_LEAVES | FLOWERING_AZALEA_LEAVES
+                                    ));
+                                }
+                                AMETHYST_BLOCK..=AMETHYST_CLUSTER => {
+                                    assert!((1..=14).contains(&x) && (1..=14).contains(&z));
+                                    assert!((-44..=28).contains(&y));
+                                    let top =
+                                        terrain.surface_y(cx * 16 + x as i32, cz * 16 + z as i32);
+                                    assert!(y < top - 8);
+                                    if state >= SMALL_AMETHYST_BUD {
+                                        assert_eq!(below, BUDDING_AMETHYST);
+                                    }
+                                }
+                                _ => {}
+                            }
+                            let kind = match state {
+                                SWEET_BERRY_BUSH..=RIPE_SWEET_BERRY_BUSH => SWEET_BERRY_BUSH,
+                                TUBE_CORAL_FAN..=HORN_CORAL_FAN => TUBE_CORAL_FAN,
+                                SMALL_AMETHYST_BUD..=AMETHYST_CLUSTER => SMALL_AMETHYST_BUD,
+                                _ => state,
+                            };
+                            seen.insert(kind);
+                        }
+                    }
+                }
+            }
+            for state in [
+                CACTUS,
+                CACTUS_FLOWER,
+                SUGAR_CANE,
+                SWEET_BERRY_BUSH,
+                LILAC,
+                PEONY,
+                PINK_PETALS,
+                WILDFLOWERS,
+                LEAF_LITTER,
+                BUSH,
+                FIREFLY_BUSH,
+                AZALEA,
+                FLOWERING_AZALEA,
+                AZALEA_LEAVES,
+                FLOWERING_AZALEA_LEAVES,
+                TUBE_CORAL_FAN,
+                AMETHYST_BLOCK,
+                BUDDING_AMETHYST,
+                SMALL_AMETHYST_BUD,
+            ] {
+                assert!(
+                    seen.contains(&state),
+                    "seed {seed}: missing {}",
+                    info(state).name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn flora_berries_root_in_snowy_spruce_soil() {
+        use blocks::*;
+
+        let terrain = TerrainGenerator::for_generator(Generator::Terrain2Flora, 0).unwrap();
+        let (cx, cz) = (96, -32);
+        let chunk = terrain.generate(cx, cz);
+        let mut found = false;
+        for z in 0..16 {
+            for x in 0..16 {
+                let col = terrain.column_info(cx * 16 + x as i32, cz * 16 + z as i32);
+                let top = col.surface_y;
+                if BIOMES[col.biome as usize].name == "snowy_spruce"
+                    && is_sweet_berry_bush(chunk.get(x, top + 1, z))
+                {
+                    assert_eq!(chunk.get(x, top, z), DIRT);
+                    found = true;
+                }
+            }
+        }
+        assert!(found);
+    }
+
+    #[test]
+    fn flora_geode_checks_the_entire_sphere_before_writing() {
+        use blocks::*;
+
+        let terrain = TerrainGenerator::for_generator(Generator::Terrain2Flora, 0).unwrap();
+        let (cx, cz) = (48, 16);
+        let (x0, z0) = (i64::from(cx) * 16, i64::from(cz) * 16);
+        let draw = |salt| lattice(0, x0, z0, salt);
+        assert!(draw(GEODE_SALT) < 1.0 / 24.0);
+        let x = 5 + (6.0 * draw(GEODE_X_SALT)).floor() as usize;
+        let z = 5 + (6.0 * draw(GEODE_Z_SALT)).floor() as usize;
+        let y = -40 + (65.0 * draw(GEODE_Y_SALT)).floor() as i32;
+        let mut solid = Chunk::empty(cx, cz);
+        for section in &mut solid.sections {
+            *section = Section::uniform(STONE);
+        }
+        let heights = [[SEA_LEVEL; 18]; 18];
+        for blocker in [BEDROCK, WATER, LAVA, OAK_LOG] {
+            let mut blocked = solid.clone();
+            blocked.set(x + 4, y, z, blocker);
+            let before = blocked.clone();
+            terrain.place_geode(&mut blocked, &heights);
+            assert_eq!(blocked, before);
+        }
+        // Each decoration's stone support lies in the would-be air cavity.
+        for decoration in [
+            pointed_dripstone_down(),
+            pointed_dripstone_up(),
+            cave_vine_body(),
+            cave_vine_head(),
+            MOSS_CARPET,
+        ] {
+            let mut blocked = solid.clone();
+            blocked.set(x + 2, y, z, decoration);
+            let before = blocked.clone();
+            terrain.place_geode(&mut blocked, &heights);
+            assert_eq!(blocked, before, "{}", info(decoration).name);
+        }
+        let mut shallow = heights;
+        shallow[z + 1][x + 5] = y + 8;
+        let mut unchanged = solid.clone();
+        terrain.place_geode(&mut unchanged, &shallow);
+        assert_eq!(unchanged, solid);
+
+        solid.set(x, y, z + 1, MOSS_BLOCK);
+        terrain.place_geode(&mut solid, &heights);
+        assert_eq!(solid.get(x, y, z + 1), MOSS_BLOCK);
+        for lz in 0..16 {
+            for lx in 0..16 {
+                for ly in y - 5..=y + 5 {
+                    if (lx, ly, lz) == (x, y, z + 1) {
+                        continue;
+                    }
+                    let d = lx.abs_diff(x).pow(2)
+                        + lz.abs_diff(z).pow(2)
+                        + ly.abs_diff(y).pow(2) as usize;
+                    let state = solid.get(lx, ly, lz);
+                    match d {
+                        0..=6 => {
+                            assert!(matches!(state, AIR | SMALL_AMETHYST_BUD..=AMETHYST_CLUSTER))
+                        }
+                        7..=12 => assert!(matches!(state, AMETHYST_BLOCK | BUDDING_AMETHYST)),
+                        13..=20 => assert_eq!(state, CALCITE),
+                        _ => assert_eq!(state, STONE),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flora_matches_in_reverse_chunk_order_and_keeps_clear_of_villages() {
+        let terrain = TerrainGenerator::for_generator(Generator::Terrain2Flora, 2026).unwrap();
+        let [x, _, z] = village::nearest_village(&terrain).unwrap();
+        let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
+        let reversed = TerrainGenerator::for_generator(Generator::Terrain2Flora, 2026).unwrap();
+        for (cx, cz) in [(cx, cz), (-96, -48)] {
+            let order = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (cx + dx, cz + dz)));
+            let forward: Vec<_> = order.clone().map(|(x, z)| terrain.generate(x, z)).collect();
+            for (actual, expected) in order
+                .rev()
+                .map(|(x, z)| reversed.generate(x, z))
+                .zip(forward.iter().rev())
+            {
+                assert_eq!(&actual, expected);
+                let villages = VillagePlan::for_chunk(
+                    &terrain,
+                    actual.cx,
+                    actual.cz,
+                    &mut terrain.surface_sampler(),
+                );
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let (wx, wz) = (actual.cx * 16 + x as i32, actual.cz * 16 + z as i32);
+                        if villages.overlaps_decoration(wx, wz, 0) {
+                            assert!((SEA_LEVEL..MIN_Y + HEIGHT)
+                                .all(|y| !is_stage4(actual.get(x, y, z))));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flora_reference_fingerprint() {
+        assert_eq!(flora_fingerprint(2026), 0x3995_16a2_03dc_933e);
+    }
+
     #[test]
     fn wild_reference_fingerprint() {
         assert_eq!(wild_fingerprint(2026), 0x1efb_094d_1f63_008f);
@@ -3293,7 +3982,7 @@ mod tests {
         assert_eq!(Generator::from_id(1), Generator::DebugHills);
         assert_eq!(Generator::from_id(2), Generator::Terrain);
         assert_eq!(Generator::from_id(6), Generator::Terrain2Wild);
-        for id in [7, 99, u32::MAX] {
+        for id in [u32::from(Generator::MAX_ID) + 1, 99, u32::MAX] {
             assert_eq!(Generator::from_id(id), Generator::DebugHills);
         }
         assert_eq!(a.generate(0, 0), generate(Generator::Terrain, 2026, 0, 0));

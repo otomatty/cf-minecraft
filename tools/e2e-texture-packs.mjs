@@ -15,6 +15,8 @@ const notice = panel + " [role=status]";
 
 // Puppeteer runs this function in the page, with the renderer labels passed as an argument.
 export function observeTexturePackUploads(atlasLabels) {
+	if (!window.GPUQueue) return;
+
 	const write = GPUQueue.prototype.writeTexture, writeBuffer = GPUQueue.prototype.writeBuffer;
 	const destroyBuffer = GPUBuffer.prototype.destroy;
 	let atlas, cloudBuffer;
@@ -297,6 +299,8 @@ export async function testTexturePacks(browser, edge, shots, initialFixture) {
 				await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "ログイン",
 					{ timeout: LOAD_TIMEOUT });
 				assertPlayNext(page.url(), url);
+				// Cancel pending loads before removing the handler and disabling interception.
+				await page.goto("about:blank");
 				page.off("request", unauthenticated);
 				await page.setRequestInterception(false);
 				await page.goto(edge + "/", { waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT });

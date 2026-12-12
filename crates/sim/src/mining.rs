@@ -111,6 +111,23 @@ fn exact_duration_zero_duration_and_drops_for_every_state() {
             state if blocks::is_crop(state) || matches!(state, blocks::MELON | blocks::PUMPKIN) => {
                 assert_produce_drops(&s, state);
             }
+            state if blocks::is_sweet_berry_bush(state) => {
+                let count = state.saturating_sub(blocks::SWEET_BERRY_BUSH + 1) as u8;
+                assert_eq!(s.entities.len(), usize::from(count != 0));
+                if let Some(drop) = s.entities.values().next() {
+                    assert_eq!(Some(drop.item), items::by_name("sweet_berries"));
+                    assert_eq!(drop.count, count);
+                }
+            }
+            blocks::AMETHYST_CLUSTER => {
+                assert_eq!(s.entities.len(), 1);
+                let drop = s.entities.values().next().unwrap();
+                assert_eq!(Some(drop.item), items::by_name("amethyst_shard"));
+                assert_eq!(drop.count, 2);
+            }
+            blocks::BUDDING_AMETHYST | blocks::SMALL_AMETHYST_BUD..=blocks::LARGE_AMETHYST_BUD => {
+                assert!(s.entities.is_empty());
+            }
             _ => {
                 assert_eq!(s.entities.len(), usize::from(drops));
                 if drops {

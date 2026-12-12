@@ -8,7 +8,9 @@
 //!   native-server terrain2 [seed]
 //!   native-server villages [seed]
 //!   native-server villages2 [seed]
-//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|flat]
+//!   native-server wild [seed]
+//!   native-server flora [seed]
+//!   native-server bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|wild|flora|flat]
 
 use std::time::Instant;
 
@@ -48,6 +50,10 @@ fn main() {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", worldgen::wild_fingerprint(seed));
         }
+        Some("flora" | "7") => {
+            let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
+            println!("{:016x}", worldgen::flora_fingerprint(seed));
+        }
         Some("noise") => {
             let seed = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2026);
             println!("{:016x}", noise::fingerprint(seed));
@@ -62,6 +68,7 @@ fn main() {
                 Some("villages" | "4") => Generator::Terrain2Villages,
                 Some("villages2" | "5") => Generator::Terrain2VillagesV2,
                 Some("wild" | "6") => Generator::Terrain2Wild,
+                Some("flora" | "7") => Generator::Terrain2Flora,
                 Some("flat") => Generator::Flat,
                 _ => Generator::DebugHills,
             };
@@ -69,7 +76,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | villages [seed] | villages2 [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|flat]"
+                "usage: native-server scenario <seed> <ticks> | noise [seed] | terrain [seed] | terrain2 [seed] | villages [seed] | villages2 [seed] | wild [seed] | flora [seed] | bench [players] [view] [ticks] [hills|terrain|terrain2|villages|villages2|wild|flora|flat]"
             );
             std::process::exit(2);
         }

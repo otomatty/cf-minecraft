@@ -11,6 +11,7 @@ export interface BlockStateInfo {
 	model: "cube" | "boxes" | "cross" | "sunflower_top" | "stairs" | "fence" | "torch" | "lily_pad" | "vine" | "door" | "lantern" | "anvil" | "bell" | "ladder"
 		| "grindstone" | "stonecutter" | "lectern" | "cauldron" | "brewing_stand" | "composter";
 	occludes: boolean;
+	solid: boolean;
 	washesAway: boolean;
 	waterlogged?: boolean;
 	texture: string;
@@ -39,6 +40,12 @@ const bambooSupports = new Set([
 ]);
 const saplingSupports = new Set(["grass_block", "dirt", "coarse_dirt", "farmland"]);
 const deadBushSupports = new Set(["sand", "red_sand", "coarse_dirt", "terracotta"]);
+const berrySoil = new Set(["grass_block", "dirt", "coarse_dirt", "podzol", "moss_block"]);
+const gardenSoil = new Set([...berrySoil, "mud"]);
+const cactusSupports = new Set(["sand", "red_sand", "cactus"]);
+const caneSoil = new Set([...gardenSoil, "sand", "red_sand"]);
+const gardenPlants = new Set(["pink_petals", "wildflowers", "leaf_litter", "azalea", "flowering_azalea"]);
+const amethystPlants = new Set(["small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster"]);
 const maxBuildY = MIN_Y + 384 - 1;
 
 interface BlockEdit {
@@ -93,6 +100,29 @@ export function placementState(
 	const [x, y, z] = [hit.x + normal[0], hit.y + normal[1], hit.z + normal[2]];
 	const current = getBlock(x, y, z);
 	const currentName = registry[current]?.name;
+	const below = registry[getBlock(x, y - 1, z)];
+	let supported: boolean | undefined;
+	if (block.name === "cactus") {
+		supported = cactusSupports.has(below?.name) && FACE_NORMALS.slice(2).every(([dx, , dz]) =>
+			!registry[getBlock(x + dx, y, z + dz)]?.solid);
+	} else if (block.name === "cactus_flower") {
+		supported = below?.name === "cactus";
+	} else if (block.name === "sugar_cane") {
+		supported = below?.name === "sugar_cane" || (caneSoil.has(below?.name) && FACE_NORMALS.slice(2).some(([dx, , dz]) => {
+			const name = registry[getBlock(x + dx, y - 1, z + dz)]?.name;
+			return name === "water" || name === "flowing_water";
+		}));
+	} else if (block.name === "sweet_berry_bush") {
+		supported = berrySoil.has(below?.name) || below?.name === "farmland";
+	} else if (gardenPlants.has(block.name)) {
+		supported = gardenSoil.has(below?.name);
+	} else if (amethystPlants.has(block.name) || block.name === "bush" || block.name === "firefly_bush") {
+		supported = amethystPlants.has(block.name) ? !!below?.solid : !!below?.occludes;
+	}
+	if (supported !== undefined) {
+		return supported && currentName === "air" && y >= MIN_Y && y <= maxBuildY
+			? { x, y, z, state: block.first } : null;
+	}
 	if (block.name === "lily_pad" || block.name === "vine") {
 		if (currentName !== "air" || y < MIN_Y || y > maxBuildY) return null;
 		if (block.name === "lily_pad") {
@@ -227,6 +257,12 @@ export function canFertilize(heldName: string | undefined, blockName: string | u
 
 export function usesFluidSourceRay(heldName: string | undefined): boolean {
 	return heldName === "bucket" || heldName === "lily_pad";
+}
+
+export function canUseBerryBush(block: BlockStateInfo | undefined, state: number, heldName: string | undefined): boolean {
+	if (block?.name !== "sweet_berry_bush") return false;
+	const age = state - block.first;
+	return age >= 2 || (age < 3 && heldName === "bone_meal");
 }
 
 /** Empty buckets use a fluid-source-inclusive hit. Filled buckets use a normal hit. */

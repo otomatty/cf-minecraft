@@ -53,6 +53,19 @@ pub struct Plant {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundCover {
+    pub block: BlockState,
+    pub chance: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cactus {
+    pub chance: f64,
+    pub height: [u8; 2],
+    pub flower: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Kelp {
     pub chance: f64,
     pub height: [u8; 2],
@@ -107,6 +120,11 @@ pub struct Biome {
     pub ice_floes: bool,
     pub trees: &'static [TreeKind],
     pub plants: &'static [Plant],
+    /// Stage 4 recipes used by generator 7.
+    pub flora_plants: &'static [Plant],
+    pub ground_cover: &'static [GroundCover],
+    pub cactus: Option<Cactus>,
+    pub coral_fans: f64,
     pub water_plants: &'static [Plant],
     pub kelp: Option<Kelp>,
     pub lily_pads: f64,

@@ -5,7 +5,7 @@ import { ClientCore, FACE_NORMALS, gameTextureLayout, type RayHit } from "./clie
 import { Generator, ServerCore } from "../shared/server-core.ts";
 import { BOW_MAX_DRAW, castRodTexture, fishingHookTexture, fishingItemTextures, bowPullingTextures, bowTexture, missingTile } from "./textures.ts";
 import { blockIconPixels, ICON_SIZE } from "./block-icon.ts";
-import { blockItemTint, CARRIED_LEAVES_TINT, vineTint } from "./block-tints.ts";
+import { blockItemTint, CARRIED_LEAVES_TINT, fixedBlockTint, vineTint } from "./block-tints.ts";
 import { blockInteraction, bucketTarget, canFertilize, canStrip, canTill, flowerNames, isSapling, placementState, useEntityTarget, usesFluidSourceRay } from "./placement.ts";
 import { hotbarStates, pickBlockItem } from "./hotbar.ts";
 import { planTextureArrays, preparePackTextures, terrainShader, textureArrayLayerCount, usesCutoutMips } from "./renderer.ts";
@@ -143,7 +143,7 @@ test("the fixture supplies workstation details, contents and item sprites", () =
 });
 
 test("WASM registry exposes contiguous state ranges, names, defaults and occlusion", () => {
-	assert.equal(registry.length, 671);
+	assert.equal(registry.length, 704);
 	assert.equal(id("stone_bricks"), 177);
 	assert.equal(id("diamond_block"), 193);
 	assert.equal(id("orange_wool"), 194);
@@ -645,9 +645,43 @@ test("texture array layer count includes cracks, optional water frames and the m
 	const { names } = gameTextureLayout(core);
 	const maps = new Set(["map_empty", "map_filled"]);
 	const count = textureArrayLayerCount(names);
-	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 707);
-	assert.equal(count, 709);
-	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 197], requiredLimit: undefined });
+	assert.equal(textureArrayLayerCount(names.filter(name => !maps.has(name))), 748);
+	assert.equal(count, 750);
+	assert.deepEqual(planTextureArrays(count, 256), { layers: [256, 256, 238], requiredLimit: undefined });
+});
+
+test("natural blocks expose their placement rules and reuse block textures for items", () => {
+	const cactus = id("cactus");
+	assert.deepEqual(registry[cactus].boxes, [[[1, 0, 1], [15, 16, 15]]]);
+	assert.equal(placementState(registry, cactus, hit(1), 0, world(id("sand")))?.state, cactus);
+	assert.equal(placementState(registry, cactus, hit(1), 0,
+		(x, y, z) => y === -2 ? id("sand") : x === 1 && z === 0 ? id("glass") : air), null);
+	const cane = id("sugar_cane");
+	assert.equal(placementState(registry, cane, hit(1), 0, world(id("mud"))), null);
+	assert.equal(placementState(registry, cane, hit(1), 0,
+		(x, y, z) => y !== -2 ? air : x === 0 && z === 0 ? id("mud")
+			: x === 1 && z === 0 ? id("flowing_water") : air)?.state, cane);
+	for (const name of ["pink_petals", "wildflowers", "leaf_litter"]) {
+		const cover = id(name);
+		assert.deepEqual(registry[cover].boxes, registry[id("lily_pad")].boxes);
+		assert.equal(registry[cover].solid, false);
+		assert.equal(placementState(registry, cover, hit(1), 0, world(id("mud")))?.state, cover);
+		assert.equal(placementState(registry, cover, hit(1), 0, world(id("water"))), null);
+	}
+	const layout = gameTextureLayout(core);
+	const items = core.itemRegistry();
+	for (const [name, texture] of [["lilac", "lilac_top"], ["peony", "peony_top"],
+		["leaf_litter", "leaf_litter"], ["sugar_cane", "reeds_item"], ["sweet_berries", "sweet_berries"]]) {
+		assert.equal(items.find(item => item.name === name)?.texture, texture);
+		assert.equal(layout.names.indexOf(texture) >= layout.spriteStart, name === "sugar_cane" || name === "sweet_berries");
+	}
+	assert.deepEqual(fixedBlockTint("leaf_litter"), [0xA2, 0x6E, 0x3C]);
+	assert.deepEqual(blockItemTint("bush", { grass: [12, 34, 56], leaves: [0, 0, 0] }), [12, 34, 56]);
+	for (const name of ["azalea_leaves", "azalea_leaves_flowered"]) {
+		assert.ok(packTile(name).some((value, i) => i % 4 === 3 && value === 0));
+		assert.ok(packTile(name + "_dense").every((value, i) => i % 4 !== 3 || value === 255));
+		assert.equal(blockItemTint(name), undefined);
+	}
 });
 
 test("local bow uses three pulling stages and returns to the standby sprite at zero", () => {
@@ -658,7 +692,9 @@ test("local bow uses three pulling stages and returns to the standby sprite at z
 	const fishingStart = layout.names.indexOf("fishing_rod");
 	assert.deepEqual(layout.names.slice(fishingStart - bowPullingTextures.length, fishingStart), bowPullingTextures);
 	assert.deepEqual(layout.names.slice(fishingStart), [
-		...fishingItemTextures, "spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish", castRodTexture, fishingHookTexture,
+		...fishingItemTextures, castRodTexture, fishingHookTexture,
+		"spawn_egg_cod", "spawn_egg_salmon", "spawn_egg_pufferfish",
+		"reeds_item", "sugar", "sweet_berries", "amethyst_shard",
 	]);
 	assert.notDeepEqual(packTile(bowPullingTextures[0]), packTile(bowPullingTextures[1]));
 	assert.notDeepEqual(packTile(bowPullingTextures[1]), packTile(bowPullingTextures[2]));
@@ -978,7 +1014,8 @@ test("filled buckets can target a washable block directly or next to the hit fac
 	const washed = [...flowerNames, "short_grass", "wheat", "torch", "wall_torch",
 		"carrots", "potatoes", "beetroots", "melon_vine", "pumpkin_vine",
 		"fern", "dead_bush", "short_dry_grass", "brown_mushroom", "red_mushroom",
-		"sunflower", "tall_grass", "large_fern", "rose_bush"];
+		"sunflower", "tall_grass", "large_fern", "rose_bush", "cactus_flower", "sugar_cane",
+		"sweet_berry_bush", "lilac", "peony", "pink_petals", "wildflowers", "leaf_litter", "bush", "firefly_bush"];
 	for (const block of registry) {
 		assert.equal(block.washesAway, washed.includes(block.name) || isSapling(block.name), block.stateName);
 		if (!block.washesAway) continue;

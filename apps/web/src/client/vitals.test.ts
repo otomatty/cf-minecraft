@@ -47,4 +47,5 @@ test("arrow death has a localized cause", () => {
 test("explosion death has a localized cause", () => {
 	assert.equal(deathCauses[8], "爆発に巻き込まれた");
 	assert.equal(deathCauses[12], "フグに刺された");
+	assert.equal(deathCauses[13], "サボテンに刺さった");
 });

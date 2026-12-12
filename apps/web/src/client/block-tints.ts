@@ -11,6 +11,7 @@ export const tintedLeafTextures = [
 
 export const leafTextures = [...tintedLeafTextures,
 	"cherry_leaves", "cherry_leaves_dense", "pale_oak_leaves", "pale_oak_leaves_dense",
+	"azalea_leaves", "azalea_leaves_dense", "azalea_leaves_flowered", "azalea_leaves_flowered_dense",
 ];
 
 const vineColors = [[92, 164, 54], [117, 175, 56], [149, 183, 58], [185, 191, 63]] as const;
@@ -21,6 +22,7 @@ export function vineTint(texture: string): readonly number[] | undefined {
 }
 
 export function fixedBlockTint(texture: string): readonly number[] | undefined {
+	if (texture === "leaf_litter") return [0xA2, 0x6E, 0x3C];
 	return texture === "waterlily" ? [0x20, 0x80, 0x30] : vineTint(texture);
 }
 
@@ -39,6 +41,7 @@ export function blockItemTint(name: string, tint?: BlockItemTint | null): readon
 		case "grass_block_top": return tint?.grass ?? CARRIED_GRASS_TOP_TINT;
 		case "grass_block_side": return tint?.grass ?? CARRIED_GRASS_SIDE_TINT;
 		case "short_grass":
+		case "bush":
 		case "tall_grass_bottom":
 		case "tall_grass_top":
 		case "large_fern_bottom":

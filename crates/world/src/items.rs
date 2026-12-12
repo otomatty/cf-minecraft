@@ -108,6 +108,11 @@ pub fn mining_drop(state: BlockState) -> Option<u16> {
     if state == blocks::AIR
         || !blocks::is_valid(state)
         || blocks::has_grass_seed_drops(state)
+        || matches!(
+            state,
+            blocks::BUDDING_AMETHYST | blocks::SMALL_AMETHYST_BUD..=blocks::LARGE_AMETHYST_BUD
+        )
+        || (blocks::is_sweet_berry_bush(state) && state < blocks::SWEET_BERRY_BUSH + 2)
         || !block_loot(state).is_empty()
     {
         return None;
@@ -217,7 +222,7 @@ mod tests {
                 56 | 99 | 728 => Some(5),
                 62 | 64 | 97 => Some(3),
                 63 | 65 | 105 => Some(8),
-                67 | 71 | 100 | 102 | 718 | 727 | 729 => Some(2),
+                67 | 71 | 100 | 102 | 718 | 727 | 729 | 738 => Some(2),
                 68 | 72 | 592 | 719 | 720 | 722 | 730 => Some(6),
                 98 | 731 | 732 => Some(1),
                 _ => None,
@@ -276,6 +281,7 @@ mod tests {
                 blocks::OAK_LEAVES | blocks::PLACED_OAK_LEAVES => "oak_leaves",
                 state if blocks::is_farmland(state) => "dirt",
                 state if blocks::is_wheat(state) => "wheat_seeds",
+                state if blocks::is_sweet_berry_bush(state) => "sweet_berries",
                 state if blocks::is_crop(state) => match blocks::crop_base(state).unwrap() {
                     blocks::CARROTS => "carrot",
                     blocks::POTATOES => "potato",

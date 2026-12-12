@@ -1376,3 +1376,30 @@ pattern = ["  |", " |S", "| S"]
 key = { "|" = "stick", "S" = "string" }
 table_only = true
 result = { item = "fishing_rod", count = 1 }
+
+[[recipes]]
+ingredients = ["cactus_flower"]
+result = { item = "pink_dye", count = 1 }
+
+[[recipes]]
+ingredients = ["lilac"]
+result = { item = "magenta_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["peony"]
+result = { item = "pink_dye", count = 2 }
+
+[[recipes]]
+ingredients = ["sugar_cane"]
+result = { item = "sugar", count = 1 }
+
+[[recipes]]
+pattern = ["RRR"]
+key = { "R" = "sugar_cane" }
+table_only = true
+result = { item = "paper", count = 3 }
+
+[[recipes]]
+pattern = ["SS", "SS"]
+key = { "S" = "amethyst_shard" }
+result = { item = "amethyst_block", count = 1 }

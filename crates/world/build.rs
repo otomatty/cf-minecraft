@@ -217,6 +217,14 @@ struct Biome {
     #[serde(default)]
     plants: Vec<BiomePlant>,
     #[serde(default)]
+    flora_plants: Vec<BiomePlant>,
+    #[serde(default)]
+    ground_cover: Vec<BiomeGroundCover>,
+    #[serde(default)]
+    cactus: Option<BiomeCactus>,
+    #[serde(default)]
+    coral_fans: Option<f64>,
+    #[serde(default)]
     water_plants: Vec<BiomePlant>,
     /// Underwater top-layer patches used only by generator 6 (coral reefs).
     #[serde(default)]
@@ -278,6 +286,21 @@ struct BiomePlant {
     block: Option<String>,
     flowers: Option<Vec<String>>,
     chance: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeGroundCover {
+    block: String,
+    chance: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BiomeCactus {
+    chance: f64,
+    height: [u8; 2],
+    flower: f64,
 }
 
 #[derive(Deserialize)]
@@ -438,6 +461,7 @@ fn model(s: &str) -> &'static str {
         "vine" => "Model::Vine",
         "bed" => "Model::Boxes(&BED_BOX)",
         "bamboo" => "Model::Boxes(&BAMBOO_BOX)",
+        "cactus" => "Model::Boxes(&[CACTUS_BOX])",
         "carpet" => "Model::Boxes(&CARPET_BOX)",
         "bamboo_leaves" => "Model::BambooLeaves",
         "door" => "Model::Door",
@@ -1055,6 +1079,10 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
                 && !b.ice_floes
                 && b.trees.is_empty()
                 && b.plants.is_empty()
+                && b.flora_plants.is_empty()
+                && b.ground_cover.is_empty()
+                && b.cactus.is_none()
+                && b.coral_fans.is_none()
                 && b.water_plants.is_empty()
                 && b.reef.is_empty()
                 && b.kelp.is_none()
@@ -1149,7 +1177,66 @@ fn generate_biome_recipes<'a>(out: &mut String, b: &Biome, find_block: impl Fn(&
         block.id
     });
 
-    for (field, chance) in [("lily_pads", b.lily_pads), ("vines", b.vines)] {
+    generate_biome_plants(out, &b.name, "flora_plants", &b.flora_plants, resolve);
+    out.push_str("ground_cover: &[\n");
+    let mut total_chance = 0.0;
+    for cover in &b.ground_cover {
+        let block = resolve(&cover.block);
+        assert!(
+            matches!(
+                cover.block.as_str(),
+                "pink_petals" | "wildflowers" | "leaf_litter"
+            ),
+            "biomes.toml: {}: invalid ground_cover block {}",
+            b.name,
+            cover.block
+        );
+        assert!(
+            (0.0..=1.0).contains(&cover.chance),
+            "biomes.toml: {}: ground_cover chance must be in 0..=1",
+            b.name
+        );
+        total_chance += cover.chance;
+        writeln!(
+            out,
+            "GroundCover {{ block: {block}, chance: {:?} }},",
+            cover.chance
+        )
+        .unwrap();
+    }
+    assert!(
+        total_chance <= 1.0,
+        "biomes.toml: {}: total ground_cover chance must be <= 1",
+        b.name
+    );
+    out.push_str("],\n");
+    if let Some(cactus) = &b.cactus {
+        let [min, max] = cactus.height;
+        assert!(
+            (0.0..=1.0).contains(&cactus.chance) && (0.0..=1.0).contains(&cactus.flower),
+            "biomes.toml: {}: cactus chances must be in 0..=1",
+            b.name
+        );
+        assert!(
+            1 <= min && min <= max && max <= 3,
+            "biomes.toml: {}: cactus height must satisfy 1 <= min <= max <= 3",
+            b.name
+        );
+        writeln!(
+            out,
+            "cactus: Some(Cactus {{ chance: {:?}, height: {:?}, flower: {:?} }}),",
+            cactus.chance, cactus.height, cactus.flower
+        )
+        .unwrap();
+    } else {
+        out.push_str("cactus: None,\n");
+    }
+
+    for (field, chance) in [
+        ("lily_pads", b.lily_pads),
+        ("vines", b.vines),
+        ("coral_fans", b.coral_fans),
+    ] {
         let chance = chance.unwrap_or(0.0);
         assert!(
             (0.0..=1.0).contains(&chance),

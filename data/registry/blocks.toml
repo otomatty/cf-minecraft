@@ -115,6 +115,14 @@ textures = [
   "stripped_mangrove_log_side", "stripped_mangrove_log_top",
   "stripped_pale_oak_log_side", "stripped_pale_oak_log_top",
   "raw_iron_block", "raw_copper_block", "raw_gold_block",
+  "cactus_top", "cactus_side", "cactus_bottom", "cactus_flower", "reeds",
+  "sweet_berry_bush_0", "sweet_berry_bush_1", "sweet_berry_bush_2", "sweet_berry_bush_3", "lilac_bottom",
+  "lilac_top", "peony_bottom", "peony_top", "pink_petals", "wildflowers",
+  "leaf_litter", "bush", "firefly_bush", "azalea_top", "azalea_side",
+  "flowering_azalea_top", "flowering_azalea_side", "azalea_leaves", "azalea_leaves_dense", "azalea_leaves_flowered",
+  "azalea_leaves_flowered_dense", "tube_coral_fan", "brain_coral_fan", "bubble_coral_fan", "fire_coral_fan",
+  "horn_coral_fan", "amethyst_block", "budding_amethyst", "small_amethyst_bud", "medium_amethyst_bud",
+  "large_amethyst_bud", "amethyst_cluster",
 ]
 legacy_count = 14
 
@@ -3743,3 +3751,264 @@ tool = "pickaxe"
 min_tier = 3
 dig_ticks = 100
 texture = "raw_gold_block"
+
+[[blocks]]
+name = "cactus"
+id = 671
+model = "cactus"
+texture = "cactus_top"
+layer = "cutout"
+side = "cactus_side"
+bottom = "cactus_bottom"
+dig_ticks = 8
+
+[[blocks]]
+name = "cactus_flower"
+id = 672
+model = "cross"
+texture = "cactus_flower"
+layer = "cutout"
+dig_ticks = 0
+washes_away = true
+
+[[blocks]]
+name = "sugar_cane"
+id = 673
+model = "cross"
+texture = "reeds"
+layer = "cutout"
+dig_ticks = 0
+washes_away = true
+
+[[blocks]]
+name = "sweet_berry_bush"
+id = 674
+model = "cross"
+texture = "sweet_berry_bush_0"
+layer = "cutout"
+dig_ticks = 0
+washes_away = true
+states = [
+  { properties = [["age", "0"]], texture = "sweet_berry_bush_0" },
+  { properties = [["age", "1"]], texture = "sweet_berry_bush_1" },
+  { properties = [["age", "2"]], texture = "sweet_berry_bush_2" },
+  { properties = [["age", "3"]], texture = "sweet_berry_bush_3" },
+]
+
+[[blocks]]
+name = "lilac"
+id = 678
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+states = [
+  { properties = [["half", "lower"]], texture = "lilac_bottom" },
+  { properties = [["half", "upper"]], texture = "lilac_top" },
+]
+
+[[blocks]]
+name = "peony"
+id = 680
+model = "cross"
+layer = "cutout"
+washes_away = true
+dig_ticks = 0
+states = [
+  { properties = [["half", "lower"]], texture = "peony_bottom" },
+  { properties = [["half", "upper"]], texture = "peony_top" },
+]
+
+[[blocks]]
+name = "pink_petals"
+id = 682
+model = "lily_pad"
+texture = "pink_petals"
+layer = "cutout"
+solid = false
+washes_away = true
+dig_ticks = 0
+
+[[blocks]]
+name = "wildflowers"
+id = 683
+model = "lily_pad"
+texture = "wildflowers"
+layer = "cutout"
+solid = false
+washes_away = true
+dig_ticks = 0
+
+[[blocks]]
+name = "leaf_litter"
+id = 684
+model = "lily_pad"
+texture = "leaf_litter"
+layer = "cutout"
+solid = false
+washes_away = true
+dig_ticks = 0
+tint = true
+
+[[blocks]]
+name = "bush"
+id = 685
+model = "cross"
+texture = "bush"
+layer = "cutout"
+dig_ticks = 0
+washes_away = true
+tint = true
+
+[[blocks]]
+name = "firefly_bush"
+id = 686
+model = "cross"
+texture = "firefly_bush"
+layer = "cutout"
+dig_ticks = 0
+washes_away = true
+
+[[blocks]]
+name = "azalea"
+id = 687
+texture = "azalea_top"
+layer = "cutout"
+side = "azalea_side"
+bottom = "azalea_side"
+dig_ticks = 0
+
+[[blocks]]
+name = "flowering_azalea"
+id = 688
+texture = "flowering_azalea_top"
+layer = "cutout"
+side = "flowering_azalea_side"
+bottom = "flowering_azalea_side"
+dig_ticks = 0
+
+[[blocks]]
+name = "azalea_leaves"
+id = 689
+texture = "azalea_leaves"
+layer = "cutout"
+backed_leaf_texture = "azalea_leaves_dense"
+cull_same = true
+opacity = 1
+dig_ticks = 6
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "flowering_azalea_leaves"
+id = 691
+texture = "azalea_leaves_flowered"
+layer = "cutout"
+backed_leaf_texture = "azalea_leaves_flowered_dense"
+cull_same = true
+opacity = 1
+dig_ticks = 6
+states = [
+  { properties = [["persistent", "false"]] },
+  { properties = [["persistent", "true"]] },
+]
+
+[[blocks]]
+name = "tube_coral_fan"
+id = 693
+model = "cross"
+texture = "tube_coral_fan"
+layer = "cutout"
+dig_ticks = 0
+waterlogged = true
+
+[[blocks]]
+name = "brain_coral_fan"
+id = 694
+model = "cross"
+texture = "brain_coral_fan"
+layer = "cutout"
+dig_ticks = 0
+waterlogged = true
+
+[[blocks]]
+name = "bubble_coral_fan"
+id = 695
+model = "cross"
+texture = "bubble_coral_fan"
+layer = "cutout"
+dig_ticks = 0
+waterlogged = true
+
+[[blocks]]
+name = "fire_coral_fan"
+id = 696
+model = "cross"
+texture = "fire_coral_fan"
+layer = "cutout"
+dig_ticks = 0
+waterlogged = true
+
+[[blocks]]
+name = "horn_coral_fan"
+id = 697
+model = "cross"
+texture = "horn_coral_fan"
+layer = "cutout"
+dig_ticks = 0
+waterlogged = true
+
+[[blocks]]
+name = "amethyst_block"
+id = 698
+texture = "amethyst_block"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 40
+
+[[blocks]]
+name = "budding_amethyst"
+id = 699
+texture = "budding_amethyst"
+tool = "pickaxe"
+min_tier = 2
+dig_ticks = 40
+
+[[blocks]]
+name = "small_amethyst_bud"
+id = 700
+model = "cross"
+texture = "small_amethyst_bud"
+layer = "cutout"
+dig_ticks = 0
+emission = 1
+
+[[blocks]]
+name = "medium_amethyst_bud"
+id = 701
+model = "cross"
+texture = "medium_amethyst_bud"
+layer = "cutout"
+dig_ticks = 0
+emission = 2
+
+[[blocks]]
+name = "large_amethyst_bud"
+id = 702
+model = "cross"
+texture = "large_amethyst_bud"
+layer = "cutout"
+dig_ticks = 0
+emission = 4
+
+[[blocks]]
+name = "amethyst_cluster"
+id = 703
+model = "cross"
+texture = "amethyst_cluster"
+layer = "cutout"
+dig_ticks = 0
+drop = "amethyst_shard"
+emission = 5
